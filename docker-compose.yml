@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: fandom_radar
+      POSTGRES_USER: fandom
+      POSTGRES_PASSWORD: fandom
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+
+  app:
+    build: .
+    ports:
+      - "8501:8501"
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://fandom:fandom@db:5432/fandom_radar
+    depends_on:
+      - db
+
+  pipeline:
+    build: .
+    command: uv run fandom-radar
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://fandom:fandom@db:5432/fandom_radar
+    depends_on:
+      - db
+    profiles:
+      - pipeline
+
+volumes:
+  pgdata:

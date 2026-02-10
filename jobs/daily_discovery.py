@@ -1,0 +1,276 @@
+import argparse
+import json
+import logging
+import time
+from datetime import date, datetime
+
+from db.connection import execute_query, execute_write
+from sources.base import DiscoveryResult, MetricResult
+from sources.google_trends import GoogleTrendsSource
+from sources.youtube import YouTubeSource
+from engine import topic_resolver, cross_platform
+
+logger = logging.getLogger(__name__)
+
+
+def run_daily_pipeline(target_date=None):
+    target_date = target_date or date.today()
+    pipeline_start = time.time()
+    logger.info("Starting daily pipeline for %s", target_date)
+
+    results = {
+        "target_date": str(target_date),
+        "google_trends": {"status": "skipped"},
+        "youtube": {"status": "skipped"},
+        "topic_resolution": {"status": "skipped"},
+        "measurement": {"status": "skipped"},
+        "scoring": {"status": "skipped"},
+    }
+
+    # Step 1: Google Trends category scan
+    try:
+        step_start = time.time()
+        logger.info("Step 1: Google Trends discovery")
+        gt_source = GoogleTrendsSource()
+        gt_discoveries = gt_source.discover()
+        store_discoveries(gt_discoveries)
+        elapsed = time.time() - step_start
+        results["google_trends"] = {
+            "status": "ok",
+            "count": len(gt_discoveries),
+            "elapsed_sec": round(elapsed, 2),
+        }
+        logger.info(
+            "Step 1 complete: %d discoveries in %.1fs", len(gt_discoveries), elapsed
+        )
+    except Exception:
+        logger.exception("Step 1 failed: Google Trends discovery")
+        results["google_trends"] = {"status": "error"}
+
+    # Step 2: YouTube genre search
+    try:
+        step_start = time.time()
+        logger.info("Step 2: YouTube discovery")
+        yt_source = YouTubeSource()
+        yt_discoveries = yt_source.discover()
+        store_discoveries(yt_discoveries)
+        elapsed = time.time() - step_start
+        results["youtube"] = {
+            "status": "ok",
+            "count": len(yt_discoveries),
+            "elapsed_sec": round(elapsed, 2),
+        }
+        logger.info(
+            "Step 2 complete: %d discoveries in %.1fs", len(yt_discoveries), elapsed
+        )
+    except Exception:
+        logger.exception("Step 2 failed: YouTube discovery")
+        results["youtube"] = {"status": "error"}
+
+    # Step 3: Topic resolution
+    try:
+        step_start = time.time()
+        logger.info("Step 3: Topic resolution")
+        resolved = topic_resolver.resolve_all_pending()
+        elapsed = time.time() - step_start
+        results["topic_resolution"] = {
+            "status": "ok",
+            "resolved": resolved if isinstance(resolved, int) else len(resolved) if resolved else 0,
+            "elapsed_sec": round(elapsed, 2),
+        }
+        logger.info("Step 3 complete in %.1fs", elapsed)
+    except Exception:
+        logger.exception("Step 3 failed: Topic resolution")
+        results["topic_resolution"] = {"status": "error"}
+
+    # Step 4: Measurement pass
+    try:
+        step_start = time.time()
+        logger.info("Step 4: Measurement pass")
+        active_topics = get_active_topics()
+        sources = [GoogleTrendsSource(), YouTubeSource()]
+        total_metrics = 0
+
+        for topic in active_topics:
+            topic_id = topic["id"]
+            topic_slug = topic["slug"]
+            aliases = topic.get("aliases") or []
+
+            for source in sources:
+                source_name = source.__class__.__name__
+                try:
+                    metrics = source.measure(topic_id, topic_slug, aliases)
+                    if metrics:
+                        store_metrics(metrics)
+                        total_metrics += len(metrics)
+                except Exception:
+                    logger.exception(
+                        "Measurement failed for topic %s on %s",
+                        topic_slug,
+                        source_name,
+                    )
+
+        elapsed = time.time() - step_start
+        results["measurement"] = {
+            "status": "ok",
+            "topics_measured": len(active_topics),
+            "metrics_stored": total_metrics,
+            "elapsed_sec": round(elapsed, 2),
+        }
+        logger.info(
+            "Step 4 complete: %d metrics for %d topics in %.1fs",
+            total_metrics,
+            len(active_topics),
+            elapsed,
+        )
+    except Exception:
+        logger.exception("Step 4 failed: Measurement pass")
+        results["measurement"] = {"status": "error"}
+
+    # Step 5: Scoring
+    try:
+        step_start = time.time()
+        logger.info("Step 5: Daily scoring")
+        cross_platform.run_daily_scoring(target_date)
+        elapsed = time.time() - step_start
+        results["scoring"] = {
+            "status": "ok",
+            "elapsed_sec": round(elapsed, 2),
+        }
+        logger.info("Step 5 complete in %.1fs", elapsed)
+    except Exception:
+        logger.exception("Step 5 failed: Scoring")
+        results["scoring"] = {"status": "error"}
+
+    # Step 6: Log pipeline results
+    total_elapsed = time.time() - pipeline_start
+    results["total_elapsed_sec"] = round(total_elapsed, 2)
+    logger.info(
+        "Daily pipeline for %s finished in %.1fs | results=%s",
+        target_date,
+        total_elapsed,
+        json.dumps(results),
+    )
+
+    return results
+
+
+def store_discoveries(discoveries: list[DiscoveryResult]):
+    if not discoveries:
+        return
+
+    for disc in discoveries:
+        if disc.source == "google_trends":
+            execute_write(
+                """
+                INSERT INTO google_trends_discovery
+                    (query_category, topic_title, topic_type, growth_label,
+                     interest_value, related_queries, discovery_date)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    disc.metadata.get("query_category", disc.category_context or ""),
+                    disc.raw_title,
+                    disc.metadata.get("topic_type"),
+                    disc.growth_indicator,
+                    disc.metadata.get("interest_value"),
+                    disc.metadata.get("related_queries", []),
+                    date.today(),
+                ),
+            )
+        elif disc.source == "youtube":
+            execute_write(
+                """
+                INSERT INTO youtube_discovery
+                    (search_query, video_id, channel_id, channel_title,
+                     video_title, publish_date, view_count, like_count,
+                     comment_count, category_id, description, tags, discovery_date)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    disc.metadata.get("search_query", ""),
+                    disc.metadata.get("video_id", ""),
+                    disc.metadata.get("channel_id"),
+                    disc.metadata.get("channel_title"),
+                    disc.raw_title,
+                    disc.metadata.get("publish_date"),
+                    disc.metadata.get("view_count"),
+                    disc.metadata.get("like_count"),
+                    disc.metadata.get("comment_count"),
+                    disc.metadata.get("category_id"),
+                    disc.metadata.get("description"),
+                    disc.metadata.get("tags", []),
+                    date.today(),
+                ),
+            )
+        else:
+            logger.warning("Unknown discovery source: %s", disc.source)
+
+    logger.info("Stored %d discoveries from %s", len(discoveries), discoveries[0].source)
+
+
+def store_metrics(metrics: list[MetricResult]):
+    if not metrics:
+        return
+
+    for m in metrics:
+        execute_write(
+            """
+            INSERT INTO signal_snapshot
+                (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (topic_id, source, metric_name, snapshot_date)
+            DO UPDATE SET
+                metric_value = EXCLUDED.metric_value,
+                metadata = EXCLUDED.metadata,
+                captured_at = NOW()
+            """,
+            (
+                m.topic_id,
+                m.source,
+                m.metric_name,
+                m.metric_value,
+                json.dumps(m.metadata),
+                m.snapshot_date,
+            ),
+        )
+
+    logger.info("Upserted %d metric snapshots", len(metrics))
+
+
+def get_active_topics() -> list[dict]:
+    rows = execute_query(
+        """
+        SELECT id, slug, display_name, aliases, category, subcategory, tags, status
+        FROM topic
+        WHERE status IN ('active', 'watching')
+        ORDER BY id
+        """
+    )
+    return [dict(row) for row in rows]
+
+
+def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+
+    parser = argparse.ArgumentParser(description="Run the daily fandom radar pipeline")
+    parser.add_argument(
+        "--date",
+        type=str,
+        default=None,
+        help="Target date in YYYY-MM-DD format (defaults to today)",
+    )
+    args = parser.parse_args()
+
+    target = None
+    if args.date:
+        target = datetime.strptime(args.date, "%Y-%m-%d").date()
+
+    run_daily_pipeline(target_date=target)
+
+
+if __name__ == "__main__":
+    main()

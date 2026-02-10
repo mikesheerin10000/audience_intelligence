@@ -1,0 +1,36 @@
+[project]
+name = "fandom-radar"
+version = "0.1.0"
+description = "Cross-platform attention radar for TV development producers"
+requires-python = ">=3.12"
+dependencies = [
+    "psycopg2-binary>=2.9",
+    "sqlalchemy>=2.0",
+    "pytrends>=4.9",
+    "google-api-python-client>=2.100",
+    "praw>=7.7",
+    "rapidfuzz>=3.5",
+    "anthropic>=0.40",
+    "streamlit>=1.30",
+    "pandas>=2.1",
+    "plotly>=5.18",
+    "requests>=2.31",
+    "feedparser>=6.0",
+    "python-dotenv>=1.0",
+    "apscheduler>=3.10",
+]
+
+[project.scripts]
+fandom-radar = "jobs.daily_discovery:main"
+
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
