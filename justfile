@@ -1,8 +1,9 @@
-# First-time setup: install deps, create db, load schema, seed data
+# First-time setup: install deps, start Docker Postgres, load schema, seed data
 setup:
     uv sync
-    createdb fandom_radar 2>/dev/null || true
-    psql postgresql://jerryxiang@localhost:5432/fandom_radar < db/schema.sql
+    docker compose up -d db
+    sleep 3
+    psql postgresql://fandom:fandom@localhost:5432/fandom_radar < db/schema.sql
     uv run python3 -m scripts.seed_categories
 
 # Run the Streamlit dashboard
