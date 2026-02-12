@@ -87,7 +87,7 @@ with col2:
     time_window = st.selectbox("Time Window", ["Today", "7 days", "30 days"])
 
 with col3:
-    min_platforms = st.selectbox("Min Platforms", [1, 2, 3, 4, 5], index=0)
+    min_platforms = st.selectbox("Min Platforms", [0, 1, 2, 3], index=0)
 
 with col4:
     status_filter = st.selectbox("Status", ["All", "active", "watching", "archived"])

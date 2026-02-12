@@ -246,22 +246,42 @@ def _load_google_trends_unresolved() -> list[DiscoveryResult]:
     return discoveries
 
 
-def _load_youtube_unresolved() -> list[DiscoveryResult]:
+def _load_kindle_unresolved() -> list[DiscoveryResult]:
     rows = execute_query(
         """
-        SELECT DISTINCT search_query, category_id
-        FROM youtube_discovery
-        WHERE topic_id IS NULL
-        ORDER BY search_query
+        SELECT id, category_name, category_path
+        FROM kindle_category
+        WHERE topic_id IS NULL AND tracked = TRUE
         """
     )
     discoveries = []
     for r in rows:
         discoveries.append(DiscoveryResult(
-            source="youtube",
-            raw_title=r["search_query"],
-            confidence=0.6,
-            category_context=r.get("category_id"),
+            source="kindle",
+            raw_title=r["category_name"],
+            confidence=0.7,
+            category_context=r.get("category_path"),
+            metadata={"category_id": r["id"]},
+        ))
+    return discoveries
+
+
+def _load_reddit_unresolved() -> list[DiscoveryResult]:
+    rows = execute_query(
+        """
+        SELECT id, subreddit, display_name, description
+        FROM reddit_community
+        WHERE topic_id IS NULL AND tracked = TRUE
+        """
+    )
+    discoveries = []
+    for r in rows:
+        discoveries.append(DiscoveryResult(
+            source="reddit",
+            raw_title=r["display_name"] or r["subreddit"],
+            confidence=0.7,
+            category_context="reddit_community",
+            metadata={"community_id": r["id"], "subreddit": r["subreddit"]},
         ))
     return discoveries
 
@@ -278,29 +298,44 @@ def _backfill_google_trends(title_to_topic: dict[str, int]):
         )
 
 
-def _backfill_youtube(title_to_topic: dict[str, int]):
-    for raw_title, topic_id in title_to_topic.items():
-        execute_write(
-            """
-            UPDATE youtube_discovery
-            SET topic_id = %s
-            WHERE search_query = %s AND topic_id IS NULL
-            """,
-            (topic_id, raw_title),
-        )
+def _backfill_kindle(title_to_topic: dict[str, int], discoveries: list[DiscoveryResult]):
+    for disc in discoveries:
+        topic_id = title_to_topic.get(disc.raw_title)
+        if topic_id is None:
+            continue
+        cat_id = disc.metadata.get("category_id") if disc.metadata else None
+        if cat_id:
+            execute_write(
+                "UPDATE kindle_category SET topic_id = %s WHERE id = %s AND topic_id IS NULL",
+                (topic_id, cat_id),
+            )
+
+
+def _backfill_reddit(title_to_topic: dict[str, int], discoveries: list[DiscoveryResult]):
+    for disc in discoveries:
+        topic_id = title_to_topic.get(disc.raw_title)
+        if topic_id is None:
+            continue
+        community_id = disc.metadata.get("community_id") if disc.metadata else None
+        if community_id:
+            execute_write(
+                "UPDATE reddit_community SET topic_id = %s WHERE id = %s AND topic_id IS NULL",
+                (topic_id, community_id),
+            )
 
 
 def resolve_all_pending():
     logger.info("Starting resolve_all_pending")
 
     gt_discoveries = _load_google_trends_unresolved()
-    yt_discoveries = _load_youtube_unresolved()
+    kindle_discoveries = _load_kindle_unresolved()
+    reddit_discoveries = _load_reddit_unresolved()
     logger.info(
-        "Loaded %d Google Trends and %d YouTube unresolved discoveries",
-        len(gt_discoveries), len(yt_discoveries),
+        "Loaded %d Google Trends, %d Kindle, %d Reddit unresolved discoveries",
+        len(gt_discoveries), len(kindle_discoveries), len(reddit_discoveries),
     )
 
-    all_discoveries = gt_discoveries + yt_discoveries
+    all_discoveries = gt_discoveries + kindle_discoveries + reddit_discoveries
 
     if not all_discoveries:
         logger.info("No pending discoveries to resolve")
@@ -312,15 +347,13 @@ def resolve_all_pending():
         title: tid for title, tid in title_to_topic.items()
         if any(d.source == "google_trends" and d.raw_title == title for d in gt_discoveries)
     }
-    yt_mapping = {
-        title: tid for title, tid in title_to_topic.items()
-        if any(d.source == "youtube" and d.raw_title == title for d in yt_discoveries)
-    }
-
     _backfill_google_trends(gt_mapping)
-    _backfill_youtube(yt_mapping)
+    _backfill_kindle(title_to_topic, kindle_discoveries)
+    _backfill_reddit(title_to_topic, reddit_discoveries)
 
     logger.info(
-        "resolve_all_pending complete: %d GT rows linked, %d YT rows linked",
-        len(gt_mapping), len(yt_mapping),
+        "resolve_all_pending complete: %d GT, %d Kindle, %d Reddit rows linked",
+        len(gt_mapping),
+        sum(1 for d in kindle_discoveries if d.raw_title in title_to_topic),
+        sum(1 for d in reddit_discoveries if d.raw_title in title_to_topic),
     )

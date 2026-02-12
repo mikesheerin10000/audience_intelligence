@@ -4,52 +4,68 @@ from db.connection import execute_write, execute_query
 
 logger = logging.getLogger(__name__)
 
+# Amazon Kindle Store Best Sellers node IDs.
+# These are from the zgbs (best sellers) pages, NOT general browse nodes.
+# Full list at: https://www.amazon.com/best-sellers-kindle-store/zgbs/digital-text/
+# Each node_id maps to a URL like:
+#   amazon.com/best-sellers-kindle-store/zgbs/digital-text/{node_id}
+# Top-level parent nodes for reference:
+#   154606011  Kindle eBooks (root)
+#   158566011  Romance
+#   157305011  Mystery, Thriller & Suspense
+#   156154011  Cookbooks, Food & Wine
+#   156699011  Crafts, Hobbies & Home
+#   156563011  Self-Help
+#   156279011  Humor & Entertainment
+#   158597011  Science & Math
+#   159818011  Sports & Outdoors
+#   157584011  Parenting & Relationships
 KINDLE_CATEGORIES = {
     "romance": [
-        ("16577", "Kindle Store > Romance > Contemporary", "Contemporary Romance"),
-        ("7588830011", "Kindle Store > Romance > LGBTQ+", "LGBTQ+ Romance"),
-        ("6190484011", "Kindle Store > Romance > Romantic Comedy", "Romantic Comedy"),
-        ("6487816011", "Kindle Store > Romance > Sports", "Sports Romance"),
-        ("10138", "Kindle Store > Romance > Paranormal", "Paranormal Romance"),
+        ("158568011", "Kindle Store > Romance > Contemporary", "Contemporary Romance"),
+        ("10886541011", "Kindle Store > Romance > LGBTQ+", "LGBTQ+ Romance"),
+        ("6487841011", "Kindle Store > Romance > Romantic Comedy", "Romantic Comedy"),
+        ("6487842011", "Kindle Store > Romance > Sports", "Sports Romance"),
+        ("6190484011", "Kindle Store > Romance > Paranormal", "Paranormal Romance"),
         ("158571011", "Kindle Store > Romance > Historical", "Historical Romance"),
-        ("158572011", "Kindle Store > Romance > Suspense", "Romantic Suspense"),
+        ("158574011", "Kindle Store > Romance > Suspense", "Romantic Suspense"),
     ],
     "mystery_thriller": [
-        ("16272", "Kindle Store > Mystery & Thriller > Cozy", "Cozy Mystery"),
-        ("16273", "Kindle Store > Mystery & Thriller > True Crime", "True Crime"),
-        ("16271", "Kindle Store > Mystery & Thriller > Psychological", "Psychological Thriller"),
-        ("7588906011", "Kindle Store > Mystery & Thriller > Amateur Sleuth", "Amateur Sleuth"),
-        ("16274", "Kindle Store > Mystery & Thriller > Historical", "Historical Mystery"),
+        ("6190476011", "Kindle Store > Mystery & Thriller > Cozy", "Cozy Mystery"),
+        ("157557011", "Kindle Store > Mystery & Thriller > True Crime", "True Crime"),
+        ("6190491011", "Kindle Store > Mystery & Thriller > Psychological", "Psychological Thriller"),
+        ("11650865011", "Kindle Store > Mystery & Thriller > Amateur Sleuth", "Amateur Sleuth"),
+        ("157313011", "Kindle Store > Mystery & Thriller > Historical", "Historical Mystery"),
     ],
     "food_cooking": [
-        ("156216011", "Kindle Store > Cookbooks > Specific Ingredients", "Specific Ingredients"),
-        ("156218011", "Kindle Store > Cookbooks > Regional", "Regional Cooking"),
-        ("156209011", "Kindle Store > Cookbooks > Baking", "Baking"),
-        ("156230011", "Kindle Store > Cookbooks > Quick & Easy", "Quick & Easy"),
+        ("156260011", "Kindle Store > Cookbooks > Healthy Cooking", "Healthy Cooking"),
+        ("156207011", "Kindle Store > Cookbooks > Regional & International", "Regional Cooking"),
+        ("156155011", "Kindle Store > Cookbooks > Baking", "Baking"),
+        ("156202011", "Kindle Store > Cookbooks > Quick & Easy", "Quick & Easy"),
     ],
     "home_lifestyle": [
-        ("6211424011", "Kindle Store > Home & Garden > Home Improvement", "Home Improvement"),
-        ("6211426011", "Kindle Store > Home & Garden > Interior Design", "Interior Design"),
-        ("6211428011", "Kindle Store > Home & Garden > Gardening", "Gardening"),
-        ("6211430011", "Kindle Store > Home & Garden > Sustainable Living", "Sustainable Living"),
+        ("156886011", "Kindle Store > Crafts, Hobbies & Home > How-to & Home Improvement", "Home Improvement"),
+        ("156773011", "Kindle Store > Crafts, Hobbies & Home > Home Decorating", "Interior Design"),
+        ("156828011", "Kindle Store > Crafts, Hobbies & Home > Gardening & Horticulture", "Gardening"),
+        ("156699011", "Kindle Store > Crafts, Hobbies & Home", "Crafts, Hobbies & Home"),
     ],
     "self_help_relationships": [
-        ("10138031", "Kindle Store > Self-Help > Relationships > Dating", "Dating"),
-        ("10138032", "Kindle Store > Self-Help > Relationships > Marriage", "Marriage"),
-        ("10138033", "Kindle Store > Self-Help > Motivational", "Motivational"),
+        ("156559011", "Kindle Store > Relationships > Love & Romance", "Love & Romance"),
+        ("156558011", "Kindle Store > Relationships > Interpersonal Relations", "Interpersonal Relations"),
+        ("156570011", "Kindle Store > Self-Help > Motivational", "Motivational"),
     ],
     "humor_entertainment": [
-        ("4370", "Kindle Store > Humor > Parodies", "Parodies"),
-        ("4371", "Kindle Store > Humor > TV & Movie Humor", "TV & Movie Humor"),
+        ("156281011", "Kindle Store > Humor & Entertainment > Essays", "Humor Essays"),
+        ("6361601011", "Kindle Store > Humor & Entertainment > Satire", "Satire"),
     ],
     "science_nature": [
-        ("16211", "Kindle Store > Science > Nature Writing", "Nature Writing"),
-        ("16212", "Kindle Store > Science > Popular Science", "Popular Science"),
+        ("157582011", "Kindle Store > Science > Nature Writing", "Nature Writing"),
+        ("159765011", "Kindle Store > Science > Nature & Ecology", "Nature & Ecology"),
     ],
     "sports_outdoors": [
-        ("16251", "Kindle Store > Sports > Extreme Sports", "Extreme Sports"),
-        ("16252", "Kindle Store > Sports > Martial Arts", "Martial Arts"),
-        ("16253", "Kindle Store > Sports > Hiking", "Hiking"),
+        ("159840011", "Kindle Store > Sports & Outdoors > Extreme Sports", "Extreme Sports"),
+        ("159860011", "Kindle Store > Sports & Outdoors > Martial Arts", "Martial Arts"),
+        ("157572011", "Kindle Store > Sports & Outdoors > Hiking & Camping", "Hiking"),
     ],
 }
 

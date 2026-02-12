@@ -83,5 +83,5 @@ def render_signal_card_clickable(topic, scores_history=None):
         render_signal_card(topic, scores_history)
         if st.button("View Details", key=f"detail_{topic['id']}"):
             st.session_state['selected_topic_id'] = topic['id']
-            st.switch_page("pages/topic_detail.py")
+            st.switch_page("app_pages/topic_detail.py")
         st.divider()

@@ -35,8 +35,7 @@ class KindleSource(BaseSource):
         params = {
             "api_key": self._api_key,
             "type": "bestsellers",
-            "category_id": node_id,
-            "amazon_domain": "amazon.com",
+            "url": f"https://www.amazon.com/Best-Sellers-Kindle-Store/zgbs/digital-text/{node_id}",
         }
 
         for attempt in range(MAX_RETRIES):
@@ -159,6 +158,14 @@ class KindleSource(BaseSource):
             node_id = cat["amazon_node_id"]
             cat_name = cat["category_name"]
             cat_path = cat["category_path"]
+
+            existing = execute_query(
+                "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
+                (cat_id, today),
+            )
+            if existing and existing[0]["cnt"] > 0:
+                logger.info("Category '%s' already fetched today (%d rankings), skipping API call", cat_name, existing[0]["cnt"])
+                continue
 
             logger.info("Fetching bestsellers for category '%s' (node_id=%s)", cat_name, node_id)
             data = self._fetch_bestsellers(node_id)

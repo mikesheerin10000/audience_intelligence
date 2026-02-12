@@ -2,7 +2,6 @@ psycopg2-binary>=2.9
 sqlalchemy>=2.0
 pytrends>=4.9
 google-api-python-client>=2.100
-praw>=7.7
 rapidfuzz>=3.5
 anthropic>=0.40
 streamlit>=1.30

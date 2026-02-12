@@ -9,10 +9,10 @@ logger = logging.getLogger(__name__)
 
 SOURCE_VELOCITY_COLUMN = {
     "google_trends": "google_trends_velocity",
-    "youtube": "youtube_velocity",
+    # "youtube": "youtube_velocity",
     "reddit": "reddit_velocity",
     "kindle": "kindle_velocity",
-    "tiktok": "tiktok_velocity",
+    # "tiktok": "tiktok_velocity",
 }
 
 
@@ -88,10 +88,10 @@ def _get_historical_score(topic_id, score_date):
 
 def score_all_topics(score_date):
     topics = execute_query(
-        "SELECT id FROM topic WHERE status = 'active' ORDER BY id"
+        "SELECT id FROM topic WHERE status IN ('active', 'watching') ORDER BY id"
     )
     if not topics:
-        logger.warning("No active topics found for scoring")
+        logger.warning("No active/watching topics found for scoring")
         return []
 
     scores = []

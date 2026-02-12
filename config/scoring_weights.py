@@ -1,19 +1,19 @@
 SOURCE_WEIGHTS = {
     "google_trends": 1.0,
-    "youtube": 1.0,
+    # "youtube": 1.0,
     "reddit": 0.9,
     "kindle": 0.7,
-    "tiktok": 0.6,
-    "trade_press": 0.3,
+    # "tiktok": 0.6,
+    # "trade_press": 0.3,
 }
 
 BREADTH_MULTIPLIERS = {
     1: 1.0,
     2: 1.8,
     3: 2.8,
-    4: 3.5,
-    5: 4.0,
-    6: 4.2,
+    # 4: 3.5,
+    # 5: 4.0,
+    # 6: 4.2,
 }
 
 SIGNAL_THRESHOLD = 25

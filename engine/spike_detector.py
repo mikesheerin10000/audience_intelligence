@@ -14,25 +14,34 @@ METRIC_SOURCE_MAP = {
         "related_rising_count",
         "breakout_flag",
     ],
-    "youtube": [
-        "video_count_7d",
-        "total_views_7d",
-        "avg_views_per_video",
-        "creator_count",
-        "comment_volume_7d",
-        "top_video_views",
-        "subscriber_count",
-        "subscriber_growth_7d",
+    # "youtube": [
+    #     "video_count_7d",
+    #     "total_views_7d",
+    #     "avg_views_per_video",
+    #     "creator_count",
+    #     "comment_volume_7d",
+    #     "top_video_views",
+    #     "subscriber_count",
+    #     "subscriber_growth_7d",
+    # ],
+    "kindle": [
+        "top10_churn_rate",
+        "top_bsr_improvement",
+        "ku_percentage_top20",
+        "review_velocity",
+        "rising_author_count",
     ],
     "reddit": [
+        "subscriber_count",
+        "subscriber_growth_7d",
         "active_users",
         "posts_per_day_avg",
         "comments_per_post_avg",
         "community_count",
     ],
-    "tiktok": [
-        "hashtag_interest",
-    ],
+    # "tiktok": [
+    #     "hashtag_interest",
+    # ],
 }
 
 
@@ -95,14 +104,20 @@ def compute_velocity(
     history = get_metric_history(topic_id, source, metric_name, days=90)
 
     if len(history) < 7:
+        if not history:
+            return None
+        threshold = ABSOLUTE_THRESHOLDS.get(metric_name)
+        if threshold is None or threshold == 0:
+            return None
+        current = history[-1]
+        ratio = current / threshold
+        score = min(50.0, ratio * 25.0)
+        score = round(max(0.0, score), 1)
         logger.debug(
-            "Insufficient data for topic_id=%s source=%s metric=%s (%d points)",
-            topic_id,
-            source,
-            metric_name,
-            len(history),
+            "Bootstrap scoring for topic_id=%s %s/%s: current=%.2f threshold=%.2f score=%.1f (%d points)",
+            topic_id, source, metric_name, current, threshold, score, len(history),
         )
-        return None
+        return score
 
     current = history[-1]
     avg_7d = _mean(history[-7:])

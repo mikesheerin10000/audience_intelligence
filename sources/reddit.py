@@ -1,131 +1,116 @@
 import logging
+import re
 import time
-import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-import praw
-from prawcore.exceptions import (
-    ResponseException,
-    RequestException,
-    ServerError,
-)
+import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from config.settings import REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, REDDIT_USER_AGENT
 from config.categories import META_SUBREDDITS
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
 
-RATE_LIMIT_REQUESTS = 100
-RATE_LIMIT_WINDOW = 60
-DISCOVERY_HOT_LIMIT = 25
-DISCOVERY_RISING_LIMIT = 25
-SEARCH_RESULT_LIMIT = 10
-POSTS_SAMPLE_LIMIT = 100
+REDDIT_BASE_URL = "https://www.reddit.com"
+USER_AGENT = "fandom-radar:v1.0 (trend analysis bot)"
+REQUEST_DELAY = 2.0
+REQUEST_TIMEOUT = 15
 MAX_RETRIES = 3
 RETRY_BACKOFF_BASE = 2.0
-
-
-class RateLimiter:
-    def __init__(self, max_requests: int = RATE_LIMIT_REQUESTS, window_seconds: int = RATE_LIMIT_WINDOW):
-        self._max_requests = max_requests
-        self._window_seconds = window_seconds
-        self._timestamps: list[float] = []
-
-    def wait_if_needed(self):
-        now = time.monotonic()
-        self._timestamps = [t for t in self._timestamps if now - t < self._window_seconds]
-        if len(self._timestamps) >= self._max_requests:
-            oldest = self._timestamps[0]
-            sleep_time = self._window_seconds - (now - oldest) + 0.1
-            if sleep_time > 0:
-                logger.info("Rate limit reached, sleeping %.1fs", sleep_time)
-                time.sleep(sleep_time)
-        self._timestamps.append(time.monotonic())
+DISCOVERY_POST_LIMIT = 25
+SEARCH_RESULT_LIMIT = 10
+POSTS_SAMPLE_LIMIT = 100
 
 
 class RedditSource(BaseSource):
+
     def __init__(self):
-        self._reddit = praw.Reddit(
-            client_id=REDDIT_CLIENT_ID,
-            client_secret=REDDIT_CLIENT_SECRET,
-            user_agent=REDDIT_USER_AGENT,
-        )
-        self._rate_limiter = RateLimiter()
-        self._last_successful_call: Optional[datetime] = None
-        self._errors: list[dict] = []
+        self._session = requests.Session()
+        self._session.headers.update({"User-Agent": USER_AGENT})
         self._request_count = 0
+        self._errors: list[dict] = []
+        self._last_request_time = 0.0
 
-    def _api_call(self, callable_fn):
+    def _throttle(self):
+        elapsed = time.monotonic() - self._last_request_time
+        if elapsed < REQUEST_DELAY:
+            time.sleep(REQUEST_DELAY - elapsed)
+        self._last_request_time = time.monotonic()
+
+    def _get_json(self, path, params=None):
         for attempt in range(MAX_RETRIES):
-            self._rate_limiter.wait_if_needed()
+            self._throttle()
+            url = f"{REDDIT_BASE_URL}{path}"
             try:
-                result = callable_fn()
-                self._last_successful_call = datetime.now(timezone.utc)
+                resp = self._session.get(url, params=params, timeout=REQUEST_TIMEOUT)
                 self._request_count += 1
-                return result
-            except (ResponseException, ServerError) as e:
-                error_entry = {
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "message": str(e),
-                    "attempt": attempt + 1,
-                }
-                self._errors.append(error_entry)
-                logger.error(
-                    "Reddit API error (attempt %d/%d): %s",
-                    attempt + 1, MAX_RETRIES, e,
-                )
+                if resp.status_code == 200:
+                    return resp.json()
+                if resp.status_code == 429:
+                    wait = RETRY_BACKOFF_BASE ** attempt + 2
+                    logger.warning("Rate limited (429), sleeping %.1fs (attempt %d/%d)", wait, attempt + 1, MAX_RETRIES)
+                    time.sleep(wait)
+                    continue
+                logger.error("Reddit returned %d for %s (attempt %d/%d)", resp.status_code, path, attempt + 1, MAX_RETRIES)
                 if attempt < MAX_RETRIES - 1:
-                    sleep_time = RETRY_BACKOFF_BASE ** attempt + 0.5
-                    logger.info("Sleeping %.1fs before retry", sleep_time)
-                    time.sleep(sleep_time)
-                continue
-            except RequestException as e:
-                self._errors.append({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "message": str(e),
-                    "attempt": attempt + 1,
-                })
-                logger.error("Reddit request error (attempt %d/%d): %s", attempt + 1, MAX_RETRIES, e)
-                if attempt < MAX_RETRIES - 1:
-                    sleep_time = RETRY_BACKOFF_BASE ** attempt + 0.5
-                    time.sleep(sleep_time)
-                continue
-            except Exception as e:
-                self._errors.append({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "message": str(e),
-                    "attempt": attempt + 1,
-                })
-                logger.exception("Unexpected error during Reddit API call")
+                    time.sleep(RETRY_BACKOFF_BASE ** attempt)
+                    continue
                 return None
-
-        logger.error("All %d retries exhausted for Reddit API call", MAX_RETRIES)
+            except requests.RequestException as e:
+                self._errors.append({
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                    "message": str(e),
+                    "attempt": attempt + 1,
+                })
+                logger.error("Reddit request failed (attempt %d/%d): %s", attempt + 1, MAX_RETRIES, e)
+                if attempt < MAX_RETRIES - 1:
+                    time.sleep(RETRY_BACKOFF_BASE ** attempt)
+                    continue
+                return None
         return None
 
-    def _extract_subreddit_names_from_posts(self, posts) -> set[str]:
+    def _get_subreddit_about(self, subreddit_name) -> Optional[dict]:
+        data = self._get_json(f"/r/{subreddit_name}/about.json")
+        if data and data.get("kind") == "t5" and "data" in data:
+            return data["data"]
+        return None
+
+    def _get_subreddit_posts(self, subreddit_name, sort="hot", limit=DISCOVERY_POST_LIMIT) -> list[dict]:
+        data = self._get_json(f"/r/{subreddit_name}/{sort}.json", params={"limit": limit})
+        if data and "data" in data:
+            return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t3"]
+        return []
+
+    def _search_subreddits(self, query, limit=SEARCH_RESULT_LIMIT) -> list[dict]:
+        data = self._get_json("/subreddits/search.json", params={"q": query, "limit": limit})
+        if data and "data" in data:
+            return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t5"]
+        return []
+
+    def _search_posts(self, query, limit=25, time_filter="week") -> list[dict]:
+        data = self._get_json("/search.json", params={"q": query, "limit": limit, "sort": "relevance", "t": time_filter})
+        if data and "data" in data:
+            return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t3"]
+        return []
+
+    def _extract_subreddit_names_from_posts(self, posts: list[dict]) -> set[str]:
         names = set()
         for post in posts:
-            title_lower = post.title.lower()
-            if hasattr(post, "selftext"):
-                body_lower = post.selftext.lower() if post.selftext else ""
-            else:
-                body_lower = ""
-            text = title_lower + " " + body_lower
-            if "r/" in text:
-                import re
-                mentions = re.findall(r'r/([a-zA-Z0-9_]+)', title_lower + " " + (post.selftext or ""))
-                for mention in mentions:
-                    if len(mention) >= 3:
-                        names.add(mention)
+            title = post.get("title", "")
+            body = post.get("selftext", "")
+            text = title + " " + body
+            mentions = re.findall(r'r/([a-zA-Z0-9_]{3,})', text)
+            names.update(mentions)
         return names
 
-    def _compute_confidence(self, subreddit) -> float:
+    def _extract_subreddits_from_posts(self, posts: list[dict]) -> set[str]:
+        return {post["subreddit"] for post in posts if post.get("subreddit")}
+
+    def _compute_confidence(self, about: dict) -> float:
         score = 0.0
-        subscribers = subreddit.subscribers or 0
-        active = subreddit.accounts_active or 0
+        subscribers = about.get("subscribers") or 0
+        active = about.get("accounts_active") or about.get("active_user_count") or 0
 
         if subscribers > 100_000:
             score += 0.15
@@ -150,28 +135,32 @@ class RedditSource(BaseSource):
             elif active_ratio > 0.01:
                 score += 0.1
 
-        created_dt = datetime.fromtimestamp(subreddit.created_utc, tz=timezone.utc)
-        age_days = (datetime.now(timezone.utc) - created_dt).days
-        if age_days < 90:
-            score += 0.2
-        elif age_days < 365:
-            score += 0.1
+        created_utc = about.get("created_utc")
+        if created_utc:
+            created_dt = datetime.fromtimestamp(created_utc, tz=timezone.utc)
+            age_days = (datetime.now(timezone.utc) - created_dt).days
+            if age_days < 90:
+                score += 0.2
+            elif age_days < 365:
+                score += 0.1
 
         return min(1.0, max(0.0, round(score, 3)))
 
-    def _determine_growth_indicator(self, subreddit) -> Optional[str]:
-        subscribers = subreddit.subscribers or 0
-        active = subreddit.accounts_active or 0
+    def _determine_growth_indicator(self, about: dict) -> Optional[str]:
+        subscribers = about.get("subscribers") or 0
+        active = about.get("accounts_active") or about.get("active_user_count") or 0
 
         if subscribers == 0:
             return None
 
         active_ratio = active / subscribers
-        created_dt = datetime.fromtimestamp(subreddit.created_utc, tz=timezone.utc)
-        age_days = (datetime.now(timezone.utc) - created_dt).days
+        created_utc = about.get("created_utc")
+        if created_utc:
+            created_dt = datetime.fromtimestamp(created_utc, tz=timezone.utc)
+            age_days = (datetime.now(timezone.utc) - created_dt).days
+            if age_days < 30 and subscribers > 1_000:
+                return "viral"
 
-        if age_days < 30 and subscribers > 1_000:
-            return "viral"
         if active_ratio > 0.05:
             return "rapid_growth"
         if active_ratio > 0.02:
@@ -180,9 +169,13 @@ class RedditSource(BaseSource):
             return "high_engagement"
         return None
 
-    def _store_community(self, subreddit) -> Optional[int]:
-        created_dt = datetime.fromtimestamp(subreddit.created_utc, tz=timezone.utc)
-        description = (subreddit.public_description or "")[:1000]
+    def _store_community(self, about: dict) -> Optional[int]:
+        display_name = about.get("display_name", "")
+        if not display_name:
+            return None
+        created_utc = about.get("created_utc")
+        created_dt = datetime.fromtimestamp(created_utc, tz=timezone.utc) if created_utc else None
+        description = (about.get("public_description") or "")[:1000]
 
         rows = execute_write(
             """
@@ -193,203 +186,129 @@ class RedditSource(BaseSource):
                 description = EXCLUDED.description
             RETURNING id
             """,
-            (
-                subreddit.display_name,
-                subreddit.display_name,
-                description,
-                created_dt,
-            ),
+            (display_name, display_name, description, created_dt),
         )
         if rows:
             return rows[0]["id"]
         return None
 
-    def _search_subreddits_by_keyword(self, keyword: str) -> list:
-        def _call():
-            results = []
-            for sub in self._reddit.subreddits.search(keyword, limit=SEARCH_RESULT_LIMIT):
-                results.append(sub)
-            return results
+    def _process_subreddit(self, sub_name, seen, category_context) -> Optional[DiscoveryResult]:
+        if sub_name.lower() in seen:
+            return None
+        seen.add(sub_name.lower())
 
-        result = self._api_call(_call)
-        return result if result is not None else []
+        about = self._get_subreddit_about(sub_name)
+        if about is None:
+            return None
+
+        subscribers = about.get("subscribers") or 0
+        if subscribers < 100:
+            return None
+
+        confidence = self._compute_confidence(about)
+        growth = self._determine_growth_indicator(about)
+        self._store_community(about)
+
+        active = about.get("accounts_active") or about.get("active_user_count") or 0
+        return DiscoveryResult(
+            source="reddit",
+            raw_title=f"r/{about.get('display_name', sub_name)}",
+            confidence=confidence,
+            growth_indicator=growth,
+            category_context=category_context,
+            metadata={
+                "subreddit": about.get("display_name", sub_name),
+                "subscribers": subscribers,
+                "active_users": active,
+                "created_utc": about.get("created_utc"),
+                "description": (about.get("public_description") or "")[:300],
+            },
+        )
+
+    def _get_active_topic_slugs(self) -> list[str]:
+        rows = execute_query(
+            "SELECT slug, display_name FROM topic WHERE status IN ('active', 'watching') ORDER BY id"
+        )
+        return [r["slug"] for r in rows] + [r["display_name"] for r in rows]
 
     def discover(self) -> list[DiscoveryResult]:
         logger.info("Starting Reddit discovery cycle across %d meta-subreddits", len(META_SUBREDDITS))
         all_results: list[DiscoveryResult] = []
-        seen_subreddits: set[str] = set()
+        seen: set[str] = set()
         discovered_names: set[str] = set()
 
         for meta_sub_name in META_SUBREDDITS:
             logger.info("Scanning meta-subreddit: r/%s", meta_sub_name)
 
-            hot_posts = self._api_call(
-                lambda name=meta_sub_name: list(
-                    self._reddit.subreddit(name).hot(limit=DISCOVERY_HOT_LIMIT)
-                )
-            )
+            hot_posts = self._get_subreddit_posts(meta_sub_name, sort="hot")
             if hot_posts:
-                mentioned = self._extract_subreddit_names_from_posts(hot_posts)
-                discovered_names.update(mentioned)
+                discovered_names.update(self._extract_subreddit_names_from_posts(hot_posts))
 
-            rising_posts = self._api_call(
-                lambda name=meta_sub_name: list(
-                    self._reddit.subreddit(name).rising(limit=DISCOVERY_RISING_LIMIT)
-                )
-            )
-            if rising_posts:
-                mentioned = self._extract_subreddit_names_from_posts(rising_posts)
-                discovered_names.update(mentioned)
-
-            if meta_sub_name.lower() not in seen_subreddits:
-                seen_subreddits.add(meta_sub_name.lower())
-                sub_obj = self._api_call(
-                    lambda name=meta_sub_name: self._reddit.subreddit(name)
-                )
-                if sub_obj is not None:
-                    try:
-                        _ = sub_obj.subscribers
-                        confidence = self._compute_confidence(sub_obj)
-                        growth = self._determine_growth_indicator(sub_obj)
-                        self._store_community(sub_obj)
-                        result = DiscoveryResult(
-                            source="reddit",
-                            raw_title=f"r/{sub_obj.display_name}",
-                            confidence=confidence,
-                            growth_indicator=growth,
-                            category_context=f"meta_subreddit:{meta_sub_name}",
-                            metadata={
-                                "subreddit": sub_obj.display_name,
-                                "subscribers": sub_obj.subscribers or 0,
-                                "active_users": sub_obj.accounts_active or 0,
-                                "created_utc": sub_obj.created_utc,
-                                "description": (sub_obj.public_description or "")[:300],
-                            },
-                        )
-                        all_results.append(result)
-                    except Exception as e:
-                        logger.warning("Failed to fetch details for r/%s: %s", meta_sub_name, e)
-
-        for sub_name in discovered_names:
-            if sub_name.lower() in seen_subreddits:
-                continue
-            seen_subreddits.add(sub_name.lower())
-
-            sub_obj = self._api_call(
-                lambda name=sub_name: self._reddit.subreddit(name)
-            )
-            if sub_obj is None:
-                continue
-
-            try:
-                _ = sub_obj.subscribers
-            except Exception as e:
-                logger.debug("Skipping discovered r/%s (inaccessible): %s", sub_name, e)
-                continue
-
-            if (sub_obj.subscribers or 0) < 100:
-                continue
-
-            confidence = self._compute_confidence(sub_obj)
-            growth = self._determine_growth_indicator(sub_obj)
-            self._store_community(sub_obj)
-
-            result = DiscoveryResult(
-                source="reddit",
-                raw_title=f"r/{sub_obj.display_name}",
-                confidence=confidence,
-                growth_indicator=growth,
-                category_context="discovered_mention",
-                metadata={
-                    "subreddit": sub_obj.display_name,
-                    "subscribers": sub_obj.subscribers or 0,
-                    "active_users": sub_obj.accounts_active or 0,
-                    "created_utc": sub_obj.created_utc,
-                    "description": (sub_obj.public_description or "")[:300],
-                },
-            )
-            all_results.append(result)
-
-        from config.categories import GENRE_SEARCH_QUERIES
-        search_keywords = GENRE_SEARCH_QUERIES[:20]
-        for keyword in search_keywords:
-            found_subs = self._search_subreddits_by_keyword(keyword)
-            for sub_obj in found_subs:
-                if sub_obj.display_name.lower() in seen_subreddits:
-                    continue
-                seen_subreddits.add(sub_obj.display_name.lower())
-
-                if (sub_obj.subscribers or 0) < 100:
-                    continue
-
-                confidence = self._compute_confidence(sub_obj)
-                growth = self._determine_growth_indicator(sub_obj)
-                self._store_community(sub_obj)
-
-                result = DiscoveryResult(
-                    source="reddit",
-                    raw_title=f"r/{sub_obj.display_name}",
-                    confidence=confidence,
-                    growth_indicator=growth,
-                    category_context=f"keyword_search:{keyword}",
-                    metadata={
-                        "subreddit": sub_obj.display_name,
-                        "subscribers": sub_obj.subscribers or 0,
-                        "active_users": sub_obj.accounts_active or 0,
-                        "created_utc": sub_obj.created_utc,
-                        "description": (sub_obj.public_description or "")[:300],
-                    },
-                )
+            result = self._process_subreddit(meta_sub_name, seen, f"meta_subreddit:{meta_sub_name}")
+            if result:
                 all_results.append(result)
 
+        for sub_name in discovered_names:
+            result = self._process_subreddit(sub_name, seen, "discovered_mention")
+            if result:
+                all_results.append(result)
+
+        topic_slugs = self._get_active_topic_slugs()
+        for slug in topic_slugs:
+            search_term = slug.replace("-", " ")
+            logger.info("Searching Reddit for topic: %s", search_term)
+
+            posts = self._search_posts(search_term, limit=25, time_filter="week")
+            if posts:
+                post_subreddits = self._extract_subreddits_from_posts(posts)
+                for sub_name in post_subreddits:
+                    result = self._process_subreddit(sub_name, seen, f"topic_search:{slug}")
+                    if result:
+                        all_results.append(result)
+
+            found_subs = self._search_subreddits(search_term, limit=5)
+            for sub_data in found_subs:
+                sub_name = sub_data.get("display_name", "")
+                if not sub_name:
+                    continue
+                result = self._process_subreddit(sub_name, seen, f"topic_search:{slug}")
+                if result:
+                    all_results.append(result)
+
         logger.info(
-            "Reddit discovery complete: %d subreddits found, %d API requests made",
+            "Reddit discovery complete: %d subreddits found, %d requests made",
             len(all_results), self._request_count,
         )
         return all_results
 
     def _get_communities_for_topic(self, topic_id: int) -> list[dict]:
-        rows = execute_query(
-            """
-            SELECT id, subreddit, display_name
-            FROM reddit_community
-            WHERE topic_id = %s AND tracked = TRUE
-            """,
+        return execute_query(
+            "SELECT id, subreddit, display_name FROM reddit_community WHERE topic_id = %s AND tracked = TRUE",
             (topic_id,),
         )
-        return rows
 
     def _collect_subreddit_metrics(self, subreddit_name: str) -> Optional[dict]:
-        sub_obj = self._api_call(
-            lambda name=subreddit_name: self._reddit.subreddit(name)
-        )
-        if sub_obj is None:
+        about = self._get_subreddit_about(subreddit_name)
+        if about is None:
             return None
 
-        try:
-            subscribers = sub_obj.subscribers or 0
-            active_users = sub_obj.accounts_active or 0
-        except Exception as e:
-            logger.warning("Cannot access r/%s metrics: %s", subreddit_name, e)
-            return None
+        subscribers = about.get("subscribers") or 0
+        active_users = about.get("accounts_active") or about.get("active_user_count") or 0
 
         posts_24h = 0
         comments_24h = 0
         post_scores = []
         cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
 
-        new_posts = self._api_call(
-            lambda name=subreddit_name: list(
-                self._reddit.subreddit(name).new(limit=POSTS_SAMPLE_LIMIT)
-            )
-        )
-        if new_posts:
-            for post in new_posts:
-                post_dt = datetime.fromtimestamp(post.created_utc, tz=timezone.utc)
+        new_posts = self._get_subreddit_posts(subreddit_name, sort="new", limit=POSTS_SAMPLE_LIMIT)
+        for post in new_posts:
+            created_utc = post.get("created_utc")
+            if created_utc:
+                post_dt = datetime.fromtimestamp(created_utc, tz=timezone.utc)
                 if post_dt >= cutoff:
                     posts_24h += 1
-                    comments_24h += post.num_comments
-                    post_scores.append(post.score)
+                    comments_24h += post.get("num_comments", 0)
+                    post_scores.append(post.get("score", 0))
 
         avg_post_score = 0.0
         if post_scores:
@@ -430,12 +349,7 @@ class RedditSource(BaseSource):
     def _get_subscriber_growth_7d(self, community_id: int, current_subscribers: int) -> Optional[float]:
         seven_days_ago = date.today() - timedelta(days=7)
         rows = execute_query(
-            """
-            SELECT subscribers FROM reddit_snapshot
-            WHERE community_id = %s AND snapshot_date <= %s
-            ORDER BY snapshot_date DESC
-            LIMIT 1
-            """,
+            "SELECT subscribers FROM reddit_snapshot WHERE community_id = %s AND snapshot_date <= %s ORDER BY snapshot_date DESC LIMIT 1",
             (community_id, seven_days_ago),
         )
         if not rows or rows[0]["subscribers"] is None:
@@ -506,54 +420,21 @@ class RedditSource(BaseSource):
         }
 
         metrics_list = [
-            MetricResult(
-                source="reddit",
-                topic_id=topic_id,
-                metric_name="subscriber_count",
-                metric_value=float(total_subscribers),
-                metadata={**base_metadata},
-                snapshot_date=today,
-            ),
-            MetricResult(
-                source="reddit",
-                topic_id=topic_id,
-                metric_name="subscriber_growth_7d",
-                metric_value=float(avg_subscriber_growth_7d),
-                metadata={**base_metadata, "growth_communities_counted": growth_communities},
-                snapshot_date=today,
-            ),
-            MetricResult(
-                source="reddit",
-                topic_id=topic_id,
-                metric_name="active_users",
-                metric_value=float(total_active_users),
-                metadata={**base_metadata},
-                snapshot_date=today,
-            ),
-            MetricResult(
-                source="reddit",
-                topic_id=topic_id,
-                metric_name="posts_per_day_avg",
-                metric_value=float(posts_per_day_avg),
-                metadata={**base_metadata},
-                snapshot_date=today,
-            ),
-            MetricResult(
-                source="reddit",
-                topic_id=topic_id,
-                metric_name="comments_per_post_avg",
-                metric_value=float(comments_per_post_avg),
-                metadata={**base_metadata, "total_posts_24h": total_posts_24h, "total_comments_24h": total_comments_24h},
-                snapshot_date=today,
-            ),
-            MetricResult(
-                source="reddit",
-                topic_id=topic_id,
-                metric_name="community_count",
-                metric_value=float(community_count),
-                metadata={**base_metadata},
-                snapshot_date=today,
-            ),
+            MetricResult(source="reddit", topic_id=topic_id, metric_name="subscriber_count",
+                         metric_value=float(total_subscribers), metadata={**base_metadata}, snapshot_date=today),
+            MetricResult(source="reddit", topic_id=topic_id, metric_name="subscriber_growth_7d",
+                         metric_value=float(avg_subscriber_growth_7d),
+                         metadata={**base_metadata, "growth_communities_counted": growth_communities}, snapshot_date=today),
+            MetricResult(source="reddit", topic_id=topic_id, metric_name="active_users",
+                         metric_value=float(total_active_users), metadata={**base_metadata}, snapshot_date=today),
+            MetricResult(source="reddit", topic_id=topic_id, metric_name="posts_per_day_avg",
+                         metric_value=float(posts_per_day_avg), metadata={**base_metadata}, snapshot_date=today),
+            MetricResult(source="reddit", topic_id=topic_id, metric_name="comments_per_post_avg",
+                         metric_value=float(comments_per_post_avg),
+                         metadata={**base_metadata, "total_posts_24h": total_posts_24h, "total_comments_24h": total_comments_24h},
+                         snapshot_date=today),
+            MetricResult(source="reddit", topic_id=topic_id, metric_name="community_count",
+                         metric_value=float(community_count), metadata={**base_metadata}, snapshot_date=today),
         ]
 
         logger.info(
@@ -565,30 +446,16 @@ class RedditSource(BaseSource):
     def health_check(self) -> dict:
         status = {
             "source": "reddit",
-            "healthy": True,
-            "rate_limit_requests_per_minute": RATE_LIMIT_REQUESTS,
+            "healthy": False,
             "request_count_session": self._request_count,
-            "last_successful_call": (
-                self._last_successful_call.isoformat()
-                if self._last_successful_call
-                else None
-            ),
             "recent_errors": self._errors[-10:] if self._errors else [],
-            "error_count": len(self._errors),
         }
 
-        if not REDDIT_CLIENT_ID or not REDDIT_CLIENT_SECRET:
-            status["healthy"] = False
-            status["reason"] = "Reddit credentials not configured"
-            return status
-
-        try:
-            result = self._api_call(lambda: self._reddit.subreddit("test").subscribers)
-            if result is None:
-                status["healthy"] = False
-                status["reason"] = "Reddit API probe call failed"
-        except Exception as e:
-            status["healthy"] = False
-            status["reason"] = f"Health check exception: {e}"
+        about = self._get_subreddit_about("test")
+        if about is not None:
+            status["healthy"] = True
+            status["probe_subscribers"] = about.get("subscribers")
+        else:
+            status["reason"] = "Failed to fetch r/test"
 
         return status

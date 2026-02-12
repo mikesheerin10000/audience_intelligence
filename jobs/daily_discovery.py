@@ -7,7 +7,9 @@ from datetime import date, datetime
 from db.connection import execute_query, execute_write
 from sources.base import DiscoveryResult, MetricResult
 from sources.google_trends import GoogleTrendsSource
-from sources.youtube import YouTubeSource
+# from sources.youtube import YouTubeSource
+from sources.kindle import KindleSource
+from sources.reddit import RedditSource
 from engine import topic_resolver, cross_platform
 
 logger = logging.getLogger(__name__)
@@ -21,16 +23,18 @@ def run_daily_pipeline(target_date=None):
     results = {
         "target_date": str(target_date),
         "google_trends": {"status": "skipped"},
-        "youtube": {"status": "skipped"},
+        # "youtube": {"status": "skipped"},
+        "kindle": {"status": "skipped"},
+        "reddit": {"status": "skipped"},
         "topic_resolution": {"status": "skipped"},
         "measurement": {"status": "skipped"},
         "scoring": {"status": "skipped"},
     }
 
-    # Step 1: Google Trends category scan
+    # Step 1a: Google Trends category scan
     try:
         step_start = time.time()
-        logger.info("Step 1: Google Trends discovery")
+        logger.info("Step 1a: Google Trends discovery")
         gt_source = GoogleTrendsSource()
         gt_discoveries = gt_source.discover()
         store_discoveries(gt_discoveries)
@@ -41,31 +45,71 @@ def run_daily_pipeline(target_date=None):
             "elapsed_sec": round(elapsed, 2),
         }
         logger.info(
-            "Step 1 complete: %d discoveries in %.1fs", len(gt_discoveries), elapsed
+            "Step 1a complete: %d discoveries in %.1fs", len(gt_discoveries), elapsed
         )
     except Exception:
-        logger.exception("Step 1 failed: Google Trends discovery")
+        logger.exception("Step 1a failed: Google Trends discovery")
         results["google_trends"] = {"status": "error"}
 
-    # Step 2: YouTube genre search
+    # # Step: YouTube genre search (disabled -- requires API key)
+    # try:
+    #     step_start = time.time()
+    #     logger.info("YouTube discovery")
+    #     yt_source = YouTubeSource()
+    #     yt_discoveries = yt_source.discover()
+    #     store_discoveries(yt_discoveries)
+    #     elapsed = time.time() - step_start
+    #     results["youtube"] = {
+    #         "status": "ok",
+    #         "count": len(yt_discoveries),
+    #         "elapsed_sec": round(elapsed, 2),
+    #     }
+    #     logger.info(
+    #         "YouTube complete: %d discoveries in %.1fs", len(yt_discoveries), elapsed
+    #     )
+    # except Exception:
+    #     logger.exception("YouTube discovery failed")
+    #     results["youtube"] = {"status": "error"}
+
+    # Step 1b: Kindle bestseller discovery
     try:
         step_start = time.time()
-        logger.info("Step 2: YouTube discovery")
-        yt_source = YouTubeSource()
-        yt_discoveries = yt_source.discover()
-        store_discoveries(yt_discoveries)
+        logger.info("Step 1: Kindle discovery")
+        kindle_source = KindleSource()
+        kindle_discoveries = kindle_source.discover()
+        store_discoveries(kindle_discoveries)
         elapsed = time.time() - step_start
-        results["youtube"] = {
+        results["kindle"] = {
             "status": "ok",
-            "count": len(yt_discoveries),
+            "count": len(kindle_discoveries),
             "elapsed_sec": round(elapsed, 2),
         }
         logger.info(
-            "Step 2 complete: %d discoveries in %.1fs", len(yt_discoveries), elapsed
+            "Step 1 complete: %d discoveries in %.1fs", len(kindle_discoveries), elapsed
         )
     except Exception:
-        logger.exception("Step 2 failed: YouTube discovery")
-        results["youtube"] = {"status": "error"}
+        logger.exception("Step 1 failed: Kindle discovery")
+        results["kindle"] = {"status": "error"}
+
+    # Step 2: Reddit community discovery
+    try:
+        step_start = time.time()
+        logger.info("Step 2: Reddit discovery")
+        reddit_source = RedditSource()
+        reddit_discoveries = reddit_source.discover()
+        store_discoveries(reddit_discoveries)
+        elapsed = time.time() - step_start
+        results["reddit"] = {
+            "status": "ok",
+            "count": len(reddit_discoveries),
+            "elapsed_sec": round(elapsed, 2),
+        }
+        logger.info(
+            "Step 2 complete: %d discoveries in %.1fs", len(reddit_discoveries), elapsed
+        )
+    except Exception:
+        logger.exception("Step 2 failed: Reddit discovery")
+        results["reddit"] = {"status": "error"}
 
     # Step 3: Topic resolution
     try:
@@ -88,7 +132,7 @@ def run_daily_pipeline(target_date=None):
         step_start = time.time()
         logger.info("Step 4: Measurement pass")
         active_topics = get_active_topics()
-        sources = [GoogleTrendsSource(), YouTubeSource()]
+        sources = [GoogleTrendsSource(), KindleSource(), RedditSource()]
         total_metrics = 0
 
         for topic in active_topics:
@@ -203,6 +247,8 @@ def store_discoveries(discoveries: list[DiscoveryResult]):
                     date.today(),
                 ),
             )
+        elif disc.source in ("kindle", "reddit"):
+            pass  # These sources store their own data during discover()
         else:
             logger.warning("Unknown discovery source: %s", disc.source)
 
