@@ -92,6 +92,53 @@ wheels = [
 ]
 
 [[package]]
+name = "audience-intelligence"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "anthropic" },
+    { name = "apscheduler" },
+    { name = "feedparser" },
+    { name = "google-api-python-client" },
+    { name = "pandas" },
+    { name = "plotly" },
+    { name = "praw" },
+    { name = "psycopg2-binary" },
+    { name = "python-dotenv" },
+    { name = "pytrends" },
+    { name = "rapidfuzz" },
+    { name = "requests" },
+    { name = "sqlalchemy" },
+    { name = "streamlit" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "anthropic", specifier = ">=0.40" },
+    { name = "apscheduler", specifier = ">=3.10" },
+    { name = "feedparser", specifier = ">=6.0" },
+    { name = "google-api-python-client", specifier = ">=2.100" },
+    { name = "pandas", specifier = ">=2.1" },
+    { name = "plotly", specifier = ">=5.18" },
+    { name = "praw", specifier = ">=7.7" },
+    { name = "psycopg2-binary", specifier = ">=2.9" },
+    { name = "python-dotenv", specifier = ">=1.0" },
+    { name = "pytrends", specifier = ">=4.9" },
+    { name = "rapidfuzz", specifier = ">=3.5" },
+    { name = "requests", specifier = ">=2.31" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "streamlit", specifier = ">=1.30" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8.0" }]
+
+[[package]]
 name = "blinker"
 version = "1.9.0"
 source = { registry = "https://pypi.org/simple" }
@@ -323,53 +370,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/b2/9d/c3b43da9515bd270d
 wheels = [
     { url = "https://files.pythonhosted.org/packages/55/e2/2537ebcff11c1ee1ff17d8d0b6f4db75873e3b0fb32c2d4a2ee31ecb310a/docstring_parser-0.17.0-py3-none-any.whl", hash = "sha256:cf2569abd23dce8099b300f9b4fa8191e9582dda731fd533daf54c4551658708", size = 36896 },
 ]
-
-[[package]]
-name = "fandom-radar"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "anthropic" },
-    { name = "apscheduler" },
-    { name = "feedparser" },
-    { name = "google-api-python-client" },
-    { name = "pandas" },
-    { name = "plotly" },
-    { name = "praw" },
-    { name = "psycopg2-binary" },
-    { name = "python-dotenv" },
-    { name = "pytrends" },
-    { name = "rapidfuzz" },
-    { name = "requests" },
-    { name = "sqlalchemy" },
-    { name = "streamlit" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "anthropic", specifier = ">=0.40" },
-    { name = "apscheduler", specifier = ">=3.10" },
-    { name = "feedparser", specifier = ">=6.0" },
-    { name = "google-api-python-client", specifier = ">=2.100" },
-    { name = "pandas", specifier = ">=2.1" },
-    { name = "plotly", specifier = ">=5.18" },
-    { name = "praw", specifier = ">=7.7" },
-    { name = "psycopg2-binary", specifier = ">=2.9" },
-    { name = "python-dotenv", specifier = ">=1.0" },
-    { name = "pytrends", specifier = ">=4.9" },
-    { name = "rapidfuzz", specifier = ">=3.5" },
-    { name = "requests", specifier = ">=2.31" },
-    { name = "sqlalchemy", specifier = ">=2.0" },
-    { name = "streamlit", specifier = ">=1.30" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.0" }]
 
 [[package]]
 name = "feedparser"

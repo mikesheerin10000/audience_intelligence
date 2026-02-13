@@ -1,5 +1,5 @@
 [project]
-name = "fandom-radar"
+name = "audience-intelligence"
 version = "0.1.0"
 description = "Cross-platform attention radar for TV development producers"
 requires-python = ">=3.12"
@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-fandom-radar = "jobs.daily_discovery:main"
+audience-intelligence = "jobs.daily_discovery:main"
 
 [build-system]
 requires = ["setuptools>=68.0"]

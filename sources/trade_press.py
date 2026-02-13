@@ -40,7 +40,7 @@ FEED_SOURCE_NAMES = {
 }
 
 REQUEST_TIMEOUT = 30
-USER_AGENT = "FandomRadar/1.0 (trade-press-scanner)"
+USER_AGENT = "AudienceIntelligence/1.0 (trade-press-scanner)"
 
 
 class TradePressSource(BaseSource):

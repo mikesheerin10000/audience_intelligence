@@ -77,7 +77,7 @@ Audience Intelligence uses a two-phase pipeline:
 
 ### The daily pipeline (`just pipeline`)
 
-Entry point: `jobs/daily_discovery.py` (installed as the `fandom-radar` CLI).
+Entry point: `jobs/daily_discovery.py`.
 
 1. **Discover**
    - Google Trends: pulls daily trending searches (US) + rising queries across categories defined in `config/categories.py`.

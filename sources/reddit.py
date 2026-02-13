@@ -13,7 +13,7 @@ from db.connection import execute_query, execute_write
 logger = logging.getLogger(__name__)
 
 REDDIT_BASE_URL = "https://www.reddit.com"
-USER_AGENT = "fandom-radar:v1.0 (trend analysis bot)"
+USER_AGENT = "audience-intelligence:v1.0 (trend analysis bot)"
 REQUEST_DELAY = 2.0
 REQUEST_TIMEOUT = 15
 MAX_RETRIES = 3

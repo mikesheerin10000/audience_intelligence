@@ -123,7 +123,7 @@ try:
 except Exception as e:
     st.error(f"Database error: {e}")
     st.info("Make sure PostgreSQL is running and the schema is initialized.")
-    st.code("psql -f db/schema.sql fandom_radar", language="bash")
+    st.code("just setup", language="bash")
 
 with st.sidebar:
     st.subheader("New Discoveries")
