@@ -11,13 +11,15 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 st.set_page_config(
-    page_title="Fandom Radar",
+    page_title="Audience Intelligence",
     page_icon="📡",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-whats_popping = st.Page("app_pages/whats_popping.py", title="What's Popping", icon="📊", default=True)
+whats_popping = st.Page(
+    "app_pages/whats_popping.py", title="What's Popping", icon="📊", default=True
+)
 topic_detail = st.Page("app_pages/topic_detail.py", title="Topic Detail", icon="🔍")
 source_health = st.Page("app_pages/source_health.py", title="Source Health", icon="🏥")
 settings_page = st.Page("app_pages/settings.py", title="Settings", icon="⚙️")
@@ -25,7 +27,7 @@ settings_page = st.Page("app_pages/settings.py", title="Settings", icon="⚙️"
 pg = st.navigation([whats_popping, topic_detail, source_health, settings_page])
 
 with st.sidebar:
-    st.title("Fandom Radar")
+    st.title("Audience Intelligence")
     st.caption("Cross-platform attention radar for TV development")
     st.divider()
 

@@ -1,4 +1,4 @@
-# Fandom Radar
+# Audience Intelligence
 
 Cross-platform attention radar that detects content topics experiencing unusual growth across Google Trends, Reddit, and Kindle bestsellers. Built for TV development producers to identify pitchable fandom opportunities before they become mainstream.
 
@@ -70,7 +70,7 @@ Sources (3 active)    -->  Engine (scoring + profiling)  -->  Dashboard (Streaml
 
 ## How It Works
 
-Fandom Radar uses a two-phase pipeline:
+Audience Intelligence uses a two-phase pipeline:
 
 1. **Discovery**: each source surfaces raw candidates (trending searches, subreddits, bestseller categories).
 2. **Measurement + scoring**: the system measures metrics for resolved topics and computes a cross-platform velocity score.
