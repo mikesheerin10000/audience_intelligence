@@ -19,6 +19,10 @@ run:
 pipeline date="":
     uv run fandom-radar {{ if date != "" { "--date " + date } else { "" } }}
 
+# Quick pipeline: skip discovery, only re-measure + score topics that already have data
+quick date="":
+    uv run fandom-radar --quick {{ if date != "" { "--date " + date } else { "" } }}
+
 # Run tests
 test:
     uv run pytest tests/ -v

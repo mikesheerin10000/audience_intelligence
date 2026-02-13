@@ -7,6 +7,7 @@ from datetime import date, datetime
 from db.connection import execute_query, execute_write
 from sources.base import DiscoveryResult, MetricResult
 from sources.google_trends import GoogleTrendsSource
+
 # from sources.youtube import YouTubeSource
 from sources.kindle import KindleSource
 from sources.reddit import RedditSource
@@ -15,15 +16,31 @@ from engine import topic_resolver, cross_platform
 logger = logging.getLogger(__name__)
 
 
-def run_daily_pipeline(target_date=None):
+def get_topics_with_signals():
+    rows = execute_query(
+        """
+        SELECT DISTINCT t.id, t.slug, t.display_name, t.aliases, t.category,
+               t.subcategory, t.tags, t.status
+        FROM topic t
+        JOIN signal_snapshot ss ON ss.topic_id = t.id
+        WHERE t.status IN ('active', 'watching')
+        ORDER BY t.id
+        """
+    )
+    return [dict(row) for row in rows]
+
+
+def run_daily_pipeline(target_date=None, quick=False):
     target_date = target_date or date.today()
     pipeline_start = time.time()
-    logger.info("Starting daily pipeline for %s", target_date)
+    logger.info(
+        "Starting %s pipeline for %s", "quick" if quick else "full", target_date
+    )
 
     results = {
         "target_date": str(target_date),
+        "mode": "quick" if quick else "full",
         "google_trends": {"status": "skipped"},
-        # "youtube": {"status": "skipped"},
         "kindle": {"status": "skipped"},
         "reddit": {"status": "skipped"},
         "topic_resolution": {"status": "skipped"},
@@ -31,107 +48,105 @@ def run_daily_pipeline(target_date=None):
         "scoring": {"status": "skipped"},
     }
 
-    # Step 1a: Google Trends category scan
-    try:
-        step_start = time.time()
-        logger.info("Step 1a: Google Trends discovery")
-        gt_source = GoogleTrendsSource()
-        gt_discoveries = gt_source.discover()
-        store_discoveries(gt_discoveries)
-        elapsed = time.time() - step_start
-        results["google_trends"] = {
-            "status": "ok",
-            "count": len(gt_discoveries),
-            "elapsed_sec": round(elapsed, 2),
-        }
-        logger.info(
-            "Step 1a complete: %d discoveries in %.1fs", len(gt_discoveries), elapsed
-        )
-    except Exception:
-        logger.exception("Step 1a failed: Google Trends discovery")
-        results["google_trends"] = {"status": "error"}
+    if not quick:
+        # Step 1a: Google Trends category scan
+        try:
+            step_start = time.time()
+            logger.info("Step 1a: Google Trends discovery")
+            gt_source = GoogleTrendsSource()
+            gt_discoveries = gt_source.discover()
+            store_discoveries(gt_discoveries)
+            elapsed = time.time() - step_start
+            results["google_trends"] = {
+                "status": "ok",
+                "count": len(gt_discoveries),
+                "elapsed_sec": round(elapsed, 2),
+            }
+            logger.info(
+                "Step 1a complete: %d discoveries in %.1fs",
+                len(gt_discoveries),
+                elapsed,
+            )
+        except Exception:
+            logger.exception("Step 1a failed: Google Trends discovery")
+            results["google_trends"] = {"status": "error"}
 
-    # # Step: YouTube genre search (disabled -- requires API key)
-    # try:
-    #     step_start = time.time()
-    #     logger.info("YouTube discovery")
-    #     yt_source = YouTubeSource()
-    #     yt_discoveries = yt_source.discover()
-    #     store_discoveries(yt_discoveries)
-    #     elapsed = time.time() - step_start
-    #     results["youtube"] = {
-    #         "status": "ok",
-    #         "count": len(yt_discoveries),
-    #         "elapsed_sec": round(elapsed, 2),
-    #     }
-    #     logger.info(
-    #         "YouTube complete: %d discoveries in %.1fs", len(yt_discoveries), elapsed
-    #     )
-    # except Exception:
-    #     logger.exception("YouTube discovery failed")
-    #     results["youtube"] = {"status": "error"}
+        # Step 1b: Kindle bestseller discovery
+        try:
+            step_start = time.time()
+            logger.info("Step 1b: Kindle discovery")
+            kindle_source = KindleSource()
+            kindle_discoveries = kindle_source.discover()
+            store_discoveries(kindle_discoveries)
+            elapsed = time.time() - step_start
+            results["kindle"] = {
+                "status": "ok",
+                "count": len(kindle_discoveries),
+                "elapsed_sec": round(elapsed, 2),
+            }
+            logger.info(
+                "Step 1b complete: %d discoveries in %.1fs",
+                len(kindle_discoveries),
+                elapsed,
+            )
+        except Exception:
+            logger.exception("Step 1b failed: Kindle discovery")
+            results["kindle"] = {"status": "error"}
 
-    # Step 1b: Kindle bestseller discovery
-    try:
-        step_start = time.time()
-        logger.info("Step 1: Kindle discovery")
-        kindle_source = KindleSource()
-        kindle_discoveries = kindle_source.discover()
-        store_discoveries(kindle_discoveries)
-        elapsed = time.time() - step_start
-        results["kindle"] = {
-            "status": "ok",
-            "count": len(kindle_discoveries),
-            "elapsed_sec": round(elapsed, 2),
-        }
-        logger.info(
-            "Step 1 complete: %d discoveries in %.1fs", len(kindle_discoveries), elapsed
-        )
-    except Exception:
-        logger.exception("Step 1 failed: Kindle discovery")
-        results["kindle"] = {"status": "error"}
+        # Step 2: Reddit community discovery
+        try:
+            step_start = time.time()
+            logger.info("Step 2: Reddit discovery")
+            reddit_source = RedditSource()
+            reddit_discoveries = reddit_source.discover()
+            store_discoveries(reddit_discoveries)
+            elapsed = time.time() - step_start
+            results["reddit"] = {
+                "status": "ok",
+                "count": len(reddit_discoveries),
+                "elapsed_sec": round(elapsed, 2),
+            }
+            logger.info(
+                "Step 2 complete: %d discoveries in %.1fs",
+                len(reddit_discoveries),
+                elapsed,
+            )
+        except Exception:
+            logger.exception("Step 2 failed: Reddit discovery")
+            results["reddit"] = {"status": "error"}
 
-    # Step 2: Reddit community discovery
-    try:
-        step_start = time.time()
-        logger.info("Step 2: Reddit discovery")
-        reddit_source = RedditSource()
-        reddit_discoveries = reddit_source.discover()
-        store_discoveries(reddit_discoveries)
-        elapsed = time.time() - step_start
-        results["reddit"] = {
-            "status": "ok",
-            "count": len(reddit_discoveries),
-            "elapsed_sec": round(elapsed, 2),
-        }
-        logger.info(
-            "Step 2 complete: %d discoveries in %.1fs", len(reddit_discoveries), elapsed
-        )
-    except Exception:
-        logger.exception("Step 2 failed: Reddit discovery")
-        results["reddit"] = {"status": "error"}
-
-    # Step 3: Topic resolution
-    try:
-        step_start = time.time()
-        logger.info("Step 3: Topic resolution")
-        resolved = topic_resolver.resolve_all_pending()
-        elapsed = time.time() - step_start
-        results["topic_resolution"] = {
-            "status": "ok",
-            "resolved": resolved if isinstance(resolved, int) else len(resolved) if resolved else 0,
-            "elapsed_sec": round(elapsed, 2),
-        }
-        logger.info("Step 3 complete in %.1fs", elapsed)
-    except Exception:
-        logger.exception("Step 3 failed: Topic resolution")
-        results["topic_resolution"] = {"status": "error"}
+        # Step 3: Topic resolution
+        try:
+            step_start = time.time()
+            logger.info("Step 3: Topic resolution")
+            resolved = topic_resolver.resolve_all_pending()
+            elapsed = time.time() - step_start
+            results["topic_resolution"] = {
+                "status": "ok",
+                "resolved": resolved
+                if isinstance(resolved, int)
+                else len(resolved)
+                if resolved
+                else 0,
+                "elapsed_sec": round(elapsed, 2),
+            }
+            logger.info("Step 3 complete in %.1fs", elapsed)
+        except Exception:
+            logger.exception("Step 3 failed: Topic resolution")
+            results["topic_resolution"] = {"status": "error"}
 
     # Step 4: Measurement pass
     try:
         step_start = time.time()
         logger.info("Step 4: Measurement pass")
-        active_topics = get_active_topics()
+        if quick:
+            active_topics = get_topics_with_signals()
+            logger.info(
+                "Quick mode: measuring %d topics with existing signals",
+                len(active_topics),
+            )
+        else:
+            active_topics = get_active_topics()
         sources = [GoogleTrendsSource(), KindleSource(), RedditSource()]
         total_metrics = 0
 
@@ -252,7 +267,9 @@ def store_discoveries(discoveries: list[DiscoveryResult]):
         else:
             logger.warning("Unknown discovery source: %s", disc.source)
 
-    logger.info("Stored %d discoveries from %s", len(discoveries), discoveries[0].source)
+    logger.info(
+        "Stored %d discoveries from %s", len(discoveries), discoveries[0].source
+    )
 
 
 def store_metrics(metrics: list[MetricResult]):
@@ -302,12 +319,19 @@ def main():
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Run the daily fandom radar pipeline")
+    parser = argparse.ArgumentParser(
+        description="Run the daily audience intelligence pipeline"
+    )
     parser.add_argument(
         "--date",
         type=str,
         default=None,
         help="Target date in YYYY-MM-DD format (defaults to today)",
+    )
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="Skip discovery, only measure topics with existing signals + score",
     )
     args = parser.parse_args()
 
@@ -315,7 +339,7 @@ def main():
     if args.date:
         target = datetime.strptime(args.date, "%Y-%m-%d").date()
 
-    run_daily_pipeline(target_date=target)
+    run_daily_pipeline(target_date=target, quick=args.quick)
 
 
 if __name__ == "__main__":
