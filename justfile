@@ -6,8 +6,13 @@ setup:
     psql postgresql://fandom:fandom@localhost:5432/fandom_radar < db/schema.sql
     uv run python3 -m scripts.seed_categories
 
+# Start the Postgres database
+db:
+    docker compose up -d db
+
 # Run the Streamlit dashboard
 run:
+    docker compose up -d db
     uv run python -m streamlit run dashboard/app.py
 
 # Run the daily discovery pipeline
