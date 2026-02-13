@@ -34,7 +34,7 @@ def trend_line_chart(
         xaxis_title="",
         yaxis_title="",
     )
-    st.plotly_chart(fig, width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def multi_line_chart(
@@ -71,7 +71,7 @@ def multi_line_chart(
         margin=dict(l=40, r=20, t=40, b=40),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
-    st.plotly_chart(fig, width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def velocity_radar_chart(velocities: dict, title: str = "Platform Velocity"):
@@ -97,7 +97,7 @@ def velocity_radar_chart(velocities: dict, title: str = "Platform Velocity"):
         margin=dict(l=60, r=60, t=40, b=40),
         showlegend=False,
     )
-    st.plotly_chart(fig, width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def score_distribution_chart(scores: list[dict], title: str = "Score Distribution"):
@@ -107,4 +107,4 @@ def score_distribution_chart(scores: list[dict], title: str = "Score Distributio
 
     fig = px.histogram(df, x="composite_score", nbins=20, title=title)
     fig.update_layout(height=300, margin=dict(l=40, r=20, t=40, b=40))
-    st.plotly_chart(fig, width=True)
+    st.plotly_chart(fig, width="stretch")
