@@ -21,10 +21,11 @@ whats_popping = st.Page(
     "app_pages/whats_popping.py", title="What's Popping", icon="📊", default=True
 )
 topic_detail = st.Page("app_pages/topic_detail.py", title="Topic Detail", icon="🔍")
+backtests = st.Page("app_pages/backtests.py", title="Backtests", icon="📈")
 source_health = st.Page("app_pages/source_health.py", title="Source Health", icon="🏥")
 settings_page = st.Page("app_pages/settings.py", title="Settings", icon="⚙️")
 
-pg = st.navigation([whats_popping, topic_detail, source_health, settings_page])
+pg = st.navigation([whats_popping, topic_detail, backtests, source_health, settings_page])
 
 with st.sidebar:
     st.title("Audience Intelligence")

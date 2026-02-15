@@ -109,6 +109,46 @@ UPDATE kindle_category SET tracked = TRUE WHERE category_name IN ('Cozy Mystery'
 
 Reddit discovery uses public JSON endpoints instead of the official API (which now requires an approval process). It hits `reddit.com/r/{sub}/about.json` for metrics and `reddit.com/search.json` for topic-driven discovery. Rate limited to ~30 req/min with a 2-second delay between requests.
 
+## Production Data Sources
+
+The current setup uses free, unauthenticated endpoints for both Google Trends and Reddit. This works for development and small-scale monitoring but has reliability limits. Here's what to change for production.
+
+### Reddit
+
+**Problem:** Unauthenticated public JSON API is rate-limited to ~30 req/min, subject to blocking, and capped at ~1000 results per search query.
+
+**Recommended changes:**
+
+1. **Add OAuth credentials (immediate, free).** Register an app at [reddit.com/prefs/apps](https://www.reddit.com/prefs/apps), get a `client_id` and `client_secret`. This doubles the rate limit to 60 req/min and is the officially supported path. PRAW handles the OAuth flow:
+
+   ```python
+   reddit = praw.Reddit(client_id="...", client_secret="...", user_agent="audience-intelligence/1.0")
+   ```
+
+2. **Use Arctic Shift for historical backfills.** The Reddit search API caps at ~1000 results, which limits how far back you can go for active subreddits. [Arctic Shift](https://arctic-shift.photon-reddit.com/) maintains complete Reddit data archives. Download monthly dumps and filter locally instead of hitting the search API thousands of times. This eliminates the 1000-result cap entirely and removes rate limit pressure during backfills.
+
+3. **Daily subscriber polling.** Reddit provides no historical subscriber counts. Add a daily cron job that polls `/r/{sub}/about.json` for each watched subreddit and stores the subscriber count. With OAuth (60 req/min), polling 2000 subs takes ~33 minutes -- fits easily in a daily job.
+
+4. **Keep the search API for incremental daily monitoring.** For the daily pipeline (checking new mentions in the last 24h), the search API with OAuth is sufficient. Reserve Arctic Shift for historical data.
+
+### Google Trends
+
+**Problem:** `pytrends` uses an unofficial Google Trends API. Google aggressively rate-limits it -- 429 blocks are IP-level and persist for hours or days. A single backfill session can get you blocked.
+
+**Recommended changes:**
+
+1. **Use a managed Google Trends API service (most reliable).** [SerpApi](https://serpapi.com/google-trends-api), Zenserp, or ScaleSerp handle proxy rotation, CAPTCHA solving, and rate limiting on their side. You get a clean JSON API. SerpApi costs ~$50/month for 5,000 searches, more than enough for daily monitoring of 50+ topics.
+
+2. **Residential proxy rotation (cheaper, more effort).** Services like Bright Data, Oxylabs, or SmartProxy rotate your outgoing IP per request. pytrends supports proxies natively:
+
+   ```python
+   pytrends = TrendReq(hl="en-US", tz=360, requests_args={"proxies": {"https": proxy_url}})
+   ```
+
+   Cost is ~$10-15/month. Works well but you still need to handle backoff and retry logic.
+
+3. **Slow drip for daily monitoring.** If you only query 5-10 topics per day, spacing requests at 10-15 second intervals with exponential backoff on 429s often works without proxies. The problem is burst requests during backfills, not steady-state monitoring.
+
 ## Database
 
 PostgreSQL, run via Docker Compose with a persistent volume (`pgdata`). Schema lives in `db/schema.sql` and auto-loads on first container start via `docker-entrypoint-initdb.d`.

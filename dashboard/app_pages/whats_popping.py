@@ -3,6 +3,7 @@ from datetime import date, timedelta
 
 from db.connection import execute_query
 from dashboard.components.signal_card import render_signal_card_clickable
+from dashboard.components.alert_card import render_alerts_section
 
 
 def get_scored_topics(score_date, category_filter=None, min_platforms=1,
@@ -49,6 +50,106 @@ def get_score_history(topic_id, days=30):
 def get_categories():
     rows = execute_query("SELECT DISTINCT category FROM topic WHERE category IS NOT NULL ORDER BY category")
     return ["All"] + [r['category'] for r in rows]
+
+
+def get_alerts(score_date):
+    date_7d_ago = score_date - timedelta(days=7)
+    query = """
+        WITH current_scores AS (
+            SELECT ts.topic_id, t.display_name,
+                   ts.composite_score, ts.composite_rank,
+                   ts.score_7d_change, ts.platform_count
+            FROM topic_score ts
+            JOIN topic t ON ts.topic_id = t.id
+            WHERE ts.score_date = %s
+        ),
+        prev_scores AS (
+            SELECT ts.topic_id, ts.composite_rank, ts.platform_count
+            FROM topic_score ts
+            WHERE ts.score_date = %s
+        ),
+        breakouts AS (
+            SELECT DISTINCT topic_id, source
+            FROM signal_snapshot
+            WHERE metric_name = 'breakout_flag'
+              AND snapshot_date = %s
+              AND (metric_value >= 1
+                   OR metadata->>'growth_label' = 'Breakout')
+        )
+        SELECT c.topic_id, c.display_name, c.composite_score,
+               c.composite_rank, c.score_7d_change, c.platform_count,
+               p.composite_rank AS prev_rank, p.platform_count AS prev_platform_count,
+               b.source AS breakout_source
+        FROM current_scores c
+        LEFT JOIN prev_scores p ON c.topic_id = p.topic_id
+        LEFT JOIN breakouts b ON c.topic_id = b.topic_id
+        WHERE c.score_7d_change > 15
+           OR (c.platform_count > COALESCE(p.platform_count, 0))
+           OR b.source IS NOT NULL
+           OR (c.composite_rank <= 5 AND (p.composite_rank IS NULL OR p.composite_rank > 5))
+        ORDER BY c.composite_score DESC
+    """
+    return execute_query(query, [score_date, date_7d_ago, score_date])
+
+
+def build_alerts(rows):
+    alerts = []
+    seen = set()
+    for row in rows:
+        name = row["display_name"]
+        tid = row["topic_id"]
+
+        change = row.get("score_7d_change")
+        if change and change > 15:
+            key = (tid, "score_spike")
+            if key not in seen:
+                seen.add(key)
+                alerts.append({
+                    "type": "score_spike",
+                    "topic_id": tid,
+                    "headline": f"{name}: score jumped +{change:.0f} in 7 days",
+                    "detail": f"Now at {row['composite_score']:.0f} (rank #{row['composite_rank']})",
+                })
+
+        if row.get("breakout_source"):
+            key = (tid, "breakout")
+            if key not in seen:
+                seen.add(key)
+                src = row["breakout_source"].replace("_", " ").title()
+                alerts.append({
+                    "type": "breakout",
+                    "topic_id": tid,
+                    "headline": f"{name}: {src} BREAKOUT detected",
+                    "detail": f"Score: {row['composite_score']:.0f}",
+                })
+
+        prev_plat = row.get("prev_platform_count") or 0
+        curr_plat = row.get("platform_count") or 0
+        if curr_plat > prev_plat:
+            key = (tid, "new_platform")
+            if key not in seen:
+                seen.add(key)
+                alerts.append({
+                    "type": "new_platform",
+                    "topic_id": tid,
+                    "headline": f"{name}: now on {curr_plat} platforms (was {prev_plat})",
+                    "detail": f"Score: {row['composite_score']:.0f}",
+                })
+
+        prev_rank = row.get("prev_rank")
+        curr_rank = row.get("composite_rank")
+        if curr_rank and curr_rank <= 5 and (prev_rank is None or prev_rank > 5):
+            key = (tid, "new_top5")
+            if key not in seen:
+                seen.add(key)
+                alerts.append({
+                    "type": "new_top5",
+                    "topic_id": tid,
+                    "headline": f"{name} entered top 5",
+                    "detail": f"Rank #{curr_rank} with score {row['composite_score']:.0f}",
+                })
+
+    return alerts
 
 
 def get_unresolved_discoveries():
@@ -115,6 +216,13 @@ try:
         st.warning("No scored topics found. Run the daily pipeline to populate data.")
         st.code("python jobs/daily_discovery.py", language="bash")
     else:
+        try:
+            alert_rows = get_alerts(target_date)
+            alerts = build_alerts(alert_rows)
+            render_alerts_section(alerts)
+        except Exception:
+            pass
+
         st.markdown(f"**{len(topics)} topics** scored for {target_date}")
         for topic in topics:
             history = get_score_history(topic['id'])
