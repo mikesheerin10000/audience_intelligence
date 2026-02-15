@@ -23,6 +23,14 @@ pipeline date="":
 quick date="":
     uv run python -m jobs.daily_discovery --quick {{ if date != "" { "--date " + date } else { "" } }}
 
+# Backfill Google Trends history for a topic (single pytrends call extracts ~90 daily values)
+gt-backfill topic_id keywords:
+    uv run python -m scripts.backfill_google_trends --topic-id {{ topic_id }} --keywords {{ keywords }} --rescore
+
+# Backfill Reddit broader community mentions for a topic
+reddit-backfill topic_name keywords subreddits:
+    uv run python -m scripts.backfill_reddit_mentions --topic-name "{{ topic_name }}" --keywords {{ keywords }} --subreddits {{ subreddits }} --rescore
+# just reddit-backfill "Heated Rivalry" '"heated rivalry" "rachel reid"' 'RomanceBooks MM_RomanceBooks' 
 # Run tests
 test:
     uv run pytest tests/ -v

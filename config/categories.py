@@ -59,6 +59,21 @@ META_SUBREDDITS = [
     "UnresolvedMysteries", "BeautyGuruChatter",
 ]
 
+BROADER_COMMUNITY_SUBREDDITS = {
+    "romance": ["RomanceBooks", "MM_RomanceBooks", "suggestmeabook", "books"],
+    "fantasy": ["Fantasy", "books", "suggestmeabook", "ProgressionFantasy"],
+    "mystery": ["CozyMystery", "books", "suggestmeabook", "TrueCrime"],
+    "scifi": ["scifi", "books", "suggestmeabook", "PrintSF"],
+    "ya": ["YAlit", "books", "suggestmeabook", "BookTok"],
+    "horror": ["horrorlit", "books", "suggestmeabook", "Horror"],
+    "nonfiction": ["nonfiction", "books", "suggestmeabook", "TrueCrime"],
+    "tv_drama": ["television", "NetflixBestOf", "StreamingBestOf"],
+    "reality_tv": ["television", "reality_tv", "BravoRealHousewives"],
+    "cooking": ["cooking", "Baking", "MealPrepSunday", "FoodPorn"],
+    "true_crime": ["TrueCrime", "UnresolvedMysteries", "Documentaries"],
+    "gaming": ["gaming", "Games", "IndieGaming", "patientgamers"],
+}
+
 TIKTOK_SUBCULTURES = [
     "booktok", "foodtok", "cleantok", "gymtok", "planttok",
     "cottagecore", "dark academia", "cozy gaming",

@@ -2,8 +2,7 @@ import streamlit as st
 from datetime import date, timedelta
 
 from db.connection import execute_query
-from dashboard.components.charts import trend_line_chart, velocity_radar_chart, multi_line_chart
-from dashboard.components.platform_badges import render_velocity_badges, render_platform_count
+from dashboard.components.charts import trend_line_chart, multi_line_chart
 
 
 def get_topic(topic_id):
@@ -20,11 +19,20 @@ def get_latest_score(topic_id):
     return dict(rows[0]) if rows else None
 
 
+def get_data_range(topic_id):
+    rows = execute_query("""
+        SELECT MIN(snapshot_date) as min_date, MAX(snapshot_date) as max_date
+        FROM signal_snapshot WHERE topic_id = %s
+    """, [topic_id])
+    if rows and rows[0]["min_date"]:
+        return rows[0]["min_date"], rows[0]["max_date"]
+    return date.today() - timedelta(days=90), date.today()
+
+
 def get_score_history(topic_id, days=90):
     return execute_query("""
         SELECT score_date, composite_score, google_trends_velocity,
-               youtube_velocity, reddit_velocity, kindle_velocity,
-               tiktok_velocity, platform_count
+               reddit_velocity, kindle_velocity, platform_count
         FROM topic_score
         WHERE topic_id = %s AND score_date >= %s
         ORDER BY score_date ASC
@@ -40,15 +48,50 @@ def get_signal_history(topic_id, source, days=90):
     """, [topic_id, source, date.today() - timedelta(days=days)])
 
 
-def get_youtube_videos(topic_id, limit=10):
+def get_latest_signals(topic_id):
     return execute_query("""
-        SELECT video_id, video_title, channel_title, view_count,
-               like_count, comment_count, publish_date
-        FROM youtube_discovery
+        SELECT source, metric_name, metric_value, metadata, snapshot_date
+        FROM signal_snapshot
         WHERE topic_id = %s
-        ORDER BY view_count DESC NULLS LAST
-        LIMIT %s
-    """, [topic_id, limit])
+          AND snapshot_date = (
+              SELECT MAX(snapshot_date) FROM signal_snapshot WHERE topic_id = %s
+          )
+        ORDER BY source, metric_name
+    """, [topic_id, topic_id])
+
+
+def get_reddit_communities(topic_id):
+    return execute_query("""
+        SELECT rc.subreddit, rs.subscribers, rs.active_users,
+               rs.posts_24h, rs.comments_24h, rs.avg_post_score, rs.snapshot_date
+        FROM reddit_community rc
+        LEFT JOIN LATERAL (
+            SELECT * FROM reddit_snapshot
+            WHERE community_id = rc.id
+            ORDER BY snapshot_date DESC LIMIT 1
+        ) rs ON TRUE
+        WHERE rc.topic_id = %s AND rc.tracked = TRUE
+        ORDER BY rs.subscribers DESC NULLS LAST
+    """, [topic_id])
+
+
+def get_reddit_community_history(topic_id, days=90):
+    return execute_query("""
+        SELECT rc.subreddit, rs.snapshot_date, rs.subscribers,
+               rs.active_users, rs.posts_24h, rs.comments_24h
+        FROM reddit_community rc
+        JOIN reddit_snapshot rs ON rs.community_id = rc.id
+        WHERE rc.topic_id = %s AND rs.snapshot_date >= %s
+        ORDER BY rc.subreddit, rs.snapshot_date ASC
+    """, [topic_id, date.today() - timedelta(days=days)])
+
+
+def get_kindle_categories(topic_id):
+    return execute_query("""
+        SELECT kc.category_name, kc.amazon_node_id
+        FROM kindle_category kc
+        WHERE kc.topic_id = %s AND kc.tracked = TRUE
+    """, [topic_id])
 
 
 def get_fandom_profile(topic_id):
@@ -67,9 +110,11 @@ def get_adaptation_signals(topic_id):
     """, [topic_id])
 
 
+# --- Page starts ---
+
 topic_id = st.query_params.get("topic_id")
-if not topic_id and 'selected_topic_id' in st.session_state:
-    topic_id = st.session_state['selected_topic_id']
+if not topic_id and "selected_topic_id" in st.session_state:
+    topic_id = st.session_state["selected_topic_id"]
 
 if not topic_id:
     st.warning("No topic selected. Go to What's Popping and click a topic.")
@@ -83,145 +128,247 @@ try:
         st.error(f"Topic {topic_id} not found")
         st.stop()
 
-    st.title(topic['display_name'])
+    st.title(topic["display_name"])
 
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.markdown(f"**Category:** {topic.get('category', 'N/A')}")
-        st.markdown(f"**Status:** {topic.get('status', 'N/A')}")
-    with col2:
-        st.markdown(f"**First Detected:** {topic.get('first_detected', 'N/A')}")
-        if topic.get('aliases'):
-            st.markdown(f"**Aliases:** {', '.join(topic['aliases'])}")
-    with col3:
-        if topic.get('tags'):
-            st.markdown(f"**Tags:** {', '.join(topic['tags'])}")
+    tags = []
+    if topic.get("category"):
+        tags.append(f"`{topic['category']}`")
+    if topic.get("status"):
+        tags.append(f"*{topic['status']}*")
+    if topic.get("aliases"):
+        tags.append(f"Aliases: {', '.join(topic['aliases'])}")
+    if tags:
+        st.markdown(" | ".join(tags))
 
+    # ── Time range selector ──
+    min_date, max_date = get_data_range(topic_id)
+    data_span_days = (max_date - min_date).days
+
+    time_options = ["90 days", "6 months", "1 year", "All time"]
+    time_days = {"90 days": 90, "6 months": 180, "1 year": 365, "All time": data_span_days + 1}
+
+    if data_span_days > 365:
+        default_idx = 3
+    elif data_span_days > 180:
+        default_idx = 2
+    elif data_span_days > 90:
+        default_idx = 1
+    else:
+        default_idx = 0
+
+    selected_range = st.selectbox(
+        "Time range", time_options, index=default_idx,
+        help=f"Data available from {min_date} to {max_date} ({data_span_days} days)",
+    )
+    lookback_days = time_days[selected_range]
+
+    # ── Summary metrics ──
     st.divider()
+
+    signals = get_latest_signals(topic_id)
+    signal_map = {}
+    for s in signals:
+        signal_map[(s["source"], s["metric_name"])] = s["metric_value"]
 
     score = get_latest_score(topic_id)
-    if score:
-        st.subheader("Current Score")
-        sc1, sc2, sc3 = st.columns(3)
-        with sc1:
-            st.metric("Composite Score", f"{score['composite_score']:.0f}",
-                      delta=f"{score.get('score_7d_change', 0) or 0:+.1f} (7d)")
-        with sc2:
-            render_platform_count(score.get('platform_count', 0))
-        with sc3:
-            velocities = {
-                "Google Trends": score.get('google_trends_velocity'),
-                "YouTube": score.get('youtube_velocity'),
-                "Reddit": score.get('reddit_velocity'),
-                "Kindle": score.get('kindle_velocity'),
-                "TikTok": score.get('tiktok_velocity'),
-            }
-            velocity_radar_chart({k: v for k, v in velocities.items() if v is not None})
 
-        render_velocity_badges({
-            "google_trends": score.get('google_trends_velocity'),
-            "youtube": score.get('youtube_velocity'),
-            "reddit": score.get('reddit_velocity'),
-            "kindle": score.get('kindle_velocity'),
-            "tiktok": score.get('tiktok_velocity'),
-        })
+    col1, col2, col3, col4 = st.columns(4)
+    with col1:
+        composite = float(score["composite_score"]) if score else 0
+        change_7d = score.get("score_7d_change") if score else None
+        st.metric(
+            "Composite Score",
+            f"{composite:.1f}",
+            delta=f"{change_7d:+.1f}" if change_7d is not None else None,
+        )
+    with col2:
+        subs = signal_map.get(("reddit", "subscriber_count"), 0)
+        st.metric("Reddit Subscribers", f"{int(subs):,}")
+    with col3:
+        interest = signal_map.get(("google_trends", "interest_over_time"), 0)
+        st.metric("Google Search Interest", f"{int(interest)}/100")
+    with col4:
+        platforms = int(score.get("platform_count", 0)) if score else 0
+        sources_active = set()
+        for s in signals:
+            if s["metric_value"] and float(s["metric_value"]) > 0:
+                sources_active.add(s["source"])
+        st.metric("Sources with Data", f"{len(sources_active)}")
 
-    st.divider()
-    st.subheader("Trend Charts")
+    # ── Reddit Detail ──
+    communities = get_reddit_communities(topic_id)
+    if communities:
+        st.divider()
+        st.subheader("Reddit Communities")
 
-    score_history = get_score_history(topic_id)
-    if score_history:
+        for c in communities:
+            sub_name = c["subreddit"]
+            subs = c.get("subscribers") or 0
+            active = c.get("active_users") or 0
+            posts = c.get("posts_24h") or 0
+            comments = c.get("comments_24h") or 0
+            avg_score = c.get("avg_post_score") or 0
+
+            with st.container():
+                rc1, rc2, rc3, rc4, rc5 = st.columns(5)
+                with rc1:
+                    st.markdown(f"**r/{sub_name}**")
+                with rc2:
+                    st.metric("Subscribers", f"{subs:,}")
+                with rc3:
+                    st.metric("Posts (24h)", f"{posts:,}")
+                with rc4:
+                    st.metric("Comments (24h)", f"{comments:,}")
+                with rc5:
+                    st.metric("Avg Post Score", f"{avg_score:.0f}")
+
+        # Reddit aggregate trends
+        reddit_signals = get_signal_history(topic_id, "reddit", days=lookback_days)
+        if reddit_signals and len(reddit_signals) > 0:
+            st.markdown("**Reddit Trends**")
+            sub_data = [dict(r) for r in reddit_signals if r["metric_name"] == "subscriber_count"]
+            post_data = [dict(r) for r in reddit_signals if r["metric_name"] == "posts_per_day_avg"]
+            comment_data = [dict(r) for r in reddit_signals if r["metric_name"] == "comments_per_post_avg"]
+
+            if len(sub_data) > 1:
+                trend_line_chart(sub_data, "snapshot_date", "metric_value",
+                                 title="Total Subscribers Over Time", color="#FF4500")
+            if len(post_data) > 1:
+                trend_line_chart(post_data, "snapshot_date", "metric_value",
+                                 title="Posts Per Day", color="#FF4500")
+            if len(comment_data) > 1:
+                trend_line_chart(comment_data, "snapshot_date", "metric_value",
+                                 title="Comments Per Post", color="#FF4500")
+
+        # Per-community history
+        community_history = get_reddit_community_history(topic_id, days=lookback_days)
+        if community_history and len(community_history) > 1:
+            st.markdown("**Per-Community Subscriber Growth**")
+            import pandas as pd
+            df = pd.DataFrame([dict(r) for r in community_history])
+            if not df.empty and len(df["snapshot_date"].unique()) > 1:
+                import plotly.express as px
+                fig = px.line(df, x="snapshot_date", y="subscribers", color="subreddit",
+                              markers=True)
+                fig.update_layout(
+                    height=350,
+                    margin=dict(l=40, r=20, t=20, b=40),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+                )
+                st.plotly_chart(fig, width="stretch")
+
+    # ── Google Trends Detail ──
+    gt_signals = get_signal_history(topic_id, "google_trends", days=lookback_days)
+    if gt_signals:
+        st.divider()
+        st.subheader("Google Trends")
+
+        gt_map = {}
+        for s in gt_signals:
+            if s["snapshot_date"] not in gt_map:
+                gt_map[s["snapshot_date"]] = {}
+            gt_map[s["snapshot_date"]][s["metric_name"]] = float(s["metric_value"])
+
+        latest_gt = gt_map.get(max(gt_map.keys()), {}) if gt_map else {}
+
+        gc1, gc2, gc3 = st.columns(3)
+        with gc1:
+            st.metric("Search Interest", f"{latest_gt.get('interest_over_time', 0):.0f}/100")
+        with gc2:
+            st.metric("7-Day Avg Interest", f"{latest_gt.get('interest_7d_avg', 0):.1f}")
+        with gc3:
+            rising = int(latest_gt.get("related_rising_count", 0))
+            breakout = latest_gt.get("breakout_flag", 0)
+            label = f"{rising} rising queries"
+            if breakout >= 1:
+                label += " (BREAKOUT)"
+            st.metric("Related Queries", label)
+
+        interest_data = [dict(r) for r in gt_signals if r["metric_name"] == "interest_over_time"]
+        if len(interest_data) > 1:
+            trend_line_chart(interest_data, "snapshot_date", "metric_value",
+                             title="Search Interest Over Time", color="#4285F4")
+
+    # ── Kindle Detail ──
+    kindle_cats = get_kindle_categories(topic_id)
+    kindle_signals = get_signal_history(topic_id, "kindle", days=lookback_days)
+    if kindle_cats or kindle_signals:
+        st.divider()
+        st.subheader("Kindle")
+
+        if kindle_cats:
+            st.markdown("**Tracked Categories:** " + ", ".join(c["category_name"] for c in kindle_cats))
+
+        if kindle_signals:
+            kindle_map = {}
+            for s in kindle_signals:
+                if s["snapshot_date"] not in kindle_map:
+                    kindle_map[s["snapshot_date"]] = {}
+                kindle_map[s["snapshot_date"]][s["metric_name"]] = float(s["metric_value"])
+
+            latest_kindle = kindle_map.get(max(kindle_map.keys()), {}) if kindle_map else {}
+
+            kc1, kc2, kc3 = st.columns(3)
+            with kc1:
+                churn = latest_kindle.get("top10_churn_rate", 0) * 100
+                st.metric("Top-10 Churn Rate", f"{churn:.0f}%")
+            with kc2:
+                ku = latest_kindle.get("ku_percentage_top20", 0)
+                st.metric("KU in Top 20", f"{ku:.0f}%")
+            with kc3:
+                rising = int(latest_kindle.get("rising_author_count", 0))
+                st.metric("Rising Authors (new in 30d)", str(rising))
+
+    # ── Composite Score Trend ──
+    score_history = get_score_history(topic_id, days=lookback_days)
+    if score_history and len(score_history) > 1:
+        st.divider()
+        st.subheader("Score Trends")
+
         tab1, tab2 = st.tabs(["Composite Score", "Per-Platform Velocity"])
         with tab1:
             trend_line_chart(
                 [dict(r) for r in score_history],
-                x_col='score_date', y_col='composite_score',
+                x_col="score_date", y_col="composite_score",
                 title="Composite Score Over Time",
             )
         with tab2:
             multi_line_chart(
                 [dict(r) for r in score_history],
-                x_col='score_date',
-                y_cols=['google_trends_velocity', 'youtube_velocity',
-                        'reddit_velocity', 'kindle_velocity', 'tiktok_velocity'],
+                x_col="score_date",
+                y_cols=["google_trends_velocity", "reddit_velocity", "kindle_velocity"],
                 labels={
-                    'google_trends_velocity': 'Google Trends',
-                    'youtube_velocity': 'YouTube',
-                    'reddit_velocity': 'Reddit',
-                    'kindle_velocity': 'Kindle',
-                    'tiktok_velocity': 'TikTok',
+                    "google_trends_velocity": "Google Trends",
+                    "reddit_velocity": "Reddit",
+                    "kindle_velocity": "Kindle",
                 },
                 title="Platform Velocity Over Time",
             )
 
-    gt_signals = get_signal_history(topic_id, 'google_trends')
-    yt_signals = get_signal_history(topic_id, 'youtube')
-
-    if gt_signals:
-        st.subheader("Google Trends Detail")
-        interest_data = [dict(r) for r in gt_signals if r['metric_name'] == 'interest_over_time']
-        if interest_data:
-            trend_line_chart(interest_data, 'snapshot_date', 'metric_value',
-                           title="Search Interest Over Time", color="#4285F4")
-
-    if yt_signals:
-        st.subheader("YouTube Detail")
-        view_data = [dict(r) for r in yt_signals if r['metric_name'] == 'total_views_7d']
-        if view_data:
-            trend_line_chart(view_data, 'snapshot_date', 'metric_value',
-                           title="Total Views (7d)", color="#FF0000")
-
-    videos = get_youtube_videos(topic_id)
-    if videos:
-        st.subheader("Recent YouTube Videos")
-        for v in videos:
-            vc1, vc2 = st.columns([3, 1])
-            with vc1:
-                st.markdown(f"**{v['video_title']}**")
-                st.caption(f"Channel: {v.get('channel_title', 'N/A')} | Published: {v.get('publish_date', 'N/A')}")
-            with vc2:
-                views = v.get('view_count', 0) or 0
-                st.metric("Views", f"{views:,}")
-
+    # ── Fandom Profile ──
     profile = get_fandom_profile(topic_id)
-    if profile and profile.get('profile_json'):
+    if profile and profile.get("profile_json"):
         st.divider()
         st.subheader("Fandom Profile")
-        pj = profile['profile_json']
+        pj = profile["profile_json"]
         if isinstance(pj, dict):
-            if pj.get('summary'):
-                st.markdown(pj['summary'])
-            if pj.get('why_growing'):
+            if pj.get("summary"):
+                st.markdown(pj["summary"])
+            if pj.get("why_growing"):
                 st.markdown(f"**Why Growing:** {pj['why_growing']}")
-            if pj.get('tv_adaptation_potential'):
-                tv = pj['tv_adaptation_potential']
-                st.markdown("**TV Adaptation Potential:**")
-                if tv.get('format_suggestions'):
-                    st.markdown(f"- Formats: {', '.join(tv['format_suggestions'])}")
-                if tv.get('comparable_shows'):
-                    st.markdown(f"- Comparable: {', '.join(tv['comparable_shows'])}")
-                if tv.get('unique_angle'):
-                    st.markdown(f"- Unique angle: {tv['unique_angle']}")
-            if pj.get('pitch_hook'):
+            if pj.get("pitch_hook"):
                 st.info(f"**Pitch Hook:** {pj['pitch_hook']}")
-        st.caption(f"Generated: {profile.get('generated_at', 'N/A')} | Model: {profile.get('model_used', 'N/A')}")
 
+    # ── Adaptation Signals ──
     adaptations = get_adaptation_signals(topic_id)
     if adaptations:
         st.divider()
         st.subheader("Adaptation Tracker")
         for a in adaptations:
-            st.markdown(f"- **{a.get('signal_type', '')}**: {a.get('title', '')} ({a.get('network_or_platform', '')}) - {a.get('source_name', '')}")
-
-    st.divider()
-    col_a, col_b = st.columns(2)
-    with col_a:
-        if st.button("Generate / Refresh Fandom Profile"):
-            st.info("Fandom profile generation will be available in Phase 3")
-    with col_b:
-        if st.button("Export Pitch Evidence"):
-            st.info("Pitch export will be available in Phase 3")
+            st.markdown(
+                f"- **{a.get('signal_type', '')}**: {a.get('title', '')} "
+                f"({a.get('network_or_platform', '')}) - {a.get('source_name', '')}"
+            )
 
 except Exception as e:
     st.error(f"Error loading topic: {e}")
-

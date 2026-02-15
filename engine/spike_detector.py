@@ -46,18 +46,21 @@ METRIC_SOURCE_MAP = {
 
 
 def get_metric_history(
-    topic_id: int, source: str, metric_name: str, days: int = 90
+    topic_id: int, source: str, metric_name: str, days: int = 90, as_of_date: date = None
 ) -> list[float]:
+    if as_of_date is None:
+        as_of_date = date.today()
     query = """
         SELECT metric_value
         FROM signal_snapshot
         WHERE topic_id = %s
           AND source = %s
           AND metric_name = %s
-          AND snapshot_date >= CURRENT_DATE - %s
+          AND snapshot_date <= %s
+          AND snapshot_date >= %s - %s
         ORDER BY snapshot_date ASC
     """
-    rows = execute_query(query, (topic_id, source, metric_name, days))
+    rows = execute_query(query, (topic_id, source, metric_name, as_of_date, as_of_date, days))
     return [float(r["metric_value"]) for r in rows if r["metric_value"] is not None]
 
 
@@ -97,11 +100,11 @@ def compute_velocity(
             topic_id,
             metric_name,
         )
-        history = get_metric_history(topic_id, source, metric_name, days=90)
+        history = get_metric_history(topic_id, source, metric_name, days=90, as_of_date=as_of_date)
         bonus = min(5.0, len(history) * 0.5)
         return min(100.0, 95.0 + bonus)
 
-    history = get_metric_history(topic_id, source, metric_name, days=90)
+    history = get_metric_history(topic_id, source, metric_name, days=90, as_of_date=as_of_date)
 
     if len(history) < 7:
         if not history:

@@ -82,6 +82,35 @@ class RedditSource(BaseSource):
             return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t3"]
         return []
 
+    def search_subreddit_posts(self, subreddit, query, max_pages=10) -> list[dict]:
+        posts = []
+        after = None
+        for page in range(max_pages):
+            params = {
+                "q": query,
+                "restrict_sr": "on",
+                "sort": "new",
+                "limit": 100,
+                "t": "all",
+            }
+            if after:
+                params["after"] = after
+            data = self._get_json(f"/r/{subreddit}/search.json", params=params)
+            if not data or "data" not in data:
+                break
+            children = data["data"].get("children", [])
+            if not children:
+                break
+            for child in children:
+                if child.get("kind") == "t3":
+                    posts.append(child["data"])
+            after = data["data"].get("after")
+            if not after:
+                break
+            logger.info("  page %d: %d posts so far (after=%s)", page + 1, len(posts), after[:20] if after else "")
+        logger.info("Fetched %d posts from r/%s for query '%s'", len(posts), subreddit, query)
+        return posts
+
     def _search_subreddits(self, query, limit=SEARCH_RESULT_LIMIT) -> list[dict]:
         data = self._get_json("/subreddits/search.json", params={"q": query, "limit": limit})
         if data and "data" in data:
