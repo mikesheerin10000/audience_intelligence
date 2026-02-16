@@ -31,6 +31,17 @@ gt-backfill topic_id keywords:
 reddit-backfill topic_name keywords subreddits:
     uv run python -m scripts.backfill_reddit_mentions --topic-name "{{ topic_name }}" --keywords {{ keywords }} --subreddits {{ subreddits }} --rescore
 # just reddit-backfill "Heated Rivalry" '"heated rivalry" "rachel reid"' 'RomanceBooks MM_RomanceBooks' 
+# Ingest Arctic Shift JSONL dumps (all backtest topics, dedicated + broader)
+arctic-shift:
+    uv run python -m scripts.ingest_arctic_shift --all
+
+# Ingest only dedicated subs or only broader mention subs
+arctic-dedicated:
+    uv run python -m scripts.ingest_arctic_shift --all --dedicated-only
+
+arctic-broader:
+    uv run python -m scripts.ingest_arctic_shift --all --broader-only
+
 # Run tests
 test:
     uv run pytest tests/ -v

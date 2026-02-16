@@ -67,6 +67,9 @@ logs/
 # Docker
 .dockerignore
 
+# Data dumps (Arctic Shift, etc)
+data/
+
 # Temporary files
 *.tmp
 *.bak
