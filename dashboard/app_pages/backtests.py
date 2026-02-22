@@ -558,26 +558,33 @@ def render_topic(topic_id, meta):
     kindle_cats = get_kindle_categories(topic_id)
     if kindle_cats:
         st.markdown("#### Kindle BSR by Category")
-        st.caption("Lower rank = higher sales. Each line is the best rank across all editions for that category on a given day.")
+        st.caption("Lower rank = higher sales. Each line is the best rank across all editions for that category on a given day. "
+                   "Gaps are normal -- Keepa only records BSR when it changes, so low-activity periods have sparse data. "
+                   "Gaps may also appear when an edition was delisted and re-released under a new ASIN, or when Amazon reorganized categories.")
 
-        KINDLE_CAT_COLORS = [
-            "#FF9900", "#e74c3c", "#3498db", "#2ecc71", "#9b59b6",
-            "#1abc9c", "#e67e22", "#34495e", "#e91e63", "#00bcd4",
-        ]
+        # Deduplicate by name: keep the one with most data points
+        seen_names = {}
+        for r in kindle_cats:
+            name = r["cat_name"]
+            if name not in seen_names or int(r["n"]) > int(seen_names[name]["n"]):
+                seen_names[name] = r
+        deduped_cats = sorted(seen_names.values(), key=lambda x: -int(x["n"]))
+
+        # Only show categories with >= 50 data points
+        deduped_cats = [r for r in deduped_cats if int(r["n"]) >= 50]
 
         kindle_fig = go.Figure()
-        for i, r in enumerate(kindle_cats):
+        for i, r in enumerate(deduped_cats):
             cat_df = make_df(get_kindle_bsr(topic_id, r["cat_id"]), "best_bsr")
             if len(cat_df) == 0:
                 continue
             cat_weekly = weekly_resample(cat_df, "snapshot_date", ["best_bsr"])
-            color = KINDLE_CAT_COLORS[i % len(KINDLE_CAT_COLORS)]
             kindle_fig.add_trace(go.Scatter(
                 x=cat_weekly["snapshot_date"],
                 y=cat_weekly["best_bsr"],
                 mode="lines",
                 name=f"{r['cat_name']}",
-                line=dict(color=color, width=2),
+                line=dict(width=2),
                 hovertemplate=f"{r['cat_name']}<br>Date: %{{x}}<br>BSR: #%{{y:,.0f}}<extra></extra>",
             ))
 
