@@ -14,6 +14,8 @@ BACKTEST_TOPICS = {
     638: {"name": "ACOTAR", "genre": "Fantasy/Romance", "inflection": "Hulu announced Mar 2021", "inflection_date": "2021-03-01"},
     639: {"name": "The Last of Us", "genre": "Gaming/TV", "inflection": "HBO show announced Mar 2020", "inflection_date": "2020-03-05"},
     640: {"name": "Daisy Jones & The Six", "genre": "Historical Fiction", "inflection": "Show premiered Mar 2023", "inflection_date": "2023-03-03"},
+    641: {"name": "The Queen's Gambit", "genre": "Chess/Drama", "inflection": "Netflix miniseries Oct 2020", "inflection_date": "2020-10-23"},
+    642: {"name": "The Witcher", "genre": "Fantasy/Gaming", "inflection": "Netflix series Dec 2019", "inflection_date": "2019-12-20"},
 }
 
 PERIOD_BUCKETS = [
@@ -24,6 +26,16 @@ PERIOD_BUCKETS = [
     (-90, 0, "0-3mo after"),
     (None, -90, "3mo+ after"),
 ]
+
+COLORS = {
+    "dedicated": "#2ecc71",
+    "broader": "#9b59b6",
+    "google": "#e67e22",
+    "wikipedia": "#3498db",
+    "ao3": "#e91e63",
+    "goodreads": "#8B4513",
+    "kindle": "#FF9900",
+}
 
 
 def get_broader_timeline(topic_id):
@@ -73,6 +85,90 @@ def get_google_trends(topic_id):
     """, [topic_id])
 
 
+def get_wikipedia_views(topic_id):
+    return execute_query("""
+        SELECT snapshot_date, metric_value as views
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'wikipedia'
+          AND metric_name = 'page_views'
+        ORDER BY snapshot_date ASC
+    """, [topic_id])
+
+
+def get_ao3_works(topic_id):
+    return execute_query("""
+        SELECT snapshot_date, metric_value as new_works
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'ao3'
+          AND metric_name = 'new_works'
+        ORDER BY snapshot_date ASC
+    """, [topic_id])
+
+
+def get_goodreads_reviews(topic_id):
+    return execute_query("""
+        SELECT snapshot_date, metric_value as reviews
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'goodreads'
+          AND metric_name = 'new_reviews_sampled'
+        ORDER BY snapshot_date ASC
+    """, [topic_id])
+
+
+def get_kindle_bsr(topic_id, category_id=None):
+    if category_id:
+        return execute_query("""
+            SELECT snapshot_date, MIN(metric_value) as best_bsr
+            FROM signal_snapshot
+            WHERE topic_id = %s
+              AND source = 'kindle'
+              AND metric_name LIKE %s
+            GROUP BY snapshot_date
+            ORDER BY snapshot_date ASC
+        """, [topic_id, f"%_cat_{category_id}"])
+    return execute_query("""
+        SELECT snapshot_date, MIN(metric_value) as best_bsr
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'kindle'
+          AND metric_name LIKE 'bsr_%%'
+          AND metric_name NOT LIKE '%%_cat_%%'
+        GROUP BY snapshot_date
+        ORDER BY snapshot_date ASC
+    """, [topic_id])
+
+
+def get_kindle_categories(topic_id):
+    rows = execute_query("""
+        SELECT DISTINCT metadata->>'category_id' as cat_id,
+               metadata->>'category_name' as cat_name,
+               COUNT(*) as n
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'kindle'
+          AND metric_name LIKE '%%_cat_%%'
+          AND metadata->>'category_id' IS NOT NULL
+        GROUP BY metadata->>'category_id', metadata->>'category_name'
+        ORDER BY n DESC
+    """, [topic_id])
+    return rows
+
+
+def get_goodreads_stats(topic_id):
+    rows = execute_query("""
+        SELECT metric_name, metric_value
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'goodreads'
+          AND metric_name IN ('total_ratings', 'total_reviews', 'avg_rating')
+        ORDER BY snapshot_date DESC
+    """, [topic_id])
+    return {r["metric_name"]: r["metric_value"] for r in rows} if rows else {}
+
+
 def make_df(rows, value_col="posts_per_day"):
     if not rows:
         return pd.DataFrame()
@@ -93,16 +189,13 @@ def bucket_mask(df, inf, lo, hi):
         return df["snapshot_date"] >= inf - timedelta(days=abs(hi))
 
 
-def compute_period_stats(ded_df, broader_df, gt_df, inflection_date):
+def compute_period_stats(datasets, inflection_date):
     inf = pd.to_datetime(inflection_date)
     rows = []
     for lo, hi, label in PERIOD_BUCKETS:
         row = {"Period": label}
         has_data = False
-
-        for name, df, col in [("Dedicated Posts/Day", ded_df, "posts_per_day"),
-                               ("Broader Posts/Day", broader_df, "posts_per_day"),
-                               ("Google Interest", gt_df, "interest")]:
+        for name, df, col in datasets:
             if len(df) == 0:
                 row[name] = None
                 continue
@@ -113,7 +206,6 @@ def compute_period_stats(ded_df, broader_df, gt_df, inflection_date):
                 has_data = True
             else:
                 row[name] = None
-
         if has_data:
             rows.append(row)
     return rows
@@ -148,28 +240,96 @@ def render_topic(topic_id, meta):
     ded_df = make_df(get_dedicated_timeline(topic_id))
     broader_df = make_df(get_broader_timeline(topic_id))
     gt_df = make_df(get_google_trends(topic_id), "interest")
+    wiki_df = make_df(get_wikipedia_views(topic_id), "views")
+    ao3_df = make_df(get_ao3_works(topic_id), "new_works")
+    gr_stats = get_goodreads_stats(topic_id)
+    gr_df = make_df(get_goodreads_reviews(topic_id), "reviews")
+    kindle_cats = get_kindle_categories(topic_id)
+    selected_kindle_cat = None
+    if kindle_cats:
+        options = {"Overall Kindle Store BSR": None}
+        for r in kindle_cats:
+            label = f"{r['cat_name']} (cat {r['cat_id']}, {r['n']} pts)"
+            options[label] = r["cat_id"]
+        chosen = st.selectbox(
+            "Kindle BSR category",
+            list(options.keys()),
+            key=f"kindle_cat_{topic_id}",
+        )
+        selected_kindle_cat = options[chosen]
+
+    kindle_df = make_df(get_kindle_bsr(topic_id, selected_kindle_cat), "best_bsr")
 
     has_ded = len(ded_df) > 0
     has_broader = len(broader_df) > 0
     has_gt = len(gt_df) > 0 and "interest" in gt_df.columns
+    has_wiki = len(wiki_df) > 0 and "views" in wiki_df.columns
+    has_ao3 = len(ao3_df) > 0 and "new_works" in ao3_df.columns
+    has_gr = len(gr_df) > 0 and "reviews" in gr_df.columns
+    has_kindle = len(kindle_df) > 0 and "best_bsr" in kindle_df.columns
 
-    if not has_ded and not has_broader and not has_gt:
+    if not any([has_ded, has_broader, has_gt, has_wiki, has_ao3, has_gr, has_kindle]):
         st.warning(f"No data for {meta['name']}")
         return
 
-    ded_baseline = compute_baseline(ded_df, meta["inflection_date"]) if has_ded else 0
-    broader_baseline = compute_baseline(broader_df, meta["inflection_date"]) if has_broader else 0
-    gt_baseline = compute_baseline(gt_df, meta["inflection_date"], "interest") if has_gt else 0
+    if gr_stats:
+        cols = st.columns(3)
+        ratings = gr_stats.get("total_ratings", 0)
+        reviews = gr_stats.get("total_reviews", 0)
+        avg = gr_stats.get("avg_rating", 0)
+        cols[0].metric("Goodreads Ratings", f"{ratings:,.0f}")
+        cols[1].metric("Text Reviews", f"{reviews:,.0f}")
+        cols[2].metric("Avg Rating", f"{avg:.2f}")
 
-    if has_ded and ded_baseline > 0:
-        ded_df["multiple"] = ded_df["posts_per_day"] / ded_baseline
-    if has_broader and broader_baseline > 0:
-        broader_df["multiple"] = broader_df["posts_per_day"] / broader_baseline
-    if has_gt and gt_baseline > 0:
-        gt_df["multiple"] = gt_df["interest"] / gt_baseline
+    baselines = {}
+    if has_ded:
+        baselines["ded"] = compute_baseline(ded_df, meta["inflection_date"])
+    if has_broader:
+        baselines["broader"] = compute_baseline(broader_df, meta["inflection_date"])
+    if has_gt:
+        baselines["gt"] = compute_baseline(gt_df, meta["inflection_date"], "interest")
+    if has_wiki:
+        baselines["wiki"] = compute_baseline(wiki_df, meta["inflection_date"], "views")
+    if has_ao3:
+        baselines["ao3"] = compute_baseline(ao3_df, meta["inflection_date"], "new_works")
+    if has_gr:
+        baselines["gr"] = compute_baseline(gr_df, meta["inflection_date"], "reviews")
+    if has_kindle:
+        baselines["kindle"] = compute_baseline(kindle_df, meta["inflection_date"], "best_bsr")
+
+    if has_ded and baselines.get("ded", 0) > 0:
+        ded_df["multiple"] = ded_df["posts_per_day"] / baselines["ded"]
+    if has_broader and baselines.get("broader", 0) > 0:
+        broader_df["multiple"] = broader_df["posts_per_day"] / baselines["broader"]
+    if has_gt and baselines.get("gt", 0) > 0:
+        gt_df["multiple"] = gt_df["interest"] / baselines["gt"]
+    if has_wiki and baselines.get("wiki", 0) > 0:
+        wiki_df["multiple"] = wiki_df["views"] / baselines["wiki"]
+    if has_ao3 and baselines.get("ao3", 0) > 0:
+        ao3_df["multiple"] = ao3_df["new_works"] / baselines["ao3"]
+    if has_gr and baselines.get("gr", 0) > 0:
+        gr_df["multiple"] = gr_df["reviews"] / baselines["gr"]
+    if has_kindle and baselines.get("kindle", 0) > 0:
+        kindle_df["multiple"] = baselines["kindle"] / kindle_df["best_bsr"].clip(lower=1)
 
     # Period stats table
-    period_stats = compute_period_stats(ded_df, broader_df, gt_df, meta["inflection_date"])
+    stat_datasets = []
+    if has_ded:
+        stat_datasets.append(("Ded. Posts/Day", ded_df, "posts_per_day"))
+    if has_broader:
+        stat_datasets.append(("Broader Posts/Day", broader_df, "posts_per_day"))
+    if has_gt:
+        stat_datasets.append(("Google Interest", gt_df, "interest"))
+    if has_wiki:
+        stat_datasets.append(("Wiki Views/Day", wiki_df, "views"))
+    if has_ao3:
+        stat_datasets.append(("AO3 Works/Mo", ao3_df, "new_works"))
+    if has_gr:
+        stat_datasets.append(("GR Reviews/Mo", gr_df, "reviews"))
+    if has_kindle:
+        stat_datasets.append(("Kindle Best BSR", kindle_df, "best_bsr"))
+
+    period_stats = compute_period_stats(stat_datasets, meta["inflection_date"])
     if period_stats:
         ps_df = pd.DataFrame(period_stats)
         base_vals = {}
@@ -180,12 +340,12 @@ def render_topic(topic_id, meta):
         if not base_vals and period_stats:
             base_vals = {k: v for k, v in period_stats[0].items() if k != "Period" and v is not None}
 
-        for col in ["Dedicated Posts/Day", "Broader Posts/Day", "Google Interest"]:
-            vs_col = col.split()[0] + " vs Base"
-            base = base_vals.get(col)
+        for col_name, _, _ in stat_datasets:
+            vs_col = col_name.split()[0] + " vs Base"
+            base = base_vals.get(col_name)
             vs = []
             for r in period_stats:
-                val = r.get(col)
+                val = r.get(col_name)
                 if val is not None and base and base > 0:
                     vs.append(f"{val / base:.1f}x")
                 else:
@@ -193,7 +353,6 @@ def render_topic(topic_id, meta):
             if any(v != "--" for v in vs):
                 ps_df[vs_col] = vs
 
-        # Drop all-None columns
         ps_df = ps_df.dropna(axis=1, how="all")
         st.dataframe(ps_df, hide_index=True, width="stretch")
 
@@ -207,21 +366,24 @@ def render_topic(topic_id, meta):
         panels.append("broader")
     if has_gt:
         panels.append("google")
+    if has_wiki:
+        panels.append("wikipedia")
+    if has_ao3:
+        panels.append("ao3")
+    if has_gr:
+        panels.append("goodreads")
+    if has_kindle:
+        panels.append("kindle")
     panels.append("multiple")
 
     panel_count = len(panels)
-    heights = {
-        1: [1.0],
-        2: [0.5, 0.5],
-        3: [0.33, 0.33, 0.34],
-        4: [0.25, 0.25, 0.2, 0.3],
-    }
+    row_heights = [1.0 / panel_count] * panel_count
 
     fig = make_subplots(
         rows=panel_count, cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.06,
-        row_heights=heights[panel_count],
+        vertical_spacing=0.05,
+        row_heights=row_heights,
     )
 
     row_idx = 1
@@ -231,7 +393,7 @@ def render_topic(topic_id, meta):
         fig.add_trace(go.Scatter(
             x=ded_weekly["snapshot_date"], y=ded_weekly["posts_per_day"],
             mode="lines", name="Dedicated sub posts/day",
-            line=dict(color="#2ecc71", width=2),
+            line=dict(color=COLORS["dedicated"], width=2),
             fill="tozeroy", fillcolor="rgba(46, 204, 113, 0.1)",
             hovertemplate="Date: %{x}<br>Dedicated posts/day: %{y:.1f}<extra></extra>",
         ), row=row_idx, col=1)
@@ -243,15 +405,15 @@ def render_topic(topic_id, meta):
         fig.add_trace(go.Scatter(
             x=broader_weekly["snapshot_date"], y=broader_weekly["posts_per_day"],
             mode="lines", name="Broader mentions/day",
-            line=dict(color="#9b59b6", width=2),
+            line=dict(color=COLORS["broader"], width=2),
             fill="tozeroy", fillcolor="rgba(155, 89, 182, 0.1)",
             hovertemplate="Date: %{x}<br>Broader posts/day: %{y:.2f}<extra></extra>",
         ), row=row_idx, col=1)
-        if broader_baseline > 0:
+        if baselines.get("broader", 0) > 0:
             fig.add_hline(
-                y=broader_baseline, row=row_idx, col=1,
+                y=baselines["broader"], row=row_idx, col=1,
                 line_dash="dot", line_color="rgba(155, 89, 182, 0.4)",
-                annotation_text=f"baseline ({broader_baseline:.3f})",
+                annotation_text=f"baseline ({baselines['broader']:.3f})",
                 annotation_position="top left",
                 annotation_font_size=10,
                 annotation_font_color="rgba(155, 89, 182, 0.6)",
@@ -263,11 +425,59 @@ def render_topic(topic_id, meta):
         fig.add_trace(go.Scatter(
             x=gt_df["snapshot_date"], y=gt_df["interest"],
             mode="lines", name="Google Trends",
-            line=dict(color="#e67e22", width=2),
+            line=dict(color=COLORS["google"], width=2),
             fill="tozeroy", fillcolor="rgba(230, 126, 34, 0.08)",
             hovertemplate="Date: %{x}<br>Google Interest: %{y:.0f}<extra></extra>",
         ), row=row_idx, col=1)
         fig.update_yaxes(title_text="Google Interest (0-100)", row=row_idx, col=1)
+        row_idx += 1
+
+    if has_wiki:
+        wiki_weekly = weekly_resample(wiki_df, "snapshot_date", ["views"])
+        fig.add_trace(go.Scatter(
+            x=wiki_weekly["snapshot_date"], y=wiki_weekly["views"],
+            mode="lines", name="Wikipedia views/day",
+            line=dict(color=COLORS["wikipedia"], width=2),
+            fill="tozeroy", fillcolor="rgba(52, 152, 219, 0.08)",
+            hovertemplate="Date: %{x}<br>Wiki views/day: %{y:,.0f}<extra></extra>",
+        ), row=row_idx, col=1)
+        fig.update_yaxes(title_text="Wikipedia Views/Day", row=row_idx, col=1)
+        row_idx += 1
+
+    if has_ao3:
+        fig.add_trace(go.Scatter(
+            x=ao3_df["snapshot_date"], y=ao3_df["new_works"],
+            mode="lines+markers", name="AO3 new works/month",
+            line=dict(color=COLORS["ao3"], width=2),
+            marker=dict(size=4, color=COLORS["ao3"]),
+            fill="tozeroy", fillcolor="rgba(233, 30, 99, 0.08)",
+            hovertemplate="Date: %{x}<br>AO3 new works: %{y:,.0f}<extra></extra>",
+        ), row=row_idx, col=1)
+        fig.update_yaxes(title_text="AO3 New Works/Month", row=row_idx, col=1)
+        row_idx += 1
+
+    if has_gr:
+        fig.add_trace(go.Scatter(
+            x=gr_df["snapshot_date"], y=gr_df["reviews"],
+            mode="lines+markers", name="Goodreads reviews/month",
+            line=dict(color=COLORS["goodreads"], width=2),
+            marker=dict(size=4, color=COLORS["goodreads"]),
+            fill="tozeroy", fillcolor="rgba(139, 69, 19, 0.08)",
+            hovertemplate="Date: %{x}<br>GR reviews (sampled): %{y:,.0f}<extra></extra>",
+        ), row=row_idx, col=1)
+        fig.update_yaxes(title_text="Goodreads Reviews/Mo", row=row_idx, col=1)
+        row_idx += 1
+
+    if has_kindle:
+        kindle_weekly = weekly_resample(kindle_df, "snapshot_date", ["best_bsr"])
+        fig.add_trace(go.Scatter(
+            x=kindle_weekly["snapshot_date"], y=kindle_weekly["best_bsr"],
+            mode="lines", name="Kindle BSR (best across editions)",
+            line=dict(color=COLORS["kindle"], width=2),
+            fill="tozeroy", fillcolor="rgba(255, 153, 0, 0.08)",
+            hovertemplate="Date: %{x}<br>Best BSR: #%{y:,.0f}<extra></extra>",
+        ), row=row_idx, col=1)
+        fig.update_yaxes(title_text="Kindle BSR (lower=better)", autorange="reversed", row=row_idx, col=1, type="log")
         row_idx += 1
 
     # Combined multiples panel
@@ -277,7 +487,7 @@ def render_topic(topic_id, meta):
         fig.add_trace(go.Scatter(
             x=ded_m["snapshot_date"], y=ded_m["multiple"],
             mode="lines", name="Dedicated multiple",
-            line=dict(color="#2ecc71", width=2.5),
+            line=dict(color=COLORS["dedicated"], width=2.5),
             fill="tozeroy", fillcolor="rgba(46, 204, 113, 0.06)",
             hovertemplate="Date: %{x}<br>Dedicated: %{y:.1f}x baseline<extra></extra>",
         ), row=multi_row, col=1)
@@ -286,15 +496,47 @@ def render_topic(topic_id, meta):
         fig.add_trace(go.Scatter(
             x=broader_m["snapshot_date"], y=broader_m["multiple"],
             mode="lines", name="Broader multiple",
-            line=dict(color="#9b59b6", width=2, dash="dot"),
+            line=dict(color=COLORS["broader"], width=2, dash="dot"),
             hovertemplate="Date: %{x}<br>Broader: %{y:.1f}x baseline<extra></extra>",
         ), row=multi_row, col=1)
     if has_gt and "multiple" in gt_df.columns:
         fig.add_trace(go.Scatter(
             x=gt_df["snapshot_date"], y=gt_df["multiple"],
             mode="lines", name="Google multiple",
-            line=dict(color="#e67e22", width=2, dash="dot"),
+            line=dict(color=COLORS["google"], width=2, dash="dot"),
             hovertemplate="Date: %{x}<br>Google: %{y:.1f}x baseline<extra></extra>",
+        ), row=multi_row, col=1)
+    if has_wiki and "multiple" in wiki_df.columns:
+        wiki_m = weekly_resample(wiki_df, "snapshot_date", ["multiple"])
+        fig.add_trace(go.Scatter(
+            x=wiki_m["snapshot_date"], y=wiki_m["multiple"],
+            mode="lines", name="Wikipedia multiple",
+            line=dict(color=COLORS["wikipedia"], width=2, dash="dot"),
+            hovertemplate="Date: %{x}<br>Wikipedia: %{y:.1f}x baseline<extra></extra>",
+        ), row=multi_row, col=1)
+    if has_ao3 and "multiple" in ao3_df.columns:
+        fig.add_trace(go.Scatter(
+            x=ao3_df["snapshot_date"], y=ao3_df["multiple"],
+            mode="lines+markers", name="AO3 multiple",
+            line=dict(color=COLORS["ao3"], width=2, dash="dot"),
+            marker=dict(size=3, color=COLORS["ao3"]),
+            hovertemplate="Date: %{x}<br>AO3: %{y:.1f}x baseline<extra></extra>",
+        ), row=multi_row, col=1)
+    if has_gr and "multiple" in gr_df.columns:
+        fig.add_trace(go.Scatter(
+            x=gr_df["snapshot_date"], y=gr_df["multiple"],
+            mode="lines+markers", name="Goodreads multiple",
+            line=dict(color=COLORS["goodreads"], width=2, dash="dot"),
+            marker=dict(size=3, color=COLORS["goodreads"]),
+            hovertemplate="Date: %{x}<br>Goodreads: %{y:.1f}x baseline<extra></extra>",
+        ), row=multi_row, col=1)
+    if has_kindle and "multiple" in kindle_df.columns:
+        kindle_m = weekly_resample(kindle_df, "snapshot_date", ["multiple"])
+        fig.add_trace(go.Scatter(
+            x=kindle_m["snapshot_date"], y=kindle_m["multiple"],
+            mode="lines", name="Kindle BSR multiple",
+            line=dict(color=COLORS["kindle"], width=2, dash="dot"),
+            hovertemplate="Date: %{x}<br>Kindle BSR: %{y:.1f}x baseline (inverted)<extra></extra>",
         ), row=multi_row, col=1)
     fig.add_hline(y=1.0, row=multi_row, col=1, line_dash="dot", line_color="rgba(100,100,100,0.2)")
     fig.update_yaxes(title_text="x Baseline", row=multi_row, col=1)
@@ -309,7 +551,7 @@ def render_topic(topic_id, meta):
 
     # Zoom
     all_dates = []
-    for d in [ded_df, broader_df, gt_df]:
+    for d in [ded_df, broader_df, gt_df, wiki_df, ao3_df, gr_df, kindle_df]:
         if len(d) > 0:
             all_dates.extend(d["snapshot_date"].tolist())
     if zoomed and all_dates:
@@ -317,7 +559,7 @@ def render_topic(topic_id, meta):
         fig.update_xaxes(range=[zoom_start, zoom_end])
 
     fig.update_layout(
-        height=180 * panel_count + 40,
+        height=160 * panel_count + 40,
         margin=dict(l=0, r=0, t=30, b=0),
         showlegend=False,
         plot_bgcolor="rgba(0,0,0,0)",
@@ -331,11 +573,15 @@ st.title("Backtest Results")
 st.caption("Historical validation: did organic interest accelerate before the known inflection point?")
 
 st.markdown("""
-For each IP, we measure up to three independent signals over time:
+For each IP, we measure up to seven independent signals over time:
 
-1. **Dedicated sub activity** (green) -- posts/day in the IP's own subreddit (r/thelastofus, r/fourthwing, etc.)
-2. **Broader mentions** (purple) -- keyword mentions in genre communities (r/books, r/Fantasy, r/gaming, etc.)
+1. **Dedicated sub activity** (green) -- posts/day in the IP's own subreddit
+2. **Broader mentions** (purple) -- keyword mentions in genre communities (r/books, r/Fantasy, etc.)
 3. **Google Trends** (orange) -- search interest (0-100 scale)
+4. **Wikipedia page views** (blue) -- daily article views from Wikimedia API (data from Jul 2015)
+5. **AO3 fanfiction** (pink) -- new works posted per month on Archive of Our Own
+6. **Goodreads reviews** (brown) -- sampled text review dates per month (early fandom indicator for book IPs)
+7. **Kindle BSR** (amber) -- Amazon Best Seller Rank via Keepa (lower rank = higher sales; y-axis inverted)
 
 The bottom panel overlays all available signals as **multiples of their early baseline**,
 showing cross-platform confirmation of when organic interest accelerated.
@@ -353,49 +599,68 @@ for tid, meta in BACKTEST_TOPICS.items():
     ded_df = make_df(get_dedicated_timeline(tid))
     broader_df = make_df(get_broader_timeline(tid))
     gt_rows = get_google_trends(tid)
+    wiki_df = make_df(get_wikipedia_views(tid), "views")
+    ao3_df = make_df(get_ao3_works(tid), "new_works")
+    gr_df = make_df(get_goodreads_reviews(tid), "reviews")
+    kindle_df = make_df(get_kindle_bsr(tid), "best_bsr")
 
     inf = pd.to_datetime(meta["inflection_date"])
 
-    ded_baseline = compute_baseline(ded_df, meta["inflection_date"]) if len(ded_df) > 0 else 0
-    broader_baseline = compute_baseline(broader_df, meta["inflection_date"]) if len(broader_df) > 0 else 0
+    def peak_multiple(df, col, inflection):
+        if len(df) == 0:
+            return "--"
+        baseline = compute_baseline(df, meta["inflection_date"], col)
+        if baseline <= 0:
+            return "--"
+        pre = df[df["snapshot_date"] < inflection]
+        if len(pre) == 0:
+            return "--"
+        return f"{pre[col].max() / baseline:.0f}x"
 
-    ded_peak = "--"
-    if len(ded_df) > 0 and ded_baseline > 0:
-        pre = ded_df[ded_df["snapshot_date"] < inf]
-        if len(pre) > 0:
-            ded_peak = f"{pre['posts_per_day'].max() / ded_baseline:.0f}x"
-
-    broader_peak = "--"
-    if len(broader_df) > 0 and broader_baseline > 0:
-        pre = broader_df[broader_df["snapshot_date"] < inf]
-        if len(pre) > 0:
-            broader_peak = f"{pre['posts_per_day'].max() / broader_baseline:.0f}x"
-
-    gt_peak = "--"
-    if gt_rows:
-        gt_df = make_df(gt_rows, "interest")
-        gt_baseline = compute_baseline(gt_df, meta["inflection_date"], "interest")
-        pre = gt_df[gt_df["snapshot_date"] < inf]
-        if len(pre) > 0 and gt_baseline > 0:
-            gt_peak = f"{pre['interest'].max() / gt_baseline:.0f}x"
+    def bsr_peak_multiple(df, inflection):
+        if len(df) == 0:
+            return "--"
+        baseline = compute_baseline(df, meta["inflection_date"], "best_bsr")
+        if baseline <= 0:
+            return "--"
+        pre = df[df["snapshot_date"] < inflection]
+        if len(pre) == 0:
+            return "--"
+        best = pre["best_bsr"].min()
+        if best <= 0:
+            return "--"
+        return f"{baseline / best:.0f}x"
 
     data_start = "--"
     all_starts = []
-    if len(ded_df) > 0:
-        all_starts.append(ded_df["snapshot_date"].min())
-    if len(broader_df) > 0:
-        all_starts.append(broader_df["snapshot_date"].min())
+    for d in [ded_df, broader_df, wiki_df, ao3_df, kindle_df]:
+        if len(d) > 0:
+            all_starts.append(d["snapshot_date"].min())
     if all_starts:
         data_start = str(min(all_starts).date())
 
-    summary_rows.append({
+    row = {
         "Topic": meta["name"],
         "Data From": data_start,
-        "Dedicated Peak": ded_peak,
-        "Broader Peak": broader_peak,
-        "Google Peak": gt_peak,
-        "Inflection": meta["inflection"],
-    })
+        "Dedicated Peak": peak_multiple(ded_df, "posts_per_day", inf),
+        "Broader Peak": peak_multiple(broader_df, "posts_per_day", inf),
+    }
+
+    if gt_rows:
+        gt_df = make_df(gt_rows, "interest")
+        row["Google Peak"] = peak_multiple(gt_df, "interest", inf)
+    else:
+        row["Google Peak"] = "--"
+
+    row["Wiki Peak"] = peak_multiple(wiki_df, "views", inf)
+    row["AO3 Peak"] = peak_multiple(ao3_df, "new_works", inf)
+    row["GR Peak"] = peak_multiple(gr_df, "reviews", inf)
+    row["Kindle BSR Peak"] = bsr_peak_multiple(kindle_df, inf)
+    gr = get_goodreads_stats(tid)
+    row["GR Ratings"] = f"{gr.get('total_ratings', 0):,.0f}" if gr else "--"
+    row["Inflection"] = meta["inflection"]
+
+    summary_rows.append(row)
 
 if summary_rows:
     st.dataframe(pd.DataFrame(summary_rows), hide_index=True, width="stretch")
@@ -403,14 +668,20 @@ if summary_rows:
 st.markdown("""
 **Findings:**
 
-- All 5 IPs show elevated organic interest **before** their inflection point, visible
-  across multiple independent signals (dedicated sub, broader mentions, Google Trends).
-- Cross-platform confirmation strengthens the signal. Both Reddit activity and Google
-  search interest rising together indicates genuine organic momentum.
+- All IPs show elevated organic interest **before** their inflection point, visible
+  across multiple independent signals (dedicated sub, broader mentions, Google Trends,
+  Wikipedia, AO3 fanfiction, Kindle BSR).
+- Cross-platform confirmation strengthens the signal. When Reddit activity, Google
+  search interest, Wikipedia views, and fanfiction creation all rise together,
+  it indicates genuine organic momentum.
 - The dedicated sub signal (green) captures fandom formation directly -- when fans create
   and grow a community around the IP. This is the earliest and most specific signal.
 - The broader mention signal (purple) captures when the IP spreads into mainstream genre
   discussion -- a later-stage but still pre-inflection indicator.
+- Wikipedia views (blue) and AO3 fanfiction (pink) provide independent confirmation
+  from outside Reddit, reducing the risk of single-platform bias.
+- Goodreads review trajectory (brown) is a strong early indicator for book-based IPs --
+  when review volume accelerates, a fandom is actively forming around the book.
 
 **Data sources:**
 
@@ -418,4 +689,9 @@ st.markdown("""
 - Broader mention data from Arctic Shift keyword-filtered scans where available,
   supplemented by Reddit search API for subs not yet downloaded.
 - Google Trends via SerpAPI (weekly resolution).
+- Wikipedia page views via Wikimedia REST API (daily resolution, from Jul 2015).
+- AO3 fanfiction counts via works search (monthly resolution).
+- Goodreads review timeline via sampled text review dates (monthly resolution).
+- Goodreads total ratings, reviews, and avg rating (current snapshot).
+- Kindle BSR (Best Seller Rank) via Keepa API (daily resolution, log scale, inverted axis).
 """)

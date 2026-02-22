@@ -42,6 +42,26 @@ arctic-dedicated:
 arctic-broader:
     uv run python -m scripts.ingest_arctic_shift --all --broader-only
 
+# Backfill Wikipedia page views (free, no auth needed)
+wiki-backfill:
+    uv run python -m scripts.backfill_wikipedia --all
+
+# Backfill AO3 fanfiction counts (scrapes monthly, ~5s between requests)
+ao3-backfill:
+    uv run python -m scripts.backfill_ao3 --all
+
+# Backfill Goodreads review timeline (scrapes review dates, ~2.5s between pages)
+goodreads-backfill:
+    uv run python -m scripts.backfill_goodreads --all
+
+# Backfill Amazon BSR/reviews via Keepa API (requires KEEPA_API_KEY)
+keepa-backfill topic_id="":
+    uv run python -m scripts.backfill_keepa {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
+# Backfill YouTube video counts (requires YOUTUBE_API_KEY)
+youtube-backfill:
+    uv run python -m scripts.backfill_youtube --all
+
 # Run tests
 test:
     uv run pytest tests/ -v

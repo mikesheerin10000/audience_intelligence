@@ -30,6 +30,8 @@ TOPIC_KEYWORDS = {
     638: {"q": "acotar", "date": "2016-01-01 2026-02-15", "label": "ACOTAR"},
     639: {"q": "the last of us", "date": "2013-01-01 2026-02-15", "label": "The Last of Us"},
     640: {"q": "daisy jones and the six", "date": "2018-01-01 2026-02-15", "label": "Daisy Jones"},
+    641: {"q": "queens gambit", "date": "2016-01-01 2026-02-15", "label": "Queen's Gambit"},
+    642: {"q": "the witcher", "date": "2013-01-01 2026-02-15", "label": "The Witcher"},
 }
 
 

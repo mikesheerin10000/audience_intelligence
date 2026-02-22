@@ -17,6 +17,8 @@ ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 
 SERPAPI_KEY = os.getenv("SERPAPI_KEY", "")
 
+KEEPA_API_KEY = os.getenv("KEEPA_API_KEY", "")
+
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
 PYTRENDS_COOLDOWN_SECONDS = 60

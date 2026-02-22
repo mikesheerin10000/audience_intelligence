@@ -23,6 +23,8 @@ TOPIC_SUBS = {
     638: ["acotar"],
     639: ["thelastofus"],
     640: ["DaisyJonesAndTheSix"],
+    641: ["queensgambit"],
+    642: ["witcher", "netflixwitcher"],
 }
 
 

@@ -30,6 +30,8 @@ TOPIC_DEDICATED_SUBS = {
     638: ["acotar"],
     639: ["thelastofus"],
     640: ["DaisyJonesAndTheSix"],
+    641: ["queensgambit"],
+    642: ["witcher", "netflixwitcher"],
 }
 
 # --- Broader subs: keyword-filtered mentions ---
@@ -54,6 +56,14 @@ TOPIC_BROADER = {
         "keywords": ["daisy jones", "taylor jenkins reid"],
         "subs": ["books", "suggestmeabook", "television"],
     },
+    641: {
+        "keywords": ["queens gambit", "queen's gambit", "walter tevis"],
+        "subs": ["chess", "books", "netflix", "television"],
+    },
+    642: {
+        "keywords": ["the witcher", "witcher", "geralt", "andrzej sapkowski"],
+        "subs": ["gaming", "Fantasy", "books", "netflix", "television"],
+    },
 }
 
 TOPIC_NAMES = {
@@ -62,6 +72,8 @@ TOPIC_NAMES = {
     638: "ACOTAR",
     639: "The Last of Us",
     640: "Daisy Jones & The Six",
+    641: "The Queen's Gambit",
+    642: "The Witcher",
 }
 
 
