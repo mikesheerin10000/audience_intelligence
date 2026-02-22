@@ -44,31 +44,31 @@ TOPIC_ASINS = {
     637: {
         "label": "Fourth Wing",
         "asins": {
-            "B0BCWV7TBM": "Fourth Wing (Kindle)",
+            "B0BGDM197Q": "Fourth Wing (Kindle)",
         },
     },
     638: {
         "label": "ACOTAR",
         "asins": {
-            "B00OPR5IPC": "A Court of Thorns and Roses (Kindle)",
+            "B00OZP5VRS": "A Court of Thorns and Roses (Kindle)",
         },
     },
     640: {
         "label": "Daisy Jones",
         "asins": {
-            "B07CL5GZKL": "Daisy Jones & The Six (Kindle)",
+            "B07DMZ5YR9": "Daisy Jones & The Six (Kindle)",
         },
     },
     641: {
         "label": "Queen's Gambit",
         "asins": {
-            "B00AEDDQFI": "The Queen's Gambit (Kindle)",
+            "B07H185G5T": "The Queen's Gambit (Kindle)",
         },
     },
     642: {
         "label": "The Witcher",
         "asins": {
-            "B00TRQCLJQ": "The Last Wish (Kindle)",
+            "B0043M6712": "The Last Wish (Kindle)",
         },
     },
 }
