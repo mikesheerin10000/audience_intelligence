@@ -244,21 +244,7 @@ def render_topic(topic_id, meta):
     ao3_df = make_df(get_ao3_works(topic_id), "new_works")
     gr_stats = get_goodreads_stats(topic_id)
     gr_df = make_df(get_goodreads_reviews(topic_id), "reviews")
-    kindle_cats = get_kindle_categories(topic_id)
-    selected_kindle_cat = None
-    if kindle_cats:
-        options = {"Overall Kindle Store BSR": None}
-        for r in kindle_cats:
-            label = f"{r['cat_name']} (cat {r['cat_id']}, {r['n']} pts)"
-            options[label] = r["cat_id"]
-        chosen = st.selectbox(
-            "Kindle BSR category",
-            list(options.keys()),
-            key=f"kindle_cat_{topic_id}",
-        )
-        selected_kindle_cat = options[chosen]
-
-    kindle_df = make_df(get_kindle_bsr(topic_id, selected_kindle_cat), "best_bsr")
+    kindle_df = make_df(get_kindle_bsr(topic_id), "best_bsr")
 
     has_ded = len(ded_df) > 0
     has_broader = len(broader_df) > 0
@@ -567,6 +553,61 @@ def render_topic(topic_id, meta):
     )
 
     st.plotly_chart(fig, width="stretch")
+
+    # Kindle BSR by Category (separate chart)
+    kindle_cats = get_kindle_categories(topic_id)
+    if kindle_cats:
+        st.markdown("#### Kindle BSR by Category")
+        st.caption("Lower rank = higher sales. Each line is the best rank across all editions for that category on a given day.")
+
+        KINDLE_CAT_COLORS = [
+            "#FF9900", "#e74c3c", "#3498db", "#2ecc71", "#9b59b6",
+            "#1abc9c", "#e67e22", "#34495e", "#e91e63", "#00bcd4",
+        ]
+
+        kindle_fig = go.Figure()
+        for i, r in enumerate(kindle_cats):
+            cat_df = make_df(get_kindle_bsr(topic_id, r["cat_id"]), "best_bsr")
+            if len(cat_df) == 0:
+                continue
+            cat_weekly = weekly_resample(cat_df, "snapshot_date", ["best_bsr"])
+            color = KINDLE_CAT_COLORS[i % len(KINDLE_CAT_COLORS)]
+            kindle_fig.add_trace(go.Scatter(
+                x=cat_weekly["snapshot_date"],
+                y=cat_weekly["best_bsr"],
+                mode="lines",
+                name=f"{r['cat_name']}",
+                line=dict(color=color, width=2),
+                hovertemplate=f"{r['cat_name']}<br>Date: %{{x}}<br>BSR: #%{{y:,.0f}}<extra></extra>",
+            ))
+
+        kindle_fig.add_vline(x=meta["inflection_date"], line_dash="dash", line_color="#e74c3c")
+        kindle_fig.add_annotation(
+            x=meta["inflection_date"], y=1, yref="paper",
+            text=meta["inflection"], showarrow=False,
+            font=dict(color="#e74c3c", size=10), yshift=10,
+        )
+
+        kindle_fig.update_yaxes(
+            title_text="Best Seller Rank (lower = better)",
+            autorange="reversed",
+            type="log",
+        )
+        kindle_fig.update_xaxes(title_text="")
+
+        if zoomed and all_dates:
+            kindle_fig.update_xaxes(range=[zoom_start, zoom_end])
+
+        kindle_fig.update_layout(
+            height=450,
+            margin=dict(l=0, r=0, t=30, b=0),
+            showlegend=True,
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
+            plot_bgcolor="rgba(0,0,0,0)",
+            paper_bgcolor="rgba(0,0,0,0)",
+        )
+
+        st.plotly_chart(kindle_fig, width="stretch")
 
 
 st.title("Backtest Results")
