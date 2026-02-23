@@ -10,7 +10,7 @@ from db.connection import execute_query
 
 BACKTEST_TOPICS = {
     636: {"name": "Heated Rivalry", "genre": "M/M Romance", "inflection": "Show premiered Nov 2025", "inflection_date": "2025-11-28"},
-    637: {"name": "Fourth Wing", "genre": "Fantasy/Romance", "inflection": "Amazon adaptation announced Oct 2023", "inflection_date": "2023-10-15"},
+    637: {"name": "Fourth Wing", "genre": "Fantasy/Romance", "inflection": "Amazon adaptation announced Oct 2023", "inflection_date": "2023-10-15", "start_date": "2022-09-01"},
     638: {"name": "ACOTAR", "genre": "Fantasy/Romance", "inflection": "Hulu announced Mar 2021", "inflection_date": "2021-03-01"},
     639: {"name": "The Last of Us", "genre": "Gaming/TV", "inflection": "HBO show announced Mar 2020", "inflection_date": "2020-03-05"},
     640: {"name": "Daisy Jones & The Six", "genre": "Historical Fiction", "inflection": "Show premiered Mar 2023", "inflection_date": "2023-03-03"},
@@ -263,6 +263,12 @@ def render_topic(topic_id, meta):
     gr_df = make_df(get_goodreads_reviews(topic_id), "reviews")
     kindle_df = make_df(get_kindle_bsr(topic_id), "best_bsr")
     tumblr_df = make_df(get_tumblr_posts(topic_id), "posts")
+
+    if "start_date" in meta:
+        cutoff = pd.to_datetime(meta["start_date"])
+        for df in [ded_df, broader_df, gt_df, wiki_df, ao3_df, gr_df, kindle_df, tumblr_df]:
+            if len(df) > 0:
+                df.drop(df[df["snapshot_date"] < cutoff].index, inplace=True)
 
     has_ded = len(ded_df) > 0
     has_broader = len(broader_df) > 0
