@@ -9,18 +9,80 @@ from db.connection import execute_query
 
 
 BACKTEST_TOPICS = {
-    636: {"name": "Heated Rivalry", "genre": "M/M Romance", "inflection": "Show premiered Nov 2025", "inflection_date": "2025-11-28"},
-    637: {"name": "Fourth Wing", "genre": "Fantasy/Romance", "inflection": "Amazon adaptation announced Oct 2023", "inflection_date": "2023-10-15", "start_date": "2022-09-01"},
-    638: {"name": "ACOTAR", "genre": "Fantasy/Romance", "inflection": "Hulu announced Mar 2021", "inflection_date": "2021-03-01"},
-    639: {"name": "The Last of Us", "genre": "Gaming/TV", "inflection": "HBO show announced Mar 2020", "inflection_date": "2020-03-05"},
-    640: {"name": "Daisy Jones & The Six", "genre": "Historical Fiction", "inflection": "Show premiered Mar 2023", "inflection_date": "2023-03-03"},
-    641: {"name": "The Queen's Gambit", "genre": "Chess/Drama", "inflection": "Netflix miniseries Oct 2020", "inflection_date": "2020-10-23"},
-    642: {"name": "The Witcher", "genre": "Fantasy/Gaming", "inflection": "Netflix series Dec 2019", "inflection_date": "2019-12-20"},
-    643: {"name": "Salt Fat Acid Heat", "genre": "Food/Cooking", "inflection": "Netflix docuseries Oct 2018", "inflection_date": "2018-10-11"},
-    644: {"name": "The Home Edit", "genre": "Home/Organization", "inflection": "Netflix show Sep 2020", "inflection_date": "2020-09-09"},
-    645: {"name": "Virgin River", "genre": "Contemporary Romance", "inflection": "Netflix series Dec 2019", "inflection_date": "2019-12-06"},
-    646: {"name": "It Ends With Us", "genre": "Contemporary Romance", "inflection": "Film released Aug 2024", "inflection_date": "2024-08-09"},
-    647: {"name": "Bridgerton", "genre": "Historical Romance", "inflection": "Netflix series Dec 2020", "inflection_date": "2020-12-25"},
+    636: {
+        "name": "Heated Rivalry",
+        "genre": "M/M Romance",
+        "inflection": "Show premiered Nov 2025",
+        "inflection_date": "2025-11-28",
+    },
+    637: {
+        "name": "Fourth Wing",
+        "genre": "Fantasy/Romance",
+        "inflection": "Amazon adaptation announced Oct 2023",
+        "inflection_date": "2023-10-15",
+        "start_date": "2022-09-01",
+    },
+    638: {
+        "name": "ACOTAR",
+        "genre": "Fantasy/Romance",
+        "inflection": "Hulu announced Mar 2021",
+        "inflection_date": "2021-03-01",
+        "start_date": "2015-05-01",
+    },
+    639: {
+        "name": "The Last of Us",
+        "genre": "Gaming/TV",
+        "inflection": "HBO show announced Mar 2020",
+        "inflection_date": "2020-03-05",
+    },
+    640: {
+        "name": "Daisy Jones & The Six",
+        "genre": "Historical Fiction",
+        "inflection": "Show premiered Mar 2023",
+        "inflection_date": "2023-03-03",
+    },
+    641: {
+        "name": "The Queen's Gambit",
+        "genre": "Chess/Drama",
+        "inflection": "Netflix miniseries Oct 2020",
+        "inflection_date": "2020-10-23",
+    },
+    642: {
+        "name": "The Witcher",
+        "genre": "Fantasy/Gaming",
+        "inflection": "Netflix series Dec 2019",
+        "inflection_date": "2019-12-20",
+    },
+    643: {
+        "name": "Salt Fat Acid Heat",
+        "genre": "Food/Cooking",
+        "inflection": "Netflix docuseries Oct 2018",
+        "inflection_date": "2018-10-11",
+    },
+    644: {
+        "name": "The Home Edit",
+        "genre": "Home/Organization",
+        "inflection": "Netflix show Sep 2020",
+        "inflection_date": "2020-09-09",
+    },
+    645: {
+        "name": "Virgin River",
+        "genre": "Contemporary Romance",
+        "inflection": "Netflix series Dec 2019",
+        "inflection_date": "2019-12-06",
+    },
+    646: {
+        "name": "It Ends With Us",
+        "genre": "Contemporary Romance",
+        "inflection": "Film released Aug 2024",
+        "inflection_date": "2024-08-09",
+    },
+    647: {
+        "name": "Bridgerton",
+        "genre": "Historical Romance",
+        "inflection": "Netflix series Dec 2020",
+        "inflection_date": "2020-12-25",
+    },
 }
 
 PERIOD_BUCKETS = [
@@ -45,7 +107,8 @@ COLORS = {
 
 
 def get_broader_timeline(topic_id):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT ss1.snapshot_date,
                ss1.metric_value as posts_per_day,
                COALESCE(ss2.metric_value, 0) as comments_per_post
@@ -59,11 +122,14 @@ def get_broader_timeline(topic_id):
           AND ss1.source = 'reddit'
           AND ss1.metric_name = 'posts_per_day_avg'
         ORDER BY ss1.snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_dedicated_timeline(topic_id):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT ss1.snapshot_date,
                ss1.metric_value as posts_per_day,
                COALESCE(ss2.metric_value, 0) as comments_per_post
@@ -77,67 +143,85 @@ def get_dedicated_timeline(topic_id):
           AND ss1.source = 'reddit'
           AND ss1.metric_name = 'dedicated_posts_per_day'
         ORDER BY ss1.snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_google_trends(topic_id):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT snapshot_date, metric_value as interest
         FROM signal_snapshot
         WHERE topic_id = %s
           AND source = 'google_trends'
           AND metric_name = 'interest_over_time'
         ORDER BY snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_wikipedia_views(topic_id):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT snapshot_date, metric_value as views
         FROM signal_snapshot
         WHERE topic_id = %s
           AND source = 'wikipedia'
           AND metric_name = 'page_views'
         ORDER BY snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_ao3_works(topic_id):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT snapshot_date, metric_value as new_works
         FROM signal_snapshot
         WHERE topic_id = %s
           AND source = 'ao3'
           AND metric_name = 'new_works'
         ORDER BY snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_goodreads_reviews(topic_id):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT snapshot_date, metric_value as reviews
         FROM signal_snapshot
         WHERE topic_id = %s
           AND source = 'goodreads'
           AND metric_name = 'new_reviews_sampled'
         ORDER BY snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_tumblr_posts(topic_id):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT snapshot_date, metric_value as posts
         FROM signal_snapshot
         WHERE topic_id = %s
           AND source = 'tumblr'
           AND metric_name = 'posts_per_day'
         ORDER BY snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_kindle_bsr(topic_id, category_id=None):
     if category_id:
-        return execute_query("""
+        return execute_query(
+            """
             SELECT snapshot_date, MIN(metric_value) as best_bsr
             FROM signal_snapshot
             WHERE topic_id = %s
@@ -145,8 +229,11 @@ def get_kindle_bsr(topic_id, category_id=None):
               AND metric_name LIKE %s
             GROUP BY snapshot_date
             ORDER BY snapshot_date ASC
-        """, [topic_id, f"%_cat_{category_id}"])
-    return execute_query("""
+        """,
+            [topic_id, f"%_cat_{category_id}"],
+        )
+    return execute_query(
+        """
         SELECT snapshot_date, MIN(metric_value) as best_bsr
         FROM signal_snapshot
         WHERE topic_id = %s
@@ -155,11 +242,14 @@ def get_kindle_bsr(topic_id, category_id=None):
           AND metric_name NOT LIKE '%%_cat_%%'
         GROUP BY snapshot_date
         ORDER BY snapshot_date ASC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
 
 
 def get_kindle_categories(topic_id):
-    rows = execute_query("""
+    rows = execute_query(
+        """
         SELECT DISTINCT metadata->>'category_id' as cat_id,
                metadata->>'category_name' as cat_name,
                COUNT(*) as n
@@ -170,19 +260,24 @@ def get_kindle_categories(topic_id):
           AND metadata->>'category_id' IS NOT NULL
         GROUP BY metadata->>'category_id', metadata->>'category_name'
         ORDER BY n DESC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
     return rows
 
 
 def get_goodreads_stats(topic_id):
-    rows = execute_query("""
+    rows = execute_query(
+        """
         SELECT metric_name, metric_value
         FROM signal_snapshot
         WHERE topic_id = %s
           AND source = 'goodreads'
           AND metric_name IN ('total_ratings', 'total_reviews', 'avg_rating')
         ORDER BY snapshot_date DESC
-    """, [topic_id])
+    """,
+        [topic_id],
+    )
     return {r["metric_name"]: r["metric_value"] for r in rows} if rows else {}
 
 
@@ -199,7 +294,9 @@ def make_df(rows, value_col="posts_per_day"):
 
 def bucket_mask(df, inf, lo, hi):
     if lo is not None and hi is not None:
-        return (df["snapshot_date"] >= inf - timedelta(days=hi)) & (df["snapshot_date"] < inf - timedelta(days=lo))
+        return (df["snapshot_date"] >= inf - timedelta(days=hi)) & (
+            df["snapshot_date"] < inf - timedelta(days=lo)
+        )
     elif hi is None:
         return df["snapshot_date"] < inf - timedelta(days=lo)
     else:
@@ -266,7 +363,16 @@ def render_topic(topic_id, meta):
 
     if "start_date" in meta:
         cutoff = pd.to_datetime(meta["start_date"])
-        for df in [ded_df, broader_df, gt_df, wiki_df, ao3_df, gr_df, kindle_df, tumblr_df]:
+        for df in [
+            ded_df,
+            broader_df,
+            gt_df,
+            wiki_df,
+            ao3_df,
+            gr_df,
+            kindle_df,
+            tumblr_df,
+        ]:
             if len(df) > 0:
                 df.drop(df[df["snapshot_date"] < cutoff].index, inplace=True)
 
@@ -279,7 +385,18 @@ def render_topic(topic_id, meta):
     has_kindle = len(kindle_df) > 0 and "best_bsr" in kindle_df.columns
     has_tumblr = len(tumblr_df) > 0 and "posts" in tumblr_df.columns
 
-    if not any([has_ded, has_broader, has_gt, has_wiki, has_ao3, has_gr, has_kindle, has_tumblr]):
+    if not any(
+        [
+            has_ded,
+            has_broader,
+            has_gt,
+            has_wiki,
+            has_ao3,
+            has_gr,
+            has_kindle,
+            has_tumblr,
+        ]
+    ):
         st.warning(f"No data for {meta['name']}")
         return
 
@@ -302,13 +419,19 @@ def render_topic(topic_id, meta):
     if has_wiki:
         baselines["wiki"] = compute_baseline(wiki_df, meta["inflection_date"], "views")
     if has_ao3:
-        baselines["ao3"] = compute_baseline(ao3_df, meta["inflection_date"], "new_works")
+        baselines["ao3"] = compute_baseline(
+            ao3_df, meta["inflection_date"], "new_works"
+        )
     if has_gr:
         baselines["gr"] = compute_baseline(gr_df, meta["inflection_date"], "reviews")
     if has_kindle:
-        baselines["kindle"] = compute_baseline(kindle_df, meta["inflection_date"], "best_bsr")
+        baselines["kindle"] = compute_baseline(
+            kindle_df, meta["inflection_date"], "best_bsr"
+        )
     if has_tumblr:
-        baselines["tumblr"] = compute_baseline(tumblr_df, meta["inflection_date"], "posts")
+        baselines["tumblr"] = compute_baseline(
+            tumblr_df, meta["inflection_date"], "posts"
+        )
 
     if has_ded and baselines.get("ded", 0) > 0:
         ded_df["multiple"] = ded_df["posts_per_day"] / baselines["ded"]
@@ -323,7 +446,9 @@ def render_topic(topic_id, meta):
     if has_gr and baselines.get("gr", 0) > 0:
         gr_df["multiple"] = gr_df["reviews"] / baselines["gr"]
     if has_kindle and baselines.get("kindle", 0) > 0:
-        kindle_df["multiple"] = baselines["kindle"] / kindle_df["best_bsr"].clip(lower=1)
+        kindle_df["multiple"] = baselines["kindle"] / kindle_df["best_bsr"].clip(
+            lower=1
+        )
     if has_tumblr and baselines.get("tumblr", 0) > 0:
         tumblr_df["multiple"] = tumblr_df["posts"] / baselines["tumblr"]
 
@@ -352,10 +477,16 @@ def render_topic(topic_id, meta):
         base_vals = {}
         for r in period_stats:
             if r["Period"] == ">12mo before":
-                base_vals = {k: v for k, v in r.items() if k != "Period" and v is not None}
+                base_vals = {
+                    k: v for k, v in r.items() if k != "Period" and v is not None
+                }
                 break
         if not base_vals and period_stats:
-            base_vals = {k: v for k, v in period_stats[0].items() if k != "Period" and v is not None}
+            base_vals = {
+                k: v
+                for k, v in period_stats[0].items()
+                if k != "Period" and v is not None
+            }
 
         for col_name, _, _ in stat_datasets:
             vs_col = col_name.split()[0] + " vs Base"
@@ -399,7 +530,8 @@ def render_topic(topic_id, meta):
     row_heights = [1.0 / panel_count] * panel_count
 
     fig = make_subplots(
-        rows=panel_count, cols=1,
+        rows=panel_count,
+        cols=1,
         shared_xaxes=True,
         vertical_spacing=0.05,
         row_heights=row_heights,
@@ -409,105 +541,174 @@ def render_topic(topic_id, meta):
 
     if has_ded:
         ded_weekly = weekly_resample(ded_df, "snapshot_date", ["posts_per_day"])
-        fig.add_trace(go.Scatter(
-            x=ded_weekly["snapshot_date"], y=ded_weekly["posts_per_day"],
-            mode="lines", name="Dedicated sub posts/day",
-            line=dict(color=COLORS["dedicated"], width=2),
-            fill="tozeroy", fillcolor="rgba(46, 204, 113, 0.1)",
-            hovertemplate="Date: %{x}<br>Dedicated posts/day: %{y:.1f}<extra></extra>",
-        ), row=row_idx, col=1)
-        fig.update_yaxes(title_text="Dedicated Posts/Day", row=row_idx, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=ded_weekly["snapshot_date"],
+                y=ded_weekly["posts_per_day"],
+                mode="lines",
+                name="Dedicated sub posts/day",
+                line=dict(color=COLORS["dedicated"], width=2),
+                fill="tozeroy",
+                fillcolor="rgba(46, 204, 113, 0.1)",
+                hovertemplate="Date: %{x}<br>Dedicated SubReddit posts/day: %{y:.1f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
+        fig.update_yaxes(title_text="Dedicated SubReddit Posts/Day", row=row_idx, col=1)
         row_idx += 1
 
     if has_broader:
         broader_weekly = weekly_resample(broader_df, "snapshot_date", ["posts_per_day"])
-        fig.add_trace(go.Scatter(
-            x=broader_weekly["snapshot_date"], y=broader_weekly["posts_per_day"],
-            mode="lines", name="Broader mentions/day",
-            line=dict(color=COLORS["broader"], width=2),
-            fill="tozeroy", fillcolor="rgba(155, 89, 182, 0.1)",
-            hovertemplate="Date: %{x}<br>Broader posts/day: %{y:.2f}<extra></extra>",
-        ), row=row_idx, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=broader_weekly["snapshot_date"],
+                y=broader_weekly["posts_per_day"],
+                mode="lines",
+                name="Broader mentions/day",
+                line=dict(color=COLORS["broader"], width=2),
+                fill="tozeroy",
+                fillcolor="rgba(155, 89, 182, 0.1)",
+                hovertemplate="Date: %{x}<br>Broader Subreddit posts/day: %{y:.2f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
         if baselines.get("broader", 0) > 0:
             fig.add_hline(
-                y=baselines["broader"], row=row_idx, col=1,
-                line_dash="dot", line_color="rgba(155, 89, 182, 0.4)",
+                y=baselines["broader"],
+                row=row_idx,
+                col=1,
+                line_dash="dot",
+                line_color="rgba(155, 89, 182, 0.4)",
                 annotation_text=f"baseline ({baselines['broader']:.3f})",
                 annotation_position="top left",
                 annotation_font_size=10,
                 annotation_font_color="rgba(155, 89, 182, 0.6)",
             )
-        fig.update_yaxes(title_text="Broader Mentions/Day", row=row_idx, col=1)
+        fig.update_yaxes(
+            title_text="Broader Subreddit Mentions/Day",
+            row=row_idx,
+            col=1,
+        )
         row_idx += 1
 
     if has_gt:
-        fig.add_trace(go.Scatter(
-            x=gt_df["snapshot_date"], y=gt_df["interest"],
-            mode="lines", name="Google Trends",
-            line=dict(color=COLORS["google"], width=2),
-            fill="tozeroy", fillcolor="rgba(230, 126, 34, 0.08)",
-            hovertemplate="Date: %{x}<br>Google Interest: %{y:.0f}<extra></extra>",
-        ), row=row_idx, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=gt_df["snapshot_date"],
+                y=gt_df["interest"],
+                mode="lines",
+                name="Google Trends",
+                line=dict(color=COLORS["google"], width=2),
+                fill="tozeroy",
+                fillcolor="rgba(230, 126, 34, 0.08)",
+                hovertemplate="Date: %{x}<br>Google Interest: %{y:.0f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
         fig.update_yaxes(title_text="Google Interest (0-100)", row=row_idx, col=1)
         row_idx += 1
 
     if has_wiki:
         wiki_weekly = weekly_resample(wiki_df, "snapshot_date", ["views"])
-        fig.add_trace(go.Scatter(
-            x=wiki_weekly["snapshot_date"], y=wiki_weekly["views"],
-            mode="lines", name="Wikipedia views/day",
-            line=dict(color=COLORS["wikipedia"], width=2),
-            fill="tozeroy", fillcolor="rgba(52, 152, 219, 0.08)",
-            hovertemplate="Date: %{x}<br>Wiki views/day: %{y:,.0f}<extra></extra>",
-        ), row=row_idx, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=wiki_weekly["snapshot_date"],
+                y=wiki_weekly["views"],
+                mode="lines",
+                name="Wikipedia views/day",
+                line=dict(color=COLORS["wikipedia"], width=2),
+                fill="tozeroy",
+                fillcolor="rgba(52, 152, 219, 0.08)",
+                hovertemplate="Date: %{x}<br>Wiki views/day: %{y:,.0f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
         fig.update_yaxes(title_text="Wikipedia Views/Day", row=row_idx, col=1)
         row_idx += 1
 
     if has_ao3:
-        fig.add_trace(go.Scatter(
-            x=ao3_df["snapshot_date"], y=ao3_df["new_works"],
-            mode="lines+markers", name="AO3 new works/month",
-            line=dict(color=COLORS["ao3"], width=2),
-            marker=dict(size=4, color=COLORS["ao3"]),
-            fill="tozeroy", fillcolor="rgba(233, 30, 99, 0.08)",
-            hovertemplate="Date: %{x}<br>AO3 new works: %{y:,.0f}<extra></extra>",
-        ), row=row_idx, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=ao3_df["snapshot_date"],
+                y=ao3_df["new_works"],
+                mode="lines+markers",
+                name="AO3 new works/month",
+                line=dict(color=COLORS["ao3"], width=2),
+                marker=dict(size=4, color=COLORS["ao3"]),
+                fill="tozeroy",
+                fillcolor="rgba(233, 30, 99, 0.08)",
+                hovertemplate="Date: %{x}<br>AO3 new works: %{y:,.0f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
         fig.update_yaxes(title_text="AO3 New Works/Month", row=row_idx, col=1)
         row_idx += 1
 
     if has_gr:
-        fig.add_trace(go.Scatter(
-            x=gr_df["snapshot_date"], y=gr_df["reviews"],
-            mode="lines+markers", name="Goodreads reviews/month",
-            line=dict(color=COLORS["goodreads"], width=2),
-            marker=dict(size=4, color=COLORS["goodreads"]),
-            fill="tozeroy", fillcolor="rgba(139, 69, 19, 0.08)",
-            hovertemplate="Date: %{x}<br>GR reviews (sampled): %{y:,.0f}<extra></extra>",
-        ), row=row_idx, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=gr_df["snapshot_date"],
+                y=gr_df["reviews"],
+                mode="lines+markers",
+                name="Goodreads reviews/month",
+                line=dict(color=COLORS["goodreads"], width=2),
+                marker=dict(size=4, color=COLORS["goodreads"]),
+                fill="tozeroy",
+                fillcolor="rgba(139, 69, 19, 0.08)",
+                hovertemplate="Date: %{x}<br>GR reviews (sampled): %{y:,.0f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
         fig.update_yaxes(title_text="Goodreads Reviews/Mo", row=row_idx, col=1)
         row_idx += 1
 
     if has_kindle:
         kindle_weekly = weekly_resample(kindle_df, "snapshot_date", ["best_bsr"])
-        fig.add_trace(go.Scatter(
-            x=kindle_weekly["snapshot_date"], y=kindle_weekly["best_bsr"],
-            mode="lines", name="Kindle BSR (best across editions)",
-            line=dict(color=COLORS["kindle"], width=2),
-            fill="tozeroy", fillcolor="rgba(255, 153, 0, 0.08)",
-            hovertemplate="Date: %{x}<br>Best BSR: #%{y:,.0f}<extra></extra>",
-        ), row=row_idx, col=1)
-        fig.update_yaxes(title_text="Kindle BSR (lower=better)", autorange="reversed", row=row_idx, col=1, type="log")
+        fig.add_trace(
+            go.Scatter(
+                x=kindle_weekly["snapshot_date"],
+                y=kindle_weekly["best_bsr"],
+                mode="lines",
+                name="Kindle BSR (best across editions)",
+                line=dict(color=COLORS["kindle"], width=2),
+                fill="tozeroy",
+                fillcolor="rgba(255, 153, 0, 0.08)",
+                hovertemplate="Date: %{x}<br>Best BSR: #%{y:,.0f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
+        fig.update_yaxes(
+            title_text="Kindle BSR (lower=better)",
+            autorange="reversed",
+            row=row_idx,
+            col=1,
+            type="log",
+        )
         row_idx += 1
 
     if has_tumblr:
         tumblr_weekly = weekly_resample(tumblr_df, "snapshot_date", ["posts"])
-        fig.add_trace(go.Scatter(
-            x=tumblr_weekly["snapshot_date"], y=tumblr_weekly["posts"],
-            mode="lines", name="Tumblr posts/day",
-            line=dict(color=COLORS["tumblr"], width=2),
-            fill="tozeroy", fillcolor="rgba(54, 70, 93, 0.08)",
-            hovertemplate="Date: %{x}<br>Tumblr posts/day: %{y:.1f}<extra></extra>",
-        ), row=row_idx, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=tumblr_weekly["snapshot_date"],
+                y=tumblr_weekly["posts"],
+                mode="lines",
+                name="Tumblr posts/day",
+                line=dict(color=COLORS["tumblr"], width=2),
+                fill="tozeroy",
+                fillcolor="rgba(54, 70, 93, 0.08)",
+                hovertemplate="Date: %{x}<br>Tumblr posts/day: %{y:.1f}<extra></extra>",
+            ),
+            row=row_idx,
+            col=1,
+        )
         fig.update_yaxes(title_text="Tumblr Posts/Day", row=row_idx, col=1)
         row_idx += 1
 
@@ -515,77 +716,132 @@ def render_topic(topic_id, meta):
     multi_row = row_idx
     if has_ded and "multiple" in ded_df.columns:
         ded_m = weekly_resample(ded_df, "snapshot_date", ["multiple"])
-        fig.add_trace(go.Scatter(
-            x=ded_m["snapshot_date"], y=ded_m["multiple"],
-            mode="lines", name="Dedicated multiple",
-            line=dict(color=COLORS["dedicated"], width=2.5),
-            fill="tozeroy", fillcolor="rgba(46, 204, 113, 0.06)",
-            hovertemplate="Date: %{x}<br>Dedicated: %{y:.1f}x baseline<extra></extra>",
-        ), row=multi_row, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=ded_m["snapshot_date"],
+                y=ded_m["multiple"],
+                mode="lines",
+                name="Dedicated multiple",
+                line=dict(color=COLORS["dedicated"], width=2.5),
+                fill="tozeroy",
+                fillcolor="rgba(46, 204, 113, 0.06)",
+                hovertemplate="Date: %{x}<br>Dedicated: %{y:.1f}x baseline<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
     if has_broader and "multiple" in broader_df.columns:
         broader_m = weekly_resample(broader_df, "snapshot_date", ["multiple"])
-        fig.add_trace(go.Scatter(
-            x=broader_m["snapshot_date"], y=broader_m["multiple"],
-            mode="lines", name="Broader multiple",
-            line=dict(color=COLORS["broader"], width=2, dash="dot"),
-            hovertemplate="Date: %{x}<br>Broader: %{y:.1f}x baseline<extra></extra>",
-        ), row=multi_row, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=broader_m["snapshot_date"],
+                y=broader_m["multiple"],
+                mode="lines",
+                name="Broader multiple",
+                line=dict(color=COLORS["broader"], width=2, dash="dot"),
+                hovertemplate="Date: %{x}<br>Broader: %{y:.1f}x baseline<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
     if has_gt and "multiple" in gt_df.columns:
-        fig.add_trace(go.Scatter(
-            x=gt_df["snapshot_date"], y=gt_df["multiple"],
-            mode="lines", name="Google multiple",
-            line=dict(color=COLORS["google"], width=2, dash="dot"),
-            hovertemplate="Date: %{x}<br>Google: %{y:.1f}x baseline<extra></extra>",
-        ), row=multi_row, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=gt_df["snapshot_date"],
+                y=gt_df["multiple"],
+                mode="lines",
+                name="Google multiple",
+                line=dict(color=COLORS["google"], width=2, dash="dot"),
+                hovertemplate="Date: %{x}<br>Google: %{y:.1f}x baseline<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
     if has_wiki and "multiple" in wiki_df.columns:
         wiki_m = weekly_resample(wiki_df, "snapshot_date", ["multiple"])
-        fig.add_trace(go.Scatter(
-            x=wiki_m["snapshot_date"], y=wiki_m["multiple"],
-            mode="lines", name="Wikipedia multiple",
-            line=dict(color=COLORS["wikipedia"], width=2, dash="dot"),
-            hovertemplate="Date: %{x}<br>Wikipedia: %{y:.1f}x baseline<extra></extra>",
-        ), row=multi_row, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=wiki_m["snapshot_date"],
+                y=wiki_m["multiple"],
+                mode="lines",
+                name="Wikipedia multiple",
+                line=dict(color=COLORS["wikipedia"], width=2, dash="dot"),
+                hovertemplate="Date: %{x}<br>Wikipedia: %{y:.1f}x baseline<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
     if has_ao3 and "multiple" in ao3_df.columns:
-        fig.add_trace(go.Scatter(
-            x=ao3_df["snapshot_date"], y=ao3_df["multiple"],
-            mode="lines+markers", name="AO3 multiple",
-            line=dict(color=COLORS["ao3"], width=2, dash="dot"),
-            marker=dict(size=3, color=COLORS["ao3"]),
-            hovertemplate="Date: %{x}<br>AO3: %{y:.1f}x baseline<extra></extra>",
-        ), row=multi_row, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=ao3_df["snapshot_date"],
+                y=ao3_df["multiple"],
+                mode="lines+markers",
+                name="AO3 multiple",
+                line=dict(color=COLORS["ao3"], width=2, dash="dot"),
+                marker=dict(size=3, color=COLORS["ao3"]),
+                hovertemplate="Date: %{x}<br>AO3: %{y:.1f}x baseline<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
     if has_gr and "multiple" in gr_df.columns:
-        fig.add_trace(go.Scatter(
-            x=gr_df["snapshot_date"], y=gr_df["multiple"],
-            mode="lines+markers", name="Goodreads multiple",
-            line=dict(color=COLORS["goodreads"], width=2, dash="dot"),
-            marker=dict(size=3, color=COLORS["goodreads"]),
-            hovertemplate="Date: %{x}<br>Goodreads: %{y:.1f}x baseline<extra></extra>",
-        ), row=multi_row, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=gr_df["snapshot_date"],
+                y=gr_df["multiple"],
+                mode="lines+markers",
+                name="Goodreads multiple",
+                line=dict(color=COLORS["goodreads"], width=2, dash="dot"),
+                marker=dict(size=3, color=COLORS["goodreads"]),
+                hovertemplate="Date: %{x}<br>Goodreads: %{y:.1f}x baseline<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
     if has_kindle and "multiple" in kindle_df.columns:
         kindle_m = weekly_resample(kindle_df, "snapshot_date", ["multiple"])
-        fig.add_trace(go.Scatter(
-            x=kindle_m["snapshot_date"], y=kindle_m["multiple"],
-            mode="lines", name="Kindle BSR multiple",
-            line=dict(color=COLORS["kindle"], width=2, dash="dot"),
-            hovertemplate="Date: %{x}<br>Kindle BSR: %{y:.1f}x baseline (inverted)<extra></extra>",
-        ), row=multi_row, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=kindle_m["snapshot_date"],
+                y=kindle_m["multiple"],
+                mode="lines",
+                name="Kindle BSR multiple",
+                line=dict(color=COLORS["kindle"], width=2, dash="dot"),
+                hovertemplate="Date: %{x}<br>Kindle BSR: %{y:.1f}x baseline (inverted)<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
     if has_tumblr and "multiple" in tumblr_df.columns:
         tumblr_m = weekly_resample(tumblr_df, "snapshot_date", ["multiple"])
-        fig.add_trace(go.Scatter(
-            x=tumblr_m["snapshot_date"], y=tumblr_m["multiple"],
-            mode="lines", name="Tumblr multiple",
-            line=dict(color=COLORS["tumblr"], width=2, dash="dot"),
-            hovertemplate="Date: %{x}<br>Tumblr: %{y:.1f}x baseline<extra></extra>",
-        ), row=multi_row, col=1)
-    fig.add_hline(y=1.0, row=multi_row, col=1, line_dash="dot", line_color="rgba(100,100,100,0.2)")
+        fig.add_trace(
+            go.Scatter(
+                x=tumblr_m["snapshot_date"],
+                y=tumblr_m["multiple"],
+                mode="lines",
+                name="Tumblr multiple",
+                line=dict(color=COLORS["tumblr"], width=2, dash="dot"),
+                hovertemplate="Date: %{x}<br>Tumblr: %{y:.1f}x baseline<extra></extra>",
+            ),
+            row=multi_row,
+            col=1,
+        )
+    fig.add_hline(
+        y=1.0, row=multi_row, col=1, line_dash="dot", line_color="rgba(100,100,100,0.2)"
+    )
     fig.update_yaxes(title_text="x Baseline", row=multi_row, col=1)
 
     # Inflection marker
     fig.add_vline(x=meta["inflection_date"], line_dash="dash", line_color="#e74c3c")
     fig.add_annotation(
-        x=meta["inflection_date"], y=1, yref="paper",
-        text=meta["inflection"], showarrow=False,
-        font=dict(color="#e74c3c", size=10), yshift=10,
+        x=meta["inflection_date"],
+        y=1,
+        yref="paper",
+        text=meta["inflection"],
+        showarrow=False,
+        font=dict(color="#e74c3c", size=10),
+        yshift=10,
     )
 
     # Zoom
@@ -615,9 +871,11 @@ def render_topic(topic_id, meta):
     kindle_cats = get_kindle_categories(topic_id)
     if kindle_cats:
         st.markdown("#### Kindle BSR by Category")
-        st.caption("Lower rank = higher sales. Each line is the best rank across all editions for that category on a given day. "
-                   "Gaps are normal -- Keepa only records BSR when it changes, so low-activity periods have sparse data. "
-                   "Gaps may also appear when an edition was delisted and re-released under a new ASIN, or when Amazon reorganized categories.")
+        st.caption(
+            "Lower rank = higher sales. Each line is the best rank across all editions for that category on a given day. "
+            "Gaps are normal -- Keepa only records BSR when it changes, so low-activity periods have sparse data. "
+            "Gaps may also appear when an edition was delisted and re-released under a new ASIN, or when Amazon reorganized categories."
+        )
 
         # Deduplicate by name: keep the one with most data points
         seen_names = {}
@@ -636,20 +894,28 @@ def render_topic(topic_id, meta):
             if len(cat_df) == 0:
                 continue
             cat_weekly = weekly_resample(cat_df, "snapshot_date", ["best_bsr"])
-            kindle_fig.add_trace(go.Scatter(
-                x=cat_weekly["snapshot_date"],
-                y=cat_weekly["best_bsr"],
-                mode="lines",
-                name=f"{r['cat_name']}",
-                line=dict(width=2),
-                hovertemplate=f"{r['cat_name']}<br>Date: %{{x}}<br>BSR: #%{{y:,.0f}}<extra></extra>",
-            ))
+            kindle_fig.add_trace(
+                go.Scatter(
+                    x=cat_weekly["snapshot_date"],
+                    y=cat_weekly["best_bsr"],
+                    mode="lines",
+                    name=f"{r['cat_name']}",
+                    line=dict(width=2),
+                    hovertemplate=f"{r['cat_name']}<br>Date: %{{x}}<br>BSR: #%{{y:,.0f}}<extra></extra>",
+                )
+            )
 
-        kindle_fig.add_vline(x=meta["inflection_date"], line_dash="dash", line_color="#e74c3c")
+        kindle_fig.add_vline(
+            x=meta["inflection_date"], line_dash="dash", line_color="#e74c3c"
+        )
         kindle_fig.add_annotation(
-            x=meta["inflection_date"], y=1, yref="paper",
-            text=meta["inflection"], showarrow=False,
-            font=dict(color="#e74c3c", size=10), yshift=10,
+            x=meta["inflection_date"],
+            y=1,
+            yref="paper",
+            text=meta["inflection"],
+            showarrow=False,
+            font=dict(color="#e74c3c", size=10),
+            yshift=10,
         )
 
         kindle_fig.update_yaxes(
@@ -677,7 +943,9 @@ def render_topic(topic_id, meta):
 
 
 st.title("Backtest Results")
-st.caption("Historical validation: did organic interest accelerate before the known inflection point?")
+st.caption(
+    "Historical validation: did organic interest accelerate before the known inflection point?"
+)
 
 st.markdown("""
 For each IP, we measure up to eight independent signals over time:
