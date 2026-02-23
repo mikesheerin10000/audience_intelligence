@@ -651,6 +651,8 @@ def render_topic(topic_id, meta):
 
         if zoomed and all_dates:
             kindle_fig.update_xaxes(range=[zoom_start, zoom_end])
+        else:
+            kindle_fig.update_xaxes(autorange=True)
 
         kindle_fig.update_layout(
             height=450,
