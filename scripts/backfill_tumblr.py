@@ -139,11 +139,12 @@ def store_daily(topic_id, daily_counts, daily_notes, tags, total_posts):
     return rows
 
 
-def crawl_tag(tag, start_year, topic_id):
+def crawl_tag(tag, start_year, topic_id, end_year=None):
     cutoff = datetime(start_year, 1, 1, tzinfo=timezone.utc).timestamp()
+    end_ts = datetime(end_year + 1, 1, 1, tzinfo=timezone.utc).timestamp() if end_year else None
     daily_counts = defaultdict(int)
     daily_notes = defaultdict(int)
-    before = None
+    before = end_ts  # start crawling backwards from end_year, not from now
     empty_streak = 0
     total_posts = 0
     last_flush = 0
@@ -196,15 +197,16 @@ def crawl_tag(tag, start_year, topic_id):
     return daily_counts, daily_notes, total_posts
 
 
-def backfill_topic(topic_id, cfg):
+def backfill_topic(topic_id, cfg, end_year=None):
     combined_daily = defaultdict(int)
     combined_notes = defaultdict(int)
     all_tags = []
     grand_total = 0
 
     for tag in cfg["tags"]:
-        logger.info("Crawling tag '%s' back to %d...", tag, cfg["start_year"])
-        daily, notes, count = crawl_tag(tag, cfg["start_year"], topic_id)
+        end_label = f" to {end_year}" if end_year else ""
+        logger.info("Crawling tag '%s' back to %d%s...", tag, cfg["start_year"], end_label)
+        daily, notes, count = crawl_tag(tag, cfg["start_year"], topic_id, end_year=end_year)
         logger.info("  Tag '%s': %d original posts, %d unique days",
                      tag, count, len(daily))
         all_tags.append(tag)
@@ -237,6 +239,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Backfill Tumblr tag activity via API v2")
     parser.add_argument("--topic-id", type=int, help="Single topic ID")
     parser.add_argument("--all", action="store_true", help="All backtest topics")
+    parser.add_argument("--end-year", type=int, help="Crawl backwards starting from this year (default: current year)")
     args = parser.parse_args()
 
     if not args.topic_id and not args.all:
@@ -248,7 +251,7 @@ if __name__ == "__main__":
     for tid, cfg in targets.items():
         print(f"\n--- {cfg['label']} (topic {tid}) ---")
         print(f"  Tags: {cfg['tags']}, from {cfg['start_year']}")
-        count = backfill_topic(tid, cfg)
+        count = backfill_topic(tid, cfg, end_year=args.end_year)
         print(f"  Stored {count} days of data")
         total += count
 
