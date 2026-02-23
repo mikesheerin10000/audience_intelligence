@@ -367,7 +367,7 @@ def render_topic(topic_id, meta):
         ps_df = ps_df.dropna(axis=1, how="all")
         st.dataframe(ps_df, hide_index=True, width="stretch")
 
-    zoomed = st.toggle("Zoom to inflection period", value=True, key=f"zoom_{topic_id}")
+    zoomed = st.toggle("Zoom to inflection period", value=False, key=f"zoom_{topic_id}")
 
     # Build panels dynamically
     panels = []
