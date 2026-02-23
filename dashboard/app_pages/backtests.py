@@ -587,8 +587,12 @@ def render_topic(topic_id, meta):
     for d in [ded_df, broader_df, gt_df, wiki_df, ao3_df, gr_df, kindle_df, tumblr_df]:
         if len(d) > 0:
             all_dates.extend(d["snapshot_date"].tolist())
+    if all_dates:
+        global_xmin, global_xmax = min(all_dates), max(all_dates)
+    else:
+        global_xmin, global_xmax = None, None
     if zoomed and all_dates:
-        zoom_start, zoom_end = compute_zoom_range(meta, min(all_dates), max(all_dates))
+        zoom_start, zoom_end = compute_zoom_range(meta, global_xmin, global_xmax)
         fig.update_xaxes(range=[zoom_start, zoom_end])
 
     fig.update_layout(
@@ -651,8 +655,8 @@ def render_topic(topic_id, meta):
 
         if zoomed and all_dates:
             kindle_fig.update_xaxes(range=[zoom_start, zoom_end])
-        else:
-            kindle_fig.update_xaxes(autorange=True)
+        elif global_xmin is not None:
+            kindle_fig.update_xaxes(range=[global_xmin, global_xmax])
 
         kindle_fig.update_layout(
             height=450,
