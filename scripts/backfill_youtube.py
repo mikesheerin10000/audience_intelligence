@@ -33,6 +33,11 @@ TOPIC_QUERIES = {
     640: {"q": "daisy jones and the six", "label": "Daisy Jones", "start_year": 2018},
     641: {"q": "queens gambit chess", "label": "Queen's Gambit", "start_year": 2016},
     642: {"q": "the witcher", "label": "The Witcher", "start_year": 2013},
+    643: {"q": "salt fat acid heat samin nosrat", "label": "Salt Fat Acid Heat", "start_year": 2017},
+    644: {"q": "the home edit organizing", "label": "The Home Edit", "start_year": 2019},
+    645: {"q": "virgin river robyn carr", "label": "Virgin River", "start_year": 2019},
+    646: {"q": "it ends with us colleen hoover", "label": "It Ends With Us", "start_year": 2016},
+    647: {"q": "bridgerton julia quinn", "label": "Bridgerton", "start_year": 2020},
 }
 
 

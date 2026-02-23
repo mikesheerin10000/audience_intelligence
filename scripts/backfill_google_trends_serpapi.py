@@ -32,6 +32,11 @@ TOPIC_KEYWORDS = {
     640: {"q": "daisy jones and the six", "date": "2018-01-01 2026-02-15", "label": "Daisy Jones"},
     641: {"q": "queens gambit", "date": "2016-01-01 2026-02-15", "label": "Queen's Gambit"},
     642: {"q": "the witcher", "date": "2013-01-01 2026-02-15", "label": "The Witcher"},
+    643: {"q": "salt fat acid heat", "date": "2016-01-01 2026-02-15", "label": "Salt Fat Acid Heat"},
+    644: {"q": "the home edit", "date": "2018-01-01 2026-02-15", "label": "The Home Edit"},
+    645: {"q": "virgin river", "date": "2018-01-01 2026-02-15", "label": "Virgin River"},
+    646: {"q": "it ends with us colleen hoover", "date": "2016-01-01 2026-02-15", "label": "It Ends With Us"},
+    647: {"q": "bridgerton", "date": "2019-01-01 2026-02-15", "label": "Bridgerton"},
 }
 
 

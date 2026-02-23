@@ -56,6 +56,26 @@ TOPIC_ARTICLES = {
         "articles": ["The Witcher", "The Witcher (video game series)", "The Witcher (TV series)"],
         "label": "The Witcher",
     },
+    643: {
+        "articles": ["Salt Fat Acid Heat"],
+        "label": "Salt Fat Acid Heat",
+    },
+    644: {
+        "articles": ["Get Organized with The Home Edit"],
+        "label": "The Home Edit",
+    },
+    645: {
+        "articles": ["Virgin River (TV series)"],
+        "label": "Virgin River",
+    },
+    646: {
+        "articles": ["It Ends with Us", "It Ends with Us (film)"],
+        "label": "It Ends With Us",
+    },
+    647: {
+        "articles": ["Bridgerton (novel series)", "Bridgerton"],
+        "label": "Bridgerton",
+    },
 }
 
 

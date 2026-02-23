@@ -71,6 +71,36 @@ TOPIC_ASINS = {
             "B0043M6712": "The Last Wish (Kindle)",
         },
     },
+    643: {
+        "label": "Salt Fat Acid Heat",
+        "asins": {
+            "B01HMXV0UQ": "Salt Fat Acid Heat (Kindle)",
+        },
+    },
+    644: {
+        "label": "The Home Edit",
+        "asins": {
+            "B07DZLJF1C": "The Home Edit (Kindle)",
+        },
+    },
+    645: {
+        "label": "Virgin River",
+        "asins": {
+            "B009NEIO6Q": "Virgin River (Kindle)",
+        },
+    },
+    646: {
+        "label": "It Ends With Us",
+        "asins": {
+            "B0176M3U10": "It Ends With Us (Kindle)",
+        },
+    },
+    647: {
+        "label": "Bridgerton",
+        "asins": {
+            "B00UG8RP8Q": "The Duke and I (Kindle)",
+        },
+    },
 }
 
 

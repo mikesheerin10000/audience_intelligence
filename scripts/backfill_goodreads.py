@@ -60,6 +60,31 @@ TOPIC_BOOKS = {
         "title": "The Last Wish",
         "label": "The Witcher",
     },
+    643: {
+        "book_id": "30753841",
+        "title": "Salt Fat Acid Heat",
+        "label": "Salt Fat Acid Heat",
+    },
+    644: {
+        "book_id": "40712502",
+        "title": "The Home Edit",
+        "label": "The Home Edit",
+    },
+    645: {
+        "book_id": "184850",
+        "title": "Virgin River",
+        "label": "Virgin River",
+    },
+    646: {
+        "book_id": "27362503",
+        "title": "It Ends With Us",
+        "label": "It Ends With Us",
+    },
+    647: {
+        "book_id": "110391",
+        "title": "The Duke and I",
+        "label": "Bridgerton",
+    },
 }
 
 REVIEWS_URL = "https://www.goodreads.com/book/reviews/{book_id}"

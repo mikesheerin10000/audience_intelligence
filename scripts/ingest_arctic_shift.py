@@ -32,6 +32,10 @@ TOPIC_DEDICATED_SUBS = {
     640: ["DaisyJonesAndTheSix"],
     641: ["queensgambit"],
     642: ["witcher", "netflixwitcher"],
+    643: ["saltfatacidheat"],
+    645: ["VirginRiverNetflix"],
+    646: ["ColleenHoover"],
+    647: ["BridgertonNetflix", "Bridgerton"],
 }
 
 # --- Broader subs: keyword-filtered mentions ---
@@ -64,6 +68,26 @@ TOPIC_BROADER = {
         "keywords": ["the witcher", "witcher", "geralt", "andrzej sapkowski"],
         "subs": ["gaming", "Fantasy", "books", "netflix", "television"],
     },
+    643: {
+        "keywords": ["salt fat acid heat", "samin nosrat"],
+        "subs": ["Cooking", "cookbooks", "netflix", "television"],
+    },
+    644: {
+        "keywords": ["the home edit", "clea shearer", "joanna teplin"],
+        "subs": ["organization", "declutter", "netflix", "television"],
+    },
+    645: {
+        "keywords": ["virgin river", "robyn carr"],
+        "subs": ["RomanceBooks", "netflix", "television"],
+    },
+    646: {
+        "keywords": ["it ends with us", "colleen hoover"],
+        "subs": ["RomanceBooks", "books", "suggestmeabook", "booktok"],
+    },
+    647: {
+        "keywords": ["bridgerton", "julia quinn"],
+        "subs": ["RomanceBooks", "books", "netflix", "television"],
+    },
 }
 
 TOPIC_NAMES = {
@@ -74,6 +98,11 @@ TOPIC_NAMES = {
     640: "Daisy Jones & The Six",
     641: "The Queen's Gambit",
     642: "The Witcher",
+    643: "Salt Fat Acid Heat",
+    644: "The Home Edit",
+    645: "Virgin River",
+    646: "It Ends With Us",
+    647: "Bridgerton",
 }
 
 

@@ -65,6 +65,21 @@ TOPIC_TAGS = {
         "label": "The Witcher",
         "start_year": 2015,
     },
+    645: {
+        "tags": ["Virgin River (TV)"],
+        "label": "Virgin River",
+        "start_year": 2019,
+    },
+    646: {
+        "tags": ["It Ends With Us - Colleen Hoover"],
+        "label": "It Ends With Us",
+        "start_year": 2016,
+    },
+    647: {
+        "tags": ["Bridgerton (TV)", "Bridgerton Series - Julia Quinn"],
+        "label": "Bridgerton",
+        "start_year": 2020,
+    },
 }
 
 COUNT_PATTERN = re.compile(r'([\d,]+)\s+Found')

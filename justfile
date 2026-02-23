@@ -58,6 +58,10 @@ goodreads-backfill:
 keepa-backfill topic_id="":
     uv run python -m scripts.backfill_keepa {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
 
+# Backfill Tumblr tag activity (requires TUMBLR_API_KEY, free)
+tumblr-backfill topic_id="":
+    uv run python -m scripts.backfill_tumblr {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
 # Backfill YouTube video counts (requires YOUTUBE_API_KEY)
 youtube-backfill:
     uv run python -m scripts.backfill_youtube --all

@@ -19,6 +19,8 @@ SERPAPI_KEY = os.getenv("SERPAPI_KEY", "")
 
 KEEPA_API_KEY = os.getenv("KEEPA_API_KEY", "")
 
+TUMBLR_API_KEY = os.getenv("TUMBLR_API_KEY", "")
+
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
 PYTRENDS_COOLDOWN_SECONDS = 60

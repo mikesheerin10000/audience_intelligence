@@ -16,6 +16,11 @@ BACKTEST_TOPICS = {
     640: {"name": "Daisy Jones & The Six", "genre": "Historical Fiction", "inflection": "Show premiered Mar 2023", "inflection_date": "2023-03-03"},
     641: {"name": "The Queen's Gambit", "genre": "Chess/Drama", "inflection": "Netflix miniseries Oct 2020", "inflection_date": "2020-10-23"},
     642: {"name": "The Witcher", "genre": "Fantasy/Gaming", "inflection": "Netflix series Dec 2019", "inflection_date": "2019-12-20"},
+    643: {"name": "Salt Fat Acid Heat", "genre": "Food/Cooking", "inflection": "Netflix docuseries Oct 2018", "inflection_date": "2018-10-11"},
+    644: {"name": "The Home Edit", "genre": "Home/Organization", "inflection": "Netflix show Sep 2020", "inflection_date": "2020-09-09"},
+    645: {"name": "Virgin River", "genre": "Contemporary Romance", "inflection": "Netflix series Dec 2019", "inflection_date": "2019-12-06"},
+    646: {"name": "It Ends With Us", "genre": "Contemporary Romance", "inflection": "Film released Aug 2024", "inflection_date": "2024-08-09"},
+    647: {"name": "Bridgerton", "genre": "Historical Romance", "inflection": "Netflix series Dec 2020", "inflection_date": "2020-12-25"},
 }
 
 PERIOD_BUCKETS = [
@@ -35,6 +40,7 @@ COLORS = {
     "ao3": "#e91e63",
     "goodreads": "#8B4513",
     "kindle": "#FF9900",
+    "tumblr": "#36465D",
 }
 
 
@@ -114,6 +120,17 @@ def get_goodreads_reviews(topic_id):
         WHERE topic_id = %s
           AND source = 'goodreads'
           AND metric_name = 'new_reviews_sampled'
+        ORDER BY snapshot_date ASC
+    """, [topic_id])
+
+
+def get_tumblr_posts(topic_id):
+    return execute_query("""
+        SELECT snapshot_date, metric_value as posts
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'tumblr'
+          AND metric_name = 'posts_per_day'
         ORDER BY snapshot_date ASC
     """, [topic_id])
 
@@ -245,6 +262,7 @@ def render_topic(topic_id, meta):
     gr_stats = get_goodreads_stats(topic_id)
     gr_df = make_df(get_goodreads_reviews(topic_id), "reviews")
     kindle_df = make_df(get_kindle_bsr(topic_id), "best_bsr")
+    tumblr_df = make_df(get_tumblr_posts(topic_id), "posts")
 
     has_ded = len(ded_df) > 0
     has_broader = len(broader_df) > 0
@@ -253,8 +271,9 @@ def render_topic(topic_id, meta):
     has_ao3 = len(ao3_df) > 0 and "new_works" in ao3_df.columns
     has_gr = len(gr_df) > 0 and "reviews" in gr_df.columns
     has_kindle = len(kindle_df) > 0 and "best_bsr" in kindle_df.columns
+    has_tumblr = len(tumblr_df) > 0 and "posts" in tumblr_df.columns
 
-    if not any([has_ded, has_broader, has_gt, has_wiki, has_ao3, has_gr, has_kindle]):
+    if not any([has_ded, has_broader, has_gt, has_wiki, has_ao3, has_gr, has_kindle, has_tumblr]):
         st.warning(f"No data for {meta['name']}")
         return
 
@@ -282,6 +301,8 @@ def render_topic(topic_id, meta):
         baselines["gr"] = compute_baseline(gr_df, meta["inflection_date"], "reviews")
     if has_kindle:
         baselines["kindle"] = compute_baseline(kindle_df, meta["inflection_date"], "best_bsr")
+    if has_tumblr:
+        baselines["tumblr"] = compute_baseline(tumblr_df, meta["inflection_date"], "posts")
 
     if has_ded and baselines.get("ded", 0) > 0:
         ded_df["multiple"] = ded_df["posts_per_day"] / baselines["ded"]
@@ -297,6 +318,8 @@ def render_topic(topic_id, meta):
         gr_df["multiple"] = gr_df["reviews"] / baselines["gr"]
     if has_kindle and baselines.get("kindle", 0) > 0:
         kindle_df["multiple"] = baselines["kindle"] / kindle_df["best_bsr"].clip(lower=1)
+    if has_tumblr and baselines.get("tumblr", 0) > 0:
+        tumblr_df["multiple"] = tumblr_df["posts"] / baselines["tumblr"]
 
     # Period stats table
     stat_datasets = []
@@ -314,6 +337,8 @@ def render_topic(topic_id, meta):
         stat_datasets.append(("GR Reviews/Mo", gr_df, "reviews"))
     if has_kindle:
         stat_datasets.append(("Kindle Best BSR", kindle_df, "best_bsr"))
+    if has_tumblr:
+        stat_datasets.append(("Tumblr Posts/Day", tumblr_df, "posts"))
 
     period_stats = compute_period_stats(stat_datasets, meta["inflection_date"])
     if period_stats:
@@ -360,6 +385,8 @@ def render_topic(topic_id, meta):
         panels.append("goodreads")
     if has_kindle:
         panels.append("kindle")
+    if has_tumblr:
+        panels.append("tumblr")
     panels.append("multiple")
 
     panel_count = len(panels)
@@ -466,6 +493,18 @@ def render_topic(topic_id, meta):
         fig.update_yaxes(title_text="Kindle BSR (lower=better)", autorange="reversed", row=row_idx, col=1, type="log")
         row_idx += 1
 
+    if has_tumblr:
+        tumblr_weekly = weekly_resample(tumblr_df, "snapshot_date", ["posts"])
+        fig.add_trace(go.Scatter(
+            x=tumblr_weekly["snapshot_date"], y=tumblr_weekly["posts"],
+            mode="lines", name="Tumblr posts/day",
+            line=dict(color=COLORS["tumblr"], width=2),
+            fill="tozeroy", fillcolor="rgba(54, 70, 93, 0.08)",
+            hovertemplate="Date: %{x}<br>Tumblr posts/day: %{y:.1f}<extra></extra>",
+        ), row=row_idx, col=1)
+        fig.update_yaxes(title_text="Tumblr Posts/Day", row=row_idx, col=1)
+        row_idx += 1
+
     # Combined multiples panel
     multi_row = row_idx
     if has_ded and "multiple" in ded_df.columns:
@@ -524,6 +563,14 @@ def render_topic(topic_id, meta):
             line=dict(color=COLORS["kindle"], width=2, dash="dot"),
             hovertemplate="Date: %{x}<br>Kindle BSR: %{y:.1f}x baseline (inverted)<extra></extra>",
         ), row=multi_row, col=1)
+    if has_tumblr and "multiple" in tumblr_df.columns:
+        tumblr_m = weekly_resample(tumblr_df, "snapshot_date", ["multiple"])
+        fig.add_trace(go.Scatter(
+            x=tumblr_m["snapshot_date"], y=tumblr_m["multiple"],
+            mode="lines", name="Tumblr multiple",
+            line=dict(color=COLORS["tumblr"], width=2, dash="dot"),
+            hovertemplate="Date: %{x}<br>Tumblr: %{y:.1f}x baseline<extra></extra>",
+        ), row=multi_row, col=1)
     fig.add_hline(y=1.0, row=multi_row, col=1, line_dash="dot", line_color="rgba(100,100,100,0.2)")
     fig.update_yaxes(title_text="x Baseline", row=multi_row, col=1)
 
@@ -537,7 +584,7 @@ def render_topic(topic_id, meta):
 
     # Zoom
     all_dates = []
-    for d in [ded_df, broader_df, gt_df, wiki_df, ao3_df, gr_df, kindle_df]:
+    for d in [ded_df, broader_df, gt_df, wiki_df, ao3_df, gr_df, kindle_df, tumblr_df]:
         if len(d) > 0:
             all_dates.extend(d["snapshot_date"].tolist())
     if zoomed and all_dates:
@@ -621,7 +668,7 @@ st.title("Backtest Results")
 st.caption("Historical validation: did organic interest accelerate before the known inflection point?")
 
 st.markdown("""
-For each IP, we measure up to seven independent signals over time:
+For each IP, we measure up to eight independent signals over time:
 
 1. **Dedicated sub activity** (green) -- posts/day in the IP's own subreddit
 2. **Broader mentions** (purple) -- keyword mentions in genre communities (r/books, r/Fantasy, etc.)
@@ -630,6 +677,7 @@ For each IP, we measure up to seven independent signals over time:
 5. **AO3 fanfiction** (pink) -- new works posted per month on Archive of Our Own
 6. **Goodreads reviews** (brown) -- sampled text review dates per month (early fandom indicator for book IPs)
 7. **Kindle BSR** (amber) -- Amazon Best Seller Rank via Keepa (lower rank = higher sales; y-axis inverted)
+8. **Tumblr fandom activity** (slate) -- original posts per day for fandom tags via Tumblr API
 
 The bottom panel overlays all available signals as **multiples of their early baseline**,
 showing cross-platform confirmation of when organic interest accelerated.
@@ -651,6 +699,7 @@ for tid, meta in BACKTEST_TOPICS.items():
     ao3_df = make_df(get_ao3_works(tid), "new_works")
     gr_df = make_df(get_goodreads_reviews(tid), "reviews")
     kindle_df = make_df(get_kindle_bsr(tid), "best_bsr")
+    tumblr_df = make_df(get_tumblr_posts(tid), "posts")
 
     inf = pd.to_datetime(meta["inflection_date"])
 
@@ -704,6 +753,7 @@ for tid, meta in BACKTEST_TOPICS.items():
     row["AO3 Peak"] = peak_multiple(ao3_df, "new_works", inf)
     row["GR Peak"] = peak_multiple(gr_df, "reviews", inf)
     row["Kindle BSR Peak"] = bsr_peak_multiple(kindle_df, inf)
+    row["Tumblr Peak"] = peak_multiple(tumblr_df, "posts", inf)
     gr = get_goodreads_stats(tid)
     row["GR Ratings"] = f"{gr.get('total_ratings', 0):,.0f}" if gr else "--"
     row["Inflection"] = meta["inflection"]
@@ -742,4 +792,5 @@ st.markdown("""
 - Goodreads review timeline via sampled text review dates (monthly resolution).
 - Goodreads total ratings, reviews, and avg rating (current snapshot).
 - Kindle BSR (Best Seller Rank) via Keepa API (daily resolution, log scale, inverted axis).
+- Tumblr fandom tag activity via Tumblr API v2 (daily resolution, original posts only).
 """)
