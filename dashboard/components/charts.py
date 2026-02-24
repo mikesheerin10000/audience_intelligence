@@ -10,6 +10,7 @@ def trend_line_chart(
     title: str = "",
     color: str = "#3498db",
     height: int = 300,
+    key: str = None,
 ):
     df = pd.DataFrame(data)
     if df.empty:
@@ -33,7 +34,7 @@ def trend_line_chart(
         xaxis_title="",
         yaxis_title="",
     )
-    st.plotly_chart(fig, width="stretch")
+    st.plotly_chart(fig, width="stretch", key=key)
 
 
 def multi_line_chart(

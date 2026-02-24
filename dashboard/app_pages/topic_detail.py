@@ -120,8 +120,8 @@ if not topic_id and "selected_topic_id" in st.session_state:
     topic_id = st.session_state["selected_topic_id"]
 
 if not topic_id:
-    st.warning("No topic selected. Pick a topic from What's Popping to see its details.")
-    st.page_link("app_pages/whats_popping.py", label="Go to What's Popping", icon="📊")
+    st.warning("No topic selected. Pick a topic from the Daily Brief to see its details.")
+    st.page_link("app_pages/daily_brief.py", label="Go to Daily Brief", icon="📋")
     st.stop()
 
 topic_id = int(topic_id)
@@ -133,7 +133,7 @@ try:
         st.stop()
 
     st.title(topic["display_name"])
-    st.page_link("app_pages/whats_popping.py", label="\u2190 What's Popping")
+    st.page_link("app_pages/daily_brief.py", label="\u2190 Daily Brief")
 
     tags = []
     if topic.get("category"):

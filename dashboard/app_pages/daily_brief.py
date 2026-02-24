@@ -36,7 +36,8 @@ def get_latest_metrics():
 def get_prior_metrics():
     cutoff = date.today() - timedelta(days=14)
     target = date.today() - timedelta(days=7)
-    return execute_query("""
+    return execute_query(
+        """
         SELECT DISTINCT ON (ss.topic_id, ss.source, ss.metric_name)
                ss.topic_id, ss.source, ss.metric_name,
                ss.metric_value, ss.snapshot_date
@@ -50,7 +51,9 @@ def get_prior_metrics():
           AND ss.snapshot_date <= %s
           AND ss.snapshot_date >= %s
         ORDER BY ss.topic_id, ss.source, ss.metric_name, ss.snapshot_date DESC
-    """, [target, cutoff])
+    """,
+        [target, cutoff],
+    )
 
 
 def get_kindle_bsr():
@@ -109,7 +112,9 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
     for key, curr in latest_map.items():
         tid, source, metric = key
         name = topic_names.get(tid, f"Topic {tid}")
-        curr_val = float(curr["metric_value"]) if curr["metric_value"] is not None else None
+        curr_val = (
+            float(curr["metric_value"]) if curr["metric_value"] is not None else None
+        )
         if curr_val is None or curr_val == 0:
             continue
 
@@ -118,24 +123,29 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
             prev_val = float(prev["metric_value"])
             if prev_val > 0 and curr_val / prev_val >= 2.0:
                 col_label = METRIC_COLUMNS.get((source, metric), f"{source}/{metric}")
-                alerts.append({
-                    "type": "score_spike",
-                    "topic_id": tid,
-                    "headline": f"{name}: {col_label} {_fmt(curr_val)}, was {_fmt(prev_val)}",
-                    "detail": f"{curr_val/prev_val:.1f}x increase over 7 days",
-                })
+                alerts.append(
+                    {
+                        "type": "score_spike",
+                        "topic_id": tid,
+                        "headline": f"{name}: {col_label} {_fmt(curr_val)}, was {_fmt(prev_val)}",
+                        "detail": f"{curr_val / prev_val:.1f}x increase over 7 days",
+                    }
+                )
                 alerted_topics.add(tid)
         elif prev is None:
             col_label = METRIC_COLUMNS.get((source, metric), f"{source}/{metric}")
-            alerts.append({
-                "type": "new_platform",
-                "topic_id": tid,
-                "headline": f"{name}: new signal on {source.replace('_', ' ').title()}",
-                "detail": f"{col_label}: {_fmt(curr_val)}",
-            })
+            alerts.append(
+                {
+                    "type": "new_platform",
+                    "topic_id": tid,
+                    "headline": f"{name}: new signal on {source.replace('_', ' ').title()}",
+                    "detail": f"{col_label}: {_fmt(curr_val)}",
+                }
+            )
             alerted_topics.add(tid)
 
-    breakouts = execute_query("""
+    breakouts = execute_query(
+        """
         SELECT ss.topic_id, t.display_name
         FROM signal_snapshot ss
         JOIN topic t ON t.id = ss.topic_id
@@ -144,14 +154,18 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
           AND (ss.metric_value >= 1 OR ss.metadata->>'growth_label' = 'Breakout')
           AND ss.snapshot_date >= %s
           AND t.status = 'active'
-    """, [date.today() - timedelta(days=7)])
+    """,
+        [date.today() - timedelta(days=7)],
+    )
     for b in breakouts:
-        alerts.append({
-            "type": "breakout",
-            "topic_id": b["topic_id"],
-            "headline": f"{b['display_name']}: Google Trends BREAKOUT",
-            "detail": "Search interest flagged as breakout in the last 7 days",
-        })
+        alerts.append(
+            {
+                "type": "breakout",
+                "topic_id": b["topic_id"],
+                "headline": f"{b['display_name']}: Google Trends BREAKOUT",
+                "detail": "Search interest flagged as breakout in the last 7 days",
+            }
+        )
         alerted_topics.add(b["topic_id"])
 
     try:
@@ -164,12 +178,16 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
         for ka in kindle_alerts:
             tid = ka["topic_id"]
             name = topic_names.get(tid, ka["title"])
-            alerts.append({
-                "type": "score_spike",
-                "topic_id": tid,
-                "headline": f"{name}: Kindle BSR spike #{ka['bsr_current']:,}",
-                "detail": f"30-day avg was #{int(ka['bsr_30d_avg']):,}" if ka["bsr_30d_avg"] else "",
-            })
+            alerts.append(
+                {
+                    "type": "score_spike",
+                    "topic_id": tid,
+                    "headline": f"{name}: Kindle BSR spike #{ka['bsr_current']:,}",
+                    "detail": f"30-day avg was #{int(ka['bsr_30d_avg']):,}"
+                    if ka["bsr_30d_avg"]
+                    else "",
+                }
+            )
             alerted_topics.add(tid)
     except Exception:
         pass
@@ -178,12 +196,14 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
         bsr_prev = kindle_prior_map.get(tid)
         if bsr_prev and bsr_prev > 0 and bsr_now < bsr_prev * 0.5:
             name = topic_names.get(tid, f"Topic {tid}")
-            alerts.append({
-                "type": "score_spike",
-                "topic_id": tid,
-                "headline": f"{name}: Kindle BSR improved to #{bsr_now:,.0f}",
-                "detail": f"Was #{bsr_prev:,.0f} a week ago ({(1 - bsr_now/bsr_prev)*100:.0f}% improvement)",
-            })
+            alerts.append(
+                {
+                    "type": "score_spike",
+                    "topic_id": tid,
+                    "headline": f"{name}: Kindle BSR improved to #{bsr_now:,.0f}",
+                    "detail": f"Was #{bsr_prev:,.0f} a week ago ({(1 - bsr_now / bsr_prev) * 100:.0f}% improvement)",
+                }
+            )
             alerted_topics.add(tid)
 
     return alerts, alerted_topics
@@ -222,7 +242,11 @@ def build_topic_table(topics, latest_rows, prior_rows, kindle_now, kindle_prior)
         row = {"topic_id": tid, "Topic": t["display_name"]}
         for (src, metric), label in METRIC_COLUMNS.items():
             curr = latest_map.get((tid, src, metric))
-            row[label] = float(curr["metric_value"]) if curr and curr["metric_value"] is not None else None
+            row[label] = (
+                float(curr["metric_value"])
+                if curr and curr["metric_value"] is not None
+                else None
+            )
         bsr = kindle_now_map.get(tid)
         row["Best Kindle BSR"] = bsr
         rows.append(row)
@@ -237,7 +261,11 @@ def build_topic_table(topics, latest_rows, prior_rows, kindle_now, kindle_prior)
         row = {"topic_id": tid}
         for (src, metric), label in METRIC_COLUMNS.items():
             prev = prior_map.get((tid, src, metric))
-            row[label] = float(prev["metric_value"]) if prev and prev["metric_value"] is not None else None
+            row[label] = (
+                float(prev["metric_value"])
+                if prev and prev["metric_value"] is not None
+                else None
+            )
         bsr = kindle_prior_map.get(tid)
         row["Best Kindle BSR"] = bsr
         prior_df_rows.append(row)
@@ -258,24 +286,29 @@ def style_wow_cell(curr_val, prev_val):
 
 
 def get_sparkline_data(topic_id, source, metric_name, days=90):
-    return execute_query("""
+    return execute_query(
+        """
         SELECT snapshot_date, metric_value
         FROM signal_snapshot
         WHERE topic_id = %s AND source = %s AND metric_name = %s
           AND snapshot_date >= %s
         ORDER BY snapshot_date ASC
-    """, [topic_id, source, metric_name, date.today() - timedelta(days=days)])
+    """,
+        [topic_id, source, metric_name, date.today() - timedelta(days=days)],
+    )
 
 
 # --- Page ---
 
 st.title("Daily Brief")
-st.caption("What changed since you last looked -- real metrics, no composite scores.")
+st.caption("What changed since you last looked")
 
 try:
     topics = get_active_topics()
     if not topics:
-        st.warning("No active topics found. Create topics from Kindle Discovery or Operations.")
+        st.warning(
+            "No active topics found. Create topics from Kindle Discovery or Operations."
+        )
         st.stop()
 
     latest_rows = get_latest_metrics()
@@ -284,48 +317,76 @@ try:
     kindle_prior = get_kindle_bsr_prior()
 
     # Section 1: Alerts
-    alerts, alerted_topics = build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior)
+    alerts, alerted_topics = build_metric_alerts(
+        latest_rows, prior_rows, kindle_now, kindle_prior
+    )
     render_alerts_section(alerts)
 
     # Section 2: Tracked Topics Table
     st.subheader("Tracked Topics")
-    df, prior_df = build_topic_table(topics, latest_rows, prior_rows, kindle_now, kindle_prior)
+    df, prior_df = build_topic_table(
+        topics, latest_rows, prior_rows, kindle_now, kindle_prior
+    )
 
     if df.empty:
         st.info("No metric data yet. Run backfills from Operations to populate data.")
         st.stop()
 
     display_cols = list(METRIC_COLUMNS.values()) + ["Best Kindle BSR"]
+    name_to_tid = dict(zip(df["Topic"], df["topic_id"]))
 
     def style_table(styler):
         for col in display_cols:
             if col == "Best Kindle BSR":
-                styler = styler.format({col: lambda v: f"#{v:,.0f}" if pd.notna(v) and v > 0 else "-"})
+                styler = styler.format(
+                    {col: lambda v: f"#{v:,.0f}" if pd.notna(v) and v > 0 else "-"}
+                )
             else:
                 styler = styler.format({col: lambda v: _fmt(v) if pd.notna(v) else "-"})
         if not prior_df.empty:
             for col in display_cols:
+
                 def make_styler(c):
                     def _apply(s):
                         results = []
-                        for idx in s.index:
-                            curr = s[idx]
-                            prior_row = prior_df[prior_df["topic_id"] == df.loc[idx, "topic_id"]]
-                            prev = prior_row[c].values[0] if not prior_row.empty and c in prior_row.columns else None
-                            if c == "Best Kindle BSR" and curr is not None and prev is not None and prev > 0:
+                        for topic_name in s.index:
+                            curr = s[topic_name]
+                            tid = name_to_tid.get(topic_name)
+                            prior_row = (
+                                prior_df[prior_df["topic_id"] == tid]
+                                if tid is not None
+                                else pd.DataFrame()
+                            )
+                            prev = (
+                                prior_row[c].values[0]
+                                if not prior_row.empty and c in prior_row.columns
+                                else None
+                            )
+                            if (
+                                c == "Best Kindle BSR"
+                                and curr is not None
+                                and prev is not None
+                                and prev > 0
+                            ):
                                 ratio = prev / curr
                             elif curr is not None and prev is not None and prev > 0:
                                 ratio = curr / prev
                             else:
                                 ratio = None
                             if ratio is not None and ratio > 1.2:
-                                results.append("color: #155724; background-color: #d4edda")
+                                results.append(
+                                    "color: #155724; background-color: #d4edda"
+                                )
                             elif ratio is not None and ratio < 0.8:
-                                results.append("color: #721c24; background-color: #f8d7da")
+                                results.append(
+                                    "color: #721c24; background-color: #f8d7da"
+                                )
                             else:
                                 results.append("")
                         return results
+
                     return _apply
+
                 styler = styler.apply(make_styler(col), subset=[col])
         return styler
 
@@ -336,8 +397,12 @@ try:
 
     # Row click -> topic detail
     topic_options = {t["display_name"]: t["id"] for t in topics}
-    selected_topic = st.selectbox("Jump to topic detail", [""] + list(topic_options.keys()),
-                                   index=0, key="daily_brief_topic_select")
+    selected_topic = st.selectbox(
+        "Jump to topic detail",
+        [""] + list(topic_options.keys()),
+        index=0,
+        key="daily_brief_topic_select",
+    )
     if selected_topic:
         st.session_state["selected_topic_id"] = topic_options[selected_topic]
         st.switch_page("app_pages/topic_detail.py")
@@ -346,7 +411,9 @@ try:
     if alerted_topics:
         st.subheader("Metric Trends (Alerted Topics)")
         for tid in alerted_topics:
-            name = next((t["display_name"] for t in topics if t["id"] == tid), f"Topic {tid}")
+            name = next(
+                (t["display_name"] for t in topics if t["id"] == tid), f"Topic {tid}"
+            )
             with st.expander(name, expanded=False):
                 cols = st.columns(3)
                 col_idx = 0
@@ -360,6 +427,7 @@ try:
                                 y_col="metric_value",
                                 title=label,
                                 height=200,
+                                key=f"spark_{tid}_{src}_{metric}",
                             )
                         col_idx += 1
 
