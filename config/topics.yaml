@@ -1,0 +1,356 @@
+heated-rivalry:
+  topic_id: 636
+  display_name: Heated Rivalry
+  category: romance
+  aliases:
+  - heated rivalry
+  - heated rivalry tv show
+  - rachel reid
+  sources:
+    wikipedia:
+      articles:
+      - Heated Rivalry (novel)
+      - Heated Rivalry
+    ao3:
+      tags:
+      - Game Changers Series - Rachel Reid
+      - Heated Rivalry (TV)
+      start_year: 2019
+    goodreads:
+      title: Heated Rivalry
+      book_id: '41735449'
+    tumblr:
+      tags:
+      - heated rivalry
+      - heated rivalry book
+      - game changers rachel reid
+      start_year: 2019
+    youtube:
+      q: heated rivalry rachel reid
+      start_year: 2019
+    keepa:
+      asins:
+        B07DCTFR2K: 'Game Changer (Kindle, Game Changers #1)'
+        B07H5K8SFW: Heated Rivalry (Kindle, 2019 original)
+        B09DW1YSGQ: 'The Long Game (Kindle, Game Changers #6)'
+  reddit_communities:
+  - HeatedRivalryTVShow
+  - heatedrivalry
+  - heatedrivalryfanfics
+fourth-wing:
+  topic_id: 637
+  display_name: Fourth Wing
+  category: Fantasy
+  subcategory: Romantasy
+  aliases:
+  - fourth wing
+  - empyrean
+  - rebecca yarros
+  - iron flame
+  - onyx storm
+  sources:
+    wikipedia:
+      articles:
+      - Fourth Wing
+    ao3:
+      tags:
+      - The Empyrean - Rebecca Yarros
+      start_year: 2023
+    goodreads:
+      title: Fourth Wing
+      book_id: '61431922'
+    tumblr:
+      tags:
+      - fourth wing
+      - fourth wing book
+      - the empyrean
+      start_year: 2023
+    youtube:
+      q: fourth wing rebecca yarros
+      start_year: 2023
+    keepa:
+      asins:
+        B0BGDM197Q: Fourth Wing (Kindle)
+  reddit_communities:
+  - EmpyreanSeries
+  - RebeccaYarros
+  - fourthwing
+a-court-of-thorns-and-roses:
+  topic_id: 638
+  display_name: A Court of Thorns and Roses
+  category: books
+  subcategory: fantasy_romance
+  sources:
+    wikipedia:
+      articles:
+      - A Court of Thorns and Roses
+    ao3:
+      tags:
+      - A Court of Thorns and Roses Series - Sarah J. Maas
+      start_year: 2015
+    goodreads:
+      title: A Court of Thorns and Roses
+      book_id: '50659467'
+    tumblr:
+      tags:
+      - acotar
+      - a court of thorns and roses
+      start_year: 2015
+    youtube:
+      q: acotar court of thorns and roses
+      start_year: 2015
+    keepa:
+      asins:
+        B00OZP5VRS: A Court of Thorns and Roses (Kindle)
+  reddit_communities:
+  - acotar
+the-last-of-us:
+  topic_id: 639
+  display_name: The Last of Us
+  category: gaming
+  subcategory: tv_adaptation
+  sources:
+    wikipedia:
+      articles:
+      - The Last of Us
+      - The Last of Us (TV series)
+    ao3:
+      tags:
+      - The Last of Us (Video Games)
+      - The Last of Us (TV)
+      start_year: 2013
+    tumblr:
+      tags:
+      - the last of us
+      - tlou
+      start_year: 2013
+    youtube:
+      q: the last of us
+      start_year: 2013
+  reddit_communities:
+  - thelastofus
+daisy-jones-and-the-six:
+  topic_id: 640
+  display_name: Daisy Jones & The Six
+  category: books
+  subcategory: historical_fiction
+  sources:
+    wikipedia:
+      articles:
+      - Daisy Jones & The Six
+      - Daisy Jones & The Six (TV series)
+    ao3:
+      tags:
+      - Daisy Jones & The Six - Taylor Jenkins Reid
+      - Daisy Jones & The Six (TV)
+      start_year: 2019
+    goodreads:
+      title: Daisy Jones & The Six
+      book_id: '40597810'
+    tumblr:
+      tags:
+      - daisy jones and the six
+      - daisy jones
+      start_year: 2019
+    youtube:
+      q: daisy jones and the six
+      start_year: 2018
+    keepa:
+      asins:
+        B07DMZ5YR9: Daisy Jones & The Six (Kindle)
+  reddit_communities:
+  - DaisyJonesAndTheSix
+queens-gambit:
+  topic_id: 641
+  display_name: The Queens Gambit
+  category: Fiction
+  subcategory: Chess/Drama
+  aliases:
+  - Queens Gambit
+  - Walter Tevis
+  sources:
+    wikipedia:
+      articles:
+      - The Queen's Gambit (novel)
+      - The Queen's Gambit (miniseries)
+    ao3:
+      tags:
+      - The Queen's Gambit (TV)
+      - The Queen's Gambit - Walter Tevis
+      start_year: 2020
+    goodreads:
+      title: The Queen's Gambit
+      book_id: '62022'
+    tumblr:
+      tags:
+      - the queens gambit
+      - queens gambit
+      start_year: 2020
+    youtube:
+      q: queens gambit chess
+      start_year: 2016
+    keepa:
+      asins:
+        B07H185G5T: The Queen's Gambit (Kindle)
+  reddit_communities:
+  - chess
+  - queensgambit
+the-witcher:
+  topic_id: 642
+  display_name: The Witcher
+  category: Fantasy
+  subcategory: Fantasy/Gaming
+  aliases:
+  - Witcher
+  - Geralt of Rivia
+  - Andrzej Sapkowski
+  sources:
+    wikipedia:
+      articles:
+      - The Witcher
+      - The Witcher (video game series)
+      - The Witcher (TV series)
+    ao3:
+      tags:
+      - Wiedźmin | The Witcher - All Media Types
+      start_year: 2015
+    goodreads:
+      title: The Last Wish
+      book_id: '40603587'
+    tumblr:
+      tags:
+      - the witcher
+      - witcher
+      start_year: 2015
+    youtube:
+      q: the witcher
+      start_year: 2013
+    keepa:
+      asins:
+        B0043M6712: The Last Wish (Kindle)
+  reddit_communities:
+  - netflixwitcher
+  - witcher
+salt-fat-acid-heat:
+  topic_id: 643
+  display_name: Salt Fat Acid Heat
+  category: Food
+  subcategory: Cooking
+  sources:
+    wikipedia:
+      articles:
+      - Salt Fat Acid Heat
+    goodreads:
+      title: Salt Fat Acid Heat
+      book_id: '30753841'
+    tumblr:
+      tags:
+      - salt fat acid heat
+      start_year: 2017
+    youtube:
+      q: salt fat acid heat samin nosrat
+      start_year: 2017
+    keepa:
+      asins:
+        B01HMXV0UQ: Salt Fat Acid Heat (Kindle)
+the-home-edit:
+  topic_id: 644
+  display_name: The Home Edit
+  category: Home
+  subcategory: Organization
+  sources:
+    wikipedia:
+      articles:
+      - Get Organized with The Home Edit
+    goodreads:
+      title: The Home Edit
+      book_id: '40712502'
+    youtube:
+      q: the home edit organizing
+      start_year: 2019
+    keepa:
+      asins:
+        B07DZLJF1C: The Home Edit (Kindle)
+virgin-river:
+  topic_id: 645
+  display_name: Virgin River
+  category: Romance
+  subcategory: Contemporary
+  sources:
+    wikipedia:
+      articles:
+      - Virgin River (TV series)
+    ao3:
+      tags:
+      - Virgin River (TV)
+      start_year: 2019
+    goodreads:
+      title: Virgin River
+      book_id: '184850'
+    tumblr:
+      tags:
+      - virgin river
+      start_year: 2019
+    youtube:
+      q: virgin river robyn carr
+      start_year: 2019
+    keepa:
+      asins:
+        B009NEIO6Q: Virgin River (Kindle)
+it-ends-with-us:
+  topic_id: 646
+  display_name: It Ends With Us
+  category: Romance
+  subcategory: Contemporary
+  sources:
+    wikipedia:
+      articles:
+      - It Ends with Us
+      - It Ends with Us (film)
+    ao3:
+      tags:
+      - It Ends With Us - Colleen Hoover
+      start_year: 2016
+    goodreads:
+      title: It Ends With Us
+      book_id: '27362503'
+    tumblr:
+      tags:
+      - it ends with us
+      - colleen hoover
+      start_year: 2016
+    youtube:
+      q: it ends with us colleen hoover
+      start_year: 2016
+    keepa:
+      asins:
+        B0176M3U10: It Ends With Us (Kindle)
+bridgerton:
+  topic_id: 647
+  display_name: Bridgerton
+  category: Romance
+  subcategory: Historical
+  sources:
+    wikipedia:
+      articles:
+      - Bridgerton (novel series)
+      - Bridgerton
+    ao3:
+      tags:
+      - Bridgerton (TV)
+      - Bridgerton Series - Julia Quinn
+      start_year: 2020
+    goodreads:
+      title: The Duke and I
+      book_id: '110391'
+    tumblr:
+      tags:
+      - bridgerton
+      - bridgerton netflix
+      start_year: 2020
+    youtube:
+      q: bridgerton julia quinn
+      start_year: 2020
+    keepa:
+      asins:
+        B00UG8RP8Q: The Duke and I (Kindle)

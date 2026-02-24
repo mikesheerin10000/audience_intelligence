@@ -17,8 +17,8 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-whats_popping = st.Page(
-    "app_pages/whats_popping.py", title="What's Popping", icon="📊", default=True
+daily_brief = st.Page(
+    "app_pages/daily_brief.py", title="Daily Brief", icon="📋", default=True
 )
 kindle_discovery = st.Page(
     "app_pages/kindle_monitor.py", title="Kindle Discovery", icon="📚"
@@ -27,14 +27,15 @@ topic_detail = st.Page("app_pages/topic_detail.py", title="Topic Detail", icon="
 backtests = st.Page("app_pages/backtests.py", title="Backtests", icon="📈")
 time_machine = st.Page("app_pages/time_machine.py", title="Time Machine", icon="⏪")
 source_health = st.Page("app_pages/source_health.py", title="Source Health", icon="🏥")
+source_config = st.Page("app_pages/source_config.py", title="Source Config", icon="🗂️")
 operations = st.Page("app_pages/operations.py", title="Operations", icon="🔧")
 settings_page = st.Page("app_pages/settings.py", title="Settings", icon="⚙️")
 
 pg = st.navigation({
     "Operate": [operations],
-    "Discover": [whats_popping, kindle_discovery],
+    "Discover": [daily_brief, kindle_discovery],
     "Analyze": [topic_detail, backtests, time_machine],
-    "Admin": [source_health, settings_page],
+    "Admin": [source_health, source_config, settings_page],
 })
 
 with st.sidebar:
@@ -68,13 +69,13 @@ with st.sidebar:
     with st.expander("How this works", expanded=False):
         st.markdown(
             "1. **Run the pipeline** (Operations) to scan Kindle bestseller "
-            "lists for organic BSR spikes and score tracked topics.\n"
-            "2. **Review Kindle Discovery** to triage BSR alerts and promote "
-            "promising books to tracked topics.\n"
-            "3. **Corroborate on Topic Detail** -- each topic is measured across "
+            "lists for organic BSR spikes and collect signals.\n"
+            "2. **Check Daily Brief** to see what changed -- real metric values "
+            "with week-over-week direction.\n"
+            "3. **Review Kindle Discovery** to triage BSR alerts, GT/YT discoveries, "
+            "and promote promising books to tracked topics.\n"
+            "4. **Drill into Topic Detail** -- each topic is measured across "
             "Google Trends, Reddit, Wikipedia, AO3, Goodreads, YouTube, and Tumblr.\n"
-            "4. **Review What's Popping** to see which topics have the strongest "
-            "cross-platform momentum.\n"
             "5. **Backfill history** (Operations > Backfills) to pull historical "
             "data for deeper analysis."
         )

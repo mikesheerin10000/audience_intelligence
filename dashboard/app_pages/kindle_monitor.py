@@ -8,6 +8,26 @@ import pandas as pd
 from db.connection import execute_query, execute_write
 from engine.topic_resolver import create_topic
 
+
+def get_unresolved_discoveries():
+    gt_query = """
+        SELECT topic_title, growth_label, query_category, discovery_date
+        FROM google_trends_discovery
+        WHERE topic_id IS NULL
+        ORDER BY discovery_date DESC
+        LIMIT 20
+    """
+    yt_query = """
+        SELECT video_title as topic_title, search_query as query_category, discovery_date
+        FROM youtube_discovery
+        WHERE topic_id IS NULL
+        ORDER BY discovery_date DESC
+        LIMIT 20
+    """
+    gt = execute_query(gt_query)
+    yt = execute_query(yt_query)
+    return gt, yt
+
 st.title("Kindle Discovery")
 st.caption("Detect organic BSR spikes in Kindle subcategories and promote promising books to tracked topics.")
 
@@ -85,10 +105,29 @@ col2.metric("Investigating", counts.get("investigating", 0))
 col3.metric("Promoted", counts.get("promoted", 0))
 col4.metric("Dismissed", counts.get("dismissed", 0))
 
+with st.expander("Create New Topic"):
+    new_title = st.text_input("Title", key="new_topic_title")
+    new_category = st.selectbox("Category", [
+        "Fantasy/Romance", "Contemporary Romance", "Historical Romance",
+        "Historical Fiction", "Science Fiction", "Fantasy", "Thriller/Mystery",
+        "Horror", "Literary Fiction", "Food/Cooking", "Home/Organization",
+        "Gaming", "Drama", "Other",
+    ], key="new_topic_category")
+    if st.button("Create Topic", key="create_topic_btn"):
+        if new_title.strip():
+            new_id = create_topic(new_title.strip(), category=new_category)
+            st.session_state["selected_topic_id"] = new_id
+            st.toast(f"Created topic: {new_title.strip()}")
+            st.switch_page("app_pages/topic_detail.py")
+        else:
+            st.warning("Enter a title")
+
 st.divider()
 
 # Tabs
-tab_alerts, tab_categories = st.tabs(["Active Alerts", "Category Overview"])
+tab_alerts, tab_categories, tab_discoveries = st.tabs(
+    ["Active Alerts", "Category Overview", "Other Discoveries"]
+)
 
 with tab_alerts:
     status_filter = st.selectbox("Status", ["new", "investigating", "promoted", "dismissed"],
@@ -259,3 +298,43 @@ with tab_categories:
                 "Last Scan": str(c["last_scan"]) if c["last_scan"] else "never",
             })
         st.dataframe(pd.DataFrame(cat_rows), hide_index=True, width="stretch")
+
+with tab_discoveries:
+    st.markdown("Trending topics detected by the pipeline that aren't tracked yet.")
+    try:
+        gt_unresolved, yt_unresolved = get_unresolved_discoveries()
+        if gt_unresolved:
+            st.markdown("#### Google Trends")
+            for i, d in enumerate(gt_unresolved[:10]):
+                label = f"{d.get('growth_label', '')} " if d.get('growth_label') else ""
+                col_text, col_btn = st.columns([4, 1])
+                with col_text:
+                    st.markdown(f"{label}**{d['topic_title']}** ({d.get('query_category', '')})")
+                with col_btn:
+                    if st.button("Track", key=f"gt_promote_{i}"):
+                        new_id = create_topic(d["topic_title"])
+                        execute_write(
+                            "UPDATE google_trends_discovery SET topic_id = %s WHERE topic_title = %s AND topic_id IS NULL",
+                            [new_id, d["topic_title"]],
+                        )
+                        st.session_state["selected_topic_id"] = new_id
+                        st.toast(f"Now tracking: {d['topic_title']}")
+                        st.switch_page("app_pages/topic_detail.py")
+
+        if yt_unresolved:
+            st.markdown("#### YouTube")
+            for i, d in enumerate(yt_unresolved[:10]):
+                col_text, col_btn = st.columns([4, 1])
+                with col_text:
+                    st.markdown(f"**{d['topic_title'][:60]}** ({d.get('query_category', '')})")
+                with col_btn:
+                    if st.button("Track", key=f"yt_promote_{i}"):
+                        new_id = create_topic(d["topic_title"][:120])
+                        st.session_state["selected_topic_id"] = new_id
+                        st.toast(f"Now tracking: {d['topic_title'][:60]}")
+                        st.switch_page("app_pages/topic_detail.py")
+
+        if not gt_unresolved and not yt_unresolved:
+            st.info("No unresolved discoveries. Run the pipeline to detect new trends.")
+    except Exception:
+        st.caption("Run the pipeline to see discoveries")
