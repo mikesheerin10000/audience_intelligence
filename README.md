@@ -33,8 +33,8 @@ just test              # run tests
 | Source | How it works | Cost |
 |--------|-------------|------|
 | **Google Trends** | `pytrends` scrapes trending searches + rising queries across 15 categories | Free |
-| **Reddit** | Public JSON endpoints (`/r/{sub}/about.json`, `/search.json`). No API key needed. | Free |
-| **Kindle / Amazon** | Keepa API fetches bestseller ASINs + product details (BSR history, ratings, KU status) | ~$20/month |
+| **Reddit** | Arctic Shift data dumps for historical data; public JSON API for daily discovery. No API key needed. | Free |
+| **Kindle / Amazon** | Keepa API fetches bestseller ASINs + product details (BSR history, ratings, KU status) | ~$66/month |
 | **Wikipedia** | Wikimedia REST API for daily page views (data from Jul 2015) | Free |
 | **YouTube** | Data API v3 search.list for video counts | Free (10K units/day quota) |
 | **AO3** | Works search endpoint with fandom tag + date filter | Free |
@@ -113,9 +113,9 @@ The `engine/bsr_detector.py` module detects organic BSR spikes in Kindle subcate
 
 The backtest script (`scripts/backtest_bsr_detection.py`) ingests a category's top books via Keepa (which returns full BSR history going back years), then walks through time in weekly steps running the detector retroactively. Results are compared against known adaptation dates to validate detection lead time.
 
-### Reddit (no API key needed)
+### Reddit
 
-Reddit discovery uses public JSON endpoints instead of the official API (which now requires an approval process). It hits `reddit.com/r/{sub}/about.json` for metrics and `reddit.com/search.json` for topic-driven discovery. Rate limited to ~30 req/min with a 2-second delay between requests.
+Historical Reddit data comes from [Arctic Shift](https://arctic-shift.photon-reddit.com/) data dumps, which provide complete post/comment archives with no API caps. The daily pipeline uses public JSON endpoints (`/r/{sub}/about.json`, `/search.json`) for incremental discovery. No API key needed for either approach.
 
 ## Database
 

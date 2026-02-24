@@ -6,18 +6,11 @@ Cost estimates and integration notes for each data source, aimed at a production
 
 ## Reddit -- $0/month
 
-**Current approach:** Unauthenticated public JSON API (`reddit.com/r/{sub}/search.json`). No API key needed. Rate limited to ~30 req/min.
+**Current approach:** [Arctic Shift](https://arctic-shift.photon-reddit.com/) data dumps for all historical/backtest data. Complete post and comment archives going back years with no API caps. Public JSON API (`/search.json`, `/r/{sub}/about.json`) for daily incremental discovery only. No API key needed for either.
 
-**Production approach:**
+**Integration:** `scripts/ingest_arctic_shift.py` reads downloaded JSONL dumps and writes to `signal_snapshot`. The daily pipeline (`sources/reddit.py`) uses public JSON endpoints for live discovery.
 
-| Component | Cost | What it does |
-|-----------|------|-------------|
-| [Reddit OAuth API](https://support.reddithelp.com/hc/en-us/articles/16160319875092-Reddit-Data-API-Wiki) (free tier) | $0 | 100 req/min. Daily monitoring of 50 topics across 10 subs = ~500 requests/day, well within 10,000/month cap. |
-| [Arctic Shift](https://arctic-shift.photon-reddit.com/) (historical backfills) | $0 | Complete Reddit data dumps going back years. Replaces the search API's 1000-result cap for historical data. No rate limits on downloads. |
-
-**Integration effort:** OAuth is a config change in `sources/reddit.py`. Arctic Shift would be a new backfill script that reads from downloaded data dumps instead of hitting the search API.
-
-**Caveat:** Reddit's free tier is [technically restricted to non-commercial use](https://autogpt.net/how-reddit-api-pricing-works/). Enterprise/commercial access requires contacting Reddit sales, and pricing reportedly starts in the thousands/month. At proof-of-concept stage this doesn't matter, but it's worth flagging for later.
+**Caveat:** Reddit's API free tier is [technically restricted to non-commercial use](https://autogpt.net/how-reddit-api-pricing-works/). Enterprise/commercial access requires contacting Reddit sales. At proof-of-concept stage this doesn't matter, but it's worth flagging for later.
 
 ---
 
@@ -39,7 +32,7 @@ Cost estimates and integration notes for each data source, aimed at a production
 
 ---
 
-## Kindle / Amazon Bestsellers -- ~$20/month
+## Kindle / Amazon Bestsellers -- ~$66/month
 
 **Current approach:** [Keepa API](https://keepa.com/) for both daily bestseller monitoring and historical BSR data. Integrated in `sources/kindle.py` (daily pipeline) and `scripts/scan_kindle_categories.py` (category scanning with full BSR history).
 
@@ -48,7 +41,7 @@ Cost estimates and integration notes for each data source, aimed at a production
 | `GET /bestsellers` | 0 tokens | Returns current top ASIN list for a category |
 | `GET /product` | 1 token per ASIN | Full product details: title, author, KU status, BSR history (daily, going back years), subcategory BSR, ratings, reviews, price history |
 
-**Monthly cost estimate:** 30 categories x ~50 ASINs x 30 days = ~45,000 tokens/month. At Keepa's rate of ~$20/month for the base plan, this fits comfortably.
+**Monthly cost:** EUR 49/month (~$66). 20 tokens/minute rate limit.
 
 **Why Keepa over Rainforest:** Keepa returns full historical BSR time series per ASIN, which powers the BSR spike detection backtest. Rainforest only returned current-day snapshots.
 
@@ -72,24 +65,24 @@ Cost estimates and integration notes for each data source, aimed at a production
 
 | Source | Cost |
 |--------|------|
-| Reddit (OAuth free tier + Arctic Shift) | $0 |
+| Reddit (Arctic Shift + public API) | $0 |
 | Google Trends (SerpApi) | $75 |
-| Kindle / Keepa | $20 |
+| Kindle / Keepa | $66 |
 | Wikipedia, AO3, Goodreads, Tumblr | $0 |
-| **Total** | **$95** |
+| **Total** | **$141** |
 
 ### $1,000/month (proof-of-concept budget)
 
 | Source | Cost |
 |--------|------|
-| Reddit (OAuth free tier + Arctic Shift) | $0 |
+| Reddit (Arctic Shift + public API) | $0 |
 | Google Trends (SerpApi Production tier) | $150 |
-| Kindle / Keepa | $20 |
+| Kindle / Keepa | $66 |
 | YouTube Data API | $0 |
 | Wikipedia, AO3, Goodreads, Tumblr | $0 |
 | NYT Books API | $0 |
 | Bookstat (if needed for publisher meetings) | $200 |
-| **Total** | **$370** |
+| **Total** | **$416** |
 
 ---
 
