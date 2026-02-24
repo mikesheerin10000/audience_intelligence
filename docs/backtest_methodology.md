@@ -290,3 +290,58 @@ Results from 5 backtested topics across different genres. All data is from Reddi
 4. **Gaming IP has noisy baselines.** The Last of Us shows consistent high-volume activity in gaming subs regardless of specific news events. This makes it harder to distinguish signal from noise compared to book IP, which starts from near-zero in genre communities.
 
 5. **Bootstrap scoring artifacts.** Early data points for any topic show bootstrap-capped scores (max 50 velocity for <7 data points). The first week of any topic's data will show muted scores regardless of actual activity level.
+
+---
+
+## 7. Kindle BSR Spike Detection Backtest
+
+A separate backtest validates whether organic BSR (Best Seller Rank) spikes in Amazon subcategories can detect rising IPs before adaptation announcements.
+
+### Data acquisition
+
+Keepa's `/bestsellers` endpoint returns the current top ASINs for a given Amazon category node. The `/product` endpoint (1 token per ASIN) returns full product details including historical BSR as a time series going back years. This is stored in `kindle_ranking` (one row per book/category/date). Keepa also returns subcategory-level BSR via the `salesRanks` field, so a single book may have BSR history across multiple subcategories (e.g. "Romance > M/M Romance" and "Romance > Fantasy").
+
+### Detection algorithm (`engine/bsr_detector.py`)
+
+For each book with 7+ days of BSR data in a subcategory:
+
+1. Compute 7-day average BSR and 30-day average BSR as of the detection date
+2. BSR improvement = (30d_avg - 7d_avg) / 30d_avg
+3. Velocity ratio = 30d_avg / 7d_avg
+4. A spike requires both:
+   - BSR improvement >= 50% (the book's recent rank is much better than its baseline)
+   - Velocity ratio >= 1.5x
+5. Price check: if the current price dropped >30% from the pre-30d average, or fell below $1.00, the spike is classified as "promo" rather than "organic"
+
+The detector runs across all subcategories a book appears in, keeping the best spike per book and attaching the list of all spiking categories.
+
+### Backtest procedure (`scripts/backtest_bsr_detection.py`)
+
+1. **Ingest**: fetch the top N books in a category via Keepa, storing their full BSR history
+2. **Walk through time**: starting from 3 years ago, step forward in 7-day increments
+3. **At each step**: run the BSR spike detector as if "today" were that date
+4. **Record**: first detection date per book, all spiking categories, organic vs promo classification
+5. **Compare**: check first detection date against known adaptation dates from `KNOWN_ADAPTATIONS` dict
+
+### Running it
+
+```bash
+just bsr-backtest <category_id>              # ingest + detect (default top 50)
+just bsr-backtest <category_id> --top-n 100  # more books
+```
+
+Use `--skip-ingest` to re-run detection on existing data without re-fetching from Keepa.
+
+### Known adaptations tested
+
+| ASIN | Title | Adaptation Date |
+|------|-------|----------------|
+| B00OZP5VRS | ACOTAR | 2021-03-01 |
+| B0BGDM197Q | Fourth Wing | 2023-10-15 |
+| B07H5K8SFW | Heated Rivalry | 2025-11-28 |
+| B07DMZ5YR9 | Daisy Jones | 2023-03-03 |
+| B07H185G5T | Queen's Gambit | 2020-10-23 |
+| B0043M6712 | The Witcher | 2019-12-20 |
+| B009NEIO6Q | Virgin River | 2019-12-06 |
+| B0176M3U10 | It Ends With Us | 2024-08-09 |
+| B00UG8RP8Q | Bridgerton | 2020-12-25 |

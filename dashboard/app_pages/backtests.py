@@ -947,6 +947,43 @@ st.caption(
     "Historical validation: did organic interest accelerate before the known inflection point?"
 )
 
+with st.expander("How it works"):
+    st.markdown("""
+**Cross-platform signal backtest**
+
+For 12 known book-to-screen adaptations, we backfilled historical data from 8 independent sources
+and checked whether organic interest accelerated *before* the adaptation was announced or premiered.
+Each source writes daily metrics to the `signal_snapshot` table. The spike detector compares
+7-day averages against 30-day and 90-day baselines to compute velocity scores (0-100).
+The cross-platform scorer combines per-source velocities into a composite score, weighted by
+source reliability and multiplied by platform breadth (signals appearing on more platforms
+score higher).
+
+**BSR spike detection backtest**
+
+The Kindle BSR detector (`engine/bsr_detector.py`) identifies books with unusually rapid
+sales rank improvement in Amazon subcategories:
+
+1. **Ingest**: Keepa's `/bestsellers` endpoint returns the current top ASINs for a category.
+   The `/product` endpoint returns each book's full BSR history (daily, going back years)
+   across every subcategory it's been ranked in. All of this is stored in `kindle_ranking`.
+
+2. **Detect**: For each book with 7+ days of BSR history in a subcategory, compare the
+   7-day average BSR against the 30-day average. A spike requires both:
+   - 50%+ BSR improvement (7d avg vs 30d avg, lower BSR = better)
+   - 1.5x velocity ratio (30d avg / 7d avg)
+
+3. **Classify**: Price history distinguishes organic spikes from promotional ones.
+   If the price dropped >30% from the older average or fell below $1.00, the spike is
+   flagged as "promo" rather than "organic."
+
+4. **Backtest**: The script walks through time in weekly steps (e.g. 2021-01-01 to today),
+   running detection at each step. Results are compared against known adaptation dates
+   to measure detection lead time.
+
+Run: `just bsr-backtest <category_id>` (requires `KEEPA_API_KEY`).
+""")
+
 st.markdown("""
 For each IP, we measure up to eight independent signals over time:
 

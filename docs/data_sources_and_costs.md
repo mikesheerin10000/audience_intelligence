@@ -39,20 +39,18 @@ Cost estimates and integration notes for each data source, aimed at a production
 
 ---
 
-## Kindle / Amazon Bestsellers -- $15 to $54/month
+## Kindle / Amazon Bestsellers -- ~$20/month
 
-**Current approach:** [Rainforest API](https://trajectdata.com/ecommerce/rainforest-api/) fetches Amazon Kindle Store bestseller rankings. Already integrated in `sources/kindle.py`.
+**Current approach:** [Keepa API](https://keepa.com/) for both daily bestseller monitoring and historical BSR data. Integrated in `sources/kindle.py` (daily pipeline) and `scripts/scan_kindle_categories.py` (category scanning with full BSR history).
 
-**Production options:**
+| Endpoint | Token cost | What it does |
+|----------|-----------|-------------|
+| `GET /bestsellers` | 0 tokens | Returns current top ASIN list for a category |
+| `GET /product` | 1 token per ASIN | Full product details: title, author, KU status, BSR history (daily, going back years), subcategory BSR, ratings, reviews, price history |
 
-| Option | Cost | What you get |
-|--------|------|-------------|
-| [Rainforest API](https://trajectdata.com/ecommerce/rainforest-api/) | $15/month (1,000 requests) | Bestseller lists by category, product details, pricing. 30 categories x 1 request/day x 30 days = 900 requests/month. Fits the $15 tier. |
-| [Keepa API](https://keepa.com/) | €49/month (~$54) for 20 tokens/min | Historical price + sales rank (BSR) tracking per ASIN. Can pull bestseller lists by category. Better historical data than Rainforest -- shows BSR trends over time, which is compelling for "this book was climbing the charts before the adaptation" narratives. |
+**Monthly cost estimate:** 30 categories x ~50 ASINs x 30 days = ~45,000 tokens/month. At Keepa's rate of ~$20/month for the base plan, this fits comfortably.
 
-**Recommendation:** Keep Rainforest at $15/month for daily bestseller snapshots. Add Keepa ($54) if we want historical BSR trends per book -- valuable for backtesting but not essential for daily monitoring.
-
-**Integration effort:** Rainforest is already wired up. Keepa would be a new source module (`sources/keepa.py`) with its own token-based rate limiting.
+**Why Keepa over Rainforest:** Keepa returns full historical BSR time series per ASIN, which powers the BSR spike detection backtest. Rainforest only returned current-day snapshots.
 
 ---
 
@@ -76,11 +74,9 @@ Cost estimates and integration notes for each data source, aimed at a production
 |--------|------|
 | Reddit (OAuth free tier + Arctic Shift) | $0 |
 | Google Trends (SerpApi) | $75 |
-| Kindle (Rainforest API) | $15 |
-| Residential proxies (GT backup) | $10 |
-| **Total** | **$100** |
-
-Leaves $100/month headroom for Keepa ($54) if we want historical Kindle data, or upgrading SerpApi to the $150 tier (15,000 searches) for more GT queries.
+| Kindle / Keepa | $20 |
+| Wikipedia, AO3, Goodreads, Tumblr | $0 |
+| **Total** | **$95** |
 
 ### $1,000/month (proof-of-concept budget)
 
@@ -88,14 +84,12 @@ Leaves $100/month headroom for Keepa ($54) if we want historical Kindle data, or
 |--------|------|
 | Reddit (OAuth free tier + Arctic Shift) | $0 |
 | Google Trends (SerpApi Production tier) | $150 |
-| Kindle (Rainforest API) | $15 |
-| Keepa API (historical BSR) | $54 |
+| Kindle / Keepa | $20 |
 | YouTube Data API | $0 |
+| Wikipedia, AO3, Goodreads, Tumblr | $0 |
 | NYT Books API | $0 |
 | Bookstat (if needed for publisher meetings) | $200 |
-| **Total** | **$419** |
-
-Well within budget with room to experiment.
+| **Total** | **$370** |
 
 ---
 
@@ -103,19 +97,16 @@ Well within budget with room to experiment.
 
 | Source | Status | Data in DB? | Backtest data? |
 |--------|--------|-------------|----------------|
-| Reddit (broader mentions) | Working | Yes | 5 topics backtested |
+| Reddit (broader mentions) | Working | Yes | 12 topics backtested |
 | Reddit (subscriber tracking) | Working (daily only) | Yes (recent) | No historical |
-| Google Trends | Blocked (pytrends 429) | Partial | Only if rate limit clears |
-| Kindle (Rainforest) | Working | Yes | Recent only (no historical backfill) |
-| YouTube | Disabled (needs API key) | Discovery rows only | No |
+| Google Trends | Working (SerpApi + pytrends) | Yes | 12 topics |
+| Kindle / Keepa | Working | Yes | Historical BSR via Keepa |
+| Wikipedia | Working | Yes | 12 topics (from Jul 2015) |
+| YouTube | Working | Yes | 12 topics |
+| AO3 | Working | Yes | 12 topics (monthly) |
+| Goodreads | Working | Yes | 12 topics (monthly) |
+| Tumblr | Working | Yes | 12 topics |
 | NYT Books | Not built | No | No |
-| Keepa | Not built | No | No |
 
 ---
 
-## For Next Week's Meeting
-
-1. **Kindle data is already live** -- Rainforest API is integrated and producing daily bestseller snapshots. This is the signal Mike asked about.
-2. **Reddit data is already live** -- 5 topics backtested with real historical data, visible in the dashboard Backtests page.
-3. **Google Trends is the gap** -- pytrends may clear its rate limit before the meeting, or sign up for SerpApi to guarantee access.
-4. **Don't build new integrations yet** -- have the cost/integration plan ready to present. Build after the meeting based on feedback.

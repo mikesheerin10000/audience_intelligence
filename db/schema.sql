@@ -146,6 +146,7 @@ CREATE TABLE kindle_ranking (
     category_id     INTEGER REFERENCES kindle_category(id),
     rank_position   INTEGER NOT NULL,
     bsr             BIGINT,
+    price           NUMERIC,
     snapshot_date   DATE NOT NULL,
     captured_at     TIMESTAMPTZ DEFAULT NOW(),
     UNIQUE(book_id, category_id, snapshot_date)
@@ -153,6 +154,32 @@ CREATE TABLE kindle_ranking (
 
 CREATE INDEX idx_kindle_rank_date ON kindle_ranking(snapshot_date DESC);
 CREATE INDEX idx_kindle_rank_cat ON kindle_ranking(category_id, snapshot_date DESC);
+
+CREATE TABLE kindle_bsr_alert (
+    id              SERIAL PRIMARY KEY,
+    book_id         INTEGER REFERENCES kindle_book(id),
+    category_id     INTEGER REFERENCES kindle_category(id),
+    asin            TEXT NOT NULL,
+    alert_type      TEXT NOT NULL DEFAULT 'bsr_spike',
+    spike_type      TEXT,
+    bsr_current     BIGINT,
+    bsr_7d_avg      NUMERIC,
+    bsr_30d_avg     NUMERIC,
+    bsr_improvement NUMERIC,
+    price_current   NUMERIC,
+    price_30d_avg   NUMERIC,
+    is_likely_promo  BOOLEAN DEFAULT FALSE,
+    topic_id        INTEGER REFERENCES topic(id),
+    corroboration   JSONB DEFAULT '{}',
+    detected_date   DATE NOT NULL,
+    status          TEXT DEFAULT 'new',
+    created_at      TIMESTAMPTZ DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX idx_bsr_alert_status ON kindle_bsr_alert(status);
+CREATE INDEX idx_bsr_alert_date ON kindle_bsr_alert(detected_date DESC);
+CREATE INDEX idx_bsr_alert_asin ON kindle_bsr_alert(asin);
 
 CREATE TABLE adaptation_signal (
     id              SERIAL PRIMARY KEY,

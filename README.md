@@ -30,21 +30,16 @@ just test              # run tests
 
 ## Data Sources
 
-Currently active:
-
 | Source | How it works | Cost |
 |--------|-------------|------|
 | **Google Trends** | `pytrends` scrapes trending searches + rising queries across 15 categories | Free |
-| **Reddit** | Public JSON endpoints (`/r/{sub}/about.json`, `/search.json`). No API key needed. Discovers subreddits via meta-subreddit scanning, post mentions, and topic-driven search. | Free |
-| **Kindle** | Rainforest API fetches Amazon Kindle Store bestseller rankings for 30 tracked categories | Paid (1 credit per category per run) |
-
-Available but disabled (commented out in `jobs/daily_discovery.py`):
-
-| Source | Reason disabled |
-|--------|----------------|
-| YouTube | Requires YouTube Data API v3 key with quota |
-| TikTok proxy | Uses pytrends as proxy -- low signal value |
-| Trade press | RSS feed scraping -- not yet calibrated |
+| **Reddit** | Public JSON endpoints (`/r/{sub}/about.json`, `/search.json`). No API key needed. | Free |
+| **Kindle / Amazon** | Keepa API fetches bestseller ASINs + product details (BSR history, ratings, KU status) | ~$20/month |
+| **Wikipedia** | Wikimedia REST API for daily page views (data from Jul 2015) | Free |
+| **YouTube** | Data API v3 search.list for video counts | Free (10K units/day quota) |
+| **AO3** | Works search endpoint with fandom tag + date filter | Free |
+| **Goodreads** | Session-based scraping for review timelines | Free |
+| **Tumblr** | API v2 for fandom tag post counts | Free |
 
 ## API Keys
 
@@ -52,20 +47,27 @@ Copy `.env.example` to `.env` and fill in what you have. Only `DATABASE_URL` is 
 
 | Key | Source | Required |
 |-----|--------|----------|
-| `RAINFOREST_API_KEY` | Kindle bestseller data | No |
+| `KEEPA_API_KEY` | Kindle bestseller + BSR history | No |
+| `YOUTUBE_API_KEY` | YouTube video discovery | No |
 | `ANTHROPIC_API_KEY` | Claude for fandom profiling | No |
+| `SERPAPI_KEY` | Google Trends via SerpApi (reliable fallback) | No |
+| `TUMBLR_API_KEY` | Tumblr fandom tag activity | No |
 
-Google Trends and Reddit require no API keys.
+Google Trends (via pytrends), Reddit, Wikipedia, AO3, and Goodreads require no API keys.
 
 ## Architecture
 
 ```
-Sources (3 active)    -->  Engine (scoring + profiling)  -->  Dashboard (Streamlit)
-  google_trends              topic_resolver                     whats_popping
-  reddit                     spike_detector                     topic_detail
-  kindle                     cross_platform                     source_health
-                             fandom_profiler                    settings
-                             pitch_evidence
+Sources (8 active)    -->  Engine (scoring + detection)  -->  Dashboard (Streamlit)
+  google_trends              topic_resolver                   Discover:
+  reddit                     spike_detector                     whats_popping
+  kindle                     cross_platform                     kindle_discovery
+  wikipedia                  bsr_detector                     Analyze:
+  youtube                    fandom_profiler                    topic_detail
+  ao3                        pitch_evidence                     backtests
+  goodreads                                                   Admin:
+  tumblr                                                        source_health
+                                                                settings
 ```
 
 ## How It Works
@@ -81,7 +83,7 @@ Entry point: `jobs/daily_discovery.py`.
 
 1. **Discover**
    - Google Trends: pulls daily trending searches (US) + rising queries across categories defined in `config/categories.py`.
-   - Kindle: fetches bestseller rankings for tracked categories via Rainforest API. Category node IDs are Amazon Kindle Store Best Sellers IDs seeded by `scripts/seed_categories.py`.
+   - Kindle: fetches bestseller ASINs via Keepa `/bestsellers`, then batch-fetches product details (title, author, BSR, ratings, KU status) via Keepa `/product`. Category node IDs are Amazon Kindle Store Best Sellers IDs seeded by `scripts/seed_categories.py`.
    - Reddit: scans 20 meta-subreddits for hot posts, extracts mentioned subreddits, and searches Reddit for active topics from the DB (including Kindle-discovered topics).
 
 2. **Resolve discoveries into topics**
@@ -99,55 +101,21 @@ Entry point: `jobs/daily_discovery.py`.
 
 The Kindle source tracks Amazon Kindle Store Best Sellers categories. Node IDs come from Amazon's bestseller pages (e.g. `amazon.com/best-sellers-kindle-store/zgbs/digital-text/{node_id}`). The seed script (`scripts/seed_categories.py`) populates 30 categories across romance, mystery/thriller, cooking, home/lifestyle, self-help, humor, science, and sports.
 
-To conserve Rainforest API credits, you can disable categories:
+To limit which categories are scanned:
 ```sql
 UPDATE kindle_category SET tracked = FALSE;
 UPDATE kindle_category SET tracked = TRUE WHERE category_name IN ('Cozy Mystery', 'Baking');
 ```
 
+### BSR spike detection
+
+The `engine/bsr_detector.py` module detects organic BSR spikes in Kindle subcategories. For each book with ranking history, it compares the 7-day avg BSR against the 30-day avg. A spike requires 50%+ improvement (lower BSR = better sales) and a 1.5x velocity ratio. Price history is checked to classify spikes as "organic" (genuine interest) vs "promo" (price drop or deal).
+
+The backtest script (`scripts/backtest_bsr_detection.py`) ingests a category's top books via Keepa (which returns full BSR history going back years), then walks through time in weekly steps running the detector retroactively. Results are compared against known adaptation dates to validate detection lead time.
+
 ### Reddit (no API key needed)
 
 Reddit discovery uses public JSON endpoints instead of the official API (which now requires an approval process). It hits `reddit.com/r/{sub}/about.json` for metrics and `reddit.com/search.json` for topic-driven discovery. Rate limited to ~30 req/min with a 2-second delay between requests.
-
-## Production Data Sources
-
-The current setup uses free, unauthenticated endpoints for both Google Trends and Reddit. This works for development and small-scale monitoring but has reliability limits. Here's what to change for production.
-
-### Reddit
-
-**Problem:** Unauthenticated public JSON API is rate-limited to ~30 req/min, subject to blocking, and capped at ~1000 results per search query.
-
-**Recommended changes:**
-
-1. **Add OAuth credentials (immediate, free).** Register an app at [reddit.com/prefs/apps](https://www.reddit.com/prefs/apps), get a `client_id` and `client_secret`. This doubles the rate limit to 60 req/min and is the officially supported path. PRAW handles the OAuth flow:
-
-   ```python
-   reddit = praw.Reddit(client_id="...", client_secret="...", user_agent="audience-intelligence/1.0")
-   ```
-
-2. **Use Arctic Shift for historical backfills.** The Reddit search API caps at ~1000 results, which limits how far back you can go for active subreddits. [Arctic Shift](https://arctic-shift.photon-reddit.com/) maintains complete Reddit data archives. Download monthly dumps and filter locally instead of hitting the search API thousands of times. This eliminates the 1000-result cap entirely and removes rate limit pressure during backfills.
-
-3. **Daily subscriber polling.** Reddit provides no historical subscriber counts. Add a daily cron job that polls `/r/{sub}/about.json` for each watched subreddit and stores the subscriber count. With OAuth (60 req/min), polling 2000 subs takes ~33 minutes -- fits easily in a daily job.
-
-4. **Keep the search API for incremental daily monitoring.** For the daily pipeline (checking new mentions in the last 24h), the search API with OAuth is sufficient. Reserve Arctic Shift for historical data.
-
-### Google Trends
-
-**Problem:** `pytrends` uses an unofficial Google Trends API. Google aggressively rate-limits it -- 429 blocks are IP-level and persist for hours or days. A single backfill session can get you blocked.
-
-**Recommended changes:**
-
-1. **Use a managed Google Trends API service (most reliable).** [SerpApi](https://serpapi.com/google-trends-api), Zenserp, or ScaleSerp handle proxy rotation, CAPTCHA solving, and rate limiting on their side. You get a clean JSON API. SerpApi costs ~$50/month for 5,000 searches, more than enough for daily monitoring of 50+ topics.
-
-2. **Residential proxy rotation (cheaper, more effort).** Services like Bright Data, Oxylabs, or SmartProxy rotate your outgoing IP per request. pytrends supports proxies natively:
-
-   ```python
-   pytrends = TrendReq(hl="en-US", tz=360, requests_args={"proxies": {"https": proxy_url}})
-   ```
-
-   Cost is ~$10-15/month. Works well but you still need to handle backoff and retry logic.
-
-3. **Slow drip for daily monitoring.** If you only query 5-10 topics per day, spacing requests at 10-15 second intervals with exponential backoff on 429s often works without proxies. The problem is burst requests during backfills, not steady-state monitoring.
 
 ## Database
 

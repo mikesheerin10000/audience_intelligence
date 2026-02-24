@@ -6,67 +6,71 @@ from datetime import date
 import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from config.settings import RAINFOREST_API_KEY
+from config.settings import KEEPA_API_KEY
 from db.connection import execute_query, execute_write
+from scripts.backfill_keepa import (
+    CSV_AMAZON_PRICE,
+    CSV_NEW_PRICE,
+    CSV_SALES_RANK,
+    CSV_RATING,
+    CSV_REVIEW_COUNT,
+    parse_interleaved,
+)
 
 logger = logging.getLogger(__name__)
 
-RAINFOREST_BASE_URL = "https://api.rainforestapi.com/request"
-REQUEST_DELAY_SECONDS = 2.0
-MAX_RETRIES = 3
-RETRY_BACKOFF_BASE = 2.0
+KEEPA_API = "https://api.keepa.com"
+PRODUCT_BATCH_SIZE = 20
 BESTSELLER_LIMIT = 100
 
 
 class KindleSource(BaseSource):
 
     def __init__(self):
-        self._api_key = RAINFOREST_API_KEY
+        self._api_key = KEEPA_API_KEY
         self._request_count = 0
+        self._tokens_left = None
         self._errors = []
 
-    def _throttle(self):
+    def _fetch_bestseller_asins(self, node_id):
         self._request_count += 1
-        if self._request_count > 1:
-            logger.debug("Rate limiting: sleeping %.1fs between requests", REQUEST_DELAY_SECONDS)
-            time.sleep(REQUEST_DELAY_SECONDS)
+        try:
+            resp = requests.get(f"{KEEPA_API}/bestsellers", params={
+                "key": self._api_key,
+                "domain": 1,
+                "category": node_id,
+            }, timeout=30)
+            resp.raise_for_status()
+            data = resp.json()
+            self._tokens_left = data.get("tokensLeft")
+            best_sellers = data.get("bestSellersList", {})
+            asins = best_sellers.get("asinList", [])
+            logger.info("Keepa bestsellers for node %s: %d ASINs (tokens left: %s)",
+                        node_id, len(asins), self._tokens_left)
+            return asins
+        except requests.RequestException as exc:
+            self._errors.append({"node_id": node_id, "error": str(exc)})
+            logger.error("Keepa bestsellers request failed for node_id=%s: %s", node_id, exc)
+            return None
 
-    def _fetch_bestsellers(self, node_id):
-        params = {
-            "api_key": self._api_key,
-            "type": "bestsellers",
-            "url": f"https://www.amazon.com/Best-Sellers-Kindle-Store/zgbs/digital-text/{node_id}",
-        }
-
-        for attempt in range(MAX_RETRIES):
-            self._throttle()
-            try:
-                resp = requests.get(RAINFOREST_BASE_URL, params=params, timeout=30)
-                if resp.status_code == 200:
-                    return resp.json()
-                if resp.status_code == 429:
-                    wait = RETRY_BACKOFF_BASE ** attempt + 1
-                    logger.warning(
-                        "Rate limited by Rainforest API (429), sleeping %.1fs (attempt %d/%d)",
-                        wait, attempt + 1, MAX_RETRIES,
-                    )
-                    time.sleep(wait)
-                    continue
-                logger.error(
-                    "Rainforest API returned status %d for node_id=%s: %s",
-                    resp.status_code, node_id, resp.text[:500],
-                )
-                return None
-            except requests.RequestException as exc:
-                self._errors.append({"node_id": node_id, "attempt": attempt + 1, "error": str(exc)})
-                logger.error(
-                    "Rainforest API request failed for node_id=%s (attempt %d/%d): %s",
-                    node_id, attempt + 1, MAX_RETRIES, exc,
-                )
-                if attempt < MAX_RETRIES - 1:
-                    time.sleep(RETRY_BACKOFF_BASE ** attempt)
-
-        return None
+    def _fetch_products(self, asins):
+        self._request_count += 1
+        try:
+            resp = requests.get(f"{KEEPA_API}/product", params={
+                "key": self._api_key,
+                "domain": 1,
+                "asin": ",".join(asins),
+                "history": 1,
+                "rating": 1,
+            }, timeout=60)
+            resp.raise_for_status()
+            data = resp.json()
+            self._tokens_left = data.get("tokensLeft")
+            return data.get("products", [])
+        except requests.RequestException as exc:
+            self._errors.append({"asins": asins[:3], "error": str(exc)})
+            logger.error("Keepa product request failed: %s", exc)
+            return []
 
     def _get_tracked_categories(self):
         rows = execute_query(
@@ -83,33 +87,40 @@ class KindleSource(BaseSource):
         )
         return rows
 
-    def _upsert_book(self, item):
-        asin = item.get("asin", "")
+    def _upsert_book(self, product, price=None):
+        asin = product.get("asin", "")
         if not asin:
             return None
 
-        title = item.get("title", "")
-        author = ""
-        if item.get("authors"):
-            author = item["authors"][0].get("name", "") if isinstance(item["authors"], list) else ""
-        elif item.get("author"):
-            author = item["author"] if isinstance(item["author"], str) else ""
+        title = product.get("title", "")
+        author = product.get("author", "")
+        ku = product.get("isKindleUnlimited", False)
 
-        ku = False
-        if item.get("kindle_unlimited") or item.get("is_kindle_unlimited"):
-            ku = True
-        sub_info = item.get("sub_title", {})
-        if isinstance(sub_info, dict) and "kindle unlimited" in sub_info.get("text", "").lower():
-            ku = True
+        csv_data = product.get("csv", [])
 
-        star_rating = item.get("rating", None)
-        review_count = item.get("ratings_total", None) or item.get("reviews_total", None)
-        price_val = None
-        price_info = item.get("price", {})
-        if isinstance(price_info, dict):
-            price_val = price_info.get("value")
-        elif isinstance(price_info, (int, float)):
-            price_val = price_info
+        star_rating = None
+        if len(csv_data) > CSV_RATING and csv_data[CSV_RATING]:
+            pairs = parse_interleaved(csv_data[CSV_RATING])
+            if pairs:
+                _, val = pairs[-1]
+                star_rating = val / 10.0
+
+        review_count = None
+        if len(csv_data) > CSV_REVIEW_COUNT and csv_data[CSV_REVIEW_COUNT]:
+            pairs = parse_interleaved(csv_data[CSV_REVIEW_COUNT])
+            if pairs:
+                _, val = pairs[-1]
+                review_count = val
+
+        if price is None:
+            for idx in [CSV_AMAZON_PRICE, CSV_NEW_PRICE]:
+                if len(csv_data) > idx and csv_data[idx]:
+                    pairs = parse_interleaved(csv_data[idx])
+                    if pairs:
+                        _, val = pairs[-1]
+                        if val > 0:
+                            price = val / 100.0
+                            break
 
         rows = execute_write(
             """
@@ -124,7 +135,7 @@ class KindleSource(BaseSource):
                 price = COALESCE(EXCLUDED.price, kindle_book.price)
             RETURNING id
             """,
-            (asin, title, author, ku, star_rating, review_count, price_val),
+            (asin, title, author, ku, star_rating, review_count, price),
         )
         if rows:
             return rows[0]["id"]
@@ -143,8 +154,17 @@ class KindleSource(BaseSource):
             (book_id, category_id, rank_position, bsr, snapshot_date),
         )
 
+    def _get_current_bsr(self, product):
+        csv_data = product.get("csv", [])
+        if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
+            pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
+            if pairs:
+                _, bsr = pairs[-1]
+                return bsr
+        return None
+
     def discover(self) -> list[DiscoveryResult]:
-        logger.info("Starting Kindle bestseller discovery cycle")
+        logger.info("Starting Kindle bestseller discovery cycle (Keepa)")
         categories = self._get_tracked_categories()
         if not categories:
             logger.warning("No tracked Kindle categories found")
@@ -164,39 +184,41 @@ class KindleSource(BaseSource):
                 (cat_id, today),
             )
             if existing and existing[0]["cnt"] > 0:
-                logger.info("Category '%s' already fetched today (%d rankings), skipping API call", cat_name, existing[0]["cnt"])
+                logger.info("Category '%s' already fetched today (%d rankings), skipping",
+                            cat_name, existing[0]["cnt"])
                 continue
 
             logger.info("Fetching bestsellers for category '%s' (node_id=%s)", cat_name, node_id)
-            data = self._fetch_bestsellers(node_id)
-            if data is None:
+            asins = self._fetch_bestseller_asins(node_id)
+            if asins is None:
                 logger.warning("Failed to fetch bestsellers for category '%s'", cat_name)
                 continue
-
-            bestsellers = data.get("bestsellers", [])
-            if not bestsellers:
+            if not asins:
                 logger.info("No bestsellers returned for category '%s'", cat_name)
                 continue
 
+            asins = asins[:BESTSELLER_LIMIT]
+
             books_processed = 0
-            new_books = 0
             ku_count = 0
 
-            for item in bestsellers[:BESTSELLER_LIMIT]:
-                rank_position = item.get("rank", item.get("position", books_processed + 1))
-                bsr = item.get("bestseller_rank") or item.get("bsr")
+            for i in range(0, len(asins), PRODUCT_BATCH_SIZE):
+                batch = asins[i:i + PRODUCT_BATCH_SIZE]
+                products = self._fetch_products(batch)
 
-                book_id = self._upsert_book(item)
-                if book_id is None:
-                    continue
+                for rank_pos, product in enumerate(products, start=i + 1):
+                    bsr = self._get_current_bsr(product)
+                    book_id = self._upsert_book(product)
+                    if book_id is None:
+                        continue
 
-                self._insert_ranking(book_id, cat_id, rank_position, bsr, today)
-                books_processed += 1
+                    self._insert_ranking(book_id, cat_id, rank_pos, bsr, today)
+                    books_processed += 1
 
-                asin = item.get("asin", "")
-                is_ku = item.get("kindle_unlimited") or item.get("is_kindle_unlimited", False)
-                if is_ku:
-                    ku_count += 1
+                    if product.get("isKindleUnlimited", False):
+                        ku_count += 1
+
+                time.sleep(1)
 
             yesterday = execute_query(
                 """
@@ -264,8 +286,8 @@ class KindleSource(BaseSource):
             )
 
         logger.info(
-            "Kindle discovery complete: %d categories scanned, %d results, %d API requests",
-            len(categories), len(all_results), self._request_count,
+            "Kindle discovery complete: %d categories scanned, %d results, %d API requests (tokens left: %s)",
+            len(categories), len(all_results), self._request_count, self._tokens_left,
         )
         return all_results
 
@@ -572,31 +594,29 @@ class KindleSource(BaseSource):
         }
 
         if not self._api_key:
-            status["reason"] = "RAINFOREST_API_KEY not configured"
+            status["reason"] = "KEEPA_API_KEY not configured"
             return status
 
         try:
-            params = {
-                "api_key": self._api_key,
-                "type": "bestsellers",
-                "category_id": "283155",
-                "amazon_domain": "amazon.com",
-            }
-            resp = requests.get(RAINFOREST_BASE_URL, params=params, timeout=15)
+            resp = requests.get(f"{KEEPA_API}/bestsellers", params={
+                "key": self._api_key,
+                "domain": 1,
+                "category": "283155",
+            }, timeout=15)
             if resp.status_code == 200:
                 data = resp.json()
-                bestsellers = data.get("bestsellers", [])
+                asins = data.get("bestSellersList", {}).get("asinList", [])
+                self._tokens_left = data.get("tokensLeft")
                 status["healthy"] = True
-                status["probe_results"] = len(bestsellers)
-                logger.info("Kindle health check passed: %d bestsellers returned", len(bestsellers))
+                status["probe_results"] = len(asins)
+                status["tokens_left"] = self._tokens_left
+                logger.info("Kindle health check passed: %d ASINs, tokens left: %s",
+                            len(asins), self._tokens_left)
             else:
-                status["reason"] = f"API returned status {resp.status_code}"
+                status["reason"] = f"Keepa API returned status {resp.status_code}"
                 logger.warning("Kindle health check failed: status %d", resp.status_code)
         except requests.RequestException as exc:
             status["reason"] = f"Request failed: {exc}"
             logger.error("Kindle health check request error: %s", exc)
-        except Exception as exc:
-            status["reason"] = f"Unexpected error: {exc}"
-            logger.error("Kindle health check unexpected error: %s", exc, exc_info=True)
 
         return status

@@ -1,0 +1,347 @@
+import argparse
+import logging
+import time
+from datetime import date, datetime, timezone
+
+import requests
+
+from config.settings import KEEPA_API_KEY
+from db.connection import execute_query, execute_write
+from scripts.backfill_keepa import (
+    KEEPA_EPOCH_OFFSET,
+    CSV_AMAZON_PRICE,
+    CSV_NEW_PRICE,
+    CSV_SALES_RANK,
+    CSV_RATING,
+    CSV_REVIEW_COUNT,
+    parse_interleaved,
+    aggregate_daily,
+)
+
+logger = logging.getLogger(__name__)
+
+KEEPA_API = "https://api.keepa.com"
+
+
+def get_tracked_categories():
+    return execute_query(
+        "SELECT id, amazon_node_id, category_name FROM kindle_category WHERE tracked = TRUE"
+    )
+
+
+def fetch_best_sellers(node_id):
+    resp = requests.get(f"{KEEPA_API}/bestsellers", params={
+        "key": KEEPA_API_KEY,
+        "domain": 1,
+        "category": node_id,
+    }, timeout=30)
+    resp.raise_for_status()
+    data = resp.json()
+    logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
+    best_sellers = data.get("bestSellersList", {})
+    asins = best_sellers.get("asinList", [])
+    return asins
+
+
+def fetch_products_batch(asins):
+    resp = requests.get(f"{KEEPA_API}/product", params={
+        "key": KEEPA_API_KEY,
+        "domain": 1,
+        "asin": ",".join(asins),
+        "history": 1,
+        "rating": 1,
+    }, timeout=60)
+    resp.raise_for_status()
+    data = resp.json()
+    logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
+    return data.get("products", [])
+
+
+def keepa_minutes_to_date(keepa_min):
+    unix_ms = (keepa_min + KEEPA_EPOCH_OFFSET) * 60000
+    return datetime.fromtimestamp(unix_ms / 1000, tz=timezone.utc).date()
+
+
+def extract_current_price(product):
+    csv_data = product.get("csv", [])
+    for idx in [CSV_AMAZON_PRICE, CSV_NEW_PRICE]:
+        if len(csv_data) > idx and csv_data[idx]:
+            pairs = parse_interleaved(csv_data[idx])
+            if pairs:
+                _, val = pairs[-1]
+                if val > 0:
+                    return val / 100.0
+    return None
+
+
+def upsert_book(product, price):
+    asin = product.get("asin", "")
+    title = product.get("title", "Unknown")
+    author = product.get("author", "")
+    is_ku = product.get("isKindleUnlimited", False)
+
+    csv_data = product.get("csv", [])
+    rating = None
+    if len(csv_data) > CSV_RATING and csv_data[CSV_RATING]:
+        pairs = parse_interleaved(csv_data[CSV_RATING])
+        if pairs:
+            _, val = pairs[-1]
+            rating = val / 10.0
+
+    review_count = None
+    if len(csv_data) > CSV_REVIEW_COUNT and csv_data[CSV_REVIEW_COUNT]:
+        pairs = parse_interleaved(csv_data[CSV_REVIEW_COUNT])
+        if pairs:
+            _, val = pairs[-1]
+            review_count = val
+
+    rows = execute_write(
+        """
+        INSERT INTO kindle_book (asin, title, author, kindle_unlimited, star_rating, review_count, price)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (asin) DO UPDATE SET
+            title = EXCLUDED.title,
+            author = EXCLUDED.author,
+            kindle_unlimited = EXCLUDED.kindle_unlimited,
+            star_rating = COALESCE(EXCLUDED.star_rating, kindle_book.star_rating),
+            review_count = COALESCE(EXCLUDED.review_count, kindle_book.review_count),
+            price = COALESCE(EXCLUDED.price, kindle_book.price)
+        RETURNING id
+        """,
+        (asin, title, author, is_ku, rating, review_count, price),
+    )
+    return rows[0]["id"] if rows else None
+
+
+def insert_ranking(book_id, category_db_id, rank_position, bsr, price, snapshot_date):
+    execute_write(
+        """
+        INSERT INTO kindle_ranking (book_id, category_id, rank_position, bsr, price, snapshot_date)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (book_id, category_id, snapshot_date) DO UPDATE SET
+            rank_position = EXCLUDED.rank_position,
+            bsr = EXCLUDED.bsr,
+            price = EXCLUDED.price,
+            captured_at = NOW()
+        """,
+        (book_id, category_db_id, rank_position, bsr, price, snapshot_date),
+    )
+
+
+def _get_or_create_category(amazon_node_id, cat_name=None):
+    rows = execute_query(
+        "SELECT id FROM kindle_category WHERE amazon_node_id = %s",
+        [str(amazon_node_id)],
+    )
+    if rows:
+        return rows[0]["id"]
+    label = cat_name or f"cat_{amazon_node_id}"
+    result = execute_write(
+        """
+        INSERT INTO kindle_category (amazon_node_id, category_path, category_name, tracked)
+        VALUES (%s, %s, %s, FALSE)
+        ON CONFLICT (amazon_node_id) DO UPDATE SET category_name = EXCLUDED.category_name
+        RETURNING id
+        """,
+        (str(amazon_node_id), f"Kindle Store > {label}", label),
+    )
+    return result[0]["id"] if result else None
+
+
+def _resolve_category_names(cat_ids):
+    names = {}
+    for cid in cat_ids:
+        try:
+            resp = requests.get("https://api.keepa.com/category", params={
+                "key": KEEPA_API_KEY,
+                "domain": 1,
+                "category": cid,
+            }, timeout=15)
+            if resp.status_code == 200:
+                data = resp.json()
+                cat = data.get("categories", {}).get(str(cid), {})
+                names[str(cid)] = cat.get("name", f"cat_{cid}")
+            else:
+                names[str(cid)] = f"cat_{cid}"
+            time.sleep(0.3)
+        except Exception:
+            names[str(cid)] = f"cat_{cid}"
+    return names
+
+
+def store_bsr_history(product, book_id, category_db_id):
+    csv_data = product.get("csv", [])
+    rows_stored = 0
+
+    # Price history for all BSR entries
+    price_daily = {}
+    for price_idx in [CSV_AMAZON_PRICE, CSV_NEW_PRICE]:
+        if len(csv_data) > price_idx and csv_data[price_idx]:
+            pairs = parse_interleaved(csv_data[price_idx])
+            for d, val in pairs:
+                if val > 0:
+                    price_cents = val / 100.0
+                    if d not in price_daily or price_cents < price_daily[d]:
+                        price_daily[d] = price_cents
+
+    # Overall Kindle Store BSR -> store under the scan's category
+    if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
+        bsr_pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
+        daily_bsr = aggregate_daily(bsr_pairs)
+        for d in sorted(daily_bsr):
+            execute_write(
+                """
+                INSERT INTO kindle_ranking (book_id, category_id, rank_position, bsr, price, snapshot_date)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                ON CONFLICT (book_id, category_id, snapshot_date) DO UPDATE SET
+                    bsr = LEAST(kindle_ranking.bsr, EXCLUDED.bsr),
+                    price = COALESCE(EXCLUDED.price, kindle_ranking.price),
+                    captured_at = NOW()
+                """,
+                (book_id, category_db_id, 0, daily_bsr[d], price_daily.get(d), d),
+            )
+            rows_stored += 1
+
+    # Subcategory BSR from salesRanks
+    sales_ranks = product.get("salesRanks", {})
+    if sales_ranks:
+        cat_names = _resolve_category_names(list(sales_ranks.keys()))
+        for cat_id_str, arr in sales_ranks.items():
+            pairs = parse_interleaved(arr)
+            daily = aggregate_daily(pairs)
+            if not daily:
+                continue
+            cat_label = cat_names.get(str(cat_id_str), f"cat_{cat_id_str}")
+            sub_cat_db_id = _get_or_create_category(cat_id_str, cat_label)
+            if sub_cat_db_id is None:
+                continue
+            for d in sorted(daily):
+                execute_write(
+                    """
+                    INSERT INTO kindle_ranking (book_id, category_id, rank_position, bsr, price, snapshot_date)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (book_id, category_id, snapshot_date) DO UPDATE SET
+                        bsr = LEAST(kindle_ranking.bsr, EXCLUDED.bsr),
+                        price = COALESCE(EXCLUDED.price, kindle_ranking.price),
+                        captured_at = NOW()
+                    """,
+                    (book_id, sub_cat_db_id, 0, daily[d], price_daily.get(d), d),
+                )
+                rows_stored += 1
+
+    return rows_stored
+
+
+def scan_category(category_db_id, node_id, category_name, top_n=50):
+    logger.info("Scanning category: %s (node %s, top %d)", category_name, node_id, top_n)
+
+    asins = fetch_best_sellers(node_id)
+    if not asins:
+        logger.warning("  No best sellers returned for %s", category_name)
+        return 0
+
+    asins = asins[:top_n]
+    logger.info("  Got %d ASINs from best sellers list", len(asins))
+
+    today = date.today()
+    total_rows = 0
+
+    batch_size = 20
+    for i in range(0, len(asins), batch_size):
+        batch = asins[i:i + batch_size]
+        logger.info("  Fetching product batch %d-%d of %d", i + 1, i + len(batch), len(asins))
+
+        try:
+            products = fetch_products_batch(batch)
+        except Exception as e:
+            logger.error("  Failed to fetch batch: %s", e)
+            time.sleep(2)
+            continue
+
+        for rank_pos, product in enumerate(products, start=i + 1):
+            asin = product.get("asin", "")
+            title = product.get("title", "Unknown")
+            price = extract_current_price(product)
+
+            csv_data = product.get("csv", [])
+            bsr = None
+            if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
+                pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
+                if pairs:
+                    _, bsr = pairs[-1]
+
+            book_id = upsert_book(product, price)
+            if book_id is None:
+                logger.warning("  Failed to upsert book %s", asin)
+                continue
+
+            insert_ranking(book_id, category_db_id, rank_pos, bsr, price, today)
+
+            history_rows = store_bsr_history(product, book_id, category_db_id)
+            total_rows += history_rows + 1
+
+            logger.info("    #%d %s by %s | BSR=%s price=$%s | %d history rows",
+                        rank_pos, title[:50], product.get("author", "?")[:30],
+                        bsr, price, history_rows)
+
+        time.sleep(1)
+
+    logger.info("  Category %s complete: %d total rows stored", category_name, total_rows)
+    return total_rows
+
+
+if __name__ == "__main__":
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+
+    if not KEEPA_API_KEY:
+        print("KEEPA_API_KEY not set in environment")
+        raise SystemExit(1)
+
+    parser = argparse.ArgumentParser(description="Scan Kindle bestseller categories via Keepa")
+    parser.add_argument("--category-id", type=int, help="Single kindle_category.id to scan")
+    parser.add_argument("--node-id", type=str, help="Amazon node ID (alternative to --category-id)")
+    parser.add_argument("--all", action="store_true", help="Scan all tracked categories")
+    parser.add_argument("--top-n", type=int, default=50, help="Number of top books per category (default 50)")
+    args = parser.parse_args()
+
+    if not args.category_id and not args.node_id and not args.all:
+        parser.error("Provide --category-id, --node-id, or --all")
+
+    if args.all:
+        categories = get_tracked_categories()
+        if not categories:
+            print("No tracked categories found. Run `just setup` to seed categories.")
+            raise SystemExit(1)
+        print(f"Scanning {len(categories)} tracked categories...")
+        grand_total = 0
+        for cat in categories:
+            count = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+            print(f"  {cat['category_name']}: {count} rows")
+            grand_total += count
+            time.sleep(2)
+        print(f"\nDone. {grand_total} total rows across {len(categories)} categories.")
+    elif args.category_id:
+        cats = execute_query(
+            "SELECT id, amazon_node_id, category_name FROM kindle_category WHERE id = %s",
+            [args.category_id],
+        )
+        if not cats:
+            print(f"Category ID {args.category_id} not found")
+            raise SystemExit(1)
+        cat = cats[0]
+        count = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+        print(f"\nDone. {count} rows stored for {cat['category_name']}.")
+    else:
+        cats = execute_query(
+            "SELECT id, amazon_node_id, category_name FROM kindle_category WHERE amazon_node_id = %s",
+            [args.node_id],
+        )
+        if not cats:
+            print(f"Node ID {args.node_id} not found in kindle_category table")
+            raise SystemExit(1)
+        cat = cats[0]
+        count = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+        print(f"\nDone. {count} rows stored for {cat['category_name']}.")
