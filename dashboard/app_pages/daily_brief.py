@@ -332,7 +332,7 @@ try:
     display_df = df[["Topic"] + display_cols].copy()
     display_df = display_df.set_index("Topic")
     styled = style_table(display_df.style)
-    st.dataframe(styled, use_container_width=True, height=min(len(df) * 40 + 40, 600))
+    st.dataframe(styled, width="stretch", height=min(len(df) * 40 + 40, 600))
 
     # Row click -> topic detail
     topic_options = {t["display_name"]: t["id"] for t in topics}

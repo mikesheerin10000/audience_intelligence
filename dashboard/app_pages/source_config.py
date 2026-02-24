@@ -114,7 +114,7 @@ def render_coverage_matrix():
         return "color: #999"
 
     styled = df.style.map(color_cell)
-    st.dataframe(styled, use_container_width=True, height=min(len(rows) * 40 + 40, 600))
+    st.dataframe(styled, width="stretch", height=min(len(rows) * 40 + 40, 600))
 
 
 def render_topic_editor():
