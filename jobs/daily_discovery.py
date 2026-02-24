@@ -49,32 +49,10 @@ def run_daily_pipeline(target_date=None, quick=False):
     }
 
     if not quick:
-        # Step 1a: Google Trends category scan
+        # Step 1: Kindle bestseller discovery (primary)
         try:
             step_start = time.time()
-            logger.info("Step 1a: Google Trends discovery")
-            gt_source = GoogleTrendsSource()
-            gt_discoveries = gt_source.discover()
-            store_discoveries(gt_discoveries)
-            elapsed = time.time() - step_start
-            results["google_trends"] = {
-                "status": "ok",
-                "count": len(gt_discoveries),
-                "elapsed_sec": round(elapsed, 2),
-            }
-            logger.info(
-                "Step 1a complete: %d discoveries in %.1fs",
-                len(gt_discoveries),
-                elapsed,
-            )
-        except Exception:
-            logger.exception("Step 1a failed: Google Trends discovery")
-            results["google_trends"] = {"status": "error"}
-
-        # Step 1b: Kindle bestseller discovery
-        try:
-            step_start = time.time()
-            logger.info("Step 1b: Kindle discovery")
+            logger.info("Step 1: Kindle discovery")
             kindle_source = KindleSource()
             kindle_discoveries = kindle_source.discover()
             store_discoveries(kindle_discoveries)
@@ -85,18 +63,40 @@ def run_daily_pipeline(target_date=None, quick=False):
                 "elapsed_sec": round(elapsed, 2),
             }
             logger.info(
-                "Step 1b complete: %d discoveries in %.1fs",
+                "Step 1 complete: %d discoveries in %.1fs",
                 len(kindle_discoveries),
                 elapsed,
             )
         except Exception:
-            logger.exception("Step 1b failed: Kindle discovery")
+            logger.exception("Step 1 failed: Kindle discovery")
             results["kindle"] = {"status": "error"}
 
-        # Step 2: Reddit community discovery
+        # Step 2: Google Trends discovery (supplementary)
         try:
             step_start = time.time()
-            logger.info("Step 2: Reddit discovery")
+            logger.info("Step 2: Google Trends discovery")
+            gt_source = GoogleTrendsSource()
+            gt_discoveries = gt_source.discover()
+            store_discoveries(gt_discoveries)
+            elapsed = time.time() - step_start
+            results["google_trends"] = {
+                "status": "ok",
+                "count": len(gt_discoveries),
+                "elapsed_sec": round(elapsed, 2),
+            }
+            logger.info(
+                "Step 2 complete: %d discoveries in %.1fs",
+                len(gt_discoveries),
+                elapsed,
+            )
+        except Exception:
+            logger.exception("Step 2 failed: Google Trends discovery")
+            results["google_trends"] = {"status": "error"}
+
+        # Step 3: Reddit community discovery (supplementary)
+        try:
+            step_start = time.time()
+            logger.info("Step 3: Reddit discovery")
             reddit_source = RedditSource()
             reddit_discoveries = reddit_source.discover()
             store_discoveries(reddit_discoveries)
@@ -107,18 +107,18 @@ def run_daily_pipeline(target_date=None, quick=False):
                 "elapsed_sec": round(elapsed, 2),
             }
             logger.info(
-                "Step 2 complete: %d discoveries in %.1fs",
+                "Step 3 complete: %d discoveries in %.1fs",
                 len(reddit_discoveries),
                 elapsed,
             )
         except Exception:
-            logger.exception("Step 2 failed: Reddit discovery")
+            logger.exception("Step 3 failed: Reddit discovery")
             results["reddit"] = {"status": "error"}
 
-        # Step 3: Topic resolution
+        # Step 4: Topic resolution
         try:
             step_start = time.time()
-            logger.info("Step 3: Topic resolution")
+            logger.info("Step 4: Topic resolution")
             resolved = topic_resolver.resolve_all_pending()
             elapsed = time.time() - step_start
             results["topic_resolution"] = {
@@ -130,15 +130,15 @@ def run_daily_pipeline(target_date=None, quick=False):
                 else 0,
                 "elapsed_sec": round(elapsed, 2),
             }
-            logger.info("Step 3 complete in %.1fs", elapsed)
+            logger.info("Step 4 complete in %.1fs", elapsed)
         except Exception:
-            logger.exception("Step 3 failed: Topic resolution")
+            logger.exception("Step 4 failed: Topic resolution")
             results["topic_resolution"] = {"status": "error"}
 
-    # Step 4: Measurement pass
+    # Step 5: Measurement pass
     try:
         step_start = time.time()
-        logger.info("Step 4: Measurement pass")
+        logger.info("Step 5: Measurement pass")
         if quick:
             active_topics = get_topics_with_signals()
             logger.info(
@@ -177,31 +177,31 @@ def run_daily_pipeline(target_date=None, quick=False):
             "elapsed_sec": round(elapsed, 2),
         }
         logger.info(
-            "Step 4 complete: %d metrics for %d topics in %.1fs",
+            "Step 5 complete: %d metrics for %d topics in %.1fs",
             total_metrics,
             len(active_topics),
             elapsed,
         )
     except Exception:
-        logger.exception("Step 4 failed: Measurement pass")
+        logger.exception("Step 5 failed: Measurement pass")
         results["measurement"] = {"status": "error"}
 
-    # Step 5: Scoring
+    # Step 6: Scoring
     try:
         step_start = time.time()
-        logger.info("Step 5: Daily scoring")
+        logger.info("Step 6: Daily scoring")
         cross_platform.run_daily_scoring(target_date)
         elapsed = time.time() - step_start
         results["scoring"] = {
             "status": "ok",
             "elapsed_sec": round(elapsed, 2),
         }
-        logger.info("Step 5 complete in %.1fs", elapsed)
+        logger.info("Step 6 complete in %.1fs", elapsed)
     except Exception:
-        logger.exception("Step 5 failed: Scoring")
+        logger.exception("Step 6 failed: Scoring")
         results["scoring"] = {"status": "error"}
 
-    # Step 6: Log pipeline results
+    # Log pipeline results
     total_elapsed = time.time() - pipeline_start
     results["total_elapsed_sec"] = round(total_elapsed, 2)
     logger.info(

@@ -944,7 +944,8 @@ def render_topic(topic_id, meta):
 
 st.title("Backtest Results")
 st.caption(
-    "Historical validation: did organic interest accelerate before the known inflection point?"
+    "Historical validation across 12 book-to-screen adaptations: "
+    "did organic interest accelerate before the adaptation was announced?"
 )
 
 with st.expander("How it works"):

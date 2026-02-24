@@ -1,12 +1,25 @@
+import json
+
 import streamlit as st
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import pandas as pd
 
 from db.connection import execute_query, execute_write
+from engine.topic_resolver import create_topic
 
 st.title("Kindle Discovery")
-st.caption("Scan categories, detect organic BSR spikes in niche subcategories, corroborate with cross-platform signals, promote to topic")
+st.caption("Detect organic BSR spikes in Kindle subcategories and promote promising books to tracked topics.")
+
+with st.expander("How does this work?", expanded=False):
+    st.markdown(
+        "The scanner monitors Kindle bestseller lists for **organic BSR spikes** -- books "
+        "rising rapidly in rank without price drops or heavy promotion.\n\n"
+        "- **New** alerts need triage. Check the BSR chart and cross-platform signals.\n"
+        "- **Investigate** marks an alert for deeper research.\n"
+        "- **Promote to Topic** creates a tracked topic with the book's ASIN pre-configured, "
+        "then takes you to Topic Detail to set up remaining sources."
+    )
 
 
 def get_active_alerts(status="new"):
@@ -213,16 +226,28 @@ with tab_alerts:
                     st.rerun()
             with cols[2]:
                 if st.button("Promote to Topic", key=f"promote_{alert['asin']}"):
+                    topic_id = create_topic(alert["title"], category="Books")
+                    asin_config = {alert["asin"]: alert["title"]}
                     execute_write(
-                        "UPDATE kindle_bsr_alert SET status = 'promoted', updated_at = NOW() WHERE id = %s",
-                        [alert["id"]],
+                        """UPDATE topic
+                           SET source_config = COALESCE(source_config, '{}'::jsonb)
+                               || jsonb_build_object('keepa', jsonb_build_object('asins', %s::jsonb))
+                           WHERE id = %s""",
+                        [json.dumps(asin_config), topic_id],
                     )
-                    st.rerun()
+                    execute_write(
+                        "UPDATE kindle_bsr_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",
+                        [topic_id, alert["id"]],
+                    )
+                    st.session_state["selected_topic_id"] = topic_id
+                    st.toast(f"Promoted to topic: {alert['title']}")
+                    st.switch_page("app_pages/topic_detail.py")
 
 with tab_categories:
     cat_stats = get_category_stats()
     if not cat_stats:
-        st.info("No tracked categories found. Run `just setup` to seed categories.")
+        st.info("No tracked categories found. Seed categories from the Operations page.")
+        st.page_link("app_pages/operations.py", label="Go to Operations", icon="🔧")
     else:
         cat_rows = []
         for c in cat_stats:

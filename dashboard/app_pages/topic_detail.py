@@ -1,7 +1,10 @@
+import subprocess
+import sys
+
 import streamlit as st
 from datetime import date, timedelta
 
-from db.connection import execute_query
+from db.connection import execute_query, execute_write
 from dashboard.components.charts import trend_line_chart, multi_line_chart
 
 
@@ -117,7 +120,8 @@ if not topic_id and "selected_topic_id" in st.session_state:
     topic_id = st.session_state["selected_topic_id"]
 
 if not topic_id:
-    st.warning("No topic selected. Go to What's Popping and click a topic.")
+    st.warning("No topic selected. Pick a topic from What's Popping to see its details.")
+    st.page_link("app_pages/whats_popping.py", label="Go to What's Popping", icon="📊")
     st.stop()
 
 topic_id = int(topic_id)
@@ -129,6 +133,7 @@ try:
         st.stop()
 
     st.title(topic["display_name"])
+    st.page_link("app_pages/whats_popping.py", label="\u2190 What's Popping")
 
     tags = []
     if topic.get("category"):
@@ -137,8 +142,142 @@ try:
         tags.append(f"*{topic['status']}*")
     if topic.get("aliases"):
         tags.append(f"Aliases: {', '.join(topic['aliases'])}")
-    if tags:
-        st.markdown(" | ".join(tags))
+    tags.append(f"`ID: {topic_id}`")
+    st.markdown(" | ".join(tags))
+
+    # Guided next-steps banner
+    source_config = topic.get("source_config") or {}
+    has_signals = bool(execute_query(
+        "SELECT 1 FROM signal_snapshot WHERE topic_id = %s LIMIT 1", [topic_id]
+    ))
+
+    with st.expander("How does this work?", expanded=False):
+        st.markdown(
+            "**Sources** are external platforms (Wikipedia, AO3, Goodreads, Reddit, etc.) "
+            "where we track signals for this topic.\n\n"
+            "- **Resolve Sources** uses an LLM to find the right identifiers on each platform "
+            "(e.g. the correct Wikipedia article, AO3 fandom tag, Goodreads book ID).\n"
+            "- **Investigate** pulls data from all configured sources and computes a composite score.\n\n"
+            "For a new topic, click **Set Up & Investigate** to do both steps at once."
+        )
+
+    if not source_config and not has_signals:
+        st.warning("New topic -- click **Set Up & Investigate** below to auto-detect sources and pull initial data.")
+
+    setup_clicked = st.button("Set Up & Investigate", type="primary", key="setup_btn",
+                               help="Resolve source identifiers then pull data from all sources")
+
+    if setup_clicked:
+        with st.status("Step 1/2: Resolving source identifiers...", expanded=True) as status:
+            proc = subprocess.Popen(
+                [sys.executable, "-m", "scripts.resolve_sources", str(topic_id)],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, bufsize=1,
+            )
+            for line in proc.stdout:
+                line = line.rstrip()
+                if "RESOLVED" in line or "MISSING" in line or "EXISTING" in line or "===" in line or "Stored" in line or "Claude" in line or "OK" in line or "NOT FOUND" in line:
+                    st.text(line.split("] ", 1)[-1] if "] " in line else line)
+            proc.wait()
+            resolve_ok = proc.returncode == 0
+            if resolve_ok:
+                status.update(label="Step 1/2: Sources resolved. Now investigating...", state="running")
+            else:
+                status.update(label="Source resolution failed", state="error")
+
+        if resolve_ok:
+            with st.status("Step 2/2: Running cross-platform investigation...", expanded=True) as status:
+                proc = subprocess.Popen(
+                    [sys.executable, "-m", "scripts.investigate", str(topic_id)],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, bufsize=1,
+                )
+                for line in proc.stdout:
+                    line = line.rstrip()
+                    if "---" in line or "OK" in line or "SKIPPED" in line or "FAILED" in line or "===" in line or "Composite score" in line:
+                        st.text(line.split("] ", 1)[-1] if "] " in line else line)
+                proc.wait()
+                if proc.returncode == 0:
+                    status.update(label="Investigation complete", state="complete")
+                    st.toast("Setup complete -- sources resolved and data pulled.")
+                else:
+                    status.update(label="Investigation finished with errors", state="error")
+                    st.toast("Investigation finished with errors.", icon="\u26a0\ufe0f")
+            st.rerun()
+
+    with st.expander("Advanced"):
+        adv_col1, adv_col2 = st.columns(2)
+        with adv_col1:
+            resolve_clicked = st.button("Resolve Sources", key="resolve_btn",
+                                         help="Use LLM to find source identifiers (Wikipedia articles, AO3 tags, etc.)")
+        with adv_col2:
+            investigate_clicked = st.button("Investigate All Sources", key="investigate_btn")
+
+        if investigate_clicked:
+            with st.status("Running cross-platform investigation...", expanded=True) as status:
+                proc = subprocess.Popen(
+                    [sys.executable, "-m", "scripts.investigate", str(topic_id)],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, bufsize=1,
+                )
+                for line in proc.stdout:
+                    line = line.rstrip()
+                    if "---" in line or "OK" in line or "SKIPPED" in line or "FAILED" in line or "===" in line or "Composite score" in line:
+                        st.text(line.split("] ", 1)[-1] if "] " in line else line)
+                proc.wait()
+                if proc.returncode == 0:
+                    status.update(label="Investigation complete", state="complete")
+                    st.toast("Investigation complete.")
+                else:
+                    status.update(label="Investigation finished with errors", state="error")
+                    st.toast("Investigation finished with errors.", icon="\u26a0\ufe0f")
+
+        if resolve_clicked:
+            with st.status("Resolving source identifiers via LLM...", expanded=True) as status:
+                proc = subprocess.Popen(
+                    [sys.executable, "-m", "scripts.resolve_sources", str(topic_id)],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, bufsize=1,
+                )
+                for line in proc.stdout:
+                    line = line.rstrip()
+                    if "RESOLVED" in line or "MISSING" in line or "EXISTING" in line or "===" in line or "Stored" in line or "Claude" in line or "OK" in line or "NOT FOUND" in line:
+                        st.text(line.split("] ", 1)[-1] if "] " in line else line)
+                proc.wait()
+                if proc.returncode == 0:
+                    status.update(label="Source resolution complete", state="complete")
+                    st.toast("Source resolution complete.")
+                else:
+                    status.update(label="Source resolution failed", state="error")
+                    st.toast("Source resolution failed.", icon="\u26a0\ufe0f")
+                st.rerun()
+
+    # Show current source_config
+    if source_config:
+        with st.expander(f"Source Config ({len(source_config)} sources)", expanded=False):
+            st.json(source_config)
+
+    # Source status grid (2 rows of 4)
+    ALL_SOURCES = ["google_trends", "reddit", "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"]
+    source_data_rows = execute_query(
+        "SELECT DISTINCT source FROM signal_snapshot WHERE topic_id = %s", [topic_id]
+    )
+    sources_with_data = {r["source"] for r in source_data_rows}
+    for row_sources in [ALL_SOURCES[:4], ALL_SOURCES[4:]]:
+        row_cols = st.columns(4)
+        for i, src in enumerate(row_sources):
+            with row_cols[i]:
+                label = src.replace("_", " ").title()
+                if src in sources_with_data:
+                    st.markdown(f":green[**{label}**]  \nData")
+                elif src in source_config:
+                    st.markdown(f":orange[**{label}**]  \nConfigured")
+                else:
+                    st.markdown(f":gray[**{label}**]  \nNot set up")
+
+    if not has_signals:
+        st.info("No signal data yet. Click **Set Up & Investigate** above to resolve sources and pull initial data.")
+        st.stop()
 
     # ── Time range selector ──
     min_date, max_date = get_data_range(topic_id)
@@ -372,3 +511,5 @@ try:
 
 except Exception as e:
     st.error(f"Error loading topic: {e}")
+    st.info("Make sure the database is running. Run migrations from the Operations page if needed.")
+    st.page_link("app_pages/operations.py", label="Go to Operations", icon="🔧")

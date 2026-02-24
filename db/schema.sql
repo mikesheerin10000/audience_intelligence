@@ -8,6 +8,7 @@ CREATE TABLE topic (
     tags            TEXT[] DEFAULT '{}',
     description     TEXT,
     tv_format_notes TEXT,
+    source_config   JSONB DEFAULT '{}',
     first_detected  TIMESTAMPTZ DEFAULT NOW(),
     status          TEXT DEFAULT 'active',
     created_at      TIMESTAMPTZ DEFAULT NOW(),

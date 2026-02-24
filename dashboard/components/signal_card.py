@@ -15,8 +15,8 @@ def render_signal_card(topic, scores_history=None):
             tags.append(f"`{topic['subcategory']}`")
         if topic.get("status"):
             tags.append(f"*{topic['status']}*")
-        if tags:
-            st.markdown(" ".join(tags))
+        tags.append(f"`ID: {topic['id']}`")
+        st.markdown(" ".join(tags))
 
     with col2:
         score = topic.get("composite_score", 0)

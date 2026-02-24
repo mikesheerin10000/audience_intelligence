@@ -283,12 +283,18 @@ if __name__ == "__main__":
     parser.add_argument("--topic-id", type=int, help="Single topic ID")
     parser.add_argument("--all", action="store_true", help="All backtest topics with books")
     parser.add_argument("--asin", type=str, help="Single ASIN to fetch (requires --topic-id)")
+    parser.add_argument("--config-json", type=str, help="JSON config override (e.g. from source_config)")
     args = parser.parse_args()
 
     if not args.topic_id and not args.all:
         parser.error("Provide --topic-id or --all")
 
-    if args.all:
+    if args.config_json:
+        cfg = json.loads(args.config_json)
+        if "label" not in cfg:
+            cfg["label"] = f"Topic {args.topic_id}"
+        targets = {args.topic_id: cfg}
+    elif args.all:
         targets = TOPIC_ASINS
     elif args.asin:
         if args.topic_id not in TOPIC_ASINS:

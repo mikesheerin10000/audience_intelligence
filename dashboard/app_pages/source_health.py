@@ -4,7 +4,7 @@ from datetime import date
 from db.connection import execute_query
 
 st.title("Source Health")
-st.caption("API quota monitoring and pipeline status")
+st.caption("Check which data sources are active, when they last captured data, and how many topics are tracked.")
 
 
 def get_source_stats(target_date):
@@ -101,5 +101,7 @@ try:
 
 except Exception as e:
     st.error(f"Database error: {e}")
-    st.info("Make sure PostgreSQL is running and the schema is initialized.")
+    st.info("Make sure PostgreSQL is running and the schema is initialized. "
+            "Run migrations from the Operations page.")
+    st.page_link("app_pages/operations.py", label="Go to Operations", icon="🔧")
 

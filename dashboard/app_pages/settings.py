@@ -4,7 +4,7 @@ from db.connection import execute_query, execute_write
 from config.scoring_weights import SOURCE_WEIGHTS, BREADTH_MULTIPLIERS
 
 st.title("Settings")
-st.caption("Configuration and tuning")
+st.caption("Adjust scoring weights, manage topics, and view configured search categories.")
 
 tab1, tab2, tab3 = st.tabs(["Scoring Weights", "Topic Management", "Categories"])
 

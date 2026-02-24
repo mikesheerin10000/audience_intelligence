@@ -4,7 +4,18 @@ setup:
     docker compose up -d db
     sleep 3
     psql postgresql://fandom:fandom@localhost:5432/fandom_radar < db/schema.sql
+    just migrate
     uv run python3 -m scripts.seed_categories
+
+# Apply all pending migrations (idempotent)
+migrate:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for f in db/migrations/*.sql; do
+        echo "Applying $f ..."
+        psql postgresql://fandom:fandom@localhost:5432/fandom_radar < "$f"
+    done
+    echo "All migrations applied."
 
 # Start the Postgres database
 db:
@@ -73,6 +84,14 @@ kindle-scan category_id="" top_n="50":
 # Backtest BSR spike detection on a category (requires KEEPA_API_KEY for ingest)
 bsr-backtest category_id top_n="50":
     uv run python -m scripts.backtest_bsr_detection --category-id {{ category_id }} --top-n {{ top_n }}
+
+# Resolve source identifiers for a topic using LLM + API validation
+resolve topic_id:
+    uv run python -m scripts.resolve_sources {{ topic_id }}
+
+# Investigate a topic across all sources (backfill + score in one shot)
+investigate topic_id:
+    uv run python -m scripts.investigate {{ topic_id }}
 
 # Run tests
 test:

@@ -1,7 +1,8 @@
 import streamlit as st
 from datetime import date, timedelta
 
-from db.connection import execute_query
+from db.connection import execute_query, execute_write
+from engine.topic_resolver import create_topic
 from dashboard.components.signal_card import render_signal_card_clickable
 from dashboard.components.alert_card import render_alerts_section
 
@@ -173,7 +174,24 @@ def get_unresolved_discoveries():
 
 
 st.title("What's Popping")
-st.caption("Topics ranked by cross-platform momentum")
+st.caption("Topics ranked by cross-platform momentum. Higher scores mean stronger signals across more platforms.")
+
+with st.expander("Create New Topic"):
+    new_title = st.text_input("Title", key="new_topic_title")
+    new_category = st.selectbox("Category", [
+        "Fantasy/Romance", "Contemporary Romance", "Historical Romance",
+        "Historical Fiction", "Science Fiction", "Fantasy", "Thriller/Mystery",
+        "Horror", "Literary Fiction", "Food/Cooking", "Home/Organization",
+        "Gaming", "Drama", "Other",
+    ], key="new_topic_category")
+    if st.button("Create Topic", key="create_topic_btn"):
+        if new_title.strip():
+            new_id = create_topic(new_title.strip(), category=new_category)
+            st.session_state["selected_topic_id"] = new_id
+            st.toast(f"Created topic: {new_title.strip()}")
+            st.switch_page("app_pages/topic_detail.py")
+        else:
+            st.warning("Enter a title")
 
 col1, col2, col3, col4 = st.columns(4)
 
@@ -213,8 +231,8 @@ try:
             st.info(f"Showing latest available data from {target_date}")
 
     if not topics:
-        st.warning("No scored topics found. Run the daily pipeline to populate data.")
-        st.code("python jobs/daily_discovery.py", language="bash")
+        st.warning("No scored topics found. Run the daily pipeline to discover and score topics.")
+        st.page_link("app_pages/operations.py", label="Go to Operations", icon="🔧")
     else:
         try:
             alert_rows = get_alerts(target_date)
@@ -230,22 +248,44 @@ try:
 
 except Exception as e:
     st.error(f"Database error: {e}")
-    st.info("Make sure PostgreSQL is running and the schema is initialized.")
-    st.code("just setup", language="bash")
+    st.info("Make sure PostgreSQL is running and the schema is initialized. "
+            "Run migrations and seed data from the Operations page.")
+    st.page_link("app_pages/operations.py", label="Go to Operations", icon="🔧")
 
 with st.sidebar:
     st.subheader("New Discoveries")
+    st.caption("Trending topics detected by the pipeline that aren't tracked yet. Click **Track** to create a topic and start monitoring.")
     try:
         gt_unresolved, yt_unresolved = get_unresolved_discoveries()
         if gt_unresolved:
             st.markdown("**Google Trends**")
-            for d in gt_unresolved[:10]:
+            for i, d in enumerate(gt_unresolved[:10]):
                 label = f"{d.get('growth_label', '')} " if d.get('growth_label') else ""
-                st.markdown(f"- {label}**{d['topic_title']}** ({d.get('query_category', '')})")
+                col_text, col_btn = st.columns([4, 1])
+                with col_text:
+                    st.markdown(f"{label}**{d['topic_title']}** ({d.get('query_category', '')})")
+                with col_btn:
+                    if st.button("Track", key=f"gt_promote_{i}"):
+                        new_id = create_topic(d["topic_title"])
+                        execute_write(
+                            "UPDATE google_trends_discovery SET topic_id = %s WHERE topic_title = %s AND topic_id IS NULL",
+                            [new_id, d["topic_title"]],
+                        )
+                        st.session_state["selected_topic_id"] = new_id
+                        st.toast(f"Now tracking: {d['topic_title']}")
+                        st.switch_page("app_pages/topic_detail.py")
         if yt_unresolved:
             st.markdown("**YouTube**")
-            for d in yt_unresolved[:10]:
-                st.markdown(f"- **{d['topic_title'][:60]}** ({d.get('query_category', '')})")
+            for i, d in enumerate(yt_unresolved[:10]):
+                col_text, col_btn = st.columns([4, 1])
+                with col_text:
+                    st.markdown(f"**{d['topic_title'][:60]}** ({d.get('query_category', '')})")
+                with col_btn:
+                    if st.button("Track", key=f"yt_promote_{i}"):
+                        new_id = create_topic(d["topic_title"][:120])
+                        st.session_state["selected_topic_id"] = new_id
+                        st.toast(f"Now tracking: {d['topic_title'][:60]}")
+                        st.switch_page("app_pages/topic_detail.py")
         if not gt_unresolved and not yt_unresolved:
             st.caption("No unresolved discoveries")
     except Exception:

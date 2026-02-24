@@ -240,12 +240,21 @@ if __name__ == "__main__":
     parser.add_argument("--topic-id", type=int, help="Single topic ID")
     parser.add_argument("--all", action="store_true", help="All backtest topics")
     parser.add_argument("--end-year", type=int, help="Crawl backwards starting from this year (default: current year)")
+    parser.add_argument("--config-json", type=str, help="JSON config override (e.g. from source_config)")
     args = parser.parse_args()
 
     if not args.topic_id and not args.all:
         parser.error("Provide --topic-id or --all")
 
-    targets = TOPIC_TAGS if args.all else {args.topic_id: TOPIC_TAGS[args.topic_id]}
+    if args.config_json:
+        cfg = json.loads(args.config_json)
+        if "label" not in cfg:
+            cfg["label"] = f"Topic {args.topic_id}"
+        targets = {args.topic_id: cfg}
+    elif args.all:
+        targets = TOPIC_TAGS
+    else:
+        targets = {args.topic_id: TOPIC_TAGS[args.topic_id]}
     total = 0
 
     for tid, cfg in targets.items():
