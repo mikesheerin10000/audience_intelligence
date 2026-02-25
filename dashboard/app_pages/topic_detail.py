@@ -112,6 +112,59 @@ def get_adaptation_signals(topic_id):
         ORDER BY published_date DESC
     """, [topic_id])
 
+def get_watchlist_state(topic_id):
+    try:
+        rows = execute_query(
+            "SELECT is_active FROM topic_watchlist WHERE topic_id = %s",
+            [topic_id],
+        )
+        if not rows:
+            return False
+        return bool(rows[0].get("is_active"))
+    except Exception:
+        return False
+
+
+def set_watchlist_state(topic_id, active: bool):
+    try:
+        if active:
+            execute_write(
+                """
+                INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+                VALUES (%s, TRUE, NOW())
+                ON CONFLICT (topic_id) DO UPDATE
+                SET is_active = TRUE
+                """,
+                [topic_id],
+            )
+        else:
+            execute_write(
+                "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
+                [topic_id],
+            )
+    except Exception:
+        pass
+
+
+def touch_watchlist_seen(topic_id):
+    try:
+        rows = execute_query(
+            "SELECT MAX(snapshot_date) as d FROM signal_snapshot WHERE topic_id = %s",
+            [topic_id],
+        )
+        d = rows[0]["d"] if rows and rows[0].get("d") else None
+        execute_write(
+            """
+            UPDATE topic_watchlist
+            SET last_seen_snapshot_date = %s,
+                last_seen_at = NOW()
+            WHERE topic_id = %s AND is_active = TRUE
+            """,
+            [d, topic_id],
+        )
+    except Exception:
+        pass
+
 
 # --- Page starts ---
 
@@ -132,8 +185,22 @@ try:
         st.error(f"Topic {topic_id} not found")
         st.stop()
 
-    st.title(topic["display_name"])
-    st.page_link("app_pages/daily_brief.py", label="\u2190 Daily Brief")
+    header_left, header_right = st.columns([4, 1])
+    with header_left:
+        st.title(topic["display_name"])
+        st.page_link("app_pages/daily_brief.py", label="\u2190 Daily Brief")
+
+    with header_right:
+        on_watchlist = get_watchlist_state(topic_id)
+        btn_label = "Unwatch" if on_watchlist else "Watch"
+        btn_help = (
+            "Remove from your Daily Brief watchlist"
+            if on_watchlist
+            else "Add to your Daily Brief watchlist"
+        )
+        if st.button(btn_label, key="watch_toggle", help=btn_help, use_container_width=True):
+            set_watchlist_state(topic_id, not on_watchlist)
+            st.rerun()
 
     tags = []
     if topic.get("category"):
@@ -150,6 +217,7 @@ try:
     has_signals = bool(execute_query(
         "SELECT 1 FROM signal_snapshot WHERE topic_id = %s LIMIT 1", [topic_id]
     ))
+    touch_watchlist_seen(topic_id)
 
     with st.expander("How does this work?", expanded=False):
         st.markdown(

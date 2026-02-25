@@ -8,6 +8,7 @@ except ModuleNotFoundError as e:
     ) from e
 from contextlib import contextmanager
 import logging
+import json
 
 from config.settings import DATABASE_URL
 
@@ -17,7 +18,15 @@ _pool = None
 
 
 def get_connection():
-    return psycopg2.connect(DATABASE_URL)
+    conn = psycopg2.connect(DATABASE_URL)
+    try:
+        from psycopg2.extras import register_default_json, register_default_jsonb
+
+        register_default_json(conn, loads=json.loads)
+        register_default_jsonb(conn, loads=json.loads)
+    except Exception:
+        pass
+    return conn
 
 
 @contextmanager

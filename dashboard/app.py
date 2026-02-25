@@ -17,9 +17,7 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-daily_brief = st.Page(
-    "app_pages/daily_brief.py", title="Daily Brief", icon="📋", default=True
-)
+daily_brief = st.Page("app_pages/daily_brief.py", title="Daily Brief", icon="📋", default=True)
 kindle_discovery = st.Page(
     "app_pages/kindle_monitor.py", title="Kindle Discovery", icon="📚"
 )
@@ -31,9 +29,9 @@ operations = st.Page("app_pages/operations.py", title="Operations", icon="🔧")
 settings_page = st.Page("app_pages/settings.py", title="Settings", icon="⚙️")
 
 pg = st.navigation({
+    "Discover": [daily_brief, kindle_discovery, topic_detail],
+    "Backtest": [backtests],
     "Operate": [operations],
-    "Discover": [daily_brief, kindle_discovery],
-    "Analyze": [topic_detail, backtests],
     "Admin": [source_health, source_config, settings_page],
 })
 
@@ -69,12 +67,11 @@ with st.sidebar:
         st.markdown(
             "1. **Run the pipeline** (Operations) to scan Kindle bestseller "
             "lists for organic BSR spikes and collect signals.\n"
-            "2. **Check Daily Brief** to see what changed -- real metric values "
-            "with week-over-week direction.\n"
-            "3. **Review Kindle Discovery** to triage BSR alerts, GT/YT discoveries, "
+            "2. **Kindle Discovery** -- triage BSR alerts, GT/YT discoveries, "
             "and promote promising books to tracked topics.\n"
-            "4. **Drill into Topic Detail** -- each topic is measured across "
+            "3. **Topic Detail** -- drill into any tracked topic across "
             "Google Trends, Reddit, Wikipedia, AO3, Goodreads, YouTube, and Tumblr.\n"
+            "4. **Daily Brief** -- your watchlist, inbox, and what changed.\n"
             "5. **Backfill history** (Operations > Backfills) to pull historical "
             "data for deeper analysis."
         )

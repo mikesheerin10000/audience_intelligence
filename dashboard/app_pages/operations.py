@@ -5,7 +5,7 @@ from datetime import date
 
 import streamlit as st
 
-from db.connection import execute_query
+from db.connection import execute_query, execute_write
 
 st.title("Operations")
 st.caption("Scan Kindle bestseller lists for organic spikes, "
@@ -49,6 +49,43 @@ def get_kindle_categories():
     return rows
 
 
+def get_all_kindle_categories():
+    return execute_query(
+        """
+        SELECT id, amazon_node_id, category_name, parent_path, tracked
+        FROM kindle_category
+        ORDER BY tracked DESC, parent_path NULLS LAST, category_name ASC
+        """
+    )
+
+
+def set_categories_tracked(category_ids, tracked: bool):
+    if not category_ids:
+        return
+    execute_write(
+        "UPDATE kindle_category SET tracked = %s WHERE id = ANY(%s)",
+        [tracked, category_ids],
+    )
+
+
+def get_category_stats():
+    return execute_query(
+        """
+        SELECT kc.id, kc.category_name, kc.amazon_node_id, kc.tracked,
+               COUNT(DISTINCT kr.book_id) as books_tracked,
+               COUNT(DISTINCT CASE WHEN kr.snapshot_date >= CURRENT_DATE - INTERVAL '7 days'
+                     THEN kr.book_id END) as books_recent,
+               COUNT(DISTINCT kr.snapshot_date) as days_with_data,
+               MIN(kr.snapshot_date) as first_scan,
+               MAX(kr.snapshot_date) as last_scan
+        FROM kindle_category kc
+        LEFT JOIN kindle_ranking kr ON kr.category_id = kc.id
+        GROUP BY kc.id, kc.category_name, kc.amazon_node_id
+        ORDER BY kc.tracked DESC, kc.category_name
+        """,
+    )
+
+
 tab_pipeline, tab_backfills, tab_admin = st.tabs(
     ["Daily Pipeline", "Backfills", "Admin"]
 )
@@ -90,7 +127,7 @@ with tab_pipeline:
         else:
             st.warning(
                 "No active topics. Run the full pipeline to scan Kindle categories, "
-                "or create a topic manually from What's Popping."
+                "or create a topic manually from Kindle Discovery."
             )
 
         st.markdown("---")
@@ -98,12 +135,12 @@ with tab_pipeline:
         st.markdown(
             "1. **Kindle Discovery** (primary) -- the pipeline scans Kindle bestseller "
             "categories via Keepa for organic BSR spikes. Results appear on the "
-            "Kindle Discovery page. Click **Promote to Topic** to start tracking.\n"
-            "2. **Manually** -- go to What's Popping > **Create New Topic**, then click "
+            "Kindle Discovery page. Click **Track** to start tracking.\n"
+            "2. **Manually** -- go to **Kindle Discovery** > **Create New Topic**, then click "
             "**Set Up & Investigate** on the Topic Detail page to auto-detect sources.\n"
             "3. **Google Trends / Reddit** (supplementary) -- the full pipeline also scans "
             "trending searches and Reddit meta-subs for rising content. These appear in "
-            "the What's Popping sidebar."
+            "Kindle Discovery (Other discoveries) and the Daily Brief inbox."
         )
 
         st.markdown("---")
@@ -303,6 +340,139 @@ with tab_backfills:
 # ── Tab 3: Admin ────────────────────────────────────────────────────────
 
 with tab_admin:
+    st.subheader("Kindle Categories")
+    st.caption("Admin tools for category tracking, warm-up backfills, and spike detection.")
+
+    with st.expander("How this works", expanded=False):
+        st.markdown(
+            """
+```text
+Track categories → scan bestsellers (daily or warm-up) → kindle_ranking
+                                              |
+                                              v
+                                       detect spikes → kindle_bsr_alert
+                                              |
+                                              v
+                                   Kindle Discovery inbox + Daily Brief inbox
+```"""
+        )
+
+    all_cats = get_all_kindle_categories()
+    tracked = [c for c in all_cats if c.get("tracked")]
+    untracked = [c for c in all_cats if not c.get("tracked")]
+
+    def _cat_label(c):
+        parent = c.get("parent_path") or "Other"
+        node = c.get("amazon_node_id") or ""
+        return f"{parent} · {c['category_name']} ({node})"
+
+    col_track, col_untrack = st.columns(2)
+    with col_track:
+        to_track = st.multiselect(
+            "Add tracked categories",
+            options=[int(c["id"]) for c in untracked],
+            format_func=lambda cid: _cat_label(next(x for x in untracked if int(x["id"]) == int(cid))),
+            key="ops_kindle_track_categories",
+        )
+        if st.button("Track selected", use_container_width=True, disabled=not bool(to_track)):
+            set_categories_tracked([int(x) for x in to_track], True)
+            st.rerun()
+
+    with col_untrack:
+        to_untrack = st.multiselect(
+            "Stop tracking categories",
+            options=[int(c["id"]) for c in tracked],
+            format_func=lambda cid: _cat_label(next(x for x in tracked if int(x["id"]) == int(cid))),
+            key="ops_kindle_untrack_categories",
+        )
+        if st.button("Untrack selected", use_container_width=True, disabled=not bool(to_untrack)):
+            set_categories_tracked([int(x) for x in to_untrack], False)
+            st.rerun()
+
+    with st.expander("Warm up history (recommended)", expanded=False):
+        st.caption(
+            "Backfills Kindle ranking history for the *current* top-N books in each category (via Keepa). "
+            "This is what gives you enough history for spike detection."
+        )
+        if not os.environ.get("KEEPA_API_KEY"):
+            st.warning("Missing `KEEPA_API_KEY` — warm-up will fail until it’s set.")
+
+        warm_col1, warm_col2, warm_col3 = st.columns([2, 1, 1])
+        with warm_col1:
+            warm_categories = st.multiselect(
+                "Categories to warm up",
+                options=[int(c["id"]) for c in tracked],
+                default=[int(c["id"]) for c in tracked][:3],
+                format_func=lambda cid: _cat_label(next(x for x in tracked if int(x["id"]) == int(cid))),
+                key="ops_kindle_warmup_categories",
+            )
+        with warm_col2:
+            warm_top_n = st.number_input("Top N", min_value=10, max_value=200, value=50, step=10, key="ops_kindle_warm_topn")
+        with warm_col3:
+            warm_run = st.button("Warm up now", type="primary", use_container_width=True, disabled=not bool(warm_categories))
+
+        if warm_run:
+            for cid in warm_categories:
+                run_command(
+                    [sys.executable, "-m", "scripts.scan_kindle_categories", "--category-id", str(cid), "--top-n", str(int(warm_top_n))],
+                    f"Warm up: {next(x['category_name'] for x in tracked if int(x['id']) == int(cid))}",
+                    filter_fn=lambda line: ("history rows" in line) or ("Scanning category" in line) or ("complete" in line) or ("Done." in line) or ("Failed" in line) or ("Tokens remaining" in line),
+                )
+            st.rerun()
+
+    with st.expander("Generate BSR alerts", expanded=False):
+        st.caption("Runs the spike detector on existing `kindle_ranking` data and writes `kindle_bsr_alert` rows.")
+        det_col1, det_col2, det_col3 = st.columns([2, 1, 1])
+        with det_col1:
+            detect_categories = st.multiselect(
+                "Categories to detect",
+                options=[int(c["id"]) for c in tracked],
+                default=[int(c["id"]) for c in tracked],
+                format_func=lambda cid: _cat_label(next(x for x in tracked if int(x["id"]) == int(cid))),
+                key="ops_kindle_detect_categories",
+            )
+        with det_col2:
+            corroborate = st.toggle("Corroborate", value=False, help="Adds web corroboration (slower + external calls).", key="ops_kindle_detect_corroborate")
+        with det_col3:
+            detect_run = st.button("Detect spikes", use_container_width=True, disabled=not bool(detect_categories))
+
+        if detect_run:
+            cmd = [sys.executable, "-m", "scripts.detect_kindle_spikes"]
+            for cid in detect_categories:
+                cmd += ["--category-id", str(cid)]
+            if not corroborate:
+                cmd.append("--no-corroborate")
+            run_command(
+                cmd,
+                "Detecting Kindle BSR spikes",
+                filter_fn=lambda line: ("Detected" in line) or ("Running" in line) or ("Stored" in line) or ("ERROR" in line) or ("WARNING" in line),
+            )
+            st.rerun()
+
+    with st.expander("Category coverage", expanded=False):
+        stats = get_category_stats()
+        if stats:
+            import pandas as pd
+            rows = []
+            for c in stats:
+                rows.append(
+                    {
+                        "Tracked": bool(c.get("tracked", False)) if "tracked" in c else None,
+                        "Category": c["category_name"],
+                        "Node ID": c["amazon_node_id"],
+                        "History days": int(c["days_with_data"] or 0),
+                        "Books Tracked": c["books_tracked"],
+                        "Active (7d)": c["books_recent"],
+                        "First Scan": str(c["first_scan"]) if c["first_scan"] else "—",
+                        "Last Scan": str(c["last_scan"]) if c["last_scan"] else "never",
+                    }
+                )
+            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        else:
+            st.info("No kindle_category rows found.")
+
+    st.divider()
+
     st.subheader("Database")
     c1, c2 = st.columns(2)
     with c1:

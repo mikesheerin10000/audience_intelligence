@@ -60,7 +60,7 @@ Google Trends (via pytrends), Reddit, Wikipedia, AO3, and Goodreads require no A
 ```
 Sources (8 active)    -->  Engine (scoring + detection)  -->  Dashboard (Streamlit)
   google_trends              topic_resolver                   Discover:
-  reddit                     spike_detector                     whats_popping
+  reddit                     spike_detector                     kindle_discovery
   kindle                     cross_platform                     kindle_discovery
   wikipedia                  bsr_detector                     Analyze:
   youtube                    fandom_profiler                    topic_detail

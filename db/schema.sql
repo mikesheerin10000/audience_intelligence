@@ -18,6 +18,17 @@ CREATE TABLE topic (
 CREATE INDEX idx_topic_category ON topic(category);
 CREATE INDEX idx_topic_status ON topic(status);
 
+CREATE TABLE topic_watchlist (
+    topic_id                 INTEGER PRIMARY KEY REFERENCES topic(id) ON DELETE CASCADE,
+    is_active                BOOLEAN DEFAULT TRUE,
+    sort_order               INTEGER DEFAULT 0,
+    added_at                 TIMESTAMPTZ DEFAULT NOW(),
+    last_seen_snapshot_date  DATE,
+    last_seen_at             TIMESTAMPTZ
+);
+
+CREATE INDEX idx_topic_watchlist_active ON topic_watchlist(is_active, sort_order);
+
 CREATE TABLE signal_snapshot (
     id              SERIAL PRIMARY KEY,
     topic_id        INTEGER REFERENCES topic(id),

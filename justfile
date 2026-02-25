@@ -81,6 +81,10 @@ youtube-backfill:
 kindle-scan category_id="" top_n="50":
     uv run python -m scripts.scan_kindle_categories {{ if category_id != "" { "--category-id " + category_id } else { "--all" } }} --top-n {{ top_n }}
 
+# Detect Kindle BSR spikes and write kindle_bsr_alert rows (uses existing kindle_ranking history)
+kindle-detect category_id="" date="" corroborate="false":
+    uv run python -m scripts.detect_kindle_spikes {{ if category_id != "" { "--category-id " + category_id } else { "--all" } }} {{ if date != "" { "--date " + date } else { "" } }} {{ if corroborate == "true" { "" } else { "--no-corroborate" } }}
+
 # Backtest BSR spike detection on a category (requires KEEPA_API_KEY for ingest)
 bsr-backtest category_id top_n="50":
     uv run python -m scripts.backtest_bsr_detection --category-id {{ category_id }} --top-n {{ top_n }}
