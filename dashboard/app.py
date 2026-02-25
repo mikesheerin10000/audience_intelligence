@@ -25,7 +25,6 @@ kindle_discovery = st.Page(
 )
 topic_detail = st.Page("app_pages/topic_detail.py", title="Topic Detail", icon="🔍")
 backtests = st.Page("app_pages/backtests.py", title="Backtests", icon="📈")
-time_machine = st.Page("app_pages/time_machine.py", title="Time Machine", icon="⏪")
 source_health = st.Page("app_pages/source_health.py", title="Source Health", icon="🏥")
 source_config = st.Page("app_pages/source_config.py", title="Source Config", icon="🗂️")
 operations = st.Page("app_pages/operations.py", title="Operations", icon="🔧")
@@ -34,7 +33,7 @@ settings_page = st.Page("app_pages/settings.py", title="Settings", icon="⚙️"
 pg = st.navigation({
     "Operate": [operations],
     "Discover": [daily_brief, kindle_discovery],
-    "Analyze": [topic_detail, backtests, time_machine],
+    "Analyze": [topic_detail, backtests],
     "Admin": [source_health, source_config, settings_page],
 })
 
