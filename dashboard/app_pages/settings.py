@@ -10,14 +10,14 @@ tab1, tab2, tab3 = st.tabs(["Scoring Weights", "Topic Management", "Categories"]
 
 with tab1:
     st.subheader("Source Weights")
-    st.caption("Adjust how much each platform contributes to composite scores")
+    st.caption("Read-only for now. These weights are defined in code.")
 
     new_weights = {}
     for source, weight in SOURCE_WEIGHTS.items():
         new_weights[source] = st.slider(
             source.replace("_", " ").title(),
             min_value=0.0, max_value=2.0, value=float(weight), step=0.1,
-            key=f"weight_{source}",
+            key=f"weight_{source}", disabled=True,
         )
 
     st.subheader("Breadth Multipliers")
@@ -25,8 +25,10 @@ with tab1:
     for count, mult in BREADTH_MULTIPLIERS.items():
         st.text(f"{count} platform(s): {mult}x")
 
-    st.info("Weight changes require a code update in config/scoring_weights.py for now. "
-            "Persisted config coming in a future update.")
+    st.info(
+        "Weights are read-only in the UI. To change them, edit "
+        "`config/scoring_weights.py` and redeploy."
+    )
 
 with tab2:
     st.subheader("Topic Management")
@@ -90,4 +92,3 @@ with tab3:
     with st.expander("View all queries"):
         for q in GENRE_SEARCH_QUERIES:
             st.text(f"- {q}")
-

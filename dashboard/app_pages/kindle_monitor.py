@@ -99,6 +99,19 @@ def get_tracked_categories():
         """
     )
 
+def get_tracked_category_history():
+    return execute_query(
+        """
+        SELECT kc.id, kc.category_name, kc.amazon_node_id,
+               COUNT(DISTINCT kr.snapshot_date) as days_with_data
+        FROM kindle_category kc
+        LEFT JOIN kindle_ranking kr ON kr.category_id = kc.id
+        WHERE kc.tracked = TRUE
+        GROUP BY kc.id, kc.category_name, kc.amazon_node_id
+        ORDER BY kc.category_name
+        """
+    )
+
 
 def run_command(cmd: list[str], label: str, filter_fn=None):
     with st.status(label, expanded=True) as status:
@@ -342,33 +355,39 @@ with st.expander("Warm up Kindle history (mini)", expanded=False):
         "Quick warm-up for 30+ days of history on a tracked category. "
         "Full category management still lives in Operations."
     )
-    tracked_cats = get_tracked_categories()
+    tracked_cats = get_tracked_category_history()
     if not tracked_cats:
         st.info("No tracked categories yet. Add them in Operations → Admin → Kindle Categories.")
     else:
-        cat_options = {f"{c['category_name']} ({c['amazon_node_id']})": c["id"] for c in tracked_cats}
-        selected = st.selectbox("Category", list(cat_options.keys()), key="mini_warmup_cat")
-        warm_top_n = st.number_input("Top N", min_value=10, max_value=200, value=50, step=10, key="mini_warmup_topn")
-        if st.button("Warm up now", type="primary", use_container_width=True):
-            run_command(
-                [
-                    sys.executable,
-                    "-m",
-                    "scripts.scan_kindle_categories",
-                    "--category-id",
-                    str(cat_options[selected]),
-                    "--top-n",
-                    str(int(warm_top_n)),
-                ],
-                f"Warm up: {selected}",
-                filter_fn=lambda line: ("history rows" in line)
-                or ("Scanning category" in line)
-                or ("complete" in line)
-                or ("Done." in line)
-                or ("Failed" in line)
-                or ("Tokens remaining" in line),
-            )
-            st.rerun()
+        needs_history = [c for c in tracked_cats if int(c.get("days_with_data") or 0) < 30]
+        if not needs_history:
+            st.info("All tracked categories already have 30+ days of history.")
+        else:
+            st.caption(f"{len(needs_history)} category(ies) need warm-up.")
+            warm_top_n = st.number_input("Top N", min_value=10, max_value=200, value=50, step=10, key="mini_warmup_topn")
+            st.caption("Top N = number of top-ranked books per category to backfill (e.g., 50 means top 50 books).")
+            if st.button("Warm up all missing", type="primary", use_container_width=True):
+                for c in needs_history:
+                    label = f"{c['category_name']} ({c['amazon_node_id']})"
+                    run_command(
+                        [
+                            sys.executable,
+                            "-m",
+                            "scripts.scan_kindle_categories",
+                            "--category-id",
+                            str(c["id"]),
+                            "--top-n",
+                            str(int(warm_top_n)),
+                        ],
+                        f"Warm up: {label}",
+                        filter_fn=lambda line: ("history rows" in line)
+                        or ("Scanning category" in line)
+                        or ("complete" in line)
+                        or ("Done." in line)
+                        or ("Failed" in line)
+                        or ("Tokens remaining" in line),
+                    )
+                st.rerun()
 
 st.divider()
 
@@ -627,269 +646,67 @@ else:
                             expanded=(platform == "spiking_categories"),
                         ):
                             st.json(data)
-    status_labels = {
-        "New": "new",
-        "Later": "investigating",
-        "Tracked": "promoted",
-        "Dismissed": "dismissed",
-    }
-    status_label = st.selectbox(
-        "Queue",
-        list(status_labels.keys()),
-        index=0,
-        key="alert_status_label",
-    )
-    status_filter = status_labels[status_label]
-    alerts = get_active_alerts(status_filter)
-
-    search = st.text_input("Search", value="", placeholder="Filter by title/author/ASIN…", key="kindle_alert_search")
-    if search.strip():
-        s = search.strip().lower()
-        alerts = [
-            a
-            for a in alerts
-            if s in (a.get("title") or "").lower()
-            or s in (a.get("author") or "").lower()
-            or s in (a.get("asin") or "").lower()
-        ]
-
-    st.caption(
-        "Keep Kindle as the entrypoint: **Track** → Topic Detail (dig into other sources when you want). "
-        "**Later** saves to your inbox. **Dismiss** removes it from the queue."
-    )
-
-    if not alerts:
-        st.info(f"No alerts in '{status_label}'")
-    else:
-        for alert in alerts:
-            corr = alert.get("corroboration") or {}
-            if not isinstance(corr, dict):
-                corr = {}
-            corr_platforms = [k for k in corr.keys() if k != "spiking_categories"]
-
-            try:
-                card = st.container(border=True)
-            except TypeError:
-                card = st.container()
-
-            with card:
-                header_left, header_right = st.columns([4, 2])
-                with header_left:
-                    title = alert["title"]
-                    if alert.get("author"):
-                        title += f" — {alert['author']}"
-                    st.markdown(f"**{title}**")
-                    st.caption(
-                        f"{alert.get('category_name', '')} · {alert.get('spike_type') or '?'} · detected {alert.get('detected_date')}"
-                    )
-                    st.write(f"Spiking in: { _spiking_in_summary(alert) }")
-
-                with header_right:
-                    b1, b2 = st.columns(2)
-                    with b1:
-                        st.metric("BSR now", f"#{int(alert['bsr_current']):,}" if alert.get("bsr_current") else "—")
-                    with b2:
-                        st.metric(
-                            "30d avg",
-                            f"#{int(alert['bsr_30d_avg']):,}" if alert.get("bsr_30d_avg") else "—",
-                        )
-                    st.caption(
-                        f"KU: {'Yes' if alert.get('kindle_unlimited') else 'No'}"
-                        + (f" · price ${float(alert['price_current']):.2f}" if alert.get("price_current") else "")
-                        + (f" · corroboration: {', '.join(corr_platforms)}" if corr_platforms else "")
-                    )
-
-                c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.6, 1.6])
-                with c1:
-                    if st.button("Dismiss", key=f"dismiss_{alert['id']}", use_container_width=True):
-                        execute_write(
-                            "UPDATE kindle_bsr_alert SET status = 'dismissed', updated_at = NOW() WHERE id = %s",
-                            [alert["id"]],
-                        )
-                        st.rerun()
-                with c2:
-                    if st.button("Later", key=f"later_{alert['id']}", use_container_width=True):
-                        execute_write(
-                            "UPDATE kindle_bsr_alert SET status = 'investigating', updated_at = NOW() WHERE id = %s",
-                            [alert["id"]],
-                        )
-                        st.rerun()
-                if alert.get("topic_id"):
-                    tid = int(alert["topic_id"])
-                    with c3:
-                        if st.button("Open Topic", key=f"open_topic_{alert['id']}", type="primary", use_container_width=True):
-                            st.session_state["selected_topic_id"] = tid
-                            st.switch_page("app_pages/topic_detail.py")
-                    with c4:
-                        if st.button("Auto-Setup", key=f"setup_existing_{alert['id']}", use_container_width=True):
-                            ok = _run_topic_auto_setup(tid)
-                            st.session_state["selected_topic_id"] = tid
-                            if ok:
-                                st.toast("Auto-setup complete.")
-                            else:
-                                st.toast("Auto-setup finished with errors.", icon="⚠️")
-                            st.switch_page("app_pages/topic_detail.py")
-                else:
-                    with c3:
-                        if st.button("Track", key=f"track_{alert['id']}", type="primary", use_container_width=True):
-                            _track_alert_as_topic(alert, auto_setup=False)
-                    with c4:
-                        if st.button("Track + Auto-Setup", key=f"track_setup_{alert['id']}", use_container_width=True):
-                            _track_alert_as_topic(alert, auto_setup=True)
-
-                with st.expander("Details", expanded=False):
-                    timeline = get_book_bsr_timeline(alert["book_id"], alert["category_id"])
-                    if timeline:
-                        tdf = pd.DataFrame([dict(r) for r in timeline])
-                        tdf["snapshot_date"] = pd.to_datetime(tdf["snapshot_date"])
-                        tdf["bsr"] = tdf["bsr"].astype(float)
-
-                        has_price = "price" in tdf.columns and tdf["price"].notna().any()
-                        if has_price:
-                            tdf["price"] = tdf["price"].astype(float)
-                            fig = make_subplots(
-                                rows=2,
-                                cols=1,
-                                shared_xaxes=True,
-                                vertical_spacing=0.08,
-                                row_heights=[0.7, 0.3],
-                            )
-                            fig.add_trace(
-                                go.Scatter(
-                                    x=tdf["snapshot_date"],
-                                    y=tdf["bsr"],
-                                    mode="lines",
-                                    name="BSR",
-                                    line=dict(color="#FF9900", width=2),
-                                    hovertemplate="Date: %{x}<br>BSR: #%{y:,.0f}<extra></extra>",
-                                ),
-                                row=1,
-                                col=1,
-                            )
-                            fig.update_yaxes(
-                                title_text="BSR (lower=better)",
-                                autorange="reversed",
-                                type="log",
-                                row=1,
-                                col=1,
-                            )
-                            fig.add_trace(
-                                go.Scatter(
-                                    x=tdf["snapshot_date"],
-                                    y=tdf["price"],
-                                    mode="lines",
-                                    name="Price",
-                                    line=dict(color="#2ecc71", width=2),
-                                    hovertemplate="Date: %{x}<br>Price: $%{y:.2f}<extra></extra>",
-                                ),
-                                row=2,
-                                col=1,
-                            )
-                            fig.update_yaxes(title_text="Price ($)", row=2, col=1)
-                            fig.update_layout(
-                                height=500,
-                                margin=dict(l=0, r=0, t=30, b=0),
-                                showlegend=True,
-                                legend=dict(orientation="h", yanchor="bottom", y=1.02),
-                                plot_bgcolor="rgba(0,0,0,0)",
-                                paper_bgcolor="rgba(0,0,0,0)",
-                            )
-                        else:
-                            fig = go.Figure()
-                            fig.add_trace(
-                                go.Scatter(
-                                    x=tdf["snapshot_date"],
-                                    y=tdf["bsr"],
-                                    mode="lines",
-                                    name="BSR",
-                                    line=dict(color="#FF9900", width=2),
-                                    fill="tozeroy",
-                                    fillcolor="rgba(255,153,0,0.08)",
-                                    hovertemplate="Date: %{x}<br>BSR: #%{y:,.0f}<extra></extra>",
-                                ),
-                            )
-                            fig.update_yaxes(
-                                title_text="BSR (lower=better)",
-                                autorange="reversed",
-                                type="log",
-                            )
-                            fig.update_layout(
-                                height=400,
-                                margin=dict(l=0, r=0, t=30, b=0),
-                                showlegend=False,
-                                plot_bgcolor="rgba(0,0,0,0)",
-                                paper_bgcolor="rgba(0,0,0,0)",
-                            )
-                        st.plotly_chart(fig, width="stretch")
-                    else:
-                        st.warning("No BSR timeline data for this book")
-
-                    if corr:
-                        st.markdown("#### Corroboration")
-                        for platform, data in corr.items():
-                            with st.expander(platform.replace("_", " ").title(), expanded=(platform == "spiking_categories")):
-                                st.json(data)
 
 with st.expander("Other discoveries (optional)", expanded=False):
-        st.caption("Supplementary sources you can also track (not Kindle-based).")
-        try:
-            gt_unresolved, yt_unresolved = get_unresolved_discoveries()
-            if gt_unresolved:
-                st.markdown("#### Google Trends")
-                for i, d in enumerate(gt_unresolved[:10]):
-                    label = f"{d.get('growth_label', '')} " if d.get('growth_label') else ""
-                    col_text, col_btn = st.columns([4, 1])
-                    with col_text:
-                        st.markdown(f"{label}**{d['topic_title']}** ({d.get('query_category', '')})")
-                    with col_btn:
-                        if st.button("Track", key=f"gt_promote_{i}"):
-                            new_id = create_topic(d["topic_title"])
-                            try:
-                                execute_write(
-                                    """
-                                    INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-                                    VALUES (%s, TRUE, NOW())
-                                    ON CONFLICT (topic_id) DO UPDATE
-                                    SET is_active = TRUE
-                                    """,
-                                    [new_id],
-                                )
-                            except Exception:
-                                pass
+    st.caption("Supplementary sources you can also track (not Kindle-based).")
+    try:
+        gt_unresolved, yt_unresolved = get_unresolved_discoveries()
+        if gt_unresolved:
+            st.markdown("#### Google Trends")
+            for i, d in enumerate(gt_unresolved[:10]):
+                label = f"{d.get('growth_label', '')} " if d.get('growth_label') else ""
+                col_text, col_btn = st.columns([4, 1])
+                with col_text:
+                    st.markdown(f"{label}**{d['topic_title']}** ({d.get('query_category', '')})")
+                with col_btn:
+                    if st.button("Track", key=f"gt_promote_{i}"):
+                        new_id = create_topic(d["topic_title"])
+                        try:
                             execute_write(
-                                "UPDATE google_trends_discovery SET topic_id = %s WHERE topic_title = %s AND topic_id IS NULL",
-                                [new_id, d["topic_title"]],
+                                """
+                                INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+                                VALUES (%s, TRUE, NOW())
+                                ON CONFLICT (topic_id) DO UPDATE
+                                SET is_active = TRUE
+                                """,
+                                [new_id],
                             )
-                            st.session_state["selected_topic_id"] = new_id
-                            st.toast(f"Now tracking: {d['topic_title']}")
-                            st.switch_page("app_pages/topic_detail.py")
+                        except Exception:
+                            pass
+                        execute_write(
+                            "UPDATE google_trends_discovery SET topic_id = %s WHERE topic_title = %s AND topic_id IS NULL",
+                            [new_id, d["topic_title"]],
+                        )
+                        st.session_state["selected_topic_id"] = new_id
+                        st.toast(f"Now tracking: {d['topic_title']}")
+                        st.switch_page("app_pages/topic_detail.py")
 
-            if yt_unresolved:
-                st.markdown("#### YouTube")
-                for i, d in enumerate(yt_unresolved[:10]):
-                    col_text, col_btn = st.columns([4, 1])
-                    with col_text:
-                        st.markdown(f"**{d['topic_title'][:60]}** ({d.get('query_category', '')})")
-                    with col_btn:
-                        if st.button("Track", key=f"yt_promote_{i}"):
-                            new_id = create_topic(d["topic_title"][:120])
-                            try:
-                                execute_write(
-                                    """
-                                    INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-                                    VALUES (%s, TRUE, NOW())
-                                    ON CONFLICT (topic_id) DO UPDATE
-                                    SET is_active = TRUE
-                                    """,
-                                    [new_id],
-                                )
-                            except Exception:
-                                pass
-                            st.session_state["selected_topic_id"] = new_id
-                            st.toast(f"Now tracking: {d['topic_title'][:60]}")
-                            st.switch_page("app_pages/topic_detail.py")
+        if yt_unresolved:
+            st.markdown("#### YouTube")
+            for i, d in enumerate(yt_unresolved[:10]):
+                col_text, col_btn = st.columns([4, 1])
+                with col_text:
+                    st.markdown(f"**{d['topic_title'][:60]}** ({d.get('query_category', '')})")
+                with col_btn:
+                    if st.button("Track", key=f"yt_promote_{i}"):
+                        new_id = create_topic(d["topic_title"][:120])
+                        try:
+                            execute_write(
+                                """
+                                INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+                                VALUES (%s, TRUE, NOW())
+                                ON CONFLICT (topic_id) DO UPDATE
+                                SET is_active = TRUE
+                                """,
+                                [new_id],
+                            )
+                        except Exception:
+                            pass
+                        st.session_state["selected_topic_id"] = new_id
+                        st.toast(f"Now tracking: {d['topic_title'][:60]}")
+                        st.switch_page("app_pages/topic_detail.py")
 
-            if not gt_unresolved and not yt_unresolved:
-                st.info("No unresolved discoveries. Run the pipeline to detect new trends.")
-        except Exception:
-            st.caption("Run the pipeline to see discoveries")
+        if not gt_unresolved and not yt_unresolved:
+            st.info("No unresolved discoveries. Run the pipeline to detect new trends.")
+    except Exception:
+        st.caption("Run the pipeline to see discoveries")
