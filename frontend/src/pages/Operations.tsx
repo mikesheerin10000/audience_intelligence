@@ -36,7 +36,7 @@ export default function Operations() {
   const [categoryStats, setCategoryStats] = useState<KindleCategoryStats[]>([]);
 
   useEffect(() => {
-    getJson<{ items: Topic[] }>("/api/topics/active?kindle_only=false").then((resp) => setTopics(resp.items));
+    getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items));
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories/tracked").then((resp) => {
       setCategories(resp.items);
       setDetectCategories(resp.items.map((c) => c.id));

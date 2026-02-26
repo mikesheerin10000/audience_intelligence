@@ -61,13 +61,13 @@ export default function DailyBrief() {
         `/api/watchlist/topics?kindle_only=${kindleOnly}`
       );
       const activeResp = await getJson<{ items: Topic[] }>(
-        `/api/topics/active?kindle_only=${kindleOnly}`
-      );
+          `/api/topics/active-list?kindle_only=${kindleOnly}`
+        );
       const watchlistAllResp = await getJson<{ items: Topic[] }>(
         `/api/watchlist/topics?kindle_only=false`
       );
       const activeAllResp = await getJson<{ items: Topic[] }>(
-        `/api/topics/active?kindle_only=false`
+        `/api/topics/active-list?kindle_only=false`
       );
 
       setAllTopics(activeAllResp.items);

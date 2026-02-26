@@ -248,7 +248,7 @@ def create_topic(payload: CreateTopicRequest):
     return {"topic_id": topic_id}
 
 
-@app.get("/api/topics/{topic_id}")
+@app.get("/api/topics/{topic_id:int}")
 def get_topic(topic_id: int):
     rows = _safe_query(
         """
@@ -273,7 +273,7 @@ def get_topic(topic_id: int):
     return rows[0]
 
 
-@app.get("/api/topics/{topic_id}/scores")
+@app.get("/api/topics/{topic_id:int}/scores")
 def topic_scores(topic_id: int, days: int = Query(90, ge=7, le=3650)):
     start_date = date.today() - timedelta(days=days)
     rows = _safe_query(
@@ -297,7 +297,7 @@ def topic_scores(topic_id: int, days: int = Query(90, ge=7, le=3650)):
     return {"items": rows}
 
 
-@app.get("/api/topics/{topic_id}/metrics")
+@app.get("/api/topics/{topic_id:int}/metrics")
 def topic_metrics(topic_id: int, days: int = Query(30, ge=7, le=3650)):
     start_date = date.today() - timedelta(days=days)
     rows = _safe_query(
@@ -316,7 +316,7 @@ def topic_metrics(topic_id: int, days: int = Query(30, ge=7, le=3650)):
     return {"items": rows}
 
 
-@app.get("/api/topics/{topic_id}/latest-signals")
+@app.get("/api/topics/{topic_id:int}/latest-signals")
 def topic_latest_signals(topic_id: int):
     rows = _safe_query(
         """
@@ -333,7 +333,7 @@ def topic_latest_signals(topic_id: int):
     return {"items": rows}
 
 
-@app.get("/api/topics/{topic_id}/data-range")
+@app.get("/api/topics/{topic_id:int}/data-range")
 def topic_data_range(topic_id: int):
     rows = _safe_query(
         """
@@ -350,7 +350,7 @@ def topic_data_range(topic_id: int):
     }
 
 
-@app.get("/api/topics/{topic_id}/reddit/communities")
+@app.get("/api/topics/{topic_id:int}/reddit/communities")
 def topic_reddit_communities(topic_id: int):
     rows = _safe_query(
         """
@@ -370,7 +370,7 @@ def topic_reddit_communities(topic_id: int):
     return {"items": rows}
 
 
-@app.get("/api/topics/{topic_id}/reddit/history")
+@app.get("/api/topics/{topic_id:int}/reddit/history")
 def topic_reddit_history(topic_id: int, days: int = Query(90, ge=7, le=3650)):
     rows = _safe_query(
         """
@@ -386,7 +386,7 @@ def topic_reddit_history(topic_id: int, days: int = Query(90, ge=7, le=3650)):
     return {"items": rows}
 
 
-@app.get("/api/topics/{topic_id}/kindle/categories")
+@app.get("/api/topics/{topic_id:int}/kindle/categories")
 def topic_kindle_categories(topic_id: int):
     rows = _safe_query(
         """
@@ -399,7 +399,7 @@ def topic_kindle_categories(topic_id: int):
     return {"items": rows}
 
 
-@app.get("/api/topics/{topic_id}/fandom-profile")
+@app.get("/api/topics/{topic_id:int}/fandom-profile")
 def topic_fandom_profile(topic_id: int):
     rows = _safe_query(
         """
@@ -411,7 +411,7 @@ def topic_fandom_profile(topic_id: int):
     return rows[0] if rows else {}
 
 
-@app.get("/api/topics/{topic_id}/adaptations")
+@app.get("/api/topics/{topic_id:int}/adaptations")
 def topic_adaptations(topic_id: int):
     rows = _safe_query(
         """
@@ -424,7 +424,7 @@ def topic_adaptations(topic_id: int):
     return {"items": rows}
 
 
-@app.get("/api/topics/{topic_id}/watchlist")
+@app.get("/api/topics/{topic_id:int}/watchlist")
 def topic_watchlist_state(topic_id: int):
     if not watchlist_supported():
         return {"is_active": False}
@@ -441,7 +441,7 @@ class WatchlistStateRequest(BaseModel):
     active: bool
 
 
-@app.post("/api/topics/{topic_id}/watchlist")
+@app.post("/api/topics/{topic_id:int}/watchlist")
 def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
     if not watchlist_supported():
         return {"ok": False}
@@ -463,7 +463,7 @@ def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
     return {"ok": True}
 
 
-@app.post("/api/topics/{topic_id}/setup")
+@app.post("/api/topics/{topic_id:int}/setup")
 def topic_setup(topic_id: int):
     commands = [
         [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
@@ -473,13 +473,13 @@ def topic_setup(topic_id: int):
     return {"job_id": job.id}
 
 
-@app.post("/api/topics/{topic_id}/resolve")
+@app.post("/api/topics/{topic_id:int}/resolve")
 def topic_resolve(topic_id: int):
     job = start_job([[PYTHON, "-m", "scripts.resolve_sources", str(topic_id)]], label=f"Resolve sources {topic_id}")
     return {"job_id": job.id}
 
 
-@app.post("/api/topics/{topic_id}/investigate")
+@app.post("/api/topics/{topic_id:int}/investigate")
 def topic_investigate(topic_id: int):
     job = start_job([[PYTHON, "-m", "scripts.investigate", str(topic_id)]], label=f"Investigate sources {topic_id}")
     return {"job_id": job.id}
@@ -597,7 +597,7 @@ def watchlist_topics(kindle_only: bool = Query(True)):
     return {"items": rows}
 
 
-@app.get("/api/topics/active")
+@app.get("/api/topics/active-list")
 def active_topics(kindle_only: bool = Query(True)):
     where_kindle = ""
     if kindle_only:
@@ -1636,7 +1636,7 @@ class TopicStatusRequest(BaseModel):
     status: str
 
 
-@app.post("/api/topics/{topic_id}/status")
+@app.post("/api/topics/{topic_id:int}/status")
 def update_topic_status(topic_id: int, payload: TopicStatusRequest):
     _safe_write(
         "UPDATE topic SET status = %s, updated_at = NOW() WHERE id = %s",
@@ -1649,7 +1649,7 @@ class TopicAliasRequest(BaseModel):
     alias: str
 
 
-@app.post("/api/topics/{topic_id}/aliases")
+@app.post("/api/topics/{topic_id:int}/aliases")
 def add_topic_alias(topic_id: int, payload: TopicAliasRequest):
     if not payload.alias.strip():
         raise HTTPException(status_code=400, detail="Alias required")
