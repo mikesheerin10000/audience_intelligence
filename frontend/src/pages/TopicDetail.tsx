@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import type { MetricPoint, TopicDetail } from "../lib/types";
 import ChartBoundary from "../components/ChartBoundary";
+import JobConsole, { type JobStatus } from "../components/JobConsole";
 import LineChart from "../components/LineChart";
 
 const SOURCES = [
@@ -21,33 +22,45 @@ type MetricSeries = {
 
 export default function TopicDetailPage() {
   const { topicId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const [topic, setTopic] = useState<TopicDetail | null>(null);
   const [metrics, setMetrics] = useState<MetricPoint[]>([]);
   const [latestSignals, setLatestSignals] = useState<MetricPoint[]>([]);
   const [watchlist, setWatchlist] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [settingUp, setSettingUp] = useState(false);
+
+  const fetchData = useCallback(async () => {
+    if (!topicId) return;
+    try {
+      const [detail, metricsResp, latestResp, watchResp] = await Promise.all([
+        getJson<TopicDetail>(`/api/topics/${topicId}`),
+        getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/metrics?days=90`),
+        getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/latest-signals`),
+        getJson<{ is_active: boolean }>(`/api/topics/${topicId}/watchlist`),
+      ]);
+      setTopic(detail);
+      setMetrics(metricsResp.items);
+      setLatestSignals(latestResp.items);
+      setWatchlist(watchResp.is_active);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load topic");
+    }
+  }, [topicId]);
 
   useEffect(() => {
-    if (!topicId) return;
-    const load = async () => {
-      try {
-        const [detail, metricsResp, latestResp, watchResp] = await Promise.all([
-          getJson<TopicDetail>(`/api/topics/${topicId}`),
-          getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/metrics?days=90`),
-          getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/latest-signals`),
-          getJson<{ is_active: boolean }>(`/api/topics/${topicId}/watchlist`),
-        ]);
-        setTopic(detail);
-        setMetrics(metricsResp.items);
-        setLatestSignals(latestResp.items);
-        setWatchlist(watchResp.is_active);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load topic");
-      }
-    };
-    load();
-  }, [topicId]);
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    const jid = searchParams.get("job_id");
+    if (jid) {
+      setJobId(jid);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     if (topicId) {
@@ -109,6 +122,23 @@ export default function TopicDetailPage() {
     setWatchlist((v) => !v);
   };
 
+  const handleSetup = async () => {
+    if (!topicId) return;
+    try {
+      setSettingUp(true);
+      const resp = await postJson<{ job_id: string }>(`/api/topics/${topicId}/setup`);
+      setJobId(resp.job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start setup");
+    } finally {
+      setSettingUp(false);
+    }
+  };
+
+  const handleJobDone = useCallback((_status: JobStatus) => {
+    fetchData();
+  }, [fetchData]);
+
   if (!topicId) {
     return (
       <section className="page">
@@ -125,10 +155,13 @@ export default function TopicDetailPage() {
             Back
           </button>
           <p className="eyebrow">Topic Detail</p>
-          <h1>{topic?.display_name ?? "Loading…"}</h1>
+          <h1>{topic?.display_name ?? "Loading..."}</h1>
           <p className="subtitle">Corroborate Kindle with other signals.</p>
         </div>
         <div className="button-row">
+          <button className="button" onClick={handleSetup} disabled={settingUp || !!jobId}>
+            {settingUp ? "Starting..." : "Set up sources"}
+          </button>
           <button className="button ghost" onClick={handleWatchToggle}>
             {watchlist ? "Unwatch" : "Watch"}
           </button>
@@ -140,6 +173,13 @@ export default function TopicDetailPage() {
           <strong>Backend unavailable.</strong>
           <span>{error}</span>
         </div>
+      )}
+
+      <JobConsole jobId={jobId} onDone={handleJobDone} />
+      {!jobId && (
+        <p className="muted" style={{ marginBottom: "1rem" }}>
+          Uses AI to find this book on Wikipedia, AO3, Goodreads, Tumblr, YouTube, then backfills historical data from all sources.
+        </p>
       )}
 
       {topic && (

@@ -4,7 +4,10 @@ import { useNavigate } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import type { BsrTimelinePoint, KindleAlert, Topic } from "../lib/types";
 import ChartBoundary from "../components/ChartBoundary";
+import JobConsole from "../components/JobConsole";
 import LineChart from "../components/LineChart";
+
+type TrackedCategory = { id: number; category_name: string; amazon_node_id: string };
 
 const STATUS_TABS = [
   { id: "new", label: "New" },
@@ -20,7 +23,18 @@ export default function DailyBrief() {
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+
+  const [scanOpen, setScanOpen] = useState(false);
+  const [topN, setTopN] = useState(50);
+  const [categories, setCategories] = useState<TrackedCategory[]>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+
+  useEffect(() => {
+    getJson<{ items: TrackedCategory[] }>("/api/kindle/categories/tracked")
+      .then((resp) => setCategories(resp.items))
+      .catch(() => null);
+  }, []);
 
   useEffect(() => {
     getJson<Record<string, number>>("/api/kindle/alerts/counts")
@@ -44,7 +58,11 @@ export default function DailyBrief() {
   const handleScan = async () => {
     try {
       setIsScanning(true);
-      const resp = await postJson<{ job_id: string }>("/api/operations/kindle/scan", {});
+      const payload: { category_id?: number; top_n: number } = { top_n: topN };
+      if (selectedCategoryId !== null) {
+        payload.category_id = selectedCategoryId;
+      }
+      const resp = await postJson<{ job_id: string }>("/api/operations/kindle/scan", payload);
       setJobId(resp.job_id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start scan");
@@ -53,11 +71,17 @@ export default function DailyBrief() {
     }
   };
 
+  const handleScanDone = () => {
+    setRefreshKey((k) => k + 1);
+  };
+
   const handleTrack = async (alertId: number) => {
-    const resp = await postJson<{ topic_id: number }>(`/api/kindle/alerts/${alertId}/track`, {
-      auto_setup: true,
-    });
-    navigate(`/topics/${resp.topic_id}`);
+    const resp = await postJson<{ topic_id: number; job_id: string | null }>(
+      `/api/kindle/alerts/${alertId}/track`,
+      { auto_setup: true },
+    );
+    const params = resp.job_id ? `?job_id=${resp.job_id}` : "";
+    navigate(`/topics/${resp.topic_id}${params}`);
   };
 
   const handleStatus = async (alertId: number, nextStatus: string) => {
@@ -78,11 +102,49 @@ export default function DailyBrief() {
           </p>
         </div>
         <div className="button-row">
+          <button className="button ghost" onClick={() => setScanOpen((v) => !v)}>
+            {scanOpen ? "Hide settings" : "Scan settings"}
+          </button>
           <button className="button" onClick={handleScan} disabled={isScanning}>
-            {isScanning ? "Scanning…" : "Run Kindle scan"}
+            {isScanning ? "Scanning..." : "Run Kindle scan"}
           </button>
         </div>
       </header>
+
+      {scanOpen && (
+        <div className="card" style={{ marginBottom: "1rem" }}>
+          <p className="muted" style={{ marginBottom: "0.75rem" }}>
+            Fetches top N bestsellers from tracked Kindle categories via Keepa, stores BSR history, then detects organic spikes.
+          </p>
+          <div style={{ display: "flex", gap: "1rem", alignItems: "flex-end", flexWrap: "wrap" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <span className="muted">Top N</span>
+              <input
+                type="number"
+                min={10}
+                max={500}
+                value={topN}
+                onChange={(e) => setTopN(Math.max(10, Math.min(500, Number(e.target.value))))}
+                style={{ width: "5rem" }}
+              />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <span className="muted">Category</span>
+              <select
+                value={selectedCategoryId ?? ""}
+                onChange={(e) => setSelectedCategoryId(e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">All tracked categories</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.category_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="callout error">
@@ -91,12 +153,7 @@ export default function DailyBrief() {
         </div>
       )}
 
-      {jobId && (
-        <div className="callout">
-          <strong>Scan started.</strong>
-          <span>Job {jobId} is running. Refresh in a minute to see new signals.</span>
-        </div>
-      )}
+      <JobConsole jobId={jobId} onDone={handleScanDone} />
 
       <div className="tabs">
         {STATUS_TABS.map((tab) => (
@@ -197,7 +254,7 @@ function AlertRow({
   const hasOnlyPositive = rawSeries.every((val) => typeof val === "number" && val > 0);
   const bsrSeries = rawSeries.map((val) => (typeof val === "number" && val > 0 ? val : null));
   const validPoints = bsrSeries.filter((val) => val !== null);
-  const title = alert.author ? `${alert.title} — ${alert.author}` : alert.title;
+  const title = alert.author ? `${alert.title} -- ${alert.author}` : alert.title;
 
   return (
     <div className="alert-card-block">
@@ -211,11 +268,11 @@ function AlertRow({
         <div className="metrics-inline">
           <div>
             <span>BSR now</span>
-            <strong>{alert.bsr_current ? `#${Math.round(alert.bsr_current).toLocaleString()}` : "—"}</strong>
+            <strong>{alert.bsr_current ? `#${Math.round(alert.bsr_current).toLocaleString()}` : "---"}</strong>
           </div>
           <div>
             <span>30d avg</span>
-            <strong>{alert.bsr_30d_avg ? `#${Math.round(alert.bsr_30d_avg).toLocaleString()}` : "—"}</strong>
+            <strong>{alert.bsr_30d_avg ? `#${Math.round(alert.bsr_30d_avg).toLocaleString()}` : "---"}</strong>
           </div>
         </div>
       </div>
