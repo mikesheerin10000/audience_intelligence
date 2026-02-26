@@ -1,7 +1,6 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
 import DailyBrief from "./pages/DailyBrief";
-import KindleDiscovery from "./pages/KindleDiscovery";
 import TopicDetail from "./pages/TopicDetail";
 import Backtests from "./pages/Backtests";
 import SourceHealth from "./pages/SourceHealth";
@@ -11,28 +10,12 @@ import Settings from "./pages/Settings";
 
 const navSections = [
   {
-    label: "Discover",
-    items: [
-      { path: "/", label: "Daily Brief" },
-      { path: "/kindle", label: "Kindle Discovery" },
-      { path: "/topics", label: "Topic Detail" },
-    ],
-  },
-  {
-    label: "Backtest",
-    items: [{ path: "/backtests", label: "Backtests" }],
-  },
-  {
-    label: "Operate",
-    items: [{ path: "/operations", label: "Operations" }],
+    label: "Main",
+    items: [{ path: "/", label: "Scan" }],
   },
   {
     label: "Admin",
-    items: [
-      { path: "/source-health", label: "Source Health" },
-      { path: "/source-config", label: "Source Config" },
-      { path: "/settings", label: "Settings" },
-    ],
+    items: [{ path: "/backtests", label: "Backtests" }],
   },
 ];
 
@@ -83,8 +66,7 @@ export default function App() {
       <main className="main">
         <Routes>
           <Route path="/" element={<DailyBrief />} />
-          <Route path="/kindle" element={<KindleDiscovery />} />
-          <Route path="/topics" element={<TopicDetail />} />
+          <Route path="/topics" element={<Navigate to="/" replace />} />
           <Route path="/topics/:topicId" element={<TopicDetail />} />
           <Route path="/backtests" element={<Backtests />} />
           <Route path="/operations" element={<Operations />} />

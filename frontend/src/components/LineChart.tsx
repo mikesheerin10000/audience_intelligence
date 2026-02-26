@@ -29,9 +29,22 @@ type LineChartProps = {
 };
 
 export default function LineChart({ labels, series, height = 260, yReverse, yLog }: LineChartProps) {
+  const cleanedSeries = series.map((s) => ({
+    ...s,
+    data: s.data.map((val) => {
+      if (val === null || val === undefined) return null;
+      const num = Number(val);
+      return Number.isFinite(num) ? num : null;
+    }),
+  }));
+
+  const canLog =
+    Boolean(yLog) &&
+    cleanedSeries.every((s) => s.data.every((val) => val === null || (typeof val === "number" && val > 0)));
+
   const data = {
     labels,
-    datasets: series.map((s) => ({
+    datasets: cleanedSeries.map((s) => ({
       ...s,
       fill: false,
       borderWidth: 2,
@@ -54,7 +67,7 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
       },
       y: {
         reverse: Boolean(yReverse),
-        type: yLog ? "logarithmic" : "linear",
+        type: canLog ? "logarithmic" : "linear",
         grid: {
           color: "rgba(0,0,0,0.04)",
         },
