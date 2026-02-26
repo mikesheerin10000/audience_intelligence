@@ -50,45 +50,6 @@ def watchlist_supported() -> bool:
         return False
 
 
-def bootstrap_watchlist_from_kindle_topics():
-    if not watchlist_supported():
-        return
-    try:
-        existing = execute_query("SELECT COUNT(*) as n FROM topic_watchlist WHERE is_active = TRUE")
-        if existing and int(existing[0].get("n") or 0) > 0:
-            return
-    except Exception:
-        return
-
-    try:
-        kindle_topics = execute_query(
-            """
-            SELECT id
-            FROM topic
-            WHERE status = 'active'
-              AND (
-                (source_config->'keepa'->'asins') IS NOT NULL
-                OR EXISTS (
-                    SELECT 1 FROM signal_snapshot ss
-                    WHERE ss.topic_id = topic.id AND ss.source = 'kindle'
-                    LIMIT 1
-                )
-              )
-            ORDER BY updated_at DESC
-            """
-        )
-        for r in kindle_topics:
-            execute_write(
-                """
-                INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-                VALUES (%s, TRUE, NOW())
-                ON CONFLICT (topic_id) DO UPDATE
-                SET is_active = TRUE
-                """,
-                [r["id"]],
-            )
-    except Exception:
-        return
 
 
 def get_watchlist_topics(kindle_only: bool):
@@ -119,7 +80,6 @@ def get_watchlist_topics(kindle_only: bool):
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
         WHERE tw.is_active = TRUE
-          AND t.status = 'active'
           {where_kindle}
         ORDER BY tw.sort_order ASC, t.display_name ASC
         """
@@ -720,8 +680,6 @@ try:
 
     days = 7 if change_days == "7d" else 14
 
-    bootstrap_watchlist_from_kindle_topics()
-
     all_topics = get_active_topics(kindle_only=kindle_only)
     if not all_topics:
         st.warning("No active topics found. Create topics from Kindle Discovery or Operations.")
@@ -730,11 +688,11 @@ try:
     if view == "My Watchlist":
         watchlist = get_watchlist_topics(kindle_only=kindle_only)
         if not watchlist:
-            st.info("No watchlist topics yet.")
-            if watchlist_supported():
-                if st.button("Add all active Kindle topics to my watchlist", key="bootstrap_watchlist_btn"):
-                    bootstrap_watchlist_from_kindle_topics()
-                    st.rerun()
+            st.info(
+                "Your watchlist is empty. Track books from **Kindle Discovery** "
+                "or click **Watch** on any Topic Detail page to add them here."
+            )
+            st.page_link("app_pages/kindle_monitor.py", label="Go to Kindle Discovery", icon="📚")
             st.stop()
         topics = watchlist
     else:
