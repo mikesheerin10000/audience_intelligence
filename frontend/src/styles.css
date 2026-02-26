@@ -616,6 +616,70 @@ pre {
   margin-top: 1rem;
 }
 
+.category-transfer {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 1rem;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+.transfer-panel {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.8rem;
+  background: rgba(255, 255, 255, 0.8);
+  display: grid;
+  gap: 0.6rem;
+}
+
+.transfer-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.transfer-panel input,
+.transfer-panel select {
+  padding: 0.5rem 0.7rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.transfer-filter {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.transfer-list {
+  max-height: 320px;
+  overflow: auto;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.transfer-actions {
+  display: grid;
+  gap: 0.6rem;
+  align-self: center;
+}
+
+.category-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.2rem;
+  border-bottom: 1px dashed rgba(28, 29, 31, 0.08);
+}
+
+.category-item:last-child {
+  border-bottom: none;
+}
+
 .callout {
   display: grid;
   gap: 0.3rem;
@@ -969,5 +1033,14 @@ textarea {
 
   .source-grid {
     grid-template-columns: 1fr;
+  }
+
+  .category-transfer {
+    grid-template-columns: 1fr;
+  }
+
+  .transfer-actions {
+    grid-template-columns: 1fr 1fr;
+    justify-items: stretch;
   }
 }

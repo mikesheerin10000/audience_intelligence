@@ -33,6 +33,11 @@ export default function KindleDiscovery() {
   const [search, setSearch] = useState("");
   const [categories, setCategories] = useState<KindleCategory[]>([]);
   const [categorySelection, setCategorySelection] = useState<number[]>([]);
+  const [categorySearch, setCategorySearch] = useState("");
+  const [trackedSearch, setTrackedSearch] = useState("");
+  const [groupFilter, setGroupFilter] = useState("All");
+  const [selectedAvailable, setSelectedAvailable] = useState<number[]>([]);
+  const [selectedTracked, setSelectedTracked] = useState<number[]>([]);
   const [categoryHistory, setCategoryHistory] = useState<KindleCategoryHistory[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [newTitle, setNewTitle] = useState("");
@@ -79,6 +84,41 @@ export default function KindleDiscovery() {
 
   const needsWarmup = categoryHistory.filter((c) => Number(c.days_with_data ?? 0) < 30);
 
+  const groupOptions = useMemo(() => {
+    const groups = new Set<string>();
+    categories.forEach((cat) => {
+      const path = cat.category_path || cat.parent_path || "Other";
+      const group = path.split(" > ")[0].split(" / ")[0].trim() || "Other";
+      groups.add(group);
+    });
+    return ["All", ...Array.from(groups).sort()];
+  }, [categories]);
+
+  const availableCategories = useMemo(() => {
+    const term = categorySearch.trim().toLowerCase();
+    return categories.filter((cat) => {
+      if (categorySelection.includes(cat.id)) return false;
+      if (groupFilter !== "All") {
+        const path = cat.category_path || cat.parent_path || "Other";
+        const group = path.split(" > ")[0].split(" / ")[0].trim() || "Other";
+        if (group !== groupFilter) return false;
+      }
+      if (!term) return true;
+      const haystack = `${cat.category_name} ${cat.category_path ?? ""} ${cat.parent_path ?? ""}`.toLowerCase();
+      return haystack.includes(term);
+    });
+  }, [categories, categorySelection, categorySearch, groupFilter]);
+
+  const trackedCategories = useMemo(() => {
+    const term = trackedSearch.trim().toLowerCase();
+    return categories.filter((cat) => {
+      if (!categorySelection.includes(cat.id)) return false;
+      if (!term) return true;
+      const haystack = `${cat.category_name} ${cat.category_path ?? ""} ${cat.parent_path ?? ""}`.toLowerCase();
+      return haystack.includes(term);
+    });
+  }, [categories, categorySelection, trackedSearch]);
+
   const handleSaveCategories = async () => {
     const toTrack = categorySelection.filter((id) => !trackedIds.has(id));
     const toUntrack = Array.from(trackedIds).filter((id) => !categorySelection.includes(id));
@@ -86,6 +126,28 @@ export default function KindleDiscovery() {
     const refreshed = await getJson<{ items: KindleCategory[] }>("/api/kindle/categories");
     setCategories(refreshed.items);
     setCategorySelection(refreshed.items.filter((c) => c.tracked).map((c) => c.id));
+  };
+
+  const addSelected = () => {
+    if (!selectedAvailable.length) return;
+    setCategorySelection((prev) => Array.from(new Set([...prev, ...selectedAvailable])));
+    setSelectedAvailable([]);
+  };
+
+  const removeSelected = () => {
+    if (!selectedTracked.length) return;
+    setCategorySelection((prev) => prev.filter((id) => !selectedTracked.includes(id)));
+    setSelectedTracked([]);
+  };
+
+  const addAllFiltered = () => {
+    const ids = availableCategories.map((c) => c.id);
+    setCategorySelection((prev) => Array.from(new Set([...prev, ...ids])));
+  };
+
+  const removeAllFiltered = () => {
+    const ids = new Set(trackedCategories.map((c) => c.id));
+    setCategorySelection((prev) => prev.filter((id) => !ids.has(id)));
   };
 
   const handleWarmup = async (ids: number[], topN: number) => {
@@ -204,21 +266,102 @@ export default function KindleDiscovery() {
       <div className="card">
         <h3>Choose Kindle categories</h3>
         <p className="muted">Pick the specific Kindle bestseller categories you want to track.</p>
-        <div className="selector">
-          <select
-            multiple
-            value={categorySelection.map(String)}
-            onChange={(e) => {
-              const values = Array.from(e.target.selectedOptions).map((opt) => Number(opt.value));
-              setCategorySelection(values);
-            }}
-          >
-            {categories.map((cat) => (
-              <option key={cat.id} value={cat.id}>
-                {cat.category_path ?? `${cat.parent_path ?? "Other"} · ${cat.category_name}`} ({cat.amazon_node_id})
-              </option>
-            ))}
-          </select>
+        <div className="category-transfer">
+          <div className="transfer-panel">
+            <div className="transfer-header">
+              <strong>Available</strong>
+              <span className="muted">{availableCategories.length} items</span>
+            </div>
+            <input
+              placeholder="Search available"
+              value={categorySearch}
+              onChange={(e) => setCategorySearch(e.target.value)}
+            />
+            <label className="transfer-filter">
+              Group
+              <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+                {groupOptions.map((group) => (
+                  <option key={group} value={group}>
+                    {group}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="transfer-list">
+              {availableCategories.map((cat) => (
+                <label key={cat.id} className="category-item">
+                  <input
+                    type="checkbox"
+                    checked={selectedAvailable.includes(cat.id)}
+                    onChange={() =>
+                      setSelectedAvailable((prev) =>
+                        prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id]
+                      )
+                    }
+                  />
+                  <span>
+                    {cat.category_path ?? `${cat.parent_path ?? "Other"} · ${cat.category_name}`}
+                  </span>
+                  <span className="muted">{cat.amazon_node_id}</span>
+                </label>
+              ))}
+              {!availableCategories.length && <p className="muted">No matches.</p>}
+            </div>
+            <div className="button-row">
+              <button className="button ghost" onClick={addAllFiltered}>
+                Add all filtered
+              </button>
+            </div>
+          </div>
+
+          <div className="transfer-actions">
+            <button className="button" onClick={addSelected} disabled={!selectedAvailable.length}>
+              Add →
+            </button>
+            <button className="button ghost" onClick={removeSelected} disabled={!selectedTracked.length}>
+              ← Remove
+            </button>
+          </div>
+
+          <div className="transfer-panel">
+            <div className="transfer-header">
+              <strong>Tracked</strong>
+              <span className="muted">{trackedCategories.length} items</span>
+            </div>
+            <input
+              placeholder="Search tracked"
+              value={trackedSearch}
+              onChange={(e) => setTrackedSearch(e.target.value)}
+            />
+            <div className="transfer-list">
+              {trackedCategories.map((cat) => (
+                <label key={cat.id} className="category-item">
+                  <input
+                    type="checkbox"
+                    checked={selectedTracked.includes(cat.id)}
+                    onChange={() =>
+                      setSelectedTracked((prev) =>
+                        prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id]
+                      )
+                    }
+                  />
+                  <span>
+                    {cat.category_path ?? `${cat.parent_path ?? "Other"} · ${cat.category_name}`}
+                  </span>
+                  <span className="muted">{cat.amazon_node_id}</span>
+                </label>
+              ))}
+              {!trackedCategories.length && <p className="muted">No tracked categories.</p>}
+            </div>
+            <div className="button-row">
+              <button className="button ghost" onClick={removeAllFiltered}>
+                Remove all filtered
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="button-row">
           <button className="button" onClick={handleSaveCategories}>
             Save categories
           </button>

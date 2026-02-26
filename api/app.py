@@ -1912,7 +1912,7 @@ def backtest_topics():
     return {"items": [{"topic_id": k, **v} for k, v in BACKTEST_TOPICS.items()]}
 
 
-@app.get("/api/backtests/{topic_id}")
+@app.get("/api/backtests/{topic_id:int}")
 def backtest_topic(topic_id: int):
     if topic_id not in BACKTEST_TOPICS:
         raise HTTPException(status_code=404, detail="Topic not found")
@@ -2076,3 +2076,20 @@ def backtest_topic(topic_id: int):
         "kindle_categories": kindle_categories,
         "goodreads_stats": gr_stats,
     }
+
+
+@app.get("/api/backtests/{topic_id:int}/kindle-category")
+def backtest_kindle_category(topic_id: int, cat_id: str):
+    rows = _safe_query(
+        """
+        SELECT snapshot_date, MIN(metric_value) as best_bsr
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = 'kindle'
+          AND metric_name LIKE %s
+        GROUP BY snapshot_date
+        ORDER BY snapshot_date ASC
+        """,
+        [topic_id, f"%_cat_{cat_id}"],
+    )
+    return {"items": rows}
