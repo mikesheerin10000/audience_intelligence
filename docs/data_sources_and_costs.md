@@ -9,6 +9,7 @@ Cost estimates and integration notes for each data source, aimed at a production
 **Current approach:** [Arctic Shift](https://arctic-shift.photon-reddit.com/) data dumps for all historical/backtest data. Complete post and comment archives going back years with no API caps. Public JSON API (`/search.json`, `/r/{sub}/about.json`) for daily incremental discovery only. No API key needed for either.
 
 **Integration:** `scripts/ingest_arctic_shift.py` reads downloaded JSONL dumps and writes to `signal_snapshot`. The daily pipeline (`sources/reddit.py`) uses public JSON endpoints for live discovery.
+**Programmatic downloads:** Use `scripts/arctic_shift_download.py` with a cURL command copied from the Arctic Shift download tool, then ingest the saved JSONL/ZIP with `scripts/ingest_arctic_shift.py`.
 
 **Caveat:** Reddit's API free tier is [technically restricted to non-commercial use](https://autogpt.net/how-reddit-api-pricing-works/). Enterprise/commercial access requires contacting Reddit sales. At proof-of-concept stage this doesn't matter, but it's worth flagging for later.
 
@@ -102,4 +103,3 @@ Cost estimates and integration notes for each data source, aimed at a production
 | NYT Books | Not built | No | No |
 
 ---
-

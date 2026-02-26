@@ -1,6 +1,7 @@
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import date
 
 import streamlit as st
@@ -526,6 +527,56 @@ Track categories → scan bestsellers (daily or warm-up) → kindle_ranking
                 [sys.executable, "-m", "scripts.ingest_arctic_shift", "--all", "--broader-only"],
                 "Arctic Shift (Broader)",
             )
+
+    st.divider()
+
+    st.subheader("Arctic Shift Download (from cURL)")
+    st.caption(
+        "Paste a cURL command copied from the Arctic Shift download tool. "
+        "This saves the file into `data/arctic_shift` so it can be ingested."
+    )
+
+    curl_text = st.text_area(
+        "cURL command",
+        height=180,
+        placeholder="curl 'https://arctic-shift.photon-reddit.com/...' -H '...' --data-raw '...'",
+        key="arctic_curl_text",
+    )
+    out_name = st.text_input(
+        "Output filename (optional)",
+        placeholder="e.g. RomanceBooks_posts_2024-01-01_2024-12-31.jsonl",
+        key="arctic_curl_out",
+    )
+    ingest_mode = st.selectbox(
+        "After download, ingest",
+        ["Skip ingest", "All topics", "Dedicated only", "Broader only"],
+        index=0,
+        key="arctic_curl_ingest",
+    )
+
+    if st.button("Download from cURL", use_container_width=True, key="arctic_curl_download"):
+        if not curl_text.strip():
+            st.error("Paste the cURL command first.")
+        else:
+            curl_file = None
+            try:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".curl", mode="w", encoding="utf-8") as fh:
+                    fh.write(curl_text.strip())
+                    curl_file = fh.name
+                cmd = [sys.executable, "-m", "scripts.arctic_shift_download", "--curl-file", curl_file]
+                if out_name.strip():
+                    cmd += ["--out", out_name.strip()]
+                rc = run_command(cmd, "Arctic Shift Download")
+                if rc == 0 and ingest_mode != "Skip ingest":
+                    ingest_cmd = [sys.executable, "-m", "scripts.ingest_arctic_shift", "--all"]
+                    if ingest_mode == "Dedicated only":
+                        ingest_cmd.append("--dedicated-only")
+                    elif ingest_mode == "Broader only":
+                        ingest_cmd.append("--broader-only")
+                    run_command(ingest_cmd, f"Arctic Shift Ingest ({ingest_mode})")
+            finally:
+                if curl_file and os.path.exists(curl_file):
+                    os.remove(curl_file)
 
     st.divider()
 

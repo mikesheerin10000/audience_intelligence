@@ -53,6 +53,9 @@ arctic-dedicated:
 arctic-broader:
     uv run python -m scripts.ingest_arctic_shift --all --broader-only
 
+arctic-download curl_file out="":
+    uv run python -m scripts.arctic_shift_download --curl-file {{ curl_file }} {{ if out != "" { "--out " + out } else { "" } }}
+
 # Backfill Wikipedia page views (free, no auth needed)
 wiki-backfill:
     uv run python -m scripts.backfill_wikipedia --all
