@@ -26,6 +26,19 @@ run:
     docker compose up -d db
     uv run python -m streamlit run dashboard/app.py
 
+# Run the FastAPI backend for the new frontend
+api:
+    docker compose up -d db
+    uv run uvicorn api.app:app --reload --port 8000
+
+# Run the Vite frontend (assumes npm install already ran in ./frontend)
+frontend:
+    cd frontend && npm run dev
+
+# Install frontend dependencies
+frontend-install:
+    cd frontend && npm install
+
 # Run the daily discovery pipeline
 pipeline date="":
     uv run python -m jobs.daily_discovery {{ if date != "" { "--date " + date } else { "" } }}

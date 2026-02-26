@@ -12,6 +12,14 @@ just setup             # install deps, start Docker Postgres, load schema, seed 
 just run               # start the dashboard
 ```
 
+To run the new React frontend:
+
+```bash
+just api               # start FastAPI backend (http://localhost:8000)
+just frontend-install  # install frontend deps (one-time)
+just frontend          # start Vite dev server (http://localhost:5173)
+```
+
 In a separate terminal, run the discovery pipeline:
 
 ```bash
@@ -23,6 +31,8 @@ just pipeline          # discover + score topics for today
 ```
 just setup             # first-time setup (install, Docker Postgres, schema, seed)
 just run               # start Streamlit dashboard
+just api               # start FastAPI backend for the new frontend
+just frontend          # start Vite dev server (React frontend)
 just pipeline          # run daily discovery pipeline
 just pipeline 2026-02-08  # run pipeline for a specific date
 just test              # run tests

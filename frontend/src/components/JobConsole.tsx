@@ -1,0 +1,80 @@
+import { useEffect, useRef, useState } from "react";
+
+import { getJson } from "../lib/api";
+
+export type JobStatus = {
+  id: string;
+  label: string;
+  status: string;
+  returncode: number | null;
+  started_at: number;
+  ended_at: number | null;
+  lines: string[];
+  line_count: number;
+};
+
+type JobConsoleProps = {
+  jobId: string | null;
+  onDone?: (status: JobStatus) => void;
+};
+
+export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
+  const [lines, setLines] = useState<string[]>([]);
+  const [status, setStatus] = useState<JobStatus | null>(null);
+  const cursorRef = useRef(0);
+
+  useEffect(() => {
+    if (!jobId) return;
+    cursorRef.current = 0;
+    setLines([]);
+    setStatus(null);
+  }, [jobId]);
+
+  useEffect(() => {
+    if (!jobId) return;
+    let active = true;
+
+    const poll = async () => {
+      try {
+        const resp = await getJson<JobStatus>(`/api/jobs/${jobId}?from_line=${cursorRef.current}`);
+        if (!active) return;
+        cursorRef.current = resp.line_count;
+        if (resp.lines.length) {
+          setLines((prev) => [...prev, ...resp.lines]);
+        }
+        setStatus(resp);
+        if (resp.status === "complete" || resp.status === "error") {
+          onDone?.(resp);
+          return;
+        }
+      } catch {
+        return;
+      }
+      setTimeout(poll, 1200);
+    };
+
+    poll();
+    return () => {
+      active = false;
+    };
+  }, [jobId, onDone]);
+
+  if (!jobId) return null;
+
+  return (
+    <div className="job-console">
+      <div className="job-console-header">
+        <strong>{status?.label ?? "Running job"}</strong>
+        <span className={`status-tag ${status?.status ?? ""}`}>{status?.status ?? "running"}</span>
+      </div>
+      <div className="job-console-body">
+        {lines.map((line, idx) => (
+          <div key={`${idx}-${line}`} className="job-line">
+            {line}
+          </div>
+        ))}
+        {!lines.length && <div className="job-line muted">Waiting for output...</div>}
+      </div>
+    </div>
+  );
+}
