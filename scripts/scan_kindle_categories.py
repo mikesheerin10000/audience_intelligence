@@ -235,6 +235,16 @@ def store_bsr_history(product, book_id, category_db_id):
 def scan_category(category_db_id, node_id, category_name, top_n=50):
     logger.info("Scanning category: %s (node %s, top %d)", category_name, node_id, top_n)
 
+    today = date.today()
+    existing = execute_query(
+        "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
+        (category_db_id, today),
+    )
+    if existing and existing[0]["cnt"] > 0:
+        logger.info("  Category '%s' already has %d rankings for today, skipping Keepa API calls",
+                     category_name, existing[0]["cnt"])
+        return 0
+
     asins = fetch_best_sellers(node_id)
     if not asins:
         logger.warning("  No best sellers returned for %s", category_name)
@@ -243,7 +253,6 @@ def scan_category(category_db_id, node_id, category_name, top_n=50):
     asins = asins[:top_n]
     logger.info("  Got %d ASINs from best sellers list", len(asins))
 
-    today = date.today()
     total_rows = 0
 
     batch_size = 20

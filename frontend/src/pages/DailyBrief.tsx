@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
@@ -78,16 +78,16 @@ export default function DailyBrief() {
     getJson<Record<string, number | string>>(`/api/kindle/alerts/counts?_=${refreshKey}${ageParam}`)
       .then((resp) => setCounts(resp))
       .catch(() => null);
-  }, [refreshKey, jobId, ageParam]);
+  }, [refreshKey, ageParam]);
 
   useEffect(() => {
     setError(null);
     getJson<{ items: KindleAlert[] }>(
-      `/api/kindle/alerts?status=${status}&sort=${sortOrder}${ageParam}`
+      `/api/kindle/alerts?status=${status}&sort=${sortOrder}${ageParam}&_=${refreshKey}`
     )
       .then((resp) => setAlerts(resp.items))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load Kindle alerts"));
-  }, [status, refreshKey, jobId, sortOrder, ageParam]);
+  }, [status, refreshKey, sortOrder, ageParam]);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/watchlist/topics?kindle_only=false")
@@ -112,9 +112,9 @@ export default function DailyBrief() {
     }
   };
 
-  const handleScanDone = () => {
+  const handleScanDone = useCallback(() => {
     setRefreshKey((k) => k + 1);
-  };
+  }, []);
 
   const handleTrack = async (alertId: number) => {
     const resp = await postJson<{ topic_id: number; job_id: string | null }>(
