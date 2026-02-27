@@ -24,6 +24,12 @@ const SORT_OPTIONS = [
   { value: "bsr_improvement_desc", label: "Biggest spike" },
 ] as const;
 
+function catLabel(cat: KindleCategory): string {
+  const path = cat.category_path?.replace(/^Kindle Store\s*>\s*/, "");
+  if (path && path !== cat.category_name) return path;
+  return cat.category_name;
+}
+
 function relativeDate(dateStr: string | null | undefined): string {
   if (!dateStr) return "";
   const now = new Date();
@@ -197,7 +203,7 @@ export default function DailyBrief() {
                 <option value="">All tracked categories</option>
                 {trackedCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
-                    {cat.category_name}
+                    {catLabel(cat)}
                   </option>
                 ))}
               </select>
@@ -237,7 +243,7 @@ export default function DailyBrief() {
               <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
                 {trackedCategories.map((cat) => (
                   <div key={cat.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <span>{cat.category_name}</span>
+                    <span>{catLabel(cat)}</span>
                     <button
                       className="button ghost"
                       style={{ fontSize: "0.75rem", padding: "0 0.4rem" }}
@@ -253,7 +259,7 @@ export default function DailyBrief() {
                   <select id="add-category-select" defaultValue="">
                     <option value="" disabled>Add a category...</option>
                     {untrackedCategories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>{cat.category_name}</option>
+                      <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
                     ))}
                   </select>
                   <button
