@@ -181,10 +181,10 @@ export default function DailyBrief() {
               <span className="muted">Top N</span>
               <input
                 type="number"
-                min={10}
+                min={1}
                 max={500}
                 value={topN}
-                onChange={(e) => setTopN(Math.max(10, Math.min(500, Number(e.target.value))))}
+                onChange={(e) => setTopN(Math.max(1, Math.min(500, Number(e.target.value))))}
                 style={{ width: "5rem" }}
               />
             </label>
