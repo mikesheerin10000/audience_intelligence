@@ -19,6 +19,7 @@ export type LineSeries = {
   borderColor?: string;
   backgroundColor?: string;
   tension?: number;
+  pointRadius?: number;
 };
 
 type LineChartProps = {
@@ -49,7 +50,7 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
       ...s,
       fill: false,
       borderWidth: 2,
-      pointRadius: 2,
+      pointRadius: s.pointRadius ?? 2,
       tension: s.tension ?? 0.3,
     })),
   };

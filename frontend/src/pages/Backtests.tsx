@@ -43,6 +43,11 @@ const PERIOD_BUCKETS = [
   { lo: null, hi: -90, label: "3mo+ after" },
 ];
 
+const CATEGORY_COLORS = [
+  "#FF9900", "#2ecc71", "#3498db", "#e91e63", "#9b59b6", "#1abc9c",
+  "#e67e22", "#c0392b", "#2980b9", "#8e44ad", "#16a085", "#d35400",
+];
+
 export default function Backtests() {
   const [topics, setTopics] = useState<BacktestTopic[]>([]);
   const [summary, setSummary] = useState<SummaryRow[]>([]);
@@ -160,7 +165,9 @@ function BacktestTopicCard({ topic }: { topic: BacktestTopic }) {
   useEffect(() => {
     if (!data?.kindle_categories?.length) return;
     const deduped = dedupeCategories(data.kindle_categories);
-    const top = deduped.filter((c) => Number(c.n) >= 50).slice(0, 6);
+    const top = deduped
+      .filter((c) => Number(c.n) >= 50 && c.cat_name && !c.cat_name.startsWith("cat_"))
+      .slice(0, 6);
     const load = async () => {
       const entries: Record<string, Array<Record<string, any>>> = {};
       for (const cat of top) {
@@ -279,7 +286,8 @@ function BacktestTopicCard({ topic }: { topic: BacktestTopic }) {
               series={Object.entries(categorySeries).map(([name, rows], idx) => ({
                 label: name,
                 data: alignSeries(categoryLabelList, rows, "best_bsr"),
-                borderColor: ["#FF9900", "#e67e22", "#f39c12", "#d35400", "#f1c40f", "#c0392b"][idx % 6],
+                borderColor: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+                pointRadius: 0,
               }))}
               height={300}
               yReverse
