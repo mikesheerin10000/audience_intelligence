@@ -21,12 +21,7 @@ migrate:
 db:
     docker compose up -d db
 
-# Run the Streamlit dashboard
-run:
-    docker compose up -d db
-    uv run python -m streamlit run dashboard/app.py
-
-# Run the FastAPI backend for the new frontend
+# Run the FastAPI backend
 api:
     docker compose up -d db
     uv run uvicorn api.app:app --reload --port 8000
