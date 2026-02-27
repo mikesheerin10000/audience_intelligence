@@ -7,6 +7,20 @@ import ChartBoundary from "../components/ChartBoundary";
 import JobConsole, { type JobStatus } from "../components/JobConsole";
 import LineChart from "../components/LineChart";
 
+function relativeDate(dateStr: string | null): string {
+  if (!dateStr) return "never";
+  const now = new Date();
+  const d = new Date(dateStr + "T00:00:00");
+  const days = Math.floor((now.getTime() - d.getTime()) / 86400000);
+  if (days < 0) return dateStr;
+  if (days === 0) return "today";
+  if (days === 1) return "1d ago";
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  return `${Math.floor(months / 12)}y ago`;
+}
+
 const SOURCES = [
   { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },
   { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "subscriber_count", "comments_per_post_avg"] },
@@ -35,6 +49,7 @@ export default function TopicDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [settingUp, setSettingUp] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!topicId) return;
@@ -100,6 +115,12 @@ export default function TopicDetailPage() {
     return grouped;
   }, [latestSignals]);
 
+  const lastRefreshDate = useMemo(() => {
+    if (!latestSignals.length) return null;
+    return latestSignals.reduce((max, row) =>
+      row.snapshot_date > max ? row.snapshot_date : max, latestSignals[0].snapshot_date);
+  }, [latestSignals]);
+
   const pickSeries = (source: string, prefs: readonly string[]) => {
     const byMetric = metricsBySource[source];
     if (!byMetric) return null;
@@ -139,6 +160,19 @@ export default function TopicDetailPage() {
     }
   };
 
+  const handleRefresh = async () => {
+    if (!topicId) return;
+    try {
+      setRefreshing(true);
+      const resp = await postJson<{ job_id: string }>(`/api/topics/${topicId}/investigate`);
+      setJobId(resp.job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start refresh");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const handleJobDone = useCallback((_status: JobStatus) => {
     fetchData();
   }, [fetchData]);
@@ -166,7 +200,13 @@ export default function TopicDetailPage() {
           {topic?.source_config && Object.keys(topic.source_config).length > 0 && (
             <span className="chip">{Object.keys(topic.source_config).length} sources configured</span>
           )}
-          <button className="button" onClick={handleSetup} disabled={settingUp || !!jobId}>
+          {lastRefreshDate && (
+            <span className="chip muted">Updated: {relativeDate(lastRefreshDate)}</span>
+          )}
+          <button className="button" onClick={handleRefresh} disabled={refreshing || !!jobId}>
+            {refreshing ? "Starting..." : "Refresh data"}
+          </button>
+          <button className="button ghost" onClick={handleSetup} disabled={settingUp || !!jobId}>
             {settingUp
               ? "Starting..."
               : topic?.source_config && Object.keys(topic.source_config).length > 0
