@@ -1,6 +1,7 @@
 # First-time setup: install deps, start Docker Postgres, load schema, seed data
 setup:
     uv sync
+    cd frontend && npm install
     docker compose up -d db
     sleep 3
     psql postgresql://fandom:fandom@localhost:5432/fandom_radar < db/schema.sql
@@ -49,7 +50,8 @@ gt-backfill topic_id keywords:
 # Backfill Reddit broader community mentions for a topic
 reddit-backfill topic_name keywords subreddits:
     uv run python -m scripts.backfill_reddit_mentions --topic-name "{{ topic_name }}" --keywords {{ keywords }} --subreddits {{ subreddits }} --rescore
-# just reddit-backfill "Heated Rivalry" '"heated rivalry" "rachel reid"' 'RomanceBooks MM_RomanceBooks' 
+# just reddit-backfill "Heated Rivalry" '"heated rivalry" "rachel reid"' 'RomanceBooks MM_RomanceBooks'
+
 # Ingest Arctic Shift JSONL dumps (all backtest topics, dedicated + broader)
 arctic-shift:
     uv run python -m scripts.ingest_arctic_shift --all
