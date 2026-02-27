@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+
+import { getJson, postJson } from "../lib/api";
+import type { MetricPoint, TopicDetail } from "../lib/types";
+import ChartBoundary from "../components/ChartBoundary";
+import JobConsole, { type JobStatus } from "../components/JobConsole";
+import LineChart from "../components/LineChart";
+
+const SOURCES = [
+  { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },
+  { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "subscriber_count", "comments_per_post_avg"] },
+  { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
+  { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
+  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views"] },
+  { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
+  { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
+  { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
+] as const;
+
+type MetricSeries = {
+  metricName: string;
+  labels: string[];
+  values: Array<number | null>;
+};
+
+export default function TopicDetailPage() {
+  const { topicId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const [topic, setTopic] = useState<TopicDetail | null>(null);
+  const [metrics, setMetrics] = useState<MetricPoint[]>([]);
+  const [latestSignals, setLatestSignals] = useState<MetricPoint[]>([]);
+  const [watchlist, setWatchlist] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [settingUp, setSettingUp] = useState(false);
+
+  const fetchData = useCallback(async () => {
+    if (!topicId) return;
+    try {
+      const [detail, metricsResp, latestResp, watchResp] = await Promise.all([
+        getJson<TopicDetail>(`/api/topics/${topicId}`),
+        getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/metrics?days=90`),
+        getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/latest-signals`),
+        getJson<{ is_active: boolean }>(`/api/topics/${topicId}/watchlist`),
+      ]);
+      setTopic(detail);
+      setMetrics(metricsResp.items);
+      setLatestSignals(latestResp.items);
+      setWatchlist(watchResp.is_active);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load topic");
+    }
+  }, [topicId]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    const jid = searchParams.get("job_id");
+    if (jid) {
+      setJobId(jid);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (topicId) {
+      postJson("/api/watchlist/mark-seen", { topic_ids: [Number(topicId)] }).catch(() => null);
+    }
+  }, [topicId]);
+
+  const metricsBySource = useMemo(() => {
+    const grouped: Record<string, Record<string, MetricSeries>> = {};
+    metrics.forEach((row) => {
+      if (!grouped[row.source]) grouped[row.source] = {};
+      if (!grouped[row.source][row.metric_name]) {
+        grouped[row.source][row.metric_name] = {
+          metricName: row.metric_name,
+          labels: [],
+          values: [],
+        };
+      }
+      grouped[row.source][row.metric_name].labels.push(row.snapshot_date);
+      grouped[row.source][row.metric_name].values.push(
+        row.metric_value === null ? null : Number(row.metric_value)
+      );
+    });
+    return grouped;
+  }, [metrics]);
+
+  const latestBySource = useMemo(() => {
+    const grouped: Record<string, MetricPoint[]> = {};
+    latestSignals.forEach((row) => {
+      if (!grouped[row.source]) grouped[row.source] = [];
+      grouped[row.source].push(row);
+    });
+    return grouped;
+  }, [latestSignals]);
+
+  const pickSeries = (source: string, prefs: readonly string[]) => {
+    const byMetric = metricsBySource[source];
+    if (!byMetric) return null;
+    for (const pref of prefs) {
+      if (byMetric[pref]) return byMetric[pref];
+    }
+    const first = Object.values(byMetric)[0];
+    return first ?? null;
+  };
+
+  const pickLatest = (source: string, prefs: readonly string[]) => {
+    const rows = latestBySource[source] ?? [];
+    if (!rows.length) return null;
+    for (const pref of prefs) {
+      const match = rows.find((r) => r.metric_name === pref);
+      if (match) return match;
+    }
+    return rows[0] ?? null;
+  };
+
+  const handleWatchToggle = async () => {
+    if (!topicId) return;
+    await postJson(`/api/topics/${topicId}/watchlist`, { active: !watchlist });
+    setWatchlist((v) => !v);
+  };
+
+  const handleSetup = async () => {
+    if (!topicId) return;
+    try {
+      setSettingUp(true);
+      const resp = await postJson<{ job_id: string }>(`/api/topics/${topicId}/setup`);
+      setJobId(resp.job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start setup");
+    } finally {
+      setSettingUp(false);
+    }
+  };
+
+  const handleJobDone = useCallback((_status: JobStatus) => {
+    fetchData();
+  }, [fetchData]);
+
+  if (!topicId) {
+    return (
+      <section className="page">
+        <div className="empty">Select a topic from the Scan page.</div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="page">
+      <header className="page-header">
+        <div>
+          <button className="button ghost" onClick={() => navigate(-1)}>
+            Back
+          </button>
+          <p className="eyebrow">Topic Detail</p>
+          <h1>{topic?.display_name ?? "Loading..."}</h1>
+          <p className="subtitle">Corroborate Kindle with other signals.</p>
+        </div>
+        <div className="button-row">
+          {topic?.source_config && Object.keys(topic.source_config).length > 0 && (
+            <span className="chip">{Object.keys(topic.source_config).length} sources configured</span>
+          )}
+          <button className="button" onClick={handleSetup} disabled={settingUp || !!jobId}>
+            {settingUp
+              ? "Starting..."
+              : topic?.source_config && Object.keys(topic.source_config).length > 0
+                ? "Re-run source setup"
+                : "Set up sources"}
+          </button>
+          <button className="button ghost" onClick={handleWatchToggle}>
+            {watchlist ? "Unwatch" : "Watch"}
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="callout error">
+          <strong>Backend unavailable.</strong>
+          <span>{error}</span>
+        </div>
+      )}
+
+      <JobConsole jobId={jobId} onDone={handleJobDone} />
+      {!jobId && (
+        <p className="muted" style={{ marginBottom: "1rem" }}>
+          Uses AI to find this book on Wikipedia, AO3, Goodreads, Tumblr, YouTube, then backfills historical data from all sources.
+        </p>
+      )}
+
+      {topic && (
+        <div className="card">
+          <div className="pill-row">
+            {topic.category && <span className="chip">{topic.category}</span>}
+            {topic.subcategory && <span className="chip">{topic.subcategory}</span>}
+            <span className="chip">{topic.status}</span>
+            <span className="chip muted">ID: {topic.id}</span>
+          </div>
+          {topic.description && <p className="muted">{topic.description}</p>}
+          {topic.source_config && Object.keys(topic.source_config).length > 0 && (
+            <details style={{ marginTop: "0.75rem" }}>
+              <summary className="muted" style={{ cursor: "pointer" }}>
+                Source identifiers ({Object.keys(topic.source_config).length} configured)
+              </summary>
+              <pre style={{ marginTop: "0.5rem", fontSize: "0.8rem", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                {JSON.stringify(topic.source_config, null, 2)}
+              </pre>
+            </details>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-4">
+        {SOURCES.map((source) => {
+          const latest = pickLatest(source.id, source.prefs);
+          return (
+            <div key={source.id} className="metric-card">
+              <span>{source.label}</span>
+              <strong>
+                {latest?.metric_value !== null && latest?.metric_value !== undefined
+                  ? Number(latest.metric_value).toLocaleString()
+                  : "-"}
+              </strong>
+              <p className="muted">{latest?.snapshot_date ?? "No recent data"}</p>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="section">
+        <h3>Signals over time</h3>
+        <div className="grid grid-2">
+          {SOURCES.map((source) => {
+            const series = pickSeries(source.id, source.prefs);
+            if (!series || series.labels.length < 2) {
+              return (
+                <div key={source.id} className="card inner">
+                  <strong>{source.label}</strong>
+                  <p className="muted">No trend data yet.</p>
+                </div>
+              );
+            }
+            return (
+              <div key={source.id} className="card inner">
+                <strong>{source.label}</strong>
+                <ChartBoundary>
+                  <LineChart
+                    labels={series.labels}
+                    series={[
+                      {
+                        label: series.metricName.replace(/_/g, " "),
+                        data: series.values,
+                        borderColor: source.color,
+                      },
+                    ]}
+                    height={240}
+                  />
+                </ChartBoundary>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}

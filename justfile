@@ -1,6 +1,7 @@
 # First-time setup: install deps, start Docker Postgres, load schema, seed data
 setup:
     uv sync
+    cd frontend && npm install
     docker compose up -d db
     sleep 3
     psql postgresql://fandom:fandom@localhost:5432/fandom_radar < db/schema.sql
@@ -21,10 +22,18 @@ migrate:
 db:
     docker compose up -d db
 
-# Run the Streamlit dashboard
-run:
+# Run the FastAPI backend
+api:
     docker compose up -d db
-    uv run python -m streamlit run dashboard/app.py
+    uv run uvicorn api.app:app --reload --port 8000
+
+# Run the Vite frontend (assumes npm install already ran in ./frontend)
+frontend:
+    cd frontend && npm run dev
+
+# Install frontend dependencies
+frontend-install:
+    cd frontend && npm install
 
 # Run the daily discovery pipeline
 pipeline date="":
@@ -41,7 +50,8 @@ gt-backfill topic_id keywords:
 # Backfill Reddit broader community mentions for a topic
 reddit-backfill topic_name keywords subreddits:
     uv run python -m scripts.backfill_reddit_mentions --topic-name "{{ topic_name }}" --keywords {{ keywords }} --subreddits {{ subreddits }} --rescore
-# just reddit-backfill "Heated Rivalry" '"heated rivalry" "rachel reid"' 'RomanceBooks MM_RomanceBooks' 
+# just reddit-backfill "Heated Rivalry" '"heated rivalry" "rachel reid"' 'RomanceBooks MM_RomanceBooks'
+
 # Ingest Arctic Shift JSONL dumps (all backtest topics, dedicated + broader)
 arctic-shift:
     uv run python -m scripts.ingest_arctic_shift --all

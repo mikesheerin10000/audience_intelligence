@@ -14,7 +14,7 @@ services:
   app:
     build: .
     ports:
-      - "8501:8501"
+      - "8000:8000"
     env_file: .env
     environment:
       DATABASE_URL: postgresql://fandom:fandom@db:5432/fandom_radar

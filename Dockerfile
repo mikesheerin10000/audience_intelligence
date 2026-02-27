@@ -14,6 +14,6 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY . .
 RUN uv sync --frozen --no-dev
 
-EXPOSE 8501
+EXPOSE 8000
 
-CMD ["uv", "run", "streamlit", "run", "dashboard/app.py", "--server.address", "0.0.0.0"]
+CMD ["uv", "run", "uvicorn", "api.app:app", "--host", "0.0.0.0", "--port", "8000"]

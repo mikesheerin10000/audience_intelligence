@@ -4,12 +4,14 @@ Cross-platform attention radar that detects content topics experiencing unusual 
 
 ## Quick Start
 
-Prerequisites: Python 3.12+, Docker, [uv](https://docs.astral.sh/uv/), [just](https://github.com/casey/just)
+Prerequisites: Python 3.12+, Node.js 18+, Docker, [uv](https://docs.astral.sh/uv/), [just](https://github.com/casey/just)
 
 ```bash
 cp .env.example .env   # fill in your API keys
 just setup             # install deps, start Docker Postgres, load schema, seed data
-just run               # start the dashboard
+just frontend-install  # install frontend deps (one-time)
+just api               # start FastAPI backend (http://localhost:8000)
+just frontend          # start Vite dev server (http://localhost:5173)
 ```
 
 In a separate terminal, run the discovery pipeline:
@@ -22,7 +24,9 @@ just pipeline          # discover + score topics for today
 
 ```
 just setup             # first-time setup (install, Docker Postgres, schema, seed)
-just run               # start Streamlit dashboard
+just api               # start FastAPI backend (http://localhost:8000)
+just frontend          # start Vite dev server (http://localhost:5173)
+just frontend-install  # install frontend deps (one-time)
 just pipeline          # run daily discovery pipeline
 just pipeline 2026-02-08  # run pipeline for a specific date
 just test              # run tests
@@ -58,16 +62,15 @@ Google Trends (via pytrends), Reddit, Wikipedia, AO3, and Goodreads require no A
 ## Architecture
 
 ```
-Sources (8 active)    -->  Engine (scoring + detection)  -->  Dashboard (Streamlit)
-  google_trends              topic_resolver                   Discover:
-  reddit                     spike_detector                     kindle_discovery
-  kindle                     cross_platform                     kindle_discovery
-  wikipedia                  bsr_detector                     Analyze:
-  youtube                    fandom_profiler                    topic_detail
-  ao3                        pitch_evidence                     backtests
-  goodreads                                                   Admin:
-  tumblr                                                        source_health
-                                                                settings
+Sources (8 active)    -->  Engine (scoring + detection)  -->  Frontend (React + Vite)
+  google_trends              topic_resolver                   Scan:
+  reddit                     spike_detector                     DailyBrief (alerts, categories)
+  kindle                     cross_platform                   Investigate:
+  wikipedia                  bsr_detector                       TopicDetail (8 sources)
+  youtube                    fandom_profiler                  Admin:
+  ao3                        pitch_evidence                     Operations
+  goodreads                                                     SourceHealth
+  tumblr                                                        Backtests
 ```
 
 ## How It Works
@@ -101,7 +104,7 @@ Entry point: `jobs/daily_discovery.py`.
 
 The Kindle source tracks Amazon Kindle Store Best Sellers categories. Node IDs come from Amazon's bestseller pages (e.g. `amazon.com/best-sellers-kindle-store/zgbs/digital-text/{node_id}`). The seed script (`scripts/seed_categories.py`) populates 30 categories across romance, mystery/thriller, cooking, home/lifestyle, self-help, humor, science, and sports.
 
-To limit which categories are scanned:
+Categories can be tracked/untracked from the Scan page settings panel in the UI, or via SQL:
 ```sql
 UPDATE kindle_category SET tracked = FALSE;
 UPDATE kindle_category SET tracked = TRUE WHERE category_name IN ('Cozy Mystery', 'Baking');
@@ -133,7 +136,7 @@ Core tables:
 
 ```bash
 docker compose up -d db    # start Postgres only
-docker compose up          # start Postgres + dashboard
+docker compose up          # start Postgres + API server
 docker compose down        # stop (keeps data)
 docker compose down -v     # stop and wipe database volume
 ```
