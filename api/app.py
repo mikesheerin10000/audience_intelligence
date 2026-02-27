@@ -1431,13 +1431,21 @@ class KindleScanRequest(BaseModel):
 
 @app.post("/api/operations/kindle/scan")
 def operations_kindle_scan(payload: KindleScanRequest):
-    cmd = [PYTHON, "-m", "scripts.scan_kindle_categories"]
+    scan_cmd = [PYTHON, "-m", "scripts.scan_kindle_categories"]
     if payload.category_id:
-        cmd += ["--category-id", str(payload.category_id)]
+        scan_cmd += ["--category-id", str(payload.category_id)]
     else:
-        cmd.append("--all")
-    cmd += ["--top-n", str(payload.top_n)]
-    job = start_job([cmd], label="Kindle Category Scan")
+        scan_cmd.append("--all")
+    scan_cmd += ["--top-n", str(payload.top_n)]
+
+    detect_cmd = [PYTHON, "-m", "scripts.detect_kindle_spikes"]
+    if payload.category_id:
+        detect_cmd += ["--category-id", str(payload.category_id)]
+    else:
+        detect_cmd.append("--all")
+    detect_cmd.append("--no-corroborate")
+
+    job = start_job([scan_cmd, detect_cmd], label="Kindle Scan + Detect")
     return {"job_id": job.id}
 
 
