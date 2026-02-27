@@ -1047,32 +1047,52 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
 
 
 @app.get("/api/kindle/alerts")
-def kindle_alerts(status: str = Query("new")):
+def kindle_alerts(
+    status: str = Query("new"),
+    max_age_days: int = Query(None),
+    sort: str = Query("detected_date_desc"),
+):
+    clauses = ["a.status = %s"]
+    params: list = [status]
+    if max_age_days is not None:
+        clauses.append("a.detected_date >= CURRENT_DATE - %s * interval '1 day'")
+        params.append(max_age_days)
+    order = "a.bsr_improvement DESC" if sort == "bsr_improvement_desc" else "a.detected_date DESC"
     rows = _safe_query(
-        """
+        f"""
         SELECT a.*, kb.title, kb.author, kb.kindle_unlimited,
                kc.category_name, kc.amazon_node_id
         FROM kindle_bsr_alert a
         JOIN kindle_book kb ON kb.id = a.book_id
         JOIN kindle_category kc ON kc.id = a.category_id
-        WHERE a.status = %s
-        ORDER BY a.bsr_improvement DESC
+        WHERE {" AND ".join(clauses)}
+        ORDER BY {order}
         """,
-        [status],
+        params,
     )
     return {"items": rows}
 
 
 @app.get("/api/kindle/alerts/counts")
-def kindle_alert_counts():
+def kindle_alert_counts(max_age_days: int = Query(None)):
+    age_filter = ""
+    params: list = []
+    if max_age_days is not None:
+        age_filter = "WHERE detected_date >= CURRENT_DATE - %s * interval '1 day'"
+        params.append(max_age_days)
     rows = _safe_query(
-        """
+        f"""
         SELECT status, COUNT(*) as count
         FROM kindle_bsr_alert
+        {age_filter}
         GROUP BY status
         """,
+        params or None,
     )
-    return {r["status"]: r["count"] for r in rows}
+    last_scan_rows = _safe_query("SELECT MAX(detected_date) as last_scan FROM kindle_bsr_alert")
+    result = {r["status"]: r["count"] for r in rows}
+    result["_last_scan_date"] = last_scan_rows[0]["last_scan"] if last_scan_rows else None
+    return result
 
 
 class AlertStatusRequest(BaseModel):

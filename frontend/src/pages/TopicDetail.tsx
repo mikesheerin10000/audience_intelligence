@@ -12,6 +12,10 @@ const SOURCES = [
   { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "subscriber_count", "comments_per_post_avg"] },
   { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
   { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
+  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views"] },
+  { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
+  { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
+  { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
 ] as const;
 
 type MetricSeries = {
@@ -159,8 +163,15 @@ export default function TopicDetailPage() {
           <p className="subtitle">Corroborate Kindle with other signals.</p>
         </div>
         <div className="button-row">
+          {topic?.source_config && Object.keys(topic.source_config).length > 0 && (
+            <span className="chip">{Object.keys(topic.source_config).length} sources configured</span>
+          )}
           <button className="button" onClick={handleSetup} disabled={settingUp || !!jobId}>
-            {settingUp ? "Starting..." : "Set up sources"}
+            {settingUp
+              ? "Starting..."
+              : topic?.source_config && Object.keys(topic.source_config).length > 0
+                ? "Re-run source setup"
+                : "Set up sources"}
           </button>
           <button className="button ghost" onClick={handleWatchToggle}>
             {watchlist ? "Unwatch" : "Watch"}
@@ -191,6 +202,16 @@ export default function TopicDetailPage() {
             <span className="chip muted">ID: {topic.id}</span>
           </div>
           {topic.description && <p className="muted">{topic.description}</p>}
+          {topic.source_config && Object.keys(topic.source_config).length > 0 && (
+            <details style={{ marginTop: "0.75rem" }}>
+              <summary className="muted" style={{ cursor: "pointer" }}>
+                Source identifiers ({Object.keys(topic.source_config).length} configured)
+              </summary>
+              <pre style={{ marginTop: "0.5rem", fontSize: "0.8rem", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                {JSON.stringify(topic.source_config, null, 2)}
+              </pre>
+            </details>
+          )}
         </div>
       )}
 

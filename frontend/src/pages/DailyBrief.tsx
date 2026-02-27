@@ -2,23 +2,49 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
-import type { BsrTimelinePoint, KindleAlert, Topic } from "../lib/types";
+import type { BsrTimelinePoint, KindleAlert, KindleCategory, Topic } from "../lib/types";
 import ChartBoundary from "../components/ChartBoundary";
 import JobConsole from "../components/JobConsole";
 import LineChart from "../components/LineChart";
-
-type TrackedCategory = { id: number; category_name: string; amazon_node_id: string };
 
 const STATUS_TABS = [
   { id: "new", label: "New" },
   { id: "investigating", label: "Investigating" },
 ] as const;
 
+const AGE_OPTIONS = [
+  { value: 7, label: "Last 7 days" },
+  { value: 30, label: "Last 30 days" },
+  { value: 90, label: "Last 90 days" },
+  { value: 0, label: "All time" },
+] as const;
+
+const SORT_OPTIONS = [
+  { value: "detected_date_desc", label: "Newest first" },
+  { value: "bsr_improvement_desc", label: "Biggest spike" },
+] as const;
+
+function relativeDate(dateStr: string | null | undefined): string {
+  if (!dateStr) return "";
+  const now = new Date();
+  const d = new Date(dateStr + "T00:00:00");
+  const diffMs = now.getTime() - d.getTime();
+  const days = Math.floor(diffMs / 86400000);
+  if (days < 0) return dateStr;
+  if (days === 0) return "today";
+  if (days === 1) return "1d ago";
+  if (days < 30) return `${days}d ago`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${months}mo ago`;
+  const years = Math.floor(months / 12);
+  return `${years}y ago`;
+}
+
 export default function DailyBrief() {
   const navigate = useNavigate();
   const [status, setStatus] = useState<(typeof STATUS_TABS)[number]["id"]>("new");
   const [alerts, setAlerts] = useState<KindleAlert[]>([]);
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [watchlist, setWatchlist] = useState<Topic[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -26,28 +52,42 @@ export default function DailyBrief() {
 
   const [scanOpen, setScanOpen] = useState(false);
   const [topN, setTopN] = useState(50);
-  const [categories, setCategories] = useState<TrackedCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [isScanning, setIsScanning] = useState(false);
 
-  useEffect(() => {
-    getJson<{ items: TrackedCategory[] }>("/api/kindle/categories/tracked")
-      .then((resp) => setCategories(resp.items))
-      .catch(() => null);
-  }, []);
+  const [maxAgeDays, setMaxAgeDays] = useState(30);
+  const [sortOrder, setSortOrder] = useState("detected_date_desc");
+
+  const [allCategories, setAllCategories] = useState<KindleCategory[]>([]);
+  const [catRefreshKey, setCatRefreshKey] = useState(0);
+
+  const [showFullWatchlist, setShowFullWatchlist] = useState(false);
+
+  const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
+  const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
 
   useEffect(() => {
-    getJson<Record<string, number>>("/api/kindle/alerts/counts")
+    getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
+      .then((resp) => setAllCategories(resp.items))
+      .catch(() => null);
+  }, [catRefreshKey]);
+
+  const ageParam = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
+
+  useEffect(() => {
+    getJson<Record<string, number | string>>(`/api/kindle/alerts/counts?_=${refreshKey}${ageParam}`)
       .then((resp) => setCounts(resp))
       .catch(() => null);
-  }, [refreshKey, jobId]);
+  }, [refreshKey, jobId, ageParam]);
 
   useEffect(() => {
     setError(null);
-    getJson<{ items: KindleAlert[] }>(`/api/kindle/alerts?status=${status}`)
+    getJson<{ items: KindleAlert[] }>(
+      `/api/kindle/alerts?status=${status}&sort=${sortOrder}${ageParam}`
+    )
       .then((resp) => setAlerts(resp.items))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load Kindle alerts"));
-  }, [status, refreshKey, jobId]);
+  }, [status, refreshKey, jobId, sortOrder, ageParam]);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/watchlist/topics?kindle_only=false")
@@ -56,6 +96,7 @@ export default function DailyBrief() {
   }, [refreshKey]);
 
   const handleScan = async () => {
+    if (trackedCategories.length === 0) return;
     try {
       setIsScanning(true);
       const payload: { category_id?: number; top_n: number } = { top_n: topN };
@@ -89,7 +130,19 @@ export default function DailyBrief() {
     setRefreshKey((k) => k + 1);
   };
 
+  const handleTrackCategory = async (categoryId: number) => {
+    await postJson("/api/kindle/categories/set-tracked", { track_ids: [categoryId], untrack_ids: [] });
+    setCatRefreshKey((k) => k + 1);
+  };
+
+  const handleUntrackCategory = async (categoryId: number) => {
+    await postJson("/api/kindle/categories/set-tracked", { track_ids: [], untrack_ids: [categoryId] });
+    setCatRefreshKey((k) => k + 1);
+  };
+
   const watchlistPreview = useMemo(() => watchlist.slice(0, 8), [watchlist]);
+  const displayedWatchlist = showFullWatchlist ? watchlist : watchlistPreview;
+  const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
 
   return (
     <section className="page">
@@ -102,10 +155,17 @@ export default function DailyBrief() {
           </p>
         </div>
         <div className="button-row">
+          {lastScanDate && (
+            <span className="chip muted">Last scan: {relativeDate(lastScanDate)}</span>
+          )}
           <button className="button ghost" onClick={() => setScanOpen((v) => !v)}>
             {scanOpen ? "Hide settings" : "Scan settings"}
           </button>
-          <button className="button" onClick={handleScan} disabled={isScanning}>
+          <button
+            className="button"
+            onClick={handleScan}
+            disabled={isScanning || trackedCategories.length === 0}
+          >
             {isScanning ? "Scanning..." : "Run Kindle scan"}
           </button>
         </div>
@@ -135,17 +195,96 @@ export default function DailyBrief() {
                 onChange={(e) => setSelectedCategoryId(e.target.value ? Number(e.target.value) : null)}
               >
                 <option value="">All tracked categories</option>
-                {categories.map((cat) => (
+                {trackedCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.category_name}
                   </option>
                 ))}
               </select>
             </label>
-            <button className="button ghost" onClick={() => navigate("/operations?tab=admin")} style={{ fontSize: "0.85rem" }}>
-              Manage categories
-            </button>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <span className="muted">Show alerts from</span>
+              <select
+                value={maxAgeDays}
+                onChange={(e) => setMaxAgeDays(Number(e.target.value))}
+              >
+                {AGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <span className="muted">Sort by</span>
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
           </div>
+
+          <details style={{ marginTop: "1rem" }}>
+            <summary className="muted" style={{ cursor: "pointer" }}>
+              Manage tracked categories ({trackedCategories.length} tracked)
+            </summary>
+            <div style={{ marginTop: "0.5rem" }}>
+              {trackedCategories.length === 0 && (
+                <p className="muted">No categories tracked yet.</p>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                {trackedCategories.map((cat) => (
+                  <div key={cat.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <span>{cat.category_name}</span>
+                    <button
+                      className="button ghost"
+                      style={{ fontSize: "0.75rem", padding: "0 0.4rem" }}
+                      onClick={() => handleUntrackCategory(cat.id)}
+                    >
+                      x
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {untrackedCategories.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
+                  <select id="add-category-select" defaultValue="">
+                    <option value="" disabled>Add a category...</option>
+                    {untrackedCategories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>{cat.category_name}</option>
+                    ))}
+                  </select>
+                  <button
+                    className="button ghost"
+                    style={{ fontSize: "0.85rem" }}
+                    onClick={() => {
+                      const el = document.getElementById("add-category-select") as HTMLSelectElement;
+                      if (el?.value) {
+                        handleTrackCategory(Number(el.value));
+                        el.value = "";
+                      }
+                    }}
+                  >
+                    Track
+                  </button>
+                </div>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+
+      {trackedCategories.length === 0 && (
+        <div className="callout" style={{ marginBottom: "1rem" }}>
+          <strong>No categories tracked.</strong>
+          <span> Add at least one Kindle category to start scanning.</span>
+          {!scanOpen && (
+            <button className="button ghost" style={{ marginLeft: "0.5rem", fontSize: "0.85rem" }} onClick={() => setScanOpen(true)}>
+              Open settings
+            </button>
+          )}
         </div>
       )}
 
@@ -200,9 +339,9 @@ export default function DailyBrief() {
         <div className="card">
           <h3>Watchlist</h3>
           <p className="muted">Quick access to topics you care about.</p>
-          {!watchlistPreview.length && <div className="empty">No tracked topics yet.</div>}
+          {!displayedWatchlist.length && <div className="empty">No tracked topics yet.</div>}
           <div className="list">
-            {watchlistPreview.map((topic) => (
+            {displayedWatchlist.map((topic) => (
               <button
                 key={topic.id}
                 className="list-item"
@@ -218,8 +357,23 @@ export default function DailyBrief() {
               </button>
             ))}
           </div>
-          {watchlist.length > watchlistPreview.length && (
-            <p className="muted">Showing {watchlistPreview.length} of {watchlist.length} topics.</p>
+          {watchlist.length > 8 && !showFullWatchlist && (
+            <button
+              className="button ghost"
+              style={{ marginTop: "0.5rem", fontSize: "0.85rem" }}
+              onClick={() => setShowFullWatchlist(true)}
+            >
+              View all {watchlist.length} topics
+            </button>
+          )}
+          {showFullWatchlist && watchlist.length > 8 && (
+            <button
+              className="button ghost"
+              style={{ marginTop: "0.5rem", fontSize: "0.85rem" }}
+              onClick={() => setShowFullWatchlist(false)}
+            >
+              Show less
+            </button>
           )}
         </div>
       </div>
@@ -265,7 +419,8 @@ function AlertRow({
         <div>
           <h4>{title}</h4>
           <p className="muted">
-            {alert.category_name ?? "Uncategorized"} · detected {alert.detected_date}
+            {alert.category_name ?? "Uncategorized"} · {relativeDate(alert.detected_date)}{" "}
+            <span style={{ opacity: 0.6 }}>({alert.detected_date})</span>
           </p>
         </div>
         <div className="metrics-inline">

@@ -15,7 +15,11 @@ const navSections = [
   },
   {
     label: "Admin",
-    items: [{ path: "/backtests", label: "Backtests" }],
+    items: [
+      { path: "/backtests", label: "Backtests" },
+      { path: "/operations", label: "Operations" },
+      { path: "/source-health", label: "Source Health" },
+    ],
   },
 ];
 
