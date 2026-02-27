@@ -73,9 +73,28 @@ class Job:
             if len(self.lines) > 4000:
                 self.lines = self.lines[-4000:]
 
+    def cancel(self):
+        with self._lock:
+            if self.status != "running":
+                return
+            self._cancelled = True
+            proc = getattr(self, "_current_proc", None)
+        if proc is not None:
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+        self._append("Cancelled by user.")
+        self.status = "cancelled"
+        self.returncode = -15
+        self.ended_at = time.time()
+
     def run(self):
+        self._cancelled = False
         try:
             for idx, cmd in enumerate(self.commands, start=1):
+                if getattr(self, "_cancelled", False):
+                    return
                 step_label = f"[{idx}/{len(self.commands)}]"
                 self._append(f"{step_label} $ {' '.join(cmd)}")
                 proc = subprocess.Popen(
@@ -85,10 +104,14 @@ class Job:
                     text=True,
                     bufsize=1,
                 )
+                self._current_proc = proc
                 if proc.stdout is not None:
                     for line in proc.stdout:
                         self._append(line.rstrip())
                 proc.wait()
+                self._current_proc = None
+                if getattr(self, "_cancelled", False):
+                    return
                 if proc.returncode != 0:
                     self.status = "error"
                     self.returncode = proc.returncode
@@ -1513,6 +1536,13 @@ def operations_arctic_shift(mode: str = Query("all")):
 def job_status(job_id: str, from_line: int = Query(0, ge=0)):
     job = get_job(job_id)
     return job_to_response(job, from_line=from_line)
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def job_cancel(job_id: str):
+    job = get_job(job_id)
+    job.cancel()
+    return {"ok": True}
 
 
 # -----------------------------

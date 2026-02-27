@@ -1,13 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import type { DiscoveryConfig, JobStartResponse, KindleCategory, KindleCategoryStats, Topic } from "../lib/types";
 import JobConsole from "../components/JobConsole";
 
 const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"] as const;
+const VALID_TABS = ["pipeline", "backfills", "admin"] as const;
+type Tab = (typeof VALID_TABS)[number];
 
 export default function Operations() {
-  const [tab, setTab] = useState<"pipeline" | "backfills" | "admin">("pipeline");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab") as Tab | null;
+  const initialTab = tabParam && VALID_TABS.includes(tabParam) ? tabParam : "pipeline";
+  const [tab, setTab] = useState<Tab>(initialTab);
+
+  useEffect(() => {
+    if (searchParams.has("tab")) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [categories, setCategories] = useState<KindleCategory[]>([]);
   const [config, setConfig] = useState<DiscoveryConfig | null>(null);
@@ -36,14 +48,14 @@ export default function Operations() {
   const [categoryStats, setCategoryStats] = useState<KindleCategoryStats[]>([]);
 
   useEffect(() => {
-    getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items));
+    getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items)).catch(() => null);
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories/tracked").then((resp) => {
       setCategories(resp.items);
       setDetectCategories(resp.items.map((c) => c.id));
-    });
+    }).catch(() => null);
     getJson<DiscoveryConfig>("/api/config/discovery").then(setConfig).catch(() => null);
-    getJson<{ missing: string[] }>("/api/system/api-keys").then((resp) => setMissingKeys(resp.missing));
-    getJson<{ items: KindleCategoryStats[] }>("/api/kindle/categories/stats").then((resp) => setCategoryStats(resp.items));
+    getJson<{ missing: string[] }>("/api/system/api-keys").then((resp) => setMissingKeys(resp.missing)).catch(() => null);
+    getJson<{ items: KindleCategoryStats[] }>("/api/kindle/categories/stats").then((resp) => setCategoryStats(resp.items)).catch(() => null);
   }, [jobId, refreshKey]);
 
   useEffect(() => {

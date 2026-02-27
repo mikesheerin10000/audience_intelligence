@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { getJson } from "../lib/api";
+import { getJson, postJson } from "../lib/api";
 
 export type JobStatus = {
   id: string;
@@ -18,9 +18,12 @@ type JobConsoleProps = {
   onDone?: (status: JobStatus) => void;
 };
 
+const TERMINAL_STATUSES = ["complete", "error", "cancelled"];
+
 export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
   const [lines, setLines] = useState<string[]>([]);
   const [status, setStatus] = useState<JobStatus | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const cursorRef = useRef(0);
 
   useEffect(() => {
@@ -28,6 +31,7 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
     cursorRef.current = 0;
     setLines([]);
     setStatus(null);
+    setCancelling(false);
   }, [jobId]);
 
   useEffect(() => {
@@ -43,7 +47,7 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
           setLines((prev) => [...prev, ...resp.lines]);
         }
         setStatus(resp);
-        if (resp.status === "complete" || resp.status === "error") {
+        if (TERMINAL_STATUSES.includes(resp.status)) {
           onDone?.(resp);
           return;
         }
@@ -59,13 +63,37 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
     };
   }, [jobId, onDone]);
 
+  const handleCancel = async () => {
+    if (!jobId) return;
+    setCancelling(true);
+    try {
+      await postJson(`/api/jobs/${jobId}/cancel`);
+    } catch {
+      setCancelling(false);
+    }
+  };
+
   if (!jobId) return null;
+
+  const isRunning = !status || !TERMINAL_STATUSES.includes(status.status);
 
   return (
     <div className="job-console">
       <div className="job-console-header">
         <strong>{status?.label ?? "Running job"}</strong>
-        <span className={`status-tag ${status?.status ?? ""}`}>{status?.status ?? "running"}</span>
+        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          {isRunning && (
+            <button
+              className="button ghost"
+              style={{ padding: "0.15rem 0.5rem", fontSize: "0.8rem" }}
+              onClick={handleCancel}
+              disabled={cancelling}
+            >
+              {cancelling ? "Stopping..." : "Stop"}
+            </button>
+          )}
+          <span className={`status-tag ${status?.status ?? ""}`}>{status?.status ?? "running"}</span>
+        </div>
       </div>
       <div className="job-console-body">
         {lines.map((line, idx) => (

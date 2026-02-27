@@ -142,6 +142,9 @@ export default function DailyBrief() {
                 ))}
               </select>
             </label>
+            <button className="button ghost" onClick={() => navigate("/operations?tab=admin")} style={{ fontSize: "0.85rem" }}>
+              Manage categories
+            </button>
           </div>
         </div>
       )}
@@ -254,7 +257,7 @@ function AlertRow({
   const hasOnlyPositive = rawSeries.every((val) => typeof val === "number" && val > 0);
   const bsrSeries = rawSeries.map((val) => (typeof val === "number" && val > 0 ? val : null));
   const validPoints = bsrSeries.filter((val) => val !== null);
-  const title = alert.author ? `${alert.title} -- ${alert.author}` : alert.title;
+  const title = alert.author ? `${alert.title} \u2014 ${alert.author}` : alert.title;
 
   return (
     <div className="alert-card-block">
@@ -268,11 +271,11 @@ function AlertRow({
         <div className="metrics-inline">
           <div>
             <span>BSR now</span>
-            <strong>{alert.bsr_current ? `#${Math.round(alert.bsr_current).toLocaleString()}` : "---"}</strong>
+            <strong>{alert.bsr_current ? `#${Math.round(alert.bsr_current).toLocaleString()}` : "\u2014"}</strong>
           </div>
           <div>
             <span>30d avg</span>
-            <strong>{alert.bsr_30d_avg ? `#${Math.round(alert.bsr_30d_avg).toLocaleString()}` : "---"}</strong>
+            <strong>{alert.bsr_30d_avg ? `#${Math.round(alert.bsr_30d_avg).toLocaleString()}` : "\u2014"}</strong>
           </div>
         </div>
       </div>
