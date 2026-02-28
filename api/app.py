@@ -1189,9 +1189,13 @@ def kindle_bsr_timeline(book_id: int, category_id: int):
 def kindle_categories():
     rows = _safe_query(
         """
-        SELECT id, amazon_node_id, category_name, parent_path, category_path, tracked
-        FROM kindle_category
-        ORDER BY parent_path NULLS LAST, category_name ASC
+        SELECT DISTINCT ON (kc.category_name)
+               kc.id, kc.amazon_node_id, kc.category_name, kc.parent_path, kc.category_path, kc.tracked
+        FROM kindle_category kc
+        LEFT JOIN kindle_ranking kr ON kr.category_id = kc.id
+        WHERE kc.category_name NOT LIKE 'cat\\_%%'
+        GROUP BY kc.id, kc.amazon_node_id, kc.category_name, kc.parent_path, kc.category_path, kc.tracked
+        ORDER BY kc.category_name ASC, COUNT(kr.id) DESC
         """
     )
     return {"items": rows}
