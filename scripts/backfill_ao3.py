@@ -1,4 +1,3 @@
-import argparse
 import calendar
 import json
 import logging
@@ -10,19 +9,9 @@ from datetime import date
 import requests
 
 from db.connection import execute_write
+from scripts.common import UPSERT_SQL, run_backfill_main
 
 logger = logging.getLogger(__name__)
-
-UPSERT_SQL = """
-    INSERT INTO signal_snapshot
-        (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
-    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
-    DO UPDATE SET
-        metric_value = EXCLUDED.metric_value,
-        metadata     = EXCLUDED.metadata,
-        captured_at  = NOW()
-"""
 
 AO3_SEARCH_URL = "https://archiveofourown.org/works/search"
 HEADERS = {"User-Agent": "audience-intelligence/1.0 (research project)"}
@@ -130,7 +119,7 @@ def fetch_month_count(session, fandom_tag, year, month):
     return None
 
 
-def backfill_topic(topic_id, cfg):
+def backfill_topic(topic_id, cfg, _args=None):
     today = date.today()
     monthly_totals = defaultdict(int)
     tag_names = []
@@ -182,37 +171,4 @@ def backfill_topic(topic_id, cfg):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-    )
-
-    parser = argparse.ArgumentParser(description="Backfill AO3 fanfiction counts by month")
-    parser.add_argument("--topic-id", type=int, help="Single topic ID")
-    parser.add_argument("--all", action="store_true", help="All 5 backtest topics")
-    parser.add_argument("--config-json", type=str, help="JSON config override (e.g. from source_config)")
-    args = parser.parse_args()
-
-    if not args.topic_id and not args.all:
-        parser.error("Provide --topic-id or --all")
-
-    if args.config_json:
-        cfg = json.loads(args.config_json)
-        if "label" not in cfg:
-            cfg["label"] = f"Topic {args.topic_id}"
-        targets = {args.topic_id: cfg}
-    elif args.all:
-        targets = TOPIC_TAGS
-    else:
-        targets = {args.topic_id: TOPIC_TAGS[args.topic_id]}
-    total = 0
-
-    for tid, cfg in targets.items():
-        print(f"\n--- {cfg['label']} (topic {tid}) ---")
-        print(f"  Tags: {cfg['tags']}")
-        print(f"  Scanning from {cfg['start_year']}-01 to {date.today().strftime('%Y-%m')}")
-        count = backfill_topic(tid, cfg)
-        print(f"  Stored {count} months of data")
-        total += count
-
-    print(f"\nDone. Stored {total} total monthly data points across {len(targets)} topics.")
+    run_backfill_main(TOPIC_TAGS, backfill_topic, "Backfill AO3 fanfiction counts by month")

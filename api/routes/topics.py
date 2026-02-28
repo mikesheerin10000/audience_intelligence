@@ -1,0 +1,375 @@
+from __future__ import annotations
+
+from datetime import date, timedelta
+import json
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from api.helpers import PYTHON, _safe_query, _safe_write, start_job, WatchlistStateRequest
+
+router = APIRouter()
+
+
+class CreateTopicRequest(BaseModel):
+    title: str
+    category: Optional[str] = None
+
+
+@router.get("/api/topics")
+def list_topics(
+    status: Optional[str] = Query("active"),
+    q: Optional[str] = Query(None),
+):
+    where = []
+    params = []
+    if status:
+        where.append("t.status = %s")
+        params.append(status)
+    if q:
+        where.append("(t.display_name ILIKE %s OR t.slug ILIKE %s)")
+        params.extend([f"%{q}%", f"%{q}%"])
+
+    where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+    sql = f"""
+        SELECT t.id,
+               t.slug,
+               t.display_name,
+               t.category,
+               t.subcategory,
+               t.status,
+               t.tags,
+               EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals
+        FROM topic t
+        {where_sql}
+        ORDER BY t.display_name ASC
+    """
+    return {"items": _safe_query(sql, params)}
+
+
+@router.post("/api/topics")
+def create_topic(payload: CreateTopicRequest):
+    from engine.topic_resolver import create_topic as create_topic_impl
+
+    if not payload.title.strip():
+        raise HTTPException(status_code=400, detail="Title required")
+
+    topic_id = create_topic_impl(payload.title.strip(), category=payload.category)
+    try:
+        _safe_write(
+            """
+            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+            VALUES (%s, TRUE, NOW())
+            ON CONFLICT (topic_id) DO UPDATE
+            SET is_active = TRUE
+            """,
+            [topic_id],
+        )
+    except Exception:
+        pass
+    return {"topic_id": topic_id}
+
+
+@router.get("/api/topics/{topic_id:int}")
+def get_topic(topic_id: int):
+    rows = _safe_query(
+        """
+        SELECT id,
+               slug,
+               display_name,
+               description,
+               category,
+               subcategory,
+               tags,
+               status,
+               source_config,
+               first_detected,
+               updated_at
+        FROM topic
+        WHERE id = %s
+        """,
+        [topic_id],
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Topic not found")
+    return rows[0]
+
+
+@router.get("/api/topics/{topic_id:int}/scores")
+def topic_scores(topic_id: int, days: int = Query(90, ge=7, le=3650)):
+    start_date = date.today() - timedelta(days=days)
+    rows = _safe_query(
+        """
+        SELECT score_date,
+               composite_score,
+               composite_rank,
+               platform_count,
+               platform_breadth_score,
+               score_7d_change,
+               score_30d_change,
+               google_trends_velocity,
+               reddit_velocity,
+               kindle_velocity
+        FROM topic_score
+        WHERE topic_id = %s AND score_date >= %s
+        ORDER BY score_date ASC
+        """,
+        [topic_id, start_date],
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/{topic_id:int}/metrics")
+def topic_metrics(topic_id: int, days: int = Query(30, ge=7, le=3650)):
+    start_date = date.today() - timedelta(days=days)
+    rows = _safe_query(
+        """
+        SELECT source,
+               metric_name,
+               snapshot_date,
+               metric_value,
+               metadata
+        FROM signal_snapshot
+        WHERE topic_id = %s AND snapshot_date >= %s
+        ORDER BY snapshot_date ASC
+        """,
+        [topic_id, start_date],
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/{topic_id:int}/latest-signals")
+def topic_latest_signals(topic_id: int):
+    rows = _safe_query(
+        """
+        SELECT source, metric_name, metric_value, metadata, snapshot_date
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND snapshot_date = (
+              SELECT MAX(snapshot_date) FROM signal_snapshot WHERE topic_id = %s
+          )
+        ORDER BY source, metric_name
+        """,
+        [topic_id, topic_id],
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/{topic_id:int}/data-range")
+def topic_data_range(topic_id: int):
+    rows = _safe_query(
+        """
+        SELECT MIN(snapshot_date) as min_date, MAX(snapshot_date) as max_date
+        FROM signal_snapshot WHERE topic_id = %s
+        """,
+        [topic_id],
+    )
+    if rows and rows[0].get("min_date"):
+        return {"min_date": rows[0]["min_date"], "max_date": rows[0]["max_date"]}
+    return {
+        "min_date": date.today() - timedelta(days=90),
+        "max_date": date.today(),
+    }
+
+
+@router.get("/api/topics/{topic_id:int}/reddit/communities")
+def topic_reddit_communities(topic_id: int):
+    rows = _safe_query(
+        """
+        SELECT rc.subreddit, rs.subscribers, rs.active_users,
+               rs.posts_24h, rs.comments_24h, rs.avg_post_score, rs.snapshot_date
+        FROM reddit_community rc
+        LEFT JOIN LATERAL (
+            SELECT * FROM reddit_snapshot
+            WHERE community_id = rc.id
+            ORDER BY snapshot_date DESC LIMIT 1
+        ) rs ON TRUE
+        WHERE rc.topic_id = %s AND rc.tracked = TRUE
+        ORDER BY rs.subscribers DESC NULLS LAST
+        """,
+        [topic_id],
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/{topic_id:int}/reddit/history")
+def topic_reddit_history(topic_id: int, days: int = Query(90, ge=7, le=3650)):
+    rows = _safe_query(
+        """
+        SELECT rc.subreddit, rs.snapshot_date, rs.subscribers,
+               rs.active_users, rs.posts_24h, rs.comments_24h
+        FROM reddit_community rc
+        JOIN reddit_snapshot rs ON rs.community_id = rc.id
+        WHERE rc.topic_id = %s AND rs.snapshot_date >= %s
+        ORDER BY rc.subreddit, rs.snapshot_date ASC
+        """,
+        [topic_id, date.today() - timedelta(days=days)],
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/{topic_id:int}/kindle/categories")
+def topic_kindle_categories(topic_id: int):
+    rows = _safe_query(
+        """
+        SELECT kc.category_name, kc.amazon_node_id
+        FROM kindle_category kc
+        WHERE kc.topic_id = %s AND kc.tracked = TRUE
+        """,
+        [topic_id],
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/{topic_id:int}/fandom-profile")
+def topic_fandom_profile(topic_id: int):
+    rows = _safe_query(
+        """
+        SELECT profile_json, generated_at, model_used
+        FROM fandom_profile WHERE topic_id = %s
+        """,
+        [topic_id],
+    )
+    return rows[0] if rows else {}
+
+
+@router.get("/api/topics/{topic_id:int}/adaptations")
+def topic_adaptations(topic_id: int):
+    rows = _safe_query(
+        """
+        SELECT * FROM adaptation_signal
+        WHERE topic_id = %s
+        ORDER BY published_date DESC
+        """,
+        [topic_id],
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/{topic_id:int}/watchlist")
+def topic_watchlist_state(topic_id: int):
+    from api.routes.watchlist import watchlist_supported
+    if not watchlist_supported():
+        return {"is_active": False}
+    rows = _safe_query(
+        "SELECT is_active FROM topic_watchlist WHERE topic_id = %s",
+        [topic_id],
+    )
+    if not rows:
+        return {"is_active": False}
+    return {"is_active": bool(rows[0].get("is_active"))}
+
+
+@router.post("/api/topics/{topic_id:int}/watchlist")
+def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
+    from api.routes.watchlist import watchlist_supported
+    if not watchlist_supported():
+        return {"ok": False}
+    if payload.active:
+        _safe_write(
+            """
+            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+            VALUES (%s, TRUE, NOW())
+            ON CONFLICT (topic_id) DO UPDATE
+            SET is_active = TRUE
+            """,
+            [topic_id],
+        )
+    else:
+        _safe_write(
+            "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
+            [topic_id],
+        )
+    return {"ok": True}
+
+
+@router.post("/api/topics/{topic_id:int}/setup")
+def topic_setup(topic_id: int):
+    commands = [
+        [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
+        [PYTHON, "-m", "scripts.investigate", str(topic_id)],
+    ]
+    job = start_job(commands, label=f"Set up topic {topic_id}")
+    return {"job_id": job.id}
+
+
+@router.post("/api/topics/{topic_id:int}/resolve")
+def topic_resolve(topic_id: int):
+    job = start_job([[PYTHON, "-m", "scripts.resolve_sources", str(topic_id)]], label=f"Resolve sources {topic_id}")
+    return {"job_id": job.id}
+
+
+@router.post("/api/topics/{topic_id:int}/investigate")
+def topic_investigate(topic_id: int):
+    job = start_job([[PYTHON, "-m", "scripts.investigate", str(topic_id)]], label=f"Investigate sources {topic_id}")
+    return {"job_id": job.id}
+
+
+@router.get("/api/topics/active-list")
+def active_topics(kindle_only: bool = Query(True)):
+    where_kindle = ""
+    if kindle_only:
+        where_kindle = """
+          AND (
+            (t.source_config->'keepa'->'asins') IS NOT NULL
+            OR EXISTS (
+                SELECT 1 FROM signal_snapshot ss
+                WHERE ss.topic_id = t.id AND ss.source = 'kindle'
+                LIMIT 1
+            )
+          )
+        """
+    rows = _safe_query(
+        f"""
+        SELECT t.id,
+               t.display_name,
+               t.status,
+               t.source_config,
+               EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals
+        FROM topic t
+        WHERE t.status = 'active'
+          {where_kindle}
+        ORDER BY t.display_name ASC
+        """
+    )
+    return {"items": rows}
+
+
+@router.get("/api/topics/manage")
+def manage_topics():
+    rows = _safe_query(
+        """
+        SELECT id, slug, display_name, category, status, aliases, first_detected
+        FROM topic ORDER BY display_name
+        """
+    )
+    return {"items": rows}
+
+
+class TopicStatusRequest(BaseModel):
+    status: str
+
+
+@router.post("/api/topics/{topic_id:int}/status")
+def update_topic_status(topic_id: int, payload: TopicStatusRequest):
+    _safe_write(
+        "UPDATE topic SET status = %s, updated_at = NOW() WHERE id = %s",
+        [payload.status, topic_id],
+    )
+    return {"ok": True}
+
+
+class TopicAliasRequest(BaseModel):
+    alias: str
+
+
+@router.post("/api/topics/{topic_id:int}/aliases")
+def add_topic_alias(topic_id: int, payload: TopicAliasRequest):
+    if not payload.alias.strip():
+        raise HTTPException(status_code=400, detail="Alias required")
+    _safe_write(
+        "UPDATE topic SET aliases = array_append(aliases, %s), updated_at = NOW() WHERE id = %s",
+        [payload.alias.strip(), topic_id],
+    )
+    return {"ok": True}

@@ -1,4 +1,3 @@
-import argparse
 import json
 import logging
 import time
@@ -8,19 +7,9 @@ import requests
 
 from config.settings import KEEPA_API_KEY
 from db.connection import execute_write
+from scripts.common import UPSERT_SQL, run_backfill_main
 
 logger = logging.getLogger(__name__)
-
-UPSERT_SQL = """
-    INSERT INTO signal_snapshot
-        (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
-    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
-    DO UPDATE SET
-        metric_value = EXCLUDED.metric_value,
-        metadata     = EXCLUDED.metadata,
-        captured_at  = NOW()
-"""
 
 KEEPA_API = "https://api.keepa.com/product"
 KEEPA_EPOCH_OFFSET = 21564000
@@ -259,9 +248,15 @@ def backfill_asin(topic_id, asin, book_title):
     return rows_stored
 
 
-def backfill_topic(topic_id, cfg):
+def backfill_topic(topic_id, cfg, args=None):
+    asin_override = getattr(args, 'asin', None) if args else None
+    if asin_override:
+        asins = {asin_override: cfg.get("asins", {}).get(asin_override, asin_override)}
+    else:
+        asins = cfg["asins"]
+
     total = 0
-    for asin, title in cfg["asins"].items():
+    for asin, title in asins.items():
         rows = backfill_asin(topic_id, asin, title)
         print(f"    {title}: {rows} rows stored")
         total += rows
@@ -269,50 +264,16 @@ def backfill_topic(topic_id, cfg):
     return total
 
 
-if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-    )
-
+def _pre_check(_args):
     if not KEEPA_API_KEY:
         print("KEEPA_API_KEY not set in environment")
         raise SystemExit(1)
 
-    parser = argparse.ArgumentParser(description="Backfill Amazon BSR/review data via Keepa API")
-    parser.add_argument("--topic-id", type=int, help="Single topic ID")
-    parser.add_argument("--all", action="store_true", help="All backtest topics with books")
+
+def _extra_args(parser):
     parser.add_argument("--asin", type=str, help="Single ASIN to fetch (requires --topic-id)")
-    parser.add_argument("--config-json", type=str, help="JSON config override (e.g. from source_config)")
-    args = parser.parse_args()
 
-    if not args.topic_id and not args.all:
-        parser.error("Provide --topic-id or --all")
 
-    if args.config_json:
-        cfg = json.loads(args.config_json)
-        if "label" not in cfg:
-            cfg["label"] = f"Topic {args.topic_id}"
-        targets = {args.topic_id: cfg}
-    elif args.all:
-        targets = TOPIC_ASINS
-    elif args.asin:
-        if args.topic_id not in TOPIC_ASINS:
-            cfg = {"label": f"Topic {args.topic_id}", "asins": {args.asin: args.asin}}
-        else:
-            cfg = TOPIC_ASINS[args.topic_id]
-            cfg = {"label": cfg["label"], "asins": {args.asin: cfg["asins"].get(args.asin, args.asin)}}
-        targets = {args.topic_id: cfg}
-    else:
-        if args.topic_id not in TOPIC_ASINS:
-            parser.error(f"Topic {args.topic_id} not in TOPIC_ASINS. Known: {list(TOPIC_ASINS.keys())}")
-        targets = {args.topic_id: TOPIC_ASINS[args.topic_id]}
-
-    grand_total = 0
-    for tid, cfg in targets.items():
-        print(f"\n--- {cfg['label']} (topic {tid}) ---")
-        count = backfill_topic(tid, cfg)
-        print(f"  Total: {count} rows")
-        grand_total += count
-
-    print(f"\nDone. {grand_total} total rows across {len(targets)} topics.")
+if __name__ == "__main__":
+    run_backfill_main(TOPIC_ASINS, backfill_topic, "Backfill Amazon BSR/review data via Keepa API",
+                      pre_check=_pre_check, extra_args=_extra_args)

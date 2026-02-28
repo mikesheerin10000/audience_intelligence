@@ -5,17 +5,10 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from db.connection import execute_query, execute_write
+from scripts.common import UPSERT_SQL_NO_UPDATE as UPSERT_SQL
 from sources.reddit import RedditSource
 
 logger = logging.getLogger(__name__)
-
-UPSERT_SQL = """
-    INSERT INTO signal_snapshot
-        (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
-    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
-    DO NOTHING
-"""
 
 TOPIC_SUBS = {
     636: ["heatedrivalry", "HeatedRivalryTVShow"],

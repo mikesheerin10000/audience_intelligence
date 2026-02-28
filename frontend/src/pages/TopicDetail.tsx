@@ -2,24 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
+import { relativeDate } from "../lib/dates";
 import type { MetricPoint, TopicDetail } from "../lib/types";
 import ChartBoundary from "../components/ChartBoundary";
 import JobConsole, { type JobStatus } from "../components/JobConsole";
 import LineChart from "../components/LineChart";
-
-function relativeDate(dateStr: string | null): string {
-  if (!dateStr) return "never";
-  const now = new Date();
-  const d = new Date(dateStr + "T00:00:00");
-  const days = Math.floor((now.getTime() - d.getTime()) / 86400000);
-  if (days < 0) return dateStr;
-  if (days === 0) return "today";
-  if (days === 1) return "1d ago";
-  if (days < 30) return `${days}d ago`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  return `${Math.floor(months / 12)}y ago`;
-}
 
 const SOURCES = [
   { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },

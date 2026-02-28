@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
-import type { BsrTimelinePoint, KindleAlert, KindleCategory, Topic } from "../lib/types";
+import { relativeDate } from "../lib/dates";
+import type { KindleAlert, KindleCategory, Topic } from "../lib/types";
+import AlertCard from "../components/AlertCard";
 import ChartBoundary from "../components/ChartBoundary";
 import JobConsole from "../components/JobConsole";
 import LineChart from "../components/LineChart";
@@ -28,22 +30,6 @@ function catLabel(cat: KindleCategory): string {
   const path = cat.category_path?.replace(/^Kindle Store\s*>\s*/, "");
   if (path && path !== cat.category_name) return path;
   return cat.category_name;
-}
-
-function relativeDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return "";
-  const now = new Date();
-  const d = new Date(dateStr + "T00:00:00");
-  const diffMs = now.getTime() - d.getTime();
-  const days = Math.floor(diffMs / 86400000);
-  if (days < 0) return dateStr;
-  if (days === 0) return "today";
-  if (days === 1) return "1d ago";
-  if (days < 30) return `${days}d ago`;
-  const months = Math.floor(days / 30);
-  if (months < 12) return `${months}mo ago`;
-  const years = Math.floor(months / 12);
-  return `${years}y ago`;
 }
 
 export default function DailyBrief() {
@@ -329,14 +315,30 @@ export default function DailyBrief() {
 
           <div className="alert-list">
             {alerts.map((alert) => (
-              <AlertRow
+              <AlertCard
                 key={alert.id}
                 alert={alert}
-                status={status}
-                onOpen={() => navigate(`/topics/${alert.topic_id}`)}
-                onTrack={() => handleTrack(alert.id)}
-                onInvestigate={() => handleStatus(alert.id, "investigating")}
-                onDismiss={() => handleStatus(alert.id, "dismissed")}
+                actions={
+                  <>
+                    {alert.topic_id ? (
+                      <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
+                        Open topic
+                      </button>
+                    ) : (
+                      <button className="button" onClick={() => handleTrack(alert.id)}>
+                        Track
+                      </button>
+                    )}
+                    {status === "new" && (
+                      <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating")}>
+                        Investigate
+                      </button>
+                    )}
+                    <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed")}>
+                      Dismiss
+                    </button>
+                  </>
+                }
               />
             ))}
           </div>
@@ -387,107 +389,3 @@ export default function DailyBrief() {
   );
 }
 
-function AlertRow({
-  alert,
-  status,
-  onOpen,
-  onTrack,
-  onInvestigate,
-  onDismiss,
-}: {
-  alert: KindleAlert;
-  status: "new" | "investigating";
-  onOpen: () => void;
-  onTrack: () => void;
-  onInvestigate: () => void;
-  onDismiss: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [timeline, setTimeline] = useState<BsrTimelinePoint[]>([]);
-
-  useEffect(() => {
-    if (!expanded || !alert.book_id || !alert.category_id) return;
-    getJson<{ items: BsrTimelinePoint[] }>(
-      `/api/kindle/bsr-timeline?book_id=${alert.book_id}&category_id=${alert.category_id}`
-    ).then((resp) => setTimeline(resp.items));
-  }, [expanded, alert.book_id, alert.category_id]);
-
-  const labels = timeline.map((row) => row.snapshot_date);
-  const rawSeries = timeline.map((row) => row.bsr);
-  const hasOnlyPositive = rawSeries.every((val) => typeof val === "number" && val > 0);
-  const bsrSeries = rawSeries.map((val) => (typeof val === "number" && val > 0 ? val : null));
-  const validPoints = bsrSeries.filter((val) => val !== null);
-  const title = alert.author ? `${alert.title} \u2014 ${alert.author}` : alert.title;
-
-  return (
-    <div className="alert-card-block">
-      <div className="row-between">
-        <div>
-          <h4>{title}</h4>
-          <p className="muted">
-            {alert.category_name ?? "Uncategorized"} · {relativeDate(alert.detected_date)}{" "}
-            <span style={{ opacity: 0.6 }}>({alert.detected_date})</span>
-          </p>
-        </div>
-        <div className="metrics-inline">
-          <div>
-            <span>BSR now</span>
-            <strong>{alert.bsr_current ? `#${Math.round(alert.bsr_current).toLocaleString()}` : "\u2014"}</strong>
-          </div>
-          <div>
-            <span>30d avg</span>
-            <strong>{alert.bsr_30d_avg ? `#${Math.round(alert.bsr_30d_avg).toLocaleString()}` : "\u2014"}</strong>
-          </div>
-        </div>
-      </div>
-
-      <div className="button-row">
-        {alert.topic_id ? (
-          <button className="button" onClick={onOpen}>
-            Open topic
-          </button>
-        ) : (
-          <button className="button" onClick={onTrack}>
-            Track
-          </button>
-        )}
-        {status === "new" && (
-          <button className="button ghost" onClick={onInvestigate}>
-            Investigate
-          </button>
-        )}
-        <button className="button ghost" onClick={onDismiss}>
-          Dismiss
-        </button>
-        <button className="button ghost" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "Hide spike" : "View spike"}
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="details-block">
-          {timeline.length ? (
-            <div className="card inner">
-              <strong>BSR spike</strong>
-              {validPoints.length > 1 ? (
-                <ChartBoundary>
-                  <LineChart
-                    labels={labels}
-                    series={[{ label: "BSR", data: bsrSeries, borderColor: "#FF9900" }]}
-                    height={220}
-                    yReverse
-                    yLog={hasOnlyPositive}
-                  />
-                </ChartBoundary>
-              ) : (
-                <p className="muted">Not enough valid BSR points to chart.</p>
-              )}
-            </div>
-          ) : (
-            <p className="muted">No BSR timeline data for this alert.</p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}

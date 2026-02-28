@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
-import type { BsrTimelinePoint, KindleAlert, KindleCategory, KindleCategoryHistory } from "../lib/types";
-import LineChart from "../components/LineChart";
+import type { KindleAlert, KindleCategory, KindleCategoryHistory } from "../lib/types";
+import AlertCard from "../components/AlertCard";
 import JobConsole from "../components/JobConsole";
 
 const CATEGORY_OPTIONS = [
@@ -405,12 +405,36 @@ export default function KindleDiscovery() {
               <AlertCard
                 key={alert.id}
                 alert={alert}
-                onDismiss={() => handleUpdateStatus(alert.id, "dismissed")}
-                onLater={() => handleUpdateStatus(alert.id, "investigating")}
-                onTrack={() => handleTrack(alert.id, false)}
-                onTrackSetup={() => handleTrack(alert.id, true)}
-                onOpen={() => alert.topic_id && navigate(`/topics/${alert.topic_id}`)}
-                onAutoSetup={() => alert.topic_id && handleAutoSetup(alert.topic_id)}
+                showPrice
+                actions={
+                  <>
+                    <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "dismissed")}>
+                      Dismiss
+                    </button>
+                    <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "investigating")}>
+                      Later
+                    </button>
+                    {alert.topic_id ? (
+                      <>
+                        <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
+                          Open Topic
+                        </button>
+                        <button className="button ghost" onClick={() => alert.topic_id && handleAutoSetup(alert.topic_id)}>
+                          Auto-Setup
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button className="button" onClick={() => handleTrack(alert.id, false)}>
+                          Track
+                        </button>
+                        <button className="button ghost" onClick={() => handleTrack(alert.id, true)}>
+                          Track + Auto-Setup
+                        </button>
+                      </>
+                    )}
+                  </>
+                }
               />
             ))}
           </div>
@@ -501,124 +525,3 @@ function WarmupPanel({
   );
 }
 
-function AlertCard({
-  alert,
-  onDismiss,
-  onLater,
-  onTrack,
-  onTrackSetup,
-  onOpen,
-  onAutoSetup,
-}: {
-  alert: KindleAlert;
-  onDismiss: () => void;
-  onLater: () => void;
-  onTrack: () => void;
-  onTrackSetup: () => void;
-  onOpen: () => void;
-  onAutoSetup: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const [timeline, setTimeline] = useState<BsrTimelinePoint[]>([]);
-
-  useEffect(() => {
-    if (!expanded || !alert.book_id || !alert.category_id) return;
-    getJson<{ items: BsrTimelinePoint[] }>(
-      `/api/kindle/bsr-timeline?book_id=${alert.book_id}&category_id=${alert.category_id}`
-    ).then((resp) => setTimeline(resp.items));
-  }, [expanded, alert.book_id, alert.category_id]);
-
-  const title = alert.author ? `${alert.title} — ${alert.author}` : alert.title;
-  const labels = timeline.map((row) => row.snapshot_date);
-  const bsrSeries = timeline.map((row) => row.bsr);
-  const priceSeries = timeline.map((row) => (row.price === null ? null : Number(row.price)));
-
-  return (
-    <div className="alert-card-block">
-      <div className="row-between">
-        <div>
-          <h4>{title}</h4>
-          <p className="muted">
-            {alert.category_name ?? ""} · {alert.spike_type ?? ""} · detected {alert.detected_date}
-          </p>
-        </div>
-        <div className="metrics-inline">
-          <div>
-            <span>BSR now</span>
-            <strong>{alert.bsr_current ? `#${Math.round(alert.bsr_current).toLocaleString()}` : "—"}</strong>
-          </div>
-          <div>
-            <span>30d avg</span>
-            <strong>{alert.bsr_30d_avg ? `#${Math.round(alert.bsr_30d_avg).toLocaleString()}` : "—"}</strong>
-          </div>
-        </div>
-      </div>
-
-      <div className="button-row">
-        <button className="button ghost" onClick={onDismiss}>
-          Dismiss
-        </button>
-        <button className="button ghost" onClick={onLater}>
-          Later
-        </button>
-        {alert.topic_id ? (
-          <>
-            <button className="button" onClick={onOpen}>
-              Open Topic
-            </button>
-            <button className="button ghost" onClick={onAutoSetup}>
-              Auto-Setup
-            </button>
-          </>
-        ) : (
-          <>
-            <button className="button" onClick={onTrack}>
-              Track
-            </button>
-            <button className="button ghost" onClick={onTrackSetup}>
-              Track + Auto-Setup
-            </button>
-          </>
-        )}
-        <button className="button ghost" onClick={() => setExpanded((v) => !v)}>
-          {expanded ? "Hide" : "Details"}
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="details-block">
-          {timeline.length ? (
-            <div className="grid grid-2">
-              <div className="card inner">
-                <strong>BSR</strong>
-                <LineChart
-                  labels={labels}
-                  series={[{ label: "BSR", data: bsrSeries, borderColor: "#FF9900" }]}
-                  height={220}
-                  yReverse
-                  yLog
-                />
-              </div>
-              <div className="card inner">
-                <strong>Price</strong>
-                <LineChart
-                  labels={labels}
-                  series={[{ label: "Price", data: priceSeries, borderColor: "#2ecc71" }]}
-                  height={220}
-                />
-              </div>
-            </div>
-          ) : (
-            <p className="muted">No BSR timeline data for this book.</p>
-          )}
-          {alert.corroboration && (
-            <div className="card inner">
-              <strong>Corroboration</strong>
-              <pre>{JSON.stringify(alert.corroboration, null, 2)}</pre>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
