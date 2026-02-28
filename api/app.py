@@ -2155,3 +2155,124 @@ def backtest_kindle_category(topic_id: int, cat_id: str):
         [topic_id, f"%_cat_{cat_id}"],
     )
     return {"items": rows}
+
+
+# -----------------------------
+# Time Machine
+# -----------------------------
+
+
+@app.get("/api/time-machine/categories")
+def time_machine_categories():
+    rows = _safe_query(
+        """
+        SELECT kc.id, kc.category_name, kc.category_path,
+               MIN(kr.snapshot_date) as min_date,
+               MAX(kr.snapshot_date) as max_date,
+               COUNT(DISTINCT kr.snapshot_date) as days_with_data,
+               COUNT(DISTINCT kr.book_id) as books_tracked
+        FROM kindle_category kc
+        JOIN kindle_ranking kr ON kr.category_id = kc.id
+        GROUP BY kc.id, kc.category_name, kc.category_path
+        HAVING COUNT(DISTINCT kr.snapshot_date) >= 90
+        ORDER BY COUNT(DISTINCT kr.snapshot_date) DESC
+        """
+    )
+    items = []
+    for r in rows:
+        items.append({
+            "id": r["id"],
+            "category_name": r["category_name"],
+            "category_path": r["category_path"],
+            "min_date": str(r["min_date"]),
+            "max_date": str(r["max_date"]),
+            "days_with_data": r["days_with_data"],
+            "books_tracked": r["books_tracked"],
+        })
+    return {"items": items}
+
+
+@app.get("/api/time-machine/category/{category_id}/date-range")
+def time_machine_date_range(category_id: int):
+    row = _safe_query(
+        "SELECT MIN(snapshot_date) as min_date, MAX(snapshot_date) as max_date FROM kindle_ranking WHERE category_id = %s",
+        [category_id],
+    )
+    min_date = row[0]["min_date"] if row and row[0]["min_date"] else None
+    max_date = row[0]["max_date"] if row and row[0]["max_date"] else None
+
+    notable_dates = []
+    alert_dates = _safe_query(
+        """
+        SELECT DISTINCT detected_date
+        FROM kindle_bsr_alert
+        WHERE category_id = %s
+        ORDER BY detected_date
+        """,
+        [category_id],
+    )
+    for r in alert_dates:
+        notable_dates.append({"date": str(r["detected_date"]), "label": f"BSR spike {r['detected_date']}"})
+
+    return {
+        "date_range": {"min": str(min_date) if min_date else None, "max": str(max_date) if max_date else None},
+        "notable_dates": notable_dates,
+    }
+
+
+@app.get("/api/time-machine/category/{category_id}/detect")
+def time_machine_detect(category_id: int, as_of: str = Query(...)):
+    from engine.bsr_detector import detect_bsr_spikes_all_subcategories
+
+    as_of_date = date.fromisoformat(as_of)
+    alerts = detect_bsr_spikes_all_subcategories(category_id, as_of_date)
+
+    for alert in alerts:
+        alert["detected_date"] = str(alert["detected_date"])
+        topic_link = _safe_query(
+            "SELECT topic_id FROM kindle_bsr_alert WHERE asin = %s AND topic_id IS NOT NULL LIMIT 1",
+            [alert["asin"]],
+        )
+        alert["topic_id"] = topic_link[0]["topic_id"] if topic_link else None
+
+    return {"alerts": alerts}
+
+
+@app.get("/api/time-machine/book/{book_id}/bsr-timeline")
+def time_machine_bsr_timeline(book_id: int, category_id: int = Query(...), as_of: str = Query(...)):
+    from engine.bsr_detector import get_book_bsr_history
+
+    as_of_date = date.fromisoformat(as_of)
+    history = get_book_bsr_history(book_id, category_id, as_of_date, days=90)
+
+    timeline = [
+        {"snapshot_date": str(r["snapshot_date"]), "bsr": int(r["bsr"]), "price": float(r["price"]) if r.get("price") else None}
+        for r in history
+    ]
+    return {"timeline": timeline}
+
+
+@app.get("/api/time-machine/{topic_id}/signals")
+def time_machine_signals(topic_id: int, as_of: str = Query(...), days: int = Query(90)):
+    from engine.spike_detector import compute_all_velocities
+    from engine.cross_platform import compute_composite_score
+
+    as_of_date = date.fromisoformat(as_of)
+    start_date = as_of_date - timedelta(days=days)
+
+    metrics = _safe_query(
+        """
+        SELECT source, metric_name, snapshot_date, metric_value
+        FROM signal_snapshot
+        WHERE topic_id = %s AND snapshot_date >= %s AND snapshot_date <= %s
+        ORDER BY source, metric_name, snapshot_date
+        """,
+        [topic_id, start_date, as_of_date],
+    )
+
+    velocities = compute_all_velocities(topic_id, as_of_date)
+
+    composite = compute_composite_score(topic_id, as_of_date)
+    composite["score_date"] = str(composite["score_date"])
+
+    return {"metrics": metrics, "velocities": velocities, "composite": composite}
