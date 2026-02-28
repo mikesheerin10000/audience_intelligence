@@ -9,27 +9,26 @@ Prerequisites: Python 3.12+, Node.js 18+, Docker, [uv](https://docs.astral.sh/uv
 ```bash
 cp .env.example .env   # fill in your API keys
 just setup             # install deps, start Docker Postgres, load schema, seed data
-just frontend-install  # install frontend deps (one-time)
+just bootstrap-demo    # scan Kindle categories via Keepa, detect spikes (requires KEEPA_API_KEY)
 just api               # start FastAPI backend (http://localhost:8000)
 just frontend          # start Vite dev server (http://localhost:5173)
 ```
 
-In a separate terminal, run the discovery pipeline:
-
-```bash
-just pipeline          # discover + score topics for today
-```
+After `bootstrap-demo` completes, the **Scan** page shows detected BSR spikes and the **Time Machine** page lets you replay historical spike detection at any past date.
 
 ## Commands
 
 ```
-just setup             # first-time setup (install, Docker Postgres, schema, seed)
-just api               # start FastAPI backend (http://localhost:8000)
-just frontend          # start Vite dev server (http://localhost:5173)
-just frontend-install  # install frontend deps (one-time)
-just pipeline          # run daily discovery pipeline
-just pipeline 2026-02-08  # run pipeline for a specific date
-just test              # run tests
+just setup               # first-time setup (install, Docker Postgres, schema, seed)
+just bootstrap-demo      # scan Kindle + detect spikes (enough for Scan + Time Machine)
+just bootstrap-demo 100  # same but scan top 100 books per category (more data, more tokens)
+just api                 # start FastAPI backend (http://localhost:8000)
+just frontend            # start Vite dev server (http://localhost:5173)
+just pipeline            # run daily discovery pipeline
+just pipeline 2026-02-08 # run pipeline for a specific date
+just kindle-scan         # re-scan tracked Kindle categories via Keepa
+just kindle-detect       # re-run spike detection on existing ranking data
+just test                # run tests
 ```
 
 ## Data Sources
@@ -65,13 +64,24 @@ Google Trends (via pytrends), Reddit, Wikipedia, AO3, and Goodreads require no A
 Sources (8 active)    -->  Engine (scoring + detection)  -->  Frontend (React + Vite)
   google_trends              topic_resolver                   Scan:
   reddit                     spike_detector                     DailyBrief (alerts, categories)
-  kindle                     cross_platform                   Investigate:
-  wikipedia                  bsr_detector                       TopicDetail (8 sources)
-  youtube                    fandom_profiler                  Admin:
-  ao3                        pitch_evidence                     Operations
-  goodreads                                                     SourceHealth
-  tumblr                                                        Backtests
+  kindle                     cross_platform                   Time Machine:
+  wikipedia                  bsr_detector                       Historical discovery replay
+  youtube                    fandom_profiler                  Investigate:
+  ao3                        pitch_evidence                     TopicDetail (8 sources)
+  goodreads                                                   Admin:
+  tumblr                                                        Operations, SourceHealth, Backtests
 ```
+
+## Frontend Pages
+
+| Page | Path | Purpose |
+|------|------|---------|
+| **Scan** | `/` | Live Kindle BSR spike alerts. Select tracked categories, run scans, triage spikes. |
+| **Time Machine** | `/time-machine` | Pick a Kindle category + historical date. Replays spike detection as if it were that day, then investigate corroborating signals. |
+| **Topic Detail** | `/topics/:id` | Deep dive into a single topic across all 8 sources with charts and velocity scores. |
+| **Backtests** | `/backtests` | Research view of 12 backtested topics with full signal history. |
+| **Operations** | `/operations` | Job runner for backfills and pipeline tasks. |
+| **Source Health** | `/source-health` | Data freshness and coverage across all sources. |
 
 ## How It Works
 
@@ -100,6 +110,32 @@ Entry point: `jobs/daily_discovery.py`.
    - `engine/spike_detector.py` converts metric history into velocity scores (7d vs 30d/90d growth, acceleration, breakout detection).
    - `engine/cross_platform.py` combines per-source velocities into a composite score weighted by `config/scoring_weights.py`.
 
+### Kindle data pipeline
+
+The Kindle data lives in two separate systems that serve different purposes:
+
+**Category-level data** (powers Scan + Time Machine):
+```
+kindle-scan  -->  kindle_book + kindle_ranking  -->  kindle-detect  -->  kindle_bsr_alert
+```
+- `just kindle-scan` calls Keepa's bestseller + product APIs for tracked categories.
+- Each product response includes **years of daily BSR history**, so a single scan backfills the full timeline automatically.
+- `just kindle-detect` analyzes `kindle_ranking` to find BSR spikes and writes `kindle_bsr_alert` rows.
+- The Time Machine reads `kindle_ranking` directly and runs spike detection on-the-fly for any historical date.
+
+**Topic-level data** (powers Backtests page + scoring):
+```
+keepa-backfill  -->  signal_snapshot (source='kindle', metric='bsr_{asin}')
+```
+- `just keepa-backfill` fetches Keepa data for specific ASINs and stores it in `signal_snapshot` alongside other source metrics.
+- Used for cross-platform scoring where Kindle BSR is one signal among many.
+
+### BSR spike detection
+
+The `engine/bsr_detector.py` module detects organic BSR spikes in Kindle subcategories. For each book with ranking history, it compares the 7-day avg BSR against the 30-day avg. A spike requires 50%+ improvement (lower BSR = better sales) and a 1.5x velocity ratio. Price history is checked to classify spikes as "organic" (genuine interest) vs "promo" (price drop or deal).
+
+The backtest script (`scripts/backtest_bsr_detection.py`) ingests a category's top books via Keepa (which returns full BSR history going back years), then walks through time in weekly steps running the detector retroactively. Results are compared against known adaptation dates to validate detection lead time.
+
 ### Kindle category setup
 
 The Kindle source tracks Amazon Kindle Store Best Sellers categories. Node IDs come from Amazon's bestseller pages (e.g. `amazon.com/best-sellers-kindle-store/zgbs/digital-text/{node_id}`). The seed script (`scripts/seed_categories.py`) populates 30 categories across romance, mystery/thriller, cooking, home/lifestyle, self-help, humor, science, and sports.
@@ -110,15 +146,45 @@ UPDATE kindle_category SET tracked = FALSE;
 UPDATE kindle_category SET tracked = TRUE WHERE category_name IN ('Cozy Mystery', 'Baking');
 ```
 
-### BSR spike detection
-
-The `engine/bsr_detector.py` module detects organic BSR spikes in Kindle subcategories. For each book with ranking history, it compares the 7-day avg BSR against the 30-day avg. A spike requires 50%+ improvement (lower BSR = better sales) and a 1.5x velocity ratio. Price history is checked to classify spikes as "organic" (genuine interest) vs "promo" (price drop or deal).
-
-The backtest script (`scripts/backtest_bsr_detection.py`) ingests a category's top books via Keepa (which returns full BSR history going back years), then walks through time in weekly steps running the detector retroactively. Results are compared against known adaptation dates to validate detection lead time.
-
 ### Reddit
 
 Historical Reddit data comes from [Arctic Shift](https://arctic-shift.photon-reddit.com/) data dumps, which provide complete post/comment archives with no API caps. The daily pipeline uses public JSON endpoints (`/r/{sub}/about.json`, `/search.json`) for incremental discovery. No API key needed for either approach.
+
+## Deploying to a Fresh Environment (Railway, Render, etc.)
+
+On a fresh deploy with an empty database:
+
+```bash
+# 1. Set up the database schema and seed categories
+just setup
+
+# 2. Bootstrap Kindle data (requires KEEPA_API_KEY)
+#    This is the key step -- each Keepa product API call returns years of
+#    daily BSR history, so one scan gives you full historical coverage.
+just bootstrap-demo        # scans top 50 books per tracked category
+just bootstrap-demo 100    # or top 100 for more coverage
+
+# 3. (Optional) Backfill other sources for existing topics
+just wiki-backfill         # free, no API key
+just ao3-backfill          # free, slow (~5s per request)
+just goodreads-backfill    # free, slow (~2.5s per page)
+just keepa-backfill        # per-topic BSR into signal_snapshot
+just youtube-backfill      # requires YOUTUBE_API_KEY
+just tumblr-backfill       # requires TUMBLR_API_KEY
+```
+
+**What `bootstrap-demo` does:**
+1. Scans all tracked Kindle categories via Keepa (`kindle-scan --all`). Each book's product response includes its full BSR + price history, stored in `kindle_ranking`. Cost: ~1 Keepa token per book.
+2. Runs spike detection on the ranking data (`kindle-detect --all --no-corroborate`), populating `kindle_bsr_alert`.
+
+After this, the Scan page shows detected spikes and the Time Machine can replay spike detection at any date covered by the ranking history (typically back to 2018+ for popular categories).
+
+**Keepa token costs:**
+- Bestseller list lookup: 0 tokens
+- Product detail (with history): 1 token per ASIN
+- Default scan (2 categories * 50 books): ~100 tokens
+- Full scan (30 categories * 100 books): ~3,000 tokens
+- Monthly plan ($15): 150,000 tokens
 
 ## Database
 
@@ -126,11 +192,15 @@ PostgreSQL, run via Docker Compose with a persistent volume (`pgdata`). Schema l
 
 Core tables:
 - `topic` -- canonical entities with slug, display name, aliases, status
-- `signal_snapshot` -- normalized metrics from all sources
+- `signal_snapshot` -- normalized metrics from all sources (per topic)
 - `topic_score` -- daily composite scores with per-source velocities
 - `google_trends_discovery` -- raw Google Trends findings
-- `kindle_category`, `kindle_book`, `kindle_ranking` -- Kindle bestseller data
+- `kindle_category` -- Amazon bestseller categories with node IDs
+- `kindle_book` -- books discovered via Keepa
+- `kindle_ranking` -- daily BSR + price per book per category (years of history from Keepa)
+- `kindle_bsr_alert` -- detected BSR spikes with improvement metrics
 - `reddit_community`, `reddit_snapshot` -- Reddit community tracking
+- `adaptation_signal` -- known adaptation announcements (for backtest validation)
 
 ## Docker
 
