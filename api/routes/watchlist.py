@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Query
+
+from api.helpers import _safe_query, _safe_write, WatchlistUpdate
+
+router = APIRouter()
+
+
+def watchlist_supported() -> bool:
+    try:
+        _ = _safe_query("SELECT 1 FROM topic_watchlist LIMIT 1")
+        return True
+    except Exception:
+        return False
+
+
+def bootstrap_watchlist_from_kindle_topics():
+    if not watchlist_supported():
+        return
+    try:
+        existing = _safe_query("SELECT COUNT(*) as n FROM topic_watchlist WHERE is_active = TRUE")
+        if existing and int(existing[0].get("n") or 0) > 0:
+            return
+    except Exception:
+        return
+
+    try:
+        kindle_topics = _safe_query(
+            """
+            SELECT id
+            FROM topic
+            WHERE status = 'active'
+              AND (
+                (source_config->'keepa'->'asins') IS NOT NULL
+                OR EXISTS (
+                    SELECT 1 FROM signal_snapshot ss
+                    WHERE ss.topic_id = topic.id AND ss.source = 'kindle'
+                    LIMIT 1
+                )
+              )
+            ORDER BY updated_at DESC
+            """
+        )
+        for r in kindle_topics:
+            _safe_write(
+                """
+                INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+                VALUES (%s, TRUE, NOW())
+                ON CONFLICT (topic_id) DO UPDATE
+                SET is_active = TRUE
+                """,
+                [r["id"]],
+            )
+    except Exception:
+        return
+
+
+@router.get("/api/watchlist/status")
+def watchlist_status():
+    return {"supported": watchlist_supported()}
+
+
+@router.post("/api/watchlist/bootstrap")
+def watchlist_bootstrap():
+    bootstrap_watchlist_from_kindle_topics()
+    return {"ok": True}
+
+
+@router.get("/api/watchlist/topics")
+def watchlist_topics(kindle_only: bool = Query(True)):
+    if not watchlist_supported():
+        return {"items": []}
+    where_kindle = ""
+    if kindle_only:
+        where_kindle = """
+          AND (
+            (t.source_config->'keepa'->'asins') IS NOT NULL
+            OR EXISTS (
+                SELECT 1 FROM signal_snapshot ss
+                WHERE ss.topic_id = t.id AND ss.source = 'kindle'
+                LIMIT 1
+            )
+          )
+        """
+    rows = _safe_query(
+        f"""
+        SELECT tw.topic_id as id,
+               t.display_name,
+               t.status,
+               t.source_config,
+               EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals,
+               tw.sort_order,
+               tw.last_seen_snapshot_date,
+               tw.last_seen_at
+        FROM topic_watchlist tw
+        JOIN topic t ON t.id = tw.topic_id
+        WHERE tw.is_active = TRUE
+          AND t.status = 'active'
+          {where_kindle}
+        ORDER BY tw.sort_order ASC, t.display_name ASC
+        """
+    )
+    return {"items": rows}
+
+
+@router.post("/api/watchlist/add")
+def watchlist_add(payload: WatchlistUpdate):
+    if not watchlist_supported():
+        return {"ok": False}
+    for topic_id in payload.topic_ids:
+        _safe_write(
+            """
+            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+            VALUES (%s, TRUE, NOW())
+            ON CONFLICT (topic_id) DO UPDATE
+            SET is_active = TRUE
+            """,
+            [topic_id],
+        )
+    return {"ok": True}
+
+
+@router.post("/api/watchlist/remove")
+def watchlist_remove(payload: WatchlistUpdate):
+    if not watchlist_supported():
+        return {"ok": False}
+    if payload.topic_ids:
+        _safe_write(
+            "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
+            [payload.topic_ids],
+        )
+    return {"ok": True}
+
+
+@router.post("/api/watchlist/clear")
+def watchlist_clear(payload: WatchlistUpdate):
+    if not watchlist_supported():
+        return {"ok": False}
+    if payload.topic_ids:
+        _safe_write(
+            "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
+            [payload.topic_ids],
+        )
+    else:
+        _safe_write("UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE")
+    return {"ok": True}
+
+
+@router.post("/api/watchlist/mark-seen")
+def watchlist_mark_seen(payload: WatchlistUpdate):
+    if not watchlist_supported() or not payload.topic_ids:
+        return {"ok": False}
+    _safe_write(
+        """
+        UPDATE topic_watchlist tw
+        SET last_seen_snapshot_date = s.max_date,
+            last_seen_at = NOW()
+        FROM (
+            SELECT topic_id, MAX(snapshot_date) as max_date
+            FROM signal_snapshot
+            WHERE topic_id = ANY(%s)
+            GROUP BY topic_id
+        ) s
+        WHERE tw.topic_id = s.topic_id
+          AND tw.topic_id = ANY(%s)
+          AND tw.is_active = TRUE
+        """,
+        [payload.topic_ids, payload.topic_ids],
+    )
+    _safe_write(
+        """
+        UPDATE topic_watchlist
+        SET last_seen_at = NOW()
+        WHERE topic_id = ANY(%s)
+          AND is_active = TRUE
+          AND last_seen_at IS NULL
+        """,
+        [payload.topic_ids],
+    )
+    return {"ok": True}

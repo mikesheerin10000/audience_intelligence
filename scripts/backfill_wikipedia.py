@@ -1,4 +1,3 @@
-import argparse
 import json
 import logging
 import time
@@ -9,19 +8,9 @@ from urllib.parse import quote
 import requests
 
 from db.connection import execute_write
+from scripts.common import UPSERT_SQL, run_backfill_main
 
 logger = logging.getLogger(__name__)
-
-UPSERT_SQL = """
-    INSERT INTO signal_snapshot
-        (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
-    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
-    DO UPDATE SET
-        metric_value = EXCLUDED.metric_value,
-        metadata     = EXCLUDED.metadata,
-        captured_at  = NOW()
-"""
 
 WIKI_API = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/all-agents/{article}/daily/{start}/{end}"
 HEADERS = {"User-Agent": "audience-intelligence/1.0 (research project; github.com/audience-intelligence)"}
@@ -96,7 +85,7 @@ def fetch_pageviews(article, start_date, end_date):
     return resp.json().get("items", [])
 
 
-def backfill_topic(topic_id, cfg):
+def backfill_topic(topic_id, cfg, _args=None):
     daily_views = defaultdict(int)
     articles_found = []
 
@@ -138,35 +127,4 @@ def backfill_topic(topic_id, cfg):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-    )
-
-    parser = argparse.ArgumentParser(description="Backfill Wikipedia page views via Wikimedia REST API")
-    parser.add_argument("--topic-id", type=int, help="Single topic ID")
-    parser.add_argument("--all", action="store_true", help="All 5 backtest topics")
-    parser.add_argument("--config-json", type=str, help="JSON config override (e.g. from source_config)")
-    args = parser.parse_args()
-
-    if not args.topic_id and not args.all:
-        parser.error("Provide --topic-id or --all")
-
-    if args.config_json:
-        cfg = json.loads(args.config_json)
-        if "label" not in cfg:
-            cfg["label"] = f"Topic {args.topic_id}"
-        targets = {args.topic_id: cfg}
-    elif args.all:
-        targets = TOPIC_ARTICLES
-    else:
-        targets = {args.topic_id: TOPIC_ARTICLES[args.topic_id]}
-    total = 0
-
-    for tid, cfg in targets.items():
-        print(f"\n--- {cfg['label']} (topic {tid}) ---")
-        count = backfill_topic(tid, cfg)
-        print(f"  Stored {count} days of pageview data")
-        total += count
-
-    print(f"\nDone. Stored {total} total data points across {len(targets)} topics.")
+    run_backfill_main(TOPIC_ARTICLES, backfill_topic, "Backfill Wikipedia page views via Wikimedia REST API")

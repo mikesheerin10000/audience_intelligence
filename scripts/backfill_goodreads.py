@@ -1,4 +1,3 @@
-import argparse
 import json
 import logging
 import re
@@ -9,19 +8,9 @@ from datetime import date, datetime
 import requests
 
 from db.connection import execute_write
+from scripts.common import UPSERT_SQL, run_backfill_main
 
 logger = logging.getLogger(__name__)
-
-UPSERT_SQL = """
-    INSERT INTO signal_snapshot
-        (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
-    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
-    DO UPDATE SET
-        metric_value = EXCLUDED.metric_value,
-        metadata     = EXCLUDED.metadata,
-        captured_at  = NOW()
-"""
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 DELAY = 2.5
@@ -214,7 +203,7 @@ def scrape_reviews(session, book_id, sort, label):
     return all_dates
 
 
-def backfill_topic(topic_id, cfg):
+def backfill_topic(topic_id, cfg, _args=None):
     book_id = cfg["book_id"]
     logger.info("Fetching book stats for %s (book_id=%s)", cfg["label"], book_id)
 
@@ -283,39 +272,4 @@ def backfill_topic(topic_id, cfg):
 
 
 if __name__ == "__main__":
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-    )
-
-    parser = argparse.ArgumentParser(description="Backfill Goodreads review timeline")
-    parser.add_argument("--topic-id", type=int, help="Single topic ID")
-    parser.add_argument("--all", action="store_true", help="All book-based backtest topics (excludes TLOU)")
-    parser.add_argument("--config-json", type=str, help="JSON config override (e.g. from source_config)")
-    args = parser.parse_args()
-
-    if not args.topic_id and not args.all:
-        parser.error("Provide --topic-id or --all")
-
-    if args.config_json:
-        cfg = json.loads(args.config_json)
-        if "label" not in cfg:
-            cfg["label"] = f"Topic {args.topic_id}"
-        targets = {args.topic_id: cfg}
-    elif args.all:
-        targets = TOPIC_BOOKS
-    else:
-        targets = {args.topic_id: TOPIC_BOOKS[args.topic_id]}
-    total = 0
-
-    for tid, cfg in targets.items():
-        print(f"\n--- {cfg['label']} (topic {tid}, book {cfg['book_id']}) ---")
-        count = backfill_topic(tid, cfg)
-        print(f"  Stored {count} months of data")
-        total += count
-        time.sleep(5)
-
-    print(f"\nDone. Stored {total} total monthly data points across {len(targets)} topics.")
-    print("Note: Review counts are sampled (first + last ~3000 text reviews).")
-    print("For small books this covers most reviews; for large books it captures")
-    print("the early fandom formation period and recent activity.")
+    run_backfill_main(TOPIC_BOOKS, backfill_topic, "Backfill Goodreads review timeline")

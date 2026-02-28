@@ -8,6 +8,7 @@ import requests
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 from config.settings import KEEPA_API_KEY
 from db.connection import execute_query, execute_write
+from scripts.common import UPSERT_SQL
 from scripts.backfill_keepa import (
     CSV_AMAZON_PRICE,
     CSV_NEW_PRICE,
@@ -18,6 +19,12 @@ from scripts.backfill_keepa import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _cat_filter(cat_ids_tuple):
+    if len(cat_ids_tuple) == 1:
+        return "= %s", cat_ids_tuple[0]
+    return "IN %s", cat_ids_tuple
 
 KEEPA_API = "https://api.keepa.com"
 PRODUCT_BATCH_SIZE = 20
@@ -358,20 +365,9 @@ class KindleSource(BaseSource):
             ),
         ]
 
-        upsert_sql = """
-            INSERT INTO signal_snapshot
-                (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
-            VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-            ON CONFLICT (topic_id, source, metric_name, snapshot_date)
-            DO UPDATE SET
-                metric_value = EXCLUDED.metric_value,
-                metadata     = EXCLUDED.metadata,
-                captured_at  = NOW()
-        """
-
         for mr in metrics:
             try:
-                execute_write(upsert_sql, (
+                execute_write(UPSERT_SQL, (
                     mr.topic_id,
                     mr.source,
                     mr.metric_name,
@@ -392,22 +388,15 @@ class KindleSource(BaseSource):
         return metrics
 
     def _compute_top10_churn(self, cat_ids_tuple, today):
-        if len(cat_ids_tuple) == 1:
-            cat_filter = "= %s"
-            params_today = (cat_ids_tuple[0], today, 10)
-            params_yesterday = (cat_ids_tuple[0], today, cat_ids_tuple[0], today, 10)
-        else:
-            cat_filter = "IN %s"
-            params_today = (cat_ids_tuple, today, 10)
-            params_yesterday = (cat_ids_tuple, today, cat_ids_tuple, today, 10)
+        cf, cv = _cat_filter(cat_ids_tuple)
 
         top10_today = execute_query(
             f"""
             SELECT DISTINCT book_id FROM kindle_ranking
-            WHERE category_id {cat_filter} AND snapshot_date = %s
+            WHERE category_id {cf} AND snapshot_date = %s
             AND rank_position <= %s
             """,
-            params_today,
+            (cv, today, 10),
         )
         today_ids = {r["book_id"] for r in top10_today}
 
@@ -417,15 +406,15 @@ class KindleSource(BaseSource):
         yesterday_top10 = execute_query(
             f"""
             SELECT DISTINCT book_id FROM kindle_ranking
-            WHERE category_id {cat_filter}
+            WHERE category_id {cf}
             AND snapshot_date = %s - INTERVAL '1 day'
             AND book_id IN (
                 SELECT DISTINCT book_id FROM kindle_ranking
-                WHERE category_id {cat_filter} AND snapshot_date = %s
+                WHERE category_id {cf} AND snapshot_date = %s
                 AND rank_position <= %s
             )
             """,
-            params_yesterday,
+            (cv, today, cv, today, 10),
         )
         still_present = {r["book_id"] for r in yesterday_top10}
 
@@ -433,12 +422,7 @@ class KindleSource(BaseSource):
         return new_in_top10 / len(today_ids)
 
     def _compute_top_bsr_improvement(self, cat_ids_tuple, today):
-        if len(cat_ids_tuple) == 1:
-            cat_filter = "= %s"
-            params = (cat_ids_tuple[0], today, cat_ids_tuple[0], today)
-        else:
-            cat_filter = "IN %s"
-            params = (cat_ids_tuple, today, cat_ids_tuple, today)
+        cf, cv = _cat_filter(cat_ids_tuple)
 
         rows = execute_query(
             f"""
@@ -449,15 +433,15 @@ class KindleSource(BaseSource):
             FROM kindle_ranking kr_today
             JOIN kindle_ranking kr_prev
                 ON kr_today.book_id = kr_prev.book_id
-                AND kr_prev.category_id {cat_filter}
+                AND kr_prev.category_id {cf}
                 AND kr_prev.snapshot_date = %s - INTERVAL '7 days'
-            WHERE kr_today.category_id {cat_filter}
+            WHERE kr_today.category_id {cf}
                 AND kr_today.snapshot_date = %s
                 AND kr_today.bsr IS NOT NULL
                 AND kr_prev.bsr IS NOT NULL
                 AND kr_prev.bsr > 0
             """,
-            params,
+            (cv, today, cv, today),
         )
 
         if not rows:
@@ -475,12 +459,7 @@ class KindleSource(BaseSource):
         return best_improvement
 
     def _compute_ku_percentage_top20(self, cat_ids_tuple, today):
-        if len(cat_ids_tuple) == 1:
-            cat_filter = "= %s"
-            params = (cat_ids_tuple[0], today, 20)
-        else:
-            cat_filter = "IN %s"
-            params = (cat_ids_tuple, today, 20)
+        cf, cv = _cat_filter(cat_ids_tuple)
 
         rows = execute_query(
             f"""
@@ -489,11 +468,11 @@ class KindleSource(BaseSource):
                 COUNT(*) FILTER (WHERE kb.kindle_unlimited = TRUE) AS ku_count
             FROM kindle_ranking kr
             JOIN kindle_book kb ON kb.id = kr.book_id
-            WHERE kr.category_id {cat_filter}
+            WHERE kr.category_id {cf}
                 AND kr.snapshot_date = %s
                 AND kr.rank_position <= %s
             """,
-            params,
+            (cv, today, 20),
         )
 
         if not rows or rows[0]["total"] == 0:
@@ -502,12 +481,7 @@ class KindleSource(BaseSource):
         return float(rows[0]["ku_count"]) / float(rows[0]["total"]) * 100
 
     def _compute_review_velocity(self, cat_ids_tuple, today):
-        if len(cat_ids_tuple) == 1:
-            cat_filter = "= %s"
-            params = (cat_ids_tuple[0], today, 20, cat_ids_tuple[0], today)
-        else:
-            cat_filter = "IN %s"
-            params = (cat_ids_tuple, today, 20, cat_ids_tuple, today)
+        cf, cv = _cat_filter(cat_ids_tuple)
 
         rows = execute_query(
             f"""
@@ -517,7 +491,7 @@ class KindleSource(BaseSource):
                 prev_snap.review_count AS prev_reviews
             FROM kindle_book kb_current
             JOIN kindle_ranking kr ON kr.book_id = kb_current.id
-                AND kr.category_id {cat_filter}
+                AND kr.category_id {cf}
                 AND kr.snapshot_date = %s
                 AND kr.rank_position <= %s
             LEFT JOIN LATERAL (
@@ -525,12 +499,12 @@ class KindleSource(BaseSource):
                 FROM kindle_ranking kr2
                 JOIN kindle_book kb2 ON kb2.id = kr2.book_id
                 WHERE kr2.book_id = kb_current.id
-                    AND kr2.category_id {cat_filter}
+                    AND kr2.category_id {cf}
                     AND kr2.snapshot_date = %s - INTERVAL '7 days'
                 LIMIT 1
             ) prev_snap ON TRUE
             """,
-            params,
+            (cv, today, 20, cv, today),
         )
 
         if not rows:
@@ -551,19 +525,14 @@ class KindleSource(BaseSource):
         return total_delta / counted
 
     def _compute_rising_author_count(self, cat_ids_tuple, today):
-        if len(cat_ids_tuple) == 1:
-            cat_filter = "= %s"
-            params = (cat_ids_tuple[0], today, cat_ids_tuple[0], today)
-        else:
-            cat_filter = "IN %s"
-            params = (cat_ids_tuple, today, cat_ids_tuple, today)
+        cf, cv = _cat_filter(cat_ids_tuple)
 
         rows = execute_query(
             f"""
             SELECT DISTINCT kb.author
             FROM kindle_ranking kr
             JOIN kindle_book kb ON kb.id = kr.book_id
-            WHERE kr.category_id {cat_filter}
+            WHERE kr.category_id {cf}
                 AND kr.snapshot_date = %s
                 AND kr.rank_position <= 50
                 AND kb.author IS NOT NULL
@@ -572,14 +541,14 @@ class KindleSource(BaseSource):
                     SELECT DISTINCT kb2.author
                     FROM kindle_ranking kr2
                     JOIN kindle_book kb2 ON kb2.id = kr2.book_id
-                    WHERE kr2.category_id {cat_filter}
+                    WHERE kr2.category_id {cf}
                         AND kr2.snapshot_date = %s - INTERVAL '30 days'
                         AND kr2.rank_position <= 50
                         AND kb2.author IS NOT NULL
                         AND kb2.author != ''
                 )
             """,
-            params,
+            (cv, today, cv, today),
         )
 
         return len(rows)
