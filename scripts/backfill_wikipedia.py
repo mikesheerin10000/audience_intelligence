@@ -85,12 +85,11 @@ def fetch_pageviews(article, start_date, end_date):
     return resp.json().get("items", [])
 
 
-def backfill_topic(topic_id, cfg, _args=None):
+def _fetch_and_aggregate(articles, label):
     daily_views = defaultdict(int)
     articles_found = []
-
-    for article in cfg["articles"]:
-        logger.info("Fetching pageviews for '%s'", article)
+    for article in articles:
+        logger.info("Fetching pageviews for '%s' (%s)", article, label)
         try:
             items = fetch_pageviews(article, DATA_START, date.today())
         except requests.HTTPError as e:
@@ -107,22 +106,42 @@ def backfill_topic(topic_id, cfg, _args=None):
             d = datetime.strptime(ts[:8], "%Y%m%d").date()
             daily_views[d] += views
         time.sleep(0.5)
+    return daily_views, articles_found
 
-    if not daily_views:
-        logger.warning("No pageview data for topic %d (%s)", topic_id, cfg["label"])
-        return 0
 
-    meta = json.dumps({"articles": articles_found, "source_api": "wikimedia"})
+def backfill_topic(topic_id, cfg, _args=None):
     count = 0
-    for d in sorted(daily_views):
-        execute_write(UPSERT_SQL, (
-            topic_id, "wikipedia", "page_views",
-            float(daily_views[d]), meta, d,
-        ))
-        count += 1
 
-    logger.info("Stored %d days of pageview data for topic %d (%s)",
-                count, topic_id, cfg["label"])
+    # Work-specific articles (primary signal)
+    daily_views, articles_found = _fetch_and_aggregate(cfg.get("articles", []), "work")
+    if daily_views:
+        meta = json.dumps({"articles": articles_found, "source_api": "wikimedia"})
+        for d in sorted(daily_views):
+            execute_write(UPSERT_SQL, (
+                topic_id, "wikipedia", "page_views",
+                float(daily_views[d]), meta, d,
+            ))
+            count += 1
+        logger.info("Stored %d days of work pageview data for topic %d", count, topic_id)
+
+    # Author articles (secondary, noisier signal)
+    author_articles = cfg.get("author_articles", [])
+    if author_articles:
+        author_views, author_found = _fetch_and_aggregate(author_articles, "author")
+        if author_views:
+            meta = json.dumps({"articles": author_found, "source_api": "wikimedia", "type": "author"})
+            author_count = 0
+            for d in sorted(author_views):
+                execute_write(UPSERT_SQL, (
+                    topic_id, "wikipedia", "author_page_views",
+                    float(author_views[d]), meta, d,
+                ))
+                author_count += 1
+            count += author_count
+            logger.info("Stored %d days of author pageview data for topic %d", author_count, topic_id)
+
+    if count == 0:
+        logger.warning("No pageview data for topic %d (%s)", topic_id, cfg.get("label", "?"))
     return count
 
 
