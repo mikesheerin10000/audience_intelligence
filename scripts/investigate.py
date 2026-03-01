@@ -211,7 +211,28 @@ def investigate(topic_id, skip_sources=None):
             logger.info("  SKIPPED: YOUTUBE_API_KEY not set")
             results["YouTube"] = None
 
-    # 8. Open Library
+    # 8. Bluesky
+    if "bluesky" not in skip:
+        bluesky_cfg = config.get("bluesky")
+        if bluesky_cfg:
+            results["Bluesky"] = run_script(
+                "Bluesky",
+                [*uv, "scripts.backfill_bluesky", "--topic-id", tid,
+                 "--config-json", json.dumps(bluesky_cfg)],
+            )
+        else:
+            fallback_kw = [topic["slug"].replace("-", " ")]
+            aliases = topic.get("aliases") or []
+            if aliases:
+                fallback_kw.extend(aliases[:2])
+            fallback_cfg = {"keywords": fallback_kw, "label": topic["display_name"]}
+            results["Bluesky"] = run_script(
+                "Bluesky (fallback keywords)",
+                [*uv, "scripts.backfill_bluesky", "--topic-id", tid,
+                 "--config-json", json.dumps(fallback_cfg)],
+            )
+
+    # 9. Open Library
     if "openlibrary" not in skip:
         ol_cfg = config.get("openlibrary")
         if ol_cfg:
@@ -225,7 +246,7 @@ def investigate(topic_id, skip_sources=None):
             logger.info("  SKIPPED: no openlibrary config (run: just resolve %d)", topic_id)
             results["Open Library"] = None
 
-    # 9. Keepa (Kindle BSR)
+    # 10. Keepa (Kindle BSR)
     if "keepa" not in skip:
         if has_api_key("KEEPA_API_KEY"):
             keepa_cfg = config.get("keepa")

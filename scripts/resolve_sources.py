@@ -33,9 +33,10 @@ For each source, follow these rules:
 - tumblr: Lowercase tags people actually use on Tumblr. Include abbreviations and variants. List 1-4 tags.
 - youtube: A search query string that finds relevant YouTube videos about this topic.
 - keepa: Only include if you know specific Kindle ASINs. Usually omit this.
+- bluesky: Search keywords people use when posting about this topic on Bluesky. Include title, author, abbreviations. List 2-4 keywords.
 - openlibrary: The canonical book title and author name as they appear on Open Library. Include work_key if you know it (e.g. "/works/OL...").
 
-For ao3, tumblr, and youtube, include start_year (year the source material was first published/released).
+For ao3, tumblr, youtube, and bluesky, include start_year (year the source material was first published/released).
 
 Return format:
 {
@@ -45,6 +46,7 @@ Return format:
   "goodreads": {"book_id": "...", "title": "...", "author": "..."},
   "tumblr": {"tags": ["..."], "start_year": YYYY},
   "youtube": {"q": "...", "start_year": YYYY},
+  "bluesky": {"keywords": ["..."], "start_year": YYYY},
   "openlibrary": {"title": "...", "author": "...", "work_key": "/works/OL..."}
 }
 
@@ -265,7 +267,39 @@ def validate_tumblr(config):
     return None
 
 
+BLUESKY_SEARCH_URL = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts"
 OPENLIBRARY_SEARCH_URL = "https://openlibrary.org/search.json"
+
+
+def validate_bluesky(config):
+    validated = []
+    for keyword in config.get("keywords", []):
+        try:
+            resp = requests.get(
+                BLUESKY_SEARCH_URL,
+                params={"q": keyword, "limit": 5},
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                posts = resp.json().get("posts", [])
+                if posts:
+                    logger.info("  Bluesky OK: '%s' (%d posts found)", keyword, len(posts))
+                    validated.append(keyword)
+                else:
+                    logger.warning("  Bluesky EMPTY: '%s' (no posts)", keyword)
+            else:
+                logger.warning("  Bluesky ERROR: '%s' (HTTP %d)", keyword, resp.status_code)
+        except Exception as e:
+            logger.warning("  Bluesky ERROR: '%s' (%s)", keyword, e)
+        time.sleep(1)
+
+    if validated:
+        result = {"keywords": validated}
+        if config.get("start_year"):
+            result["start_year"] = config["start_year"]
+        return result
+    return None
+
 
 
 def validate_openlibrary(config):
@@ -423,6 +457,11 @@ def resolve(topic_id, skip_validation=False):
             final["youtube"] = proposed["youtube"]
             logger.info("  YouTube: accepted (no validation needed)")
 
+        if "bluesky" in proposed:
+            result = validate_bluesky(proposed["bluesky"])
+            if result:
+                final["bluesky"] = result
+
         if "openlibrary" in proposed:
             result = validate_openlibrary(proposed["openlibrary"])
             if result:
@@ -444,7 +483,7 @@ def resolve(topic_id, skip_validation=False):
 
     logger.info("")
     logger.info("=== Summary for %s (topic %d) ===", topic["display_name"], topic_id)
-    for source in ["reddit", "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "openlibrary", "keepa"]:
+    for source in ["reddit", "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "bluesky", "openlibrary", "keepa"]:
         if source in final:
             logger.info("  %-12s RESOLVED", source)
         elif source in merged:
