@@ -27,7 +27,7 @@ For each source, follow these rules:
   - "broader": Larger subreddits where this topic is frequently discussed but not the sole focus (e.g. r/RomanceBooks, r/Fantasy, r/books, r/television, r/netflix). Pick subs where fans of this genre/medium actually congregate. List 2-6 subs.
   - "keywords": Search terms to find mentions of this topic in broader subs. Include title, author name, abbreviations, and common misspellings. List 2-5 keywords.
   Subreddit names should NOT include the "r/" prefix.
-- wikipedia: Article titles must be exact Wikipedia article names. Include disambiguation variants (e.g. both "Title" and "Title (novel)" or "Title (TV series)"). List 1-3 articles.
+- wikipedia: Article titles must be exact Wikipedia article names. Include disambiguation variants (e.g. both "Title" and "Title (novel)" or "Title (TV series)"). If the specific work may not have its own Wikipedia article (e.g. lesser-known books), also include the author's article as a fallback (e.g. "Rachel Reid (author)"). Separate articles into two lists: "articles" for the work itself and "author_articles" for author pages. Author pages are noisier (they spike for any of the author's works) but useful when the work has no dedicated article. List 1-3 work articles and 0-1 author articles.
 - ao3: Tags use AO3's canonical fandom tag format: "Series Name - Author Name" for books, "Title (TV)" for shows. List 1-3 tags.
 - goodreads: Provide the most representative single book. Include book_id if you know it, otherwise just title and author.
 - tumblr: Lowercase tags people actually use on Tumblr. Include abbreviations and variants. List 1-4 tags.
@@ -39,7 +39,7 @@ For ao3, tumblr, and youtube, include start_year (year the source material was f
 Return format:
 {
   "reddit": {"dedicated": ["..."], "broader": ["..."], "keywords": ["..."]},
-  "wikipedia": {"articles": ["..."]},
+  "wikipedia": {"articles": ["..."], "author_articles": ["..."]},
   "ao3": {"tags": ["..."], "start_year": YYYY},
   "goodreads": {"book_id": "...", "title": "...", "author": "..."},
   "tumblr": {"tags": ["..."], "start_year": YYYY},
@@ -105,28 +105,45 @@ def call_claude(topic):
     return json.loads(text)
 
 
+def _check_wikipedia_article(title):
+    encoded = title.replace(" ", "_")
+    try:
+        resp = requests.get(
+            WIKI_SUMMARY_URL.format(title=encoded),
+            headers={"User-Agent": "audience-intelligence/1.0"},
+            timeout=10,
+        )
+        if resp.status_code == 200:
+            return True
+        logger.warning("  Wikipedia NOT FOUND: %s (HTTP %d)", title, resp.status_code)
+    except Exception as e:
+        logger.warning("  Wikipedia ERROR: %s (%s)", title, e)
+    return False
+
+
 def validate_wikipedia(config):
     validated = []
     for title in config.get("articles", []):
-        encoded = title.replace(" ", "_")
-        try:
-            resp = requests.get(
-                WIKI_SUMMARY_URL.format(title=encoded),
-                headers={"User-Agent": "audience-intelligence/1.0"},
-                timeout=10,
-            )
-            if resp.status_code == 200:
-                logger.info("  Wikipedia OK: %s", title)
-                validated.append(title)
-            else:
-                logger.warning("  Wikipedia NOT FOUND: %s (HTTP %d)", title, resp.status_code)
-        except Exception as e:
-            logger.warning("  Wikipedia ERROR: %s (%s)", title, e)
+        if _check_wikipedia_article(title):
+            logger.info("  Wikipedia OK: %s", title)
+            validated.append(title)
         time.sleep(0.3)
 
+    validated_author = []
+    for title in config.get("author_articles", []):
+        if _check_wikipedia_article(title):
+            logger.info("  Wikipedia OK (author): %s", title)
+            validated_author.append(title)
+        time.sleep(0.3)
+
+    if not validated and not validated_author:
+        return None
+    result = {}
     if validated:
-        return {"articles": validated}
-    return None
+        result["articles"] = validated
+    if validated_author:
+        result["author_articles"] = validated_author
+    return result
 
 
 def validate_ao3(config):

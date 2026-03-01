@@ -13,7 +13,7 @@ const SOURCES = [
   { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "subscriber_count", "comments_per_post_avg"] },
   { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
   { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
-  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views"] },
+  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views", "author_page_views"] },
   { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
   { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
   { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
