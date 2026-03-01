@@ -301,6 +301,7 @@ def validate_bluesky(config):
     return None
 
 
+
 def validate_openlibrary(config):
     title = config.get("title", "")
     author = config.get("author", "")

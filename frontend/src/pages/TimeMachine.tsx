@@ -21,6 +21,7 @@ const SIGNAL_SOURCES = [
   { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
   { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
   { id: "bluesky", label: "Bluesky", color: "#0085FF", prefs: ["posts_per_day", "engagement_avg"] },
+  { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "ratings_count"] },
 ] as const;
 
 type MetricSeries = {
@@ -361,6 +362,23 @@ export default function TimeMachine() {
                 </div>
               )}
             </>
+          )}
+
+          {bsr.review_counts && bsr.review_counts.length >= 2 && (
+            <div style={{ marginTop: "1rem" }}>
+              <h4>Amazon Review Count</h4>
+              <ChartBoundary>
+                <LineChart
+                  labels={bsr.review_counts.map((p) => p.snapshot_date)}
+                  series={[{
+                    label: "Review count",
+                    data: bsr.review_counts.map((p) => p.metric_value),
+                    borderColor: "#FF9900",
+                  }]}
+                  height={200}
+                />
+              </ChartBoundary>
+            </div>
           )}
 
           {!signals && bsr.overall.length >= 2 && (

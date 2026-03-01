@@ -1,0 +1,221 @@
+export type Topic = {
+  id: number;
+  slug: string;
+  display_name: string;
+  category: string | null;
+  subcategory: string | null;
+  status: string;
+  tags: string[] | null;
+  has_signals: boolean;
+};
+
+export type TopicDetail = {
+  id: number;
+  slug: string;
+  display_name: string;
+  description: string | null;
+  category: string | null;
+  subcategory: string | null;
+  tags: string[] | null;
+  status: string;
+  source_config: Record<string, unknown> | null;
+  first_detected: string;
+  updated_at: string;
+};
+
+export type Summary = {
+  last_scored: string | null;
+  last_scored_days_ago: number | null;
+  freshness_label: string | null;
+  active_topics: number;
+};
+
+export type SourceHealthSummary = {
+  source_stats: Record<string, { record_count: number; last_capture: string | null }>;
+  discovery_counts: Record<string, number>;
+  topic_counts: Record<string, number>;
+  coverage: {
+    gt_categories: number;
+    yt_queries: number;
+    reddit_subs: number;
+    kindle_cats: number;
+  };
+};
+
+export type MetricPoint = {
+  source: string;
+  metric_name: string;
+  snapshot_date: string;
+  metric_value: number | null;
+  metadata?: Record<string, unknown> | null;
+};
+
+export type ScorePoint = {
+  score_date: string;
+  composite_score: number | null;
+  composite_rank: number | null;
+  platform_count: number | null;
+  platform_breadth_score: number | null;
+  score_7d_change: number | null;
+  score_30d_change: number | null;
+  google_trends_velocity?: number | null;
+  reddit_velocity?: number | null;
+  kindle_velocity?: number | null;
+};
+
+export type DailyBriefAlert = {
+  type: string;
+  topic_id: number;
+  headline: string;
+  detail: string;
+};
+
+export type DailyBriefMetrics = {
+  latest_metrics: Array<{
+    topic_id: number;
+    display_name: string;
+    source: string;
+    metric_name: string;
+    metric_value: number | null;
+    snapshot_date: string;
+  }>;
+  prior_metrics: Array<{
+    topic_id: number;
+    source: string;
+    metric_name: string;
+    metric_value: number | null;
+    snapshot_date: string;
+  }>;
+  kindle_bsr_now: Record<number, number>;
+  kindle_bsr_prior: Record<number, number>;
+  latest_scores: Record<number, {
+    topic_id: number;
+    score_date: string;
+    composite_score: number | null;
+    composite_rank: number | null;
+    platform_count: number | null;
+    score_prior: number | null;
+    score_change: number | null;
+    score_change_pct: number | null;
+  }>;
+  latest_snapshot_dates: Record<number, string>;
+  alerts: DailyBriefAlert[];
+  alerted_topics: number[];
+};
+
+export type KindleAlert = {
+  id: number;
+  status: string;
+  detected_date: string;
+  bsr_current?: number | null;
+  bsr_30d_avg?: number | null;
+  bsr_improvement?: number | null;
+  asin?: string | null;
+  topic_id?: number | null;
+  title: string;
+  author?: string | null;
+  category_name?: string | null;
+  book_id?: number;
+  category_id?: number;
+  price_current?: number | null;
+  spike_type?: string | null;
+  corroboration?: Record<string, unknown> | null;
+  kindle_unlimited?: boolean | null;
+  amazon_node_id?: string | null;
+};
+
+export type BsrTimelinePoint = {
+  snapshot_date: string;
+  bsr: number;
+  price: number | null;
+  rank_position: number | null;
+};
+
+export type KindleCategory = {
+  id: number;
+  amazon_node_id: string;
+  category_name: string;
+  parent_path?: string | null;
+  category_path?: string | null;
+  tracked: boolean;
+};
+
+export type KindleCategoryHistory = {
+  id: number;
+  category_name: string;
+  amazon_node_id: string;
+  days_with_data: number;
+};
+
+export type KindleCategoryStats = {
+  id: number;
+  category_name: string;
+  amazon_node_id: string;
+  tracked: boolean;
+  books_tracked: number;
+  books_recent: number;
+  days_with_data: number;
+  first_scan: string | null;
+  last_scan: string | null;
+};
+
+export type DiscoveryConfig = {
+  trend_categories: string[];
+  meta_subreddits: string[];
+};
+
+export type JobStartResponse = {
+  job_id: string;
+};
+
+export type JobStatus = {
+  id: string;
+  label: string;
+  status: string;
+  returncode: number | null;
+  started_at: number;
+  ended_at: number | null;
+  lines: string[];
+  line_count: number;
+};
+
+export type TimeMachineTopic = {
+  topic_id: number;
+  name: string;
+  genre: string;
+  inflection: string;
+  inflection_date: string;
+  start_date?: string;
+  kindle_min_date: string | null;
+  kindle_max_date: string | null;
+  sources: string[];
+};
+
+export type TimeMachineContext = {
+  meta: { name: string; genre: string; inflection: string; inflection_date: string };
+  date_range: { min: string | null; max: string | null };
+  kindle_categories: Array<{ cat_id: string; cat_name: string; n: number }>;
+  notable_dates: Array<{ date: string; label: string; type: string }>;
+};
+
+export type TimeMachineBsr = {
+  overall: Array<{ snapshot_date: string; best_bsr: number }>;
+  by_category: Array<{ cat_name: string; snapshot_date: string; bsr: number }>;
+  review_counts: Array<{ snapshot_date: string; metric_name: string; metric_value: number }>;
+  spike: {
+    bsr_current: number;
+    bsr_7d_avg: number;
+    bsr_30d_avg: number;
+    bsr_improvement: number;
+  } | null;
+};
+
+export type TimeMachineSignals = {
+  metrics: MetricPoint[];
+  velocities: Record<string, Record<string, number>>;
+  composite: {
+    composite_score: number;
+    platform_count: number;
+    platform_breadth_score: number;
+  };
+};

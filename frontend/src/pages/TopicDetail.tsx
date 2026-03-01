@@ -17,7 +17,9 @@ const SOURCES = [
   { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
   { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
   { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
+  { id: "amazon_reviews", label: "Amazon Reviews", color: "#FF9900", prefs: ["review_count"] },
   { id: "bluesky", label: "Bluesky", color: "#0085FF", prefs: ["posts_per_day", "engagement_avg"] },
+  { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "ratings_count"] },
 ] as const;
 
 type MetricSeries = {
@@ -110,8 +112,13 @@ export default function TopicDetailPage() {
   }, [latestSignals]);
 
   const pickSeries = (source: string, prefs: readonly string[]) => {
-    const byMetric = metricsBySource[source];
+    const actualSource = source === "amazon_reviews" ? "kindle" : source;
+    const byMetric = metricsBySource[actualSource];
     if (!byMetric) return null;
+    if (source === "amazon_reviews") {
+      const reviewKey = Object.keys(byMetric).find((k) => k.startsWith("review_count_"));
+      return reviewKey ? byMetric[reviewKey] : null;
+    }
     for (const pref of prefs) {
       if (byMetric[pref]) return byMetric[pref];
     }
@@ -120,8 +127,13 @@ export default function TopicDetailPage() {
   };
 
   const pickLatest = (source: string, prefs: readonly string[]) => {
-    const rows = latestBySource[source] ?? [];
+    const actualSource = source === "amazon_reviews" ? "kindle" : source;
+    const rows = latestBySource[actualSource] ?? [];
     if (!rows.length) return null;
+    if (source === "amazon_reviews") {
+      const match = rows.find((r) => r.metric_name.startsWith("review_count_"));
+      return match ?? null;
+    }
     for (const pref of prefs) {
       const match = rows.find((r) => r.metric_name === pref);
       if (match) return match;

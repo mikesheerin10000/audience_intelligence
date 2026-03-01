@@ -132,6 +132,10 @@ youtube-backfill:
 bluesky-backfill topic_id="":
     uv run python -m scripts.backfill_bluesky {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
 
+# Backfill Open Library reading stats (free, no auth needed)
+openlibrary-backfill topic_id="":
+    uv run python -m scripts.backfill_openlibrary {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
 # ---------------------------------------------------------------------------
 # Kindle pipeline -- category-level scanning and spike detection
 # ---------------------------------------------------------------------------
