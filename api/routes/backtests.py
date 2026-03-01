@@ -419,7 +419,19 @@ def time_machine_bsr(topic_id: int, as_of: str = Query(...), days: int = Query(1
                 "bsr_improvement": round(improvement, 4),
             }
 
-    return {"overall": overall, "by_category": by_category, "spike": spike}
+    review_counts = _safe_query(
+        """
+        SELECT metric_name, snapshot_date, metric_value
+        FROM signal_snapshot
+        WHERE topic_id = %s AND source = 'kindle'
+          AND metric_name LIKE 'review_count_%%'
+          AND snapshot_date >= %s AND snapshot_date <= %s
+        ORDER BY snapshot_date
+        """,
+        [topic_id, start_date, as_of_date],
+    )
+
+    return {"overall": overall, "by_category": by_category, "review_counts": review_counts, "spike": spike}
 
 
 @router.get("/api/time-machine/{topic_id}/signals")
