@@ -98,7 +98,7 @@ def investigate(topic_id, skip_sources=None):
             [*uv, "scripts.backfill_google_trends", "--topic-id", tid, "--keywords", *keywords[:5]],
         )
 
-    # 2. Reddit (measure via daily pipeline source)
+    # 2. Reddit (dedicated subs via daily pipeline, broader subs via mention search)
     if "reddit" not in skip:
         has_communities = execute_query(
             "SELECT 1 FROM reddit_community WHERE topic_id = %s AND tracked = TRUE LIMIT 1",
@@ -109,9 +109,26 @@ def investigate(topic_id, skip_sources=None):
                 "Reddit (measure)",
                 [*uv, "scripts.investigate", "--_measure-reddit", tid],
             )
-        else:
+
+        reddit_cfg = config.get("reddit", {})
+        broader_subs = reddit_cfg.get("broader", [])
+        reddit_keywords = reddit_cfg.get("keywords", [])
+        if not reddit_keywords:
+            reddit_keywords = [topic["slug"].replace("-", " ")]
+            aliases = topic.get("aliases") or []
+            if aliases:
+                reddit_keywords.extend(aliases[:2])
+        if broader_subs:
+            cmd = [
+                *uv, "scripts.backfill_reddit_mentions",
+                "--topic-id", tid,
+                "--keywords", *reddit_keywords,
+                "--subreddits", *broader_subs,
+            ]
+            results["Reddit (broader)"] = run_script("Reddit (broader mentions)", cmd)
+        elif not has_communities:
             logger.info("--- Reddit ---")
-            logger.info("  SKIPPED: no tracked reddit_community rows for topic %d", topic_id)
+            logger.info("  SKIPPED: no reddit_community rows and no broader subs configured for topic %d", topic_id)
             results["Reddit"] = None
 
     # 3. Wikipedia
