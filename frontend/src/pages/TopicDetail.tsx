@@ -17,6 +17,7 @@ const SOURCES = [
   { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
   { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
   { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
+  { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "ratings_count"] },
 ] as const;
 
 type MetricSeries = {
