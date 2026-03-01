@@ -362,6 +362,23 @@ export default function TimeMachine() {
             </>
           )}
 
+          {bsr.review_counts && bsr.review_counts.length >= 2 && (
+            <div style={{ marginTop: "1rem" }}>
+              <h4>Amazon Review Count</h4>
+              <ChartBoundary>
+                <LineChart
+                  labels={bsr.review_counts.map((p) => p.snapshot_date)}
+                  series={[{
+                    label: "Review count",
+                    data: bsr.review_counts.map((p) => p.metric_value),
+                    borderColor: "#FF9900",
+                  }]}
+                  height={200}
+                />
+              </ChartBoundary>
+            </div>
+          )}
+
           {!signals && bsr.overall.length >= 2 && (
             <button
               className="button"
