@@ -49,11 +49,13 @@ export default function DailyBrief() {
 
   const [maxAgeDays, setMaxAgeDays] = useState(30);
   const [sortOrder, setSortOrder] = useState("detected_date_desc");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const [allCategories, setAllCategories] = useState<KindleCategory[]>([]);
   const [catRefreshKey, setCatRefreshKey] = useState(0);
 
-  const [showFullWatchlist, setShowFullWatchlist] = useState(false);
 
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
@@ -132,8 +134,22 @@ export default function DailyBrief() {
     setCatRefreshKey((k) => k + 1);
   };
 
-  const watchlistPreview = useMemo(() => watchlist.slice(0, 8), [watchlist]);
-  const displayedWatchlist = showFullWatchlist ? watchlist : watchlistPreview;
+  useEffect(() => setPage(1), [status, sortOrder, maxAgeDays, categoryFilter, refreshKey]);
+
+  const alertCategories = useMemo(() => {
+    const names = new Set(alerts.map((a) => a.category_name).filter((n): n is string => !!n));
+    return Array.from(names).sort();
+  }, [alerts]);
+
+  const filteredAlerts = useMemo(
+    () => (categoryFilter ? alerts.filter((a) => a.category_name === categoryFilter) : alerts),
+    [alerts, categoryFilter],
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredAlerts.length / PAGE_SIZE));
+  const paginatedAlerts = filteredAlerts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  const displayedWatchlist = watchlist;
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
 
   return (
@@ -306,15 +322,34 @@ export default function DailyBrief() {
         <div className="card span-2">
           <div className="row-between">
             <h3>Kindle signals</h3>
-            <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
-              Refresh
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                style={{ fontSize: "0.85rem" }}
+              >
+                <option value="">All categories</option>
+                {alertCategories.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+              <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
+                Refresh
+              </button>
+            </div>
           </div>
 
-          {!alerts.length && <div className="empty">No {status} Kindle signals.</div>}
+          {!filteredAlerts.length && <div className="empty">No {status} Kindle signals.</div>}
+
+          {filteredAlerts.length > 0 && (
+            <p className="muted" style={{ fontSize: "0.85rem", margin: "0.25rem 0 0.5rem" }}>
+              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filteredAlerts.length)} of {filteredAlerts.length} alerts
+              {categoryFilter ? ` in ${categoryFilter}` : ""}
+            </p>
+          )}
 
           <div className="alert-list">
-            {alerts.map((alert) => (
+            {paginatedAlerts.map((alert) => (
               <AlertCard
                 key={alert.id}
                 alert={alert}
@@ -342,9 +377,21 @@ export default function DailyBrief() {
               />
             ))}
           </div>
+
+          {totalPages > 1 && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "1rem", marginTop: "1rem" }}>
+              <button className="button ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                Prev
+              </button>
+              <span className="muted">Page {page} of {totalPages}</span>
+              <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                Next
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="card">
+        <div className="card" style={{ position: "sticky", top: "1rem", alignSelf: "start" }}>
           <h3>Watchlist</h3>
           <p className="muted">Quick access to topics you care about.</p>
           {!displayedWatchlist.length && <div className="empty">No tracked topics yet.</div>}
@@ -365,24 +412,6 @@ export default function DailyBrief() {
               </button>
             ))}
           </div>
-          {watchlist.length > 8 && !showFullWatchlist && (
-            <button
-              className="button ghost"
-              style={{ marginTop: "0.5rem", fontSize: "0.85rem" }}
-              onClick={() => setShowFullWatchlist(true)}
-            >
-              View all {watchlist.length} topics
-            </button>
-          )}
-          {showFullWatchlist && watchlist.length > 8 && (
-            <button
-              className="button ghost"
-              style={{ marginTop: "0.5rem", fontSize: "0.85rem" }}
-              onClick={() => setShowFullWatchlist(false)}
-            >
-              Show less
-            </button>
-          )}
         </div>
       </div>
     </section>

@@ -65,8 +65,7 @@ export default function App() {
             Backend connected
           </div>
           <p className="sidebar-note">
-            This UI talks to the Python API. Start it with
-            <span className="code-inline"> just api</span>.
+            This is a demo version of the Audience Intelligence platform.
           </p>
         </div>
       </aside>
