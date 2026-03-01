@@ -35,6 +35,7 @@ export default function TimeMachine() {
   const [selectedTopicId, setSelectedTopicId] = useState<number | null>(null);
   const [context, setContext] = useState<TimeMachineContext | null>(null);
   const [selectedDate, setSelectedDate] = useState("");
+  const [lookbackDays, setLookbackDays] = useState(180);
 
   const [bsr, setBsr] = useState<TimeMachineBsr | null>(null);
   const [bsrLoading, setBsrLoading] = useState(false);
@@ -71,7 +72,7 @@ export default function TimeMachine() {
       .catch((e) => setError(e.message));
   }, [selectedTopicId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fetch BSR when date changes
+  // Fetch BSR when date or lookback changes
   useEffect(() => {
     if (!selectedTopicId || !selectedDate) return;
     setBsr(null);
@@ -81,18 +82,18 @@ export default function TimeMachine() {
 
     setSearchParams({ topic: String(selectedTopicId), date: selectedDate }, { replace: true });
 
-    getJson<TimeMachineBsr>(`/api/time-machine/${selectedTopicId}/bsr?as_of=${selectedDate}`)
+    getJson<TimeMachineBsr>(`/api/time-machine/${selectedTopicId}/bsr?as_of=${selectedDate}&days=${lookbackDays}`)
       .then(setBsr)
       .catch((e) => setError(e.message))
       .finally(() => setBsrLoading(false));
-  }, [selectedTopicId, selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedTopicId, selectedDate, lookbackDays]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleInvestigate = async () => {
     if (!selectedTopicId || !selectedDate) return;
     setSignalsLoading(true);
     try {
       const resp = await getJson<TimeMachineSignals>(
-        `/api/time-machine/${selectedTopicId}/signals?as_of=${selectedDate}`
+        `/api/time-machine/${selectedTopicId}/signals?as_of=${selectedDate}&days=${lookbackDays}`
       );
       setSignals(resp);
     } catch (e) {
@@ -193,6 +194,23 @@ export default function TimeMachine() {
               />
             </div>
           )}
+
+          {context && context.date_range.min && (
+            <div>
+              <label className="muted" style={{ display: "block", marginBottom: "0.25rem", fontSize: "0.85rem" }}>Lookback</label>
+              <select
+                value={lookbackDays}
+                onChange={(e) => setLookbackDays(Number(e.target.value))}
+                style={{ padding: "0.5rem" }}
+              >
+                <option value={90}>90 days</option>
+                <option value={180}>180 days</option>
+                <option value={365}>1 year</option>
+                <option value={730}>2 years</option>
+                <option value={1825}>5 years</option>
+              </select>
+            </div>
+          )}
         </div>
 
         {selectedTopic && (
@@ -291,11 +309,12 @@ export default function TimeMachine() {
 
               {/* Subcategory breakdown */}
               {Object.keys(categoryCharts).length > 0 && (
-                <details style={{ marginTop: "1rem" }}>
-                  <summary className="muted" style={{ cursor: "pointer" }}>
-                    BSR by subcategory ({Object.keys(categoryCharts).length} categories)
-                  </summary>
-                  <div className="grid grid-2" style={{ marginTop: "0.5rem" }}>
+                <div style={{ marginTop: "1rem" }}>
+                  <h4>BSR by Kindle Subcategory</h4>
+                  <p className="muted" style={{ marginBottom: "0.5rem" }}>
+                    Individual category rankings where this topic appears. A sharp drop means the book is climbing that category's bestseller list.
+                  </p>
+                  <div className="grid grid-2">
                     {Object.entries(categoryCharts).map(([catName, data]) => (
                       data.labels.length >= 2 && (
                         <div key={catName} className="card inner">
@@ -313,7 +332,7 @@ export default function TimeMachine() {
                       )
                     ))}
                   </div>
-                </details>
+                </div>
               )}
             </>
           )}
@@ -355,6 +374,18 @@ export default function TimeMachine() {
               <strong>{signals.composite.platform_breadth_score.toFixed(1)}</strong>
             </div>
           </div>
+
+          <details style={{ marginBottom: "1rem" }}>
+            <summary className="muted" style={{ cursor: "pointer", fontSize: "0.85rem" }}>
+              How scoring works
+            </summary>
+            <div style={{ marginTop: "0.5rem", fontSize: "0.85rem", lineHeight: "1.6" }}>
+              <p><strong>Velocity (0-100)</strong> -- Per-source metric acceleration. Compares the 7-day average against the 30-day and 90-day averages. A score of 80+ means a metric is growing significantly faster than its recent baseline. Breakout patterns (sudden jumps from near-zero) auto-score 95+.</p>
+              <p style={{ marginTop: "0.5rem" }}><strong>Composite Score</strong> -- Weighted average of the highest velocity score from each active platform (Reddit, Google Trends, Wikipedia, etc.). Higher means more platforms are simultaneously accelerating.</p>
+              <p style={{ marginTop: "0.5rem" }}><strong>Platforms Active</strong> -- Count of distinct data sources showing any activity for this topic in the lookback window.</p>
+              <p style={{ marginTop: "0.5rem" }}><strong>Breadth Score</strong> -- Multiplier applied to the composite based on how many platforms are active. Activity across 4-5+ platforms is a stronger signal than a single platform spiking alone. A breadth score above 1.0 boosts the composite; below 1.0 dampens it.</p>
+            </div>
+          </details>
 
           {Object.keys(signals.velocities).length > 0 && (
             <div style={{ marginBottom: "1rem" }}>
