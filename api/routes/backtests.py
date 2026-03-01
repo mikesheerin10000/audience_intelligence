@@ -432,7 +432,7 @@ def time_machine_signals(topic_id: int, as_of: str = Query(...), days: int = Que
 
     metrics = _safe_query(
         """
-        SELECT source, metric_name, snapshot_date, metric_value
+        SELECT source, metric_name, snapshot_date, metric_value, metadata
         FROM signal_snapshot
         WHERE topic_id = %s AND snapshot_date >= %s AND snapshot_date <= %s
           AND source != 'kindle'
