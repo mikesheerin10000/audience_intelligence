@@ -2,14 +2,14 @@ import json
 import logging
 from datetime import datetime, date
 
-import anthropic
+from openai import OpenAI, APIError
 
-from config.settings import ANTHROPIC_API_KEY
+from config.settings import OPENROUTER_API_KEY
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
 
-MODEL = "claude-sonnet-4-5-20250929"
+MODEL = "anthropic/claude-sonnet-4.5"
 PROMPT_VERSION = "v1.0"
 
 PROFILE_SCHEMA_DESCRIPTION = """
@@ -247,21 +247,24 @@ def generate_profile(topic_id):
 
     prompt = _build_prompt(data)
 
-    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+    )
 
     try:
-        response = client.messages.create(
+        response = client.chat.completions.create(
             model=MODEL,
             max_tokens=4096,
             messages=[
                 {"role": "user", "content": prompt}
             ],
         )
-    except anthropic.APIError as e:
-        logger.error("Anthropic API error for topic_id=%s: %s", topic_id, e)
+    except APIError as e:
+        logger.error("OpenRouter API error for topic_id=%s: %s", topic_id, e)
         return None
 
-    raw_text = response.content[0].text.strip()
+    raw_text = response.choices[0].message.content.strip()
 
     if raw_text.startswith("```"):
         lines = raw_text.split("\n")
