@@ -19,7 +19,9 @@ TUMBLR_TAGGED_URL = "https://api.tumblr.com/v2/tagged"
 COUNT_PATTERN = re.compile(r'([\d,]+)\s+Found')
 GR_BOOK_ID_PATTERN = re.compile(r'/book/show/(\d+)')
 
-SYSTEM_PROMPT = """You resolve source-specific identifiers for book/IP topics so they can be tracked across platforms. Return JSON only, no markdown fences.
+SYSTEM_PROMPT = """\
+You resolve source-specific identifiers for book/IP topics so they can be \
+tracked across platforms. Return JSON only, no markdown fences.
 
 For each source, follow these rules:
 - reddit: Provide two lists of subreddits:
@@ -223,8 +225,7 @@ def validate_goodreads(config):
                 found_id = match.group(1)
                 logger.info("  Goodreads OK: searched '%s', found book_id=%s", query, found_id)
                 return {"book_id": found_id, "title": title}
-            else:
-                logger.warning("  Goodreads: no book_id found in search results for '%s'", query)
+            logger.warning("  Goodreads: no book_id found in search results for '%s'", query)
         else:
             logger.warning("  Goodreads ERROR: HTTP %d for search '%s'", resp.status_code, query)
     except Exception as e:
@@ -319,10 +320,8 @@ def validate_openlibrary(config):
                 work_key = docs[0].get("key", "")
                 found_title = docs[0].get("title", "")
                 logger.info("  Open Library OK: '%s' -> %s (%s)", title, work_key, found_title)
-                result = {"title": title, "author": author, "work_key": work_key}
-                return result
-            else:
-                logger.warning("  Open Library EMPTY: '%s' (no results)", title)
+                return {"title": title, "author": author, "work_key": work_key}
+            logger.warning("  Open Library EMPTY: '%s' (no results)", title)
         else:
             logger.warning("  Open Library ERROR: HTTP %d for '%s'", resp.status_code, title)
     except Exception as e:
@@ -407,7 +406,7 @@ def resolve(topic_id, skip_validation=False):
     topic = get_topic(topic_id)
     if not topic:
         logger.error("Topic %d not found", topic_id)
-        return
+        return None
 
     existing = get_existing_config(topic_id)
     if existing:

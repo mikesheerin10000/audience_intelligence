@@ -22,13 +22,13 @@ def slugify(name):
 
 
 def load_yaml():
-    with open(YAML_PATH) as f:
+    with open(YAML_PATH, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 
 def save_yaml(data):
     YAML_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with open(YAML_PATH, "w") as f:
+    with open(YAML_PATH, "w", encoding="utf-8") as f:
         yaml.dump(
             data,
             f,
@@ -132,7 +132,8 @@ def sync_to_db(dry_run=False):
                 logger.info("[DRY RUN] Would link kindle_category %s -> topic %d", node_id, topic_id)
             else:
                 execute_write(
-                    "UPDATE kindle_category SET topic_id = %s WHERE amazon_node_id = %s AND (topic_id IS NULL OR topic_id = %s)",
+                    "UPDATE kindle_category SET topic_id = %s "
+                    "WHERE amazon_node_id = %s AND (topic_id IS NULL OR topic_id = %s)",
                     (topic_id, node_id, topic_id),
                 )
 
@@ -142,7 +143,8 @@ def sync_to_db(dry_run=False):
                 logger.info("[DRY RUN] Would link reddit_community %s -> topic %d", sub, topic_id)
             else:
                 execute_write(
-                    "UPDATE reddit_community SET topic_id = %s WHERE subreddit = %s AND (topic_id IS NULL OR topic_id = %s)",
+                    "UPDATE reddit_community SET topic_id = %s "
+                    "WHERE subreddit = %s AND (topic_id IS NULL OR topic_id = %s)",
                     (topic_id, sub, topic_id),
                 )
 
@@ -171,7 +173,8 @@ def sync_single_topic(slug, entry, dry_run=False):
 
     for node_id in entry.get("kindle_categories", []):
         execute_write(
-            "UPDATE kindle_category SET topic_id = %s WHERE amazon_node_id = %s AND (topic_id IS NULL OR topic_id = %s)",
+            "UPDATE kindle_category SET topic_id = %s "
+            "WHERE amazon_node_id = %s AND (topic_id IS NULL OR topic_id = %s)",
             (topic_id, node_id, topic_id),
         )
 

@@ -75,7 +75,9 @@ TOPIC_BOOKS = {
 def search_book(title, author=""):
     params = {
         "q": title,
-        "fields": "key,title,edition_count,want_to_read_count,already_read_count,currently_reading_count,ratings_count,ratings_average,first_publish_year",
+        "fields": ("key,title,edition_count,want_to_read_count,"
+                   "already_read_count,currently_reading_count,"
+                   "ratings_count,ratings_average,first_publish_year"),
         "limit": 5,
     }
     if author:

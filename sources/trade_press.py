@@ -1,13 +1,13 @@
-import feedparser
-import requests
 import logging
-import json
 import re
 from datetime import date, datetime
-from typing import Optional
 from time import mktime
+from typing import Optional
 
-from db.connection import execute_query, execute_write
+import feedparser
+import requests
+
+from db.connection import execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
 logger = logging.getLogger(__name__)
@@ -160,7 +160,6 @@ class TradePressSource(BaseSource):
 
     def discover(self) -> list[DiscoveryResult]:
         results: list[DiscoveryResult] = []
-        today = date.today()
 
         logger.info("Starting trade press discovery across %d feeds", len(TRADE_RSS_FEEDS))
 

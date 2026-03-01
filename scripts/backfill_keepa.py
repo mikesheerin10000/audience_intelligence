@@ -1,7 +1,7 @@
 import json
 import logging
 import time
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 import requests
 

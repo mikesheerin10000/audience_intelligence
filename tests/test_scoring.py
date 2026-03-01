@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from datetime import date
 from config.scoring_weights import SOURCE_WEIGHTS, BREADTH_MULTIPLIERS, SIGNAL_THRESHOLD
 

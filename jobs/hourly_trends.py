@@ -1,10 +1,7 @@
-import argparse
 import logging
 import time
-from datetime import date, datetime
 
 from sources.google_trends import GoogleTrendsSource
-from db.connection import execute_write
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
 import logging
 
-from db.connection import execute_write, execute_query
+from db.connection import execute_write
 
 logger = logging.getLogger(__name__)
 
@@ -93,16 +93,36 @@ def seed_kindle_categories():
 
 def seed_initial_topics():
     initial_topics = [
-        ("cozy-mystery", "Cozy Mystery", ["cozy mystery", "cozy mysteries", "cozy mystery books", "#cozymystery"], "books", "mystery"),
-        ("romance-booktok", "Romance BookTok", ["romance booktok", "booktok romance", "romancetok"], "books", "romance"),
-        ("true-crime", "True Crime", ["true crime", "true crime podcast", "true crime documentary"], "true_crime", None),
-        ("home-renovation", "Home Renovation", ["home renovation", "house flipping", "home improvement show"], "lifestyle", "home"),
-        ("cooking-competition", "Cooking Competition", ["cooking competition", "baking challenge", "amateur chef"], "food", "cooking"),
-        ("dating-experiment", "Dating Experiment", ["dating experiment", "dating show", "love experiment"], "lifestyle", "dating"),
-        ("survival-challenge", "Survival Challenge", ["survival challenge", "wilderness challenge", "camping survival"], "competition", "outdoor"),
-        ("pet-rescue", "Pet Rescue", ["pet rescue", "animal rescue", "dog rescue"], "lifestyle", "pets"),
-        ("drag-competition", "Drag Competition", ["drag competition", "drag race", "drag culture"], "entertainment", "performance"),
-        ("paranormal-investigation", "Paranormal Investigation", ["paranormal investigation", "ghost hunting", "haunted places"], "entertainment", "paranormal"),
+        ("cozy-mystery", "Cozy Mystery",
+         ["cozy mystery", "cozy mysteries", "cozy mystery books", "#cozymystery"],
+         "books", "mystery"),
+        ("romance-booktok", "Romance BookTok",
+         ["romance booktok", "booktok romance", "romancetok"],
+         "books", "romance"),
+        ("true-crime", "True Crime",
+         ["true crime", "true crime podcast", "true crime documentary"],
+         "true_crime", None),
+        ("home-renovation", "Home Renovation",
+         ["home renovation", "house flipping", "home improvement show"],
+         "lifestyle", "home"),
+        ("cooking-competition", "Cooking Competition",
+         ["cooking competition", "baking challenge", "amateur chef"],
+         "food", "cooking"),
+        ("dating-experiment", "Dating Experiment",
+         ["dating experiment", "dating show", "love experiment"],
+         "lifestyle", "dating"),
+        ("survival-challenge", "Survival Challenge",
+         ["survival challenge", "wilderness challenge", "camping survival"],
+         "competition", "outdoor"),
+        ("pet-rescue", "Pet Rescue",
+         ["pet rescue", "animal rescue", "dog rescue"],
+         "lifestyle", "pets"),
+        ("drag-competition", "Drag Competition",
+         ["drag competition", "drag race", "drag culture"],
+         "entertainment", "performance"),
+        ("paranormal-investigation", "Paranormal Investigation",
+         ["paranormal investigation", "ghost hunting", "haunted places"],
+         "entertainment", "paranormal"),
     ]
 
     count = 0

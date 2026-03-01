@@ -115,8 +115,10 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--topic-id", type=int, help="Topic ID to backfill")
     group.add_argument("--topic-name", type=str, help="Topic name (case-insensitive lookup)")
-    parser.add_argument("--keywords", nargs="+", required=True, help="Search keywords (e.g. 'heated rivalry' 'rachel reid')")
-    parser.add_argument("--subreddits", nargs="+", required=True, help="Broader subreddits to search (e.g. RomanceBooks Fantasy)")
+    parser.add_argument("--keywords", nargs="+", required=True,
+                        help="Search keywords (e.g. 'heated rivalry' 'rachel reid')")
+    parser.add_argument("--subreddits", nargs="+", required=True,
+                        help="Broader subreddits to search (e.g. RomanceBooks Fantasy)")
     parser.add_argument("--rescore", action="store_true", help="Re-score all dates after backfill")
     args = parser.parse_args()
 

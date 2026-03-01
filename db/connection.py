@@ -1,6 +1,6 @@
 try:
     import psycopg2
-    from psycopg2.extras import RealDictCursor, execute_values
+    from psycopg2.extras import RealDictCursor
 except ModuleNotFoundError as e:
     raise ModuleNotFoundError(
         "No module named 'psycopg2'. This project expects dependencies to be installed in its environment "
@@ -72,7 +72,7 @@ def execute_batch(query, params_list):
 def init_db():
     import os
     schema_path = os.path.join(os.path.dirname(__file__), "schema.sql")
-    with open(schema_path) as f:
+    with open(schema_path, encoding="utf-8") as f:
         schema_sql = f.read()
     with get_cursor(commit=True) as cur:
         cur.execute(schema_sql)

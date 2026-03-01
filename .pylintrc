@@ -1,0 +1,40 @@
+[MAIN]
+jobs = 4
+
+[MESSAGES CONTROL]
+disable =
+    # Project conventions: no docstrings
+    C0114,  # missing-module-docstring
+    C0115,  # missing-class-docstring
+    C0116,  # missing-function-docstring
+    # Environment: pylint can't resolve venv packages
+    E0401,  # import-error
+    # Pydantic / dataclass models have few methods by design
+    R0903,  # too-few-public-methods
+    # Complex but functional code — not worth refactoring just for pylint
+    R0902,  # too-many-instance-attributes
+    R0913,  # too-many-arguments
+    R0914,  # too-many-locals
+    R0917,  # too-many-positional-arguments
+    R0911,  # too-many-return-statements
+    R0912,  # too-many-branches
+    R0915,  # too-many-statements
+    # Lazy / conditional imports are intentional
+    C0415,  # import-outside-toplevel
+    # Scraping code legitimately catches broad exceptions
+    W0718,  # broad-exception-caught
+    # Duplicate SQL upsert patterns across sources
+    R0801,  # duplicate-code
+    # Common in scripts with __main__ blocks
+    W0621,  # redefined-outer-name
+    # API handler signatures and callbacks
+    W0613,  # unused-argument
+    # Protected-access needed for internal APIs
+    W0212,  # protected-access
+    # Script-level variables in __main__ blocks flagged as constants
+    C0103,  # invalid-name
+    # Popen managed manually in Job.run()
+    R1732,  # consider-using-with
+
+[FORMAT]
+max-line-length = 120

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-import json
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query

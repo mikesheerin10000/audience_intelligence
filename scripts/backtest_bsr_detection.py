@@ -226,6 +226,6 @@ if __name__ == "__main__":
     start = date.fromisoformat(args.start_date) if args.start_date else None
     end = date.fromisoformat(args.end_date) if args.end_date else None
 
-    print(f"\nStep 2: Running retroactive detection...")
+    print("\nStep 2: Running retroactive detection...")
     detections = run_backtest(cat["id"], start, end, args.step_days)
     print_results(detections)

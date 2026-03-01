@@ -57,7 +57,8 @@ def main():
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    print(f"Running spike detection for {len(category_ids)} category(ies) | corroborate={corroborate} | as_of={as_of or 'today'}")
+    print(f"Running spike detection for {len(category_ids)} category(ies) "
+          f"| corroborate={corroborate} | as_of={as_of or 'today'}")
     for cid in category_ids:
         name_rows = execute_query(
             "SELECT category_name FROM kindle_category WHERE id = %s", [cid]
@@ -73,4 +74,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

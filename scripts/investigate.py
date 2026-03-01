@@ -46,7 +46,7 @@ def run_script(label, cmd):
     start = time.time()
     try:
         result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=300,
+            cmd, capture_output=True, text=True, timeout=300, check=False,
         )
         elapsed = time.time() - start
         if result.returncode == 0:
@@ -55,10 +55,9 @@ def run_script(label, cmd):
             summary = count_lines[-1] if count_lines else f"completed ({len(lines)} output lines)"
             logger.info("  OK (%.1fs): %s", elapsed, summary)
             return True
-        else:
-            stderr_last = result.stderr.strip().split("\n")[-1] if result.stderr.strip() else "unknown error"
-            logger.warning("  FAILED (%.1fs): %s", elapsed, stderr_last)
-            return False
+        stderr_last = result.stderr.strip().split("\n")[-1] if result.stderr.strip() else "unknown error"
+        logger.warning("  FAILED (%.1fs): %s", elapsed, stderr_last)
+        return False
     except subprocess.TimeoutExpired:
         logger.warning("  TIMEOUT after 300s")
         return False
@@ -310,7 +309,8 @@ def main():
     parser = argparse.ArgumentParser(description="Investigate a topic across all data sources")
     parser.add_argument("topic_id", type=int, nargs="?", help="Topic ID to investigate")
     parser.add_argument("--skip", nargs="*", default=[],
-                        help="Sources to skip (google_trends, reddit, wikipedia, ao3, goodreads, tumblr, youtube, keepa)")
+                        help="Sources to skip (google_trends, reddit, wikipedia, "
+                             "ao3, goodreads, tumblr, youtube, keepa)")
     parser.add_argument("--_measure-reddit", type=int, metavar="TOPIC_ID",
                         help=argparse.SUPPRESS)
     args = parser.parse_args()

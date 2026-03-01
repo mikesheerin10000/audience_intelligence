@@ -39,10 +39,18 @@ def source_health():
     )
     topic_counts = _safe_query("SELECT status, COUNT(*) as cnt FROM topic GROUP BY status")
     coverage = {
-        "gt_categories": (_safe_query("SELECT COUNT(DISTINCT query_category) as cnt FROM google_trends_discovery")[0]["cnt"]),
-        "yt_queries": (_safe_query("SELECT COUNT(DISTINCT search_query) as cnt FROM youtube_discovery")[0]["cnt"]),
-        "reddit_subs": (_safe_query("SELECT COUNT(*) as cnt FROM reddit_community WHERE tracked = TRUE")[0]["cnt"]),
-        "kindle_cats": (_safe_query("SELECT COUNT(*) as cnt FROM kindle_category WHERE tracked = TRUE")[0]["cnt"]),
+        "gt_categories": _safe_query(
+            "SELECT COUNT(DISTINCT query_category) as cnt FROM google_trends_discovery"
+        )[0]["cnt"],
+        "yt_queries": _safe_query(
+            "SELECT COUNT(DISTINCT search_query) as cnt FROM youtube_discovery"
+        )[0]["cnt"],
+        "reddit_subs": _safe_query(
+            "SELECT COUNT(*) as cnt FROM reddit_community WHERE tracked = TRUE"
+        )[0]["cnt"],
+        "kindle_cats": _safe_query(
+            "SELECT COUNT(*) as cnt FROM kindle_category WHERE tracked = TRUE"
+        )[0]["cnt"],
     }
     return {
         "source_stats": stats,
@@ -215,8 +223,8 @@ def source_config_topic(slug: str):
 
     try:
         data = load_yaml()
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="YAML file not found")
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="YAML file not found") from exc
     if slug not in data:
         raise HTTPException(status_code=404, detail="Topic not found")
     topic_yaml = yaml.dump(

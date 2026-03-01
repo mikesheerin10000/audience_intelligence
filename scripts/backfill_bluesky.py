@@ -2,7 +2,7 @@ import json
 import logging
 import time
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import datetime
 
 import requests
 
