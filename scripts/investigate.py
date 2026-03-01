@@ -211,7 +211,21 @@ def investigate(topic_id, skip_sources=None):
             logger.info("  SKIPPED: YOUTUBE_API_KEY not set")
             results["YouTube"] = None
 
-    # 8. Keepa (Kindle BSR)
+    # 8. Open Library
+    if "openlibrary" not in skip:
+        ol_cfg = config.get("openlibrary")
+        if ol_cfg:
+            results["Open Library"] = run_script(
+                "Open Library",
+                [*uv, "scripts.backfill_openlibrary", "--topic-id", tid,
+                 "--config-json", json.dumps(ol_cfg)],
+            )
+        else:
+            logger.info("--- Open Library ---")
+            logger.info("  SKIPPED: no openlibrary config (run: just resolve %d)", topic_id)
+            results["Open Library"] = None
+
+    # 9. Keepa (Kindle BSR)
     if "keepa" not in skip:
         if has_api_key("KEEPA_API_KEY"):
             keepa_cfg = config.get("keepa")

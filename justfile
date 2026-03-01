@@ -128,6 +128,10 @@ tumblr-backfill topic_id="":
 youtube-backfill:
     uv run python -m scripts.backfill_youtube --all
 
+# Backfill Open Library reading stats (free, no auth needed)
+openlibrary-backfill topic_id="":
+    uv run python -m scripts.backfill_openlibrary {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
 # ---------------------------------------------------------------------------
 # Kindle pipeline -- category-level scanning and spike detection
 # ---------------------------------------------------------------------------

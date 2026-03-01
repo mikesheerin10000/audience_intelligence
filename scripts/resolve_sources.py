@@ -33,6 +33,7 @@ For each source, follow these rules:
 - tumblr: Lowercase tags people actually use on Tumblr. Include abbreviations and variants. List 1-4 tags.
 - youtube: A search query string that finds relevant YouTube videos about this topic.
 - keepa: Only include if you know specific Kindle ASINs. Usually omit this.
+- openlibrary: The canonical book title and author name as they appear on Open Library. Include work_key if you know it (e.g. "/works/OL...").
 
 For ao3, tumblr, and youtube, include start_year (year the source material was first published/released).
 
@@ -43,7 +44,8 @@ Return format:
   "ao3": {"tags": ["..."], "start_year": YYYY},
   "goodreads": {"book_id": "...", "title": "...", "author": "..."},
   "tumblr": {"tags": ["..."], "start_year": YYYY},
-  "youtube": {"q": "...", "start_year": YYYY}
+  "youtube": {"q": "...", "start_year": YYYY},
+  "openlibrary": {"title": "...", "author": "...", "work_key": "/works/OL..."}
 }
 
 Omit any source you cannot provide good identifiers for."""
@@ -263,6 +265,38 @@ def validate_tumblr(config):
     return None
 
 
+OPENLIBRARY_SEARCH_URL = "https://openlibrary.org/search.json"
+
+
+def validate_openlibrary(config):
+    title = config.get("title", "")
+    author = config.get("author", "")
+    if not title:
+        return None
+
+    try:
+        params = {"q": title, "limit": 5, "fields": "key,title,author_name"}
+        if author:
+            params["author"] = author
+        resp = requests.get(OPENLIBRARY_SEARCH_URL, params=params, timeout=15)
+        if resp.status_code == 200:
+            docs = resp.json().get("docs", [])
+            if docs:
+                work_key = docs[0].get("key", "")
+                found_title = docs[0].get("title", "")
+                logger.info("  Open Library OK: '%s' -> %s (%s)", title, work_key, found_title)
+                result = {"title": title, "author": author, "work_key": work_key}
+                return result
+            else:
+                logger.warning("  Open Library EMPTY: '%s' (no results)", title)
+        else:
+            logger.warning("  Open Library ERROR: HTTP %d for '%s'", resp.status_code, title)
+    except Exception as e:
+        logger.warning("  Open Library ERROR: '%s' (%s)", title, e)
+
+    return None
+
+
 def validate_reddit(config, topic_id):
     session = requests.Session()
     session.headers.update({"User-Agent": "audience-intelligence:v1.0 (trend analysis bot)"})
@@ -389,6 +423,11 @@ def resolve(topic_id, skip_validation=False):
             final["youtube"] = proposed["youtube"]
             logger.info("  YouTube: accepted (no validation needed)")
 
+        if "openlibrary" in proposed:
+            result = validate_openlibrary(proposed["openlibrary"])
+            if result:
+                final["openlibrary"] = result
+
         if "keepa" in proposed:
             final["keepa"] = proposed["keepa"]
             logger.info("  Keepa: accepted (manual verification recommended)")
@@ -405,7 +444,7 @@ def resolve(topic_id, skip_validation=False):
 
     logger.info("")
     logger.info("=== Summary for %s (topic %d) ===", topic["display_name"], topic_id)
-    for source in ["reddit", "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"]:
+    for source in ["reddit", "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "openlibrary", "keepa"]:
         if source in final:
             logger.info("  %-12s RESOLVED", source)
         elif source in merged:

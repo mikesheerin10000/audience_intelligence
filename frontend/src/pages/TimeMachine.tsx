@@ -20,6 +20,7 @@ const SIGNAL_SOURCES = [
   { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
   { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
   { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
+  { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "ratings_count"] },
 ] as const;
 
 type MetricSeries = {
