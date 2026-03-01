@@ -28,7 +28,7 @@ _AUTH_USERS = _parse_auth_users()
 
 class BasicAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if not _AUTH_USERS:
+        if not _AUTH_USERS or request.url.path == "/api/source-health":
             return await call_next(request)
 
         import base64
