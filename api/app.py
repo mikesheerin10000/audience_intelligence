@@ -1,16 +1,58 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from api.routes import backtests, config, daily_brief, kindle, operations, topics, watchlist
 
+def _parse_auth_users() -> dict[str, str]:
+    raw = os.getenv("AUTH_USERS", "")
+    users = {}
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if ":" in entry:
+            user, password = entry.split(":", 1)
+            users[user] = password
+    return users
+
+
+_AUTH_USERS = _parse_auth_users()
+
+
+class BasicAuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        if not _AUTH_USERS:
+            return await call_next(request)
+
+        import base64
+
+        auth = request.headers.get("Authorization", "")
+        if auth.startswith("Basic "):
+            try:
+                decoded = base64.b64decode(auth[6:]).decode()
+                user, password = decoded.split(":", 1)
+                expected = _AUTH_USERS.get(user)
+                if expected and secrets.compare_digest(password, expected):
+                    return await call_next(request)
+            except Exception:
+                pass
+
+        return Response(
+            status_code=401,
+            headers={"WWW-Authenticate": 'Basic realm="Audience Intelligence"'},
+            content="Unauthorized",
+        )
+
+
 app = FastAPI(title="Audience Intelligence API", version="0.2.0")
+app.add_middleware(BasicAuthMiddleware)
 
 frontend_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
 app.add_middleware(
