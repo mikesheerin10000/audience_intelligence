@@ -109,4 +109,8 @@ def _pre_check(_args):
 
 
 if __name__ == "__main__":
-    run_backfill_main(TOPIC_QUERIES, backfill_topic, "Backfill YouTube video counts per month via Data API v3", pre_check=_pre_check)
+    run_backfill_main(
+        TOPIC_QUERIES, backfill_topic,
+        "Backfill YouTube video counts per month via Data API v3",
+        pre_check=_pre_check,
+    )

@@ -2,8 +2,7 @@ import logging
 
 from sources.google_trends import GoogleTrendsSource
 from sources.youtube import YouTubeSource
-from engine.topic_resolver import create_topic, generate_slug
-from db.connection import execute_query
+from engine.topic_resolver import generate_slug
 
 logger = logging.getLogger(__name__)
 

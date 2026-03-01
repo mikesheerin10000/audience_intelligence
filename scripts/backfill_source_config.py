@@ -17,7 +17,7 @@ UPDATE_SQL = """
 
 
 def load_configs():
-    with open(YAML_PATH) as f:
+    with open(YAML_PATH, encoding="utf-8") as f:
         data = yaml.safe_load(f) or {}
     configs = {}
     for _slug, entry in data.items():

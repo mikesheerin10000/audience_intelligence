@@ -85,6 +85,28 @@ class TikTokProxySource(BaseSource):
         except Exception as exc:
             logger.error("Failed to persist TikTok proxy discovery row for '%s': %s", result.raw_title, exc)
 
+    @staticmethod
+    def _extract_rising(related_data):
+        if related_data is None:
+            return [], False
+        for key_data in related_data.values():
+            if key_data is None:
+                continue
+            rising_df = key_data.get("rising")
+            if rising_df is None or rising_df.empty:
+                continue
+            terms = rising_df["query"].tolist()[:5]
+            has_breakout = False
+            for _, row in rising_df.iterrows():
+                val = row.get("value", 0)
+                if str(val).lower() == "breakout" or (
+                    isinstance(val, (int, float)) and val >= 5000
+                ):
+                    has_breakout = True
+                    break
+            return terms, has_breakout
+        return [], False
+
     def discover(self) -> list[DiscoveryResult]:
         results: list[DiscoveryResult] = []
         today = date.today()
@@ -106,28 +128,10 @@ class TikTokProxySource(BaseSource):
                 if col == "isPartial":
                     continue
                 col_max = float(iot_df[col].max())
-                if col_max > max_interest:
-                    max_interest = col_max
+                max_interest = max(max_interest, col_max)
 
             related_data = self._safe_related_queries(f"{subculture} tiktok")
-            rising_terms = []
-            has_breakout = False
-
-            if related_data is not None:
-                for key_data in related_data.values():
-                    if key_data is None:
-                        continue
-                    rising_df = key_data.get("rising")
-                    if rising_df is not None and not rising_df.empty:
-                        rising_terms = rising_df["query"].tolist()[:5]
-                        for _, row in rising_df.iterrows():
-                            val = row.get("value", 0)
-                            if str(val).lower() == "breakout" or (
-                                isinstance(val, (int, float)) and val >= 5000
-                            ):
-                                has_breakout = True
-                                break
-                        break
+            rising_terms, has_breakout = self._extract_rising(related_data)
 
             if max_interest >= 50:
                 growth_label = "breakout" if has_breakout else "rising"

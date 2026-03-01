@@ -1,10 +1,8 @@
 import argparse
 import logging
 import time
-from datetime import date, datetime
 
-from db.connection import execute_query
-from engine.fandom_profiler import generate_profile, auto_profile_top_topics
+from engine.fandom_profiler import auto_profile_top_topics
 
 logger = logging.getLogger(__name__)
 

@@ -44,6 +44,8 @@ class Job:
         self.started_at = time.time()
         self.ended_at: Optional[float] = None
         self._lock = threading.Lock()
+        self._cancelled = False
+        self._current_proc: Optional[subprocess.Popen] = None
 
     def _append(self, line: str):
         with self._lock:

@@ -40,7 +40,7 @@ def compute_composite_score(topic_id, score_date):
     )
 
     weighted_sum = sum(
-        velocities_by_source[src] * SOURCE_WEIGHTS[src] for src in SOURCE_WEIGHTS
+        velocities_by_source[src] * weight for src, weight in SOURCE_WEIGHTS.items()
     )
     total_weight = sum(SOURCE_WEIGHTS.values())
     normalized = (weighted_sum / total_weight) if total_weight > 0 else 0.0

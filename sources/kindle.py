@@ -235,7 +235,7 @@ class KindleSource(BaseSource):
                 """,
                 (cat_id, today),
             )
-            prev_count = yesterday[0]["cnt"] if yesterday else 0
+            _prev_count = yesterday[0]["cnt"] if yesterday else 0
 
             today_books = execute_query(
                 """
@@ -453,8 +453,7 @@ class KindleSource(BaseSource):
             bsr_prev = float(row["bsr_prev"])
             if bsr_prev > 0:
                 improvement = (bsr_prev - bsr_today) / bsr_prev * 100
-                if improvement > best_improvement:
-                    best_improvement = improvement
+                best_improvement = max(best_improvement, improvement)
 
         return best_improvement
 

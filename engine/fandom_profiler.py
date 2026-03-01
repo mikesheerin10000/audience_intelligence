@@ -221,19 +221,19 @@ def _build_prompt(data):
 
     data_block = "\n".join(sections)
 
-    prompt = f"""You are a TV development research analyst. Analyze the following fandom/topic data and produce a comprehensive fandom profile for TV executives evaluating adaptation potential.
-
-{data_block}
-
-Based on ALL the data above, generate a fandom profile as a JSON object.
-{PROFILE_SCHEMA_DESCRIPTION}
-
-IMPORTANT:
-- Base your analysis strictly on the data provided. If data is sparse, say so.
-- Be specific about numbers and trends where available.
-- The pitch_hook should be vivid and memorable.
-- Return ONLY the JSON object, no markdown fences, no extra text.
-"""
+    prompt = (
+        "You are a TV development research analyst. Analyze the following "
+        "fandom/topic data and produce a comprehensive fandom profile for "
+        "TV executives evaluating adaptation potential.\n\n"
+        f"{data_block}\n\n"
+        "Based on ALL the data above, generate a fandom profile as a JSON object.\n"
+        f"{PROFILE_SCHEMA_DESCRIPTION}\n\n"
+        "IMPORTANT:\n"
+        "- Base your analysis strictly on the data provided. If data is sparse, say so.\n"
+        "- Be specific about numbers and trends where available.\n"
+        "- The pitch_hook should be vivid and memorable.\n"
+        "- Return ONLY the JSON object, no markdown fences, no extra text.\n"
+    )
     return prompt
 
 

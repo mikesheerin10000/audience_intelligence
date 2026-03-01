@@ -2,9 +2,9 @@ import argparse
 import json
 import logging
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
-from db.connection import execute_query, execute_write
+from db.connection import execute_write
 from scripts.common import UPSERT_SQL_NO_UPDATE as UPSERT_SQL
 from sources.reddit import RedditSource
 

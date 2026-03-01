@@ -339,7 +339,7 @@ def resolve_all_pending():
 
     if not all_discoveries:
         logger.info("No pending discoveries to resolve")
-        return
+        return 0
 
     title_to_topic = batch_resolve(all_discoveries)
 
@@ -357,3 +357,4 @@ def resolve_all_pending():
         sum(1 for d in kindle_discoveries if d.raw_title in title_to_topic),
         sum(1 for d in reddit_discoveries if d.raw_title in title_to_topic),
     )
+    return len(title_to_topic)

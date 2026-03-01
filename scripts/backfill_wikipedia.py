@@ -12,7 +12,10 @@ from scripts.common import UPSERT_SQL, run_backfill_main
 
 logger = logging.getLogger(__name__)
 
-WIKI_API = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/all-agents/{article}/daily/{start}/{end}"
+WIKI_API = (
+    "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article"
+    "/en.wikipedia/all-access/all-agents/{article}/daily/{start}/{end}"
+)
 HEADERS = {"User-Agent": "audience-intelligence/1.0 (research project; github.com/audience-intelligence)"}
 DATA_START = date(2015, 7, 1)
 

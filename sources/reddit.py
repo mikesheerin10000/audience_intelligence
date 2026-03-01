@@ -52,7 +52,8 @@ class RedditSource(BaseSource):
                     logger.warning("Rate limited (429), sleeping %.1fs (attempt %d/%d)", wait, attempt + 1, MAX_RETRIES)
                     time.sleep(wait)
                     continue
-                logger.error("Reddit returned %d for %s (attempt %d/%d)", resp.status_code, path, attempt + 1, MAX_RETRIES)
+                logger.error("Reddit returned %d for %s (attempt %d/%d)",
+                             resp.status_code, path, attempt + 1, MAX_RETRIES)
                 if attempt < MAX_RETRIES - 1:
                     time.sleep(RETRY_BACKOFF_BASE ** attempt)
                     continue
@@ -118,7 +119,10 @@ class RedditSource(BaseSource):
         return []
 
     def _search_posts(self, query, limit=25, time_filter="week") -> list[dict]:
-        data = self._get_json("/search.json", params={"q": query, "limit": limit, "sort": "relevance", "t": time_filter})
+        data = self._get_json(
+            "/search.json",
+            params={"q": query, "limit": limit, "sort": "relevance", "t": time_filter},
+        )
         if data and "data" in data:
             return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t3"]
         return []
@@ -378,7 +382,9 @@ class RedditSource(BaseSource):
     def _get_subscriber_growth_7d(self, community_id: int, current_subscribers: int) -> Optional[float]:
         seven_days_ago = date.today() - timedelta(days=7)
         rows = execute_query(
-            "SELECT subscribers FROM reddit_snapshot WHERE community_id = %s AND snapshot_date <= %s ORDER BY snapshot_date DESC LIMIT 1",
+            "SELECT subscribers FROM reddit_snapshot "
+            "WHERE community_id = %s AND snapshot_date <= %s "
+            "ORDER BY snapshot_date DESC LIMIT 1",
             (community_id, seven_days_ago),
         )
         if not rows or rows[0]["subscribers"] is None:
@@ -451,17 +457,24 @@ class RedditSource(BaseSource):
         metrics_list = [
             MetricResult(source="reddit", topic_id=topic_id, metric_name="subscriber_count",
                          metric_value=float(total_subscribers), metadata={**base_metadata}, snapshot_date=today),
-            MetricResult(source="reddit", topic_id=topic_id, metric_name="subscriber_growth_7d",
-                         metric_value=float(avg_subscriber_growth_7d),
-                         metadata={**base_metadata, "growth_communities_counted": growth_communities}, snapshot_date=today),
+            MetricResult(
+                source="reddit", topic_id=topic_id, metric_name="subscriber_growth_7d",
+                metric_value=float(avg_subscriber_growth_7d),
+                metadata={**base_metadata, "growth_communities_counted": growth_communities},
+                snapshot_date=today),
             MetricResult(source="reddit", topic_id=topic_id, metric_name="active_users",
                          metric_value=float(total_active_users), metadata={**base_metadata}, snapshot_date=today),
             MetricResult(source="reddit", topic_id=topic_id, metric_name="posts_per_day_avg",
                          metric_value=float(posts_per_day_avg), metadata={**base_metadata}, snapshot_date=today),
-            MetricResult(source="reddit", topic_id=topic_id, metric_name="comments_per_post_avg",
-                         metric_value=float(comments_per_post_avg),
-                         metadata={**base_metadata, "total_posts_24h": total_posts_24h, "total_comments_24h": total_comments_24h},
-                         snapshot_date=today),
+            MetricResult(
+                source="reddit", topic_id=topic_id, metric_name="comments_per_post_avg",
+                metric_value=float(comments_per_post_avg),
+                metadata={
+                    **base_metadata,
+                    "total_posts_24h": total_posts_24h,
+                    "total_comments_24h": total_comments_24h,
+                },
+                snapshot_date=today),
             MetricResult(source="reddit", topic_id=topic_id, metric_name="community_count",
                          metric_value=float(community_count), metadata={**base_metadata}, snapshot_date=today),
         ]

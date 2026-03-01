@@ -299,7 +299,7 @@ def scan_category(category_db_id, node_id, category_name, top_n=50):
     return total_rows
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pylint: disable=invalid-name
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
@@ -327,9 +327,9 @@ if __name__ == "__main__":
         print(f"Scanning {len(categories)} tracked categories...")
         grand_total = 0
         for cat in categories:
-            count = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
-            print(f"  {cat['category_name']}: {count} rows")
-            grand_total += count
+            rows_stored = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+            print(f"  {cat['category_name']}: {rows_stored} rows")
+            grand_total += rows_stored
             time.sleep(2)
         print(f"\nDone. {grand_total} total rows across {len(categories)} categories.")
     elif args.category_id:
@@ -341,8 +341,8 @@ if __name__ == "__main__":
             print(f"Category ID {args.category_id} not found")
             raise SystemExit(1)
         cat = cats[0]
-        count = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
-        print(f"\nDone. {count} rows stored for {cat['category_name']}.")
+        rows_stored = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+        print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
     else:
         cats = execute_query(
             "SELECT id, amazon_node_id, category_name FROM kindle_category WHERE amazon_node_id = %s",
@@ -352,5 +352,5 @@ if __name__ == "__main__":
             print(f"Node ID {args.node_id} not found in kindle_category table")
             raise SystemExit(1)
         cat = cats[0]
-        count = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
-        print(f"\nDone. {count} rows stored for {cat['category_name']}.")
+        rows_stored = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+        print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")

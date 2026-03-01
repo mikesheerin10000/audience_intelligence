@@ -325,7 +325,7 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
         total_posts = 0
         for fpath in post_files:
             logger.info("  [dedicated] Reading %s ...", fpath.name)
-            file_daily, total, matched = aggregate_daily_posts(open_jsonl(fpath))
+            file_daily, _total, matched = aggregate_daily_posts(open_jsonl(fpath))
             total_posts += matched
             for dt, vals in file_daily.items():
                 daily[dt]["post_count"] += vals["post_count"]
@@ -351,7 +351,7 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
         total_comments = 0
         for fpath in comment_files:
             logger.info("  [dedicated comments] Reading %s ...", fpath.name)
-            file_daily, total, matched = aggregate_daily_comments(open_jsonl(fpath))
+            file_daily, _total, matched = aggregate_daily_comments(open_jsonl(fpath))
             total_comments += matched
             for dt, vals in file_daily.items():
                 daily_c[dt]["comment_count"] += vals["comment_count"]
@@ -361,7 +361,8 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
 
         if daily_c:
             sorted_dates = sorted(daily_c.keys())
-            logger.info("  [dedicated comments] %d comments, %s to %s", total_comments, sorted_dates[0], sorted_dates[-1])
+            logger.info("  [dedicated comments] %d comments, %s to %s",
+                        total_comments, sorted_dates[0], sorted_dates[-1])
             meta = {
                 "subreddits": subs,
                 "source_files": [f.name for f in comment_files],
@@ -396,7 +397,7 @@ def ingest_broader(topic_id: int, keywords: list[str], subs: list[str]):
         daily = defaultdict(lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()})
         total_scanned = 0
         total_matched = 0
-        for sub_name, fpath in post_files:
+        for _sub_name, fpath in post_files:
             logger.info("  [broader posts] Scanning %s for %s ...", fpath.name, keywords)
             file_daily, scanned, matched = aggregate_daily_posts(open_jsonl(fpath), pattern)
             total_scanned += scanned
@@ -427,7 +428,7 @@ def ingest_broader(topic_id: int, keywords: list[str], subs: list[str]):
         daily_c = defaultdict(lambda: {"comment_count": 0, "score_sum": 0, "subs": set()})
         total_scanned = 0
         total_matched = 0
-        for sub_name, fpath in comment_files:
+        for _sub_name, fpath in comment_files:
             logger.info("  [broader comments] Scanning %s for %s ...", fpath.name, keywords)
             file_daily, scanned, matched = aggregate_daily_comments(open_jsonl(fpath), pattern)
             total_scanned += scanned

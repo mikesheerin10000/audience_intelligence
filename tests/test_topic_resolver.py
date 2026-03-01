@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from engine.topic_resolver import normalize_text, generate_slug, find_matching_topic
 
 
