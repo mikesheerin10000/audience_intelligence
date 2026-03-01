@@ -96,7 +96,7 @@ def watchlist_topics(kindle_only: bool = Query(True)):
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
         WHERE tw.is_active = TRUE
-          AND t.status = 'active'
+          AND t.status IN ('active', 'watching')
           {where_kindle}
         ORDER BY tw.sort_order ASC, t.display_name ASC
         """
