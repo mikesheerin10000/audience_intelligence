@@ -132,6 +132,31 @@ export default function TimeMachine() {
     return grouped;
   }, [signals]);
 
+  // Extract subreddit names from Reddit signal metadata
+  const redditSubreddits = useMemo(() => {
+    if (!signals) return { dedicated: [] as string[], broader: [] as string[] };
+    const dedicated = new Set<string>();
+    const broader = new Set<string>();
+    signals.metrics.forEach((row: MetricPoint) => {
+      if (row.source !== "reddit" || !row.metadata) return;
+      const meta = row.metadata as Record<string, unknown>;
+      // Dedicated sub metrics use "communities" key
+      const communities = meta.communities;
+      if (Array.isArray(communities)) {
+        communities.forEach((s) => { if (typeof s === "string" && s) dedicated.add(s); });
+      }
+      // Broader mention metrics use "subreddits" key
+      const subs = meta.subreddits;
+      if (Array.isArray(subs)) {
+        subs.forEach((s) => { if (typeof s === "string" && s) broader.add(s); });
+      }
+    });
+    return {
+      dedicated: [...dedicated].sort(),
+      broader: [...broader].filter((s) => !dedicated.has(s)).sort(),
+    };
+  }, [signals]);
+
   const pickSeries = (source: string, prefs: readonly string[]) => {
     const byMetric = metricsBySource[source];
     if (!byMetric) return null;
@@ -312,7 +337,7 @@ export default function TimeMachine() {
                 <div style={{ marginTop: "1rem" }}>
                   <h4>BSR by Kindle Subcategory</h4>
                   <p className="muted" style={{ marginBottom: "0.5rem" }}>
-                    Individual category rankings where this topic appears. A sharp drop means the book is climbing that category's bestseller list.
+                    Individual category rankings where this topic appears. A sharp spike means the book is climbing that category's bestseller list.
                   </p>
                   <div className="grid grid-2">
                     {Object.entries(categoryCharts).map(([catName, data]) => (
@@ -416,6 +441,16 @@ export default function TimeMachine() {
               return (
                 <div key={source.id} className="card inner">
                   <strong>{source.label}</strong>
+                  {source.id === "reddit" && (redditSubreddits.dedicated.length > 0 || redditSubreddits.broader.length > 0) && (
+                    <div className="muted" style={{ fontSize: "0.8rem", margin: "0.15rem 0 0.25rem" }}>
+                      {redditSubreddits.dedicated.length > 0 && (
+                        <p>Dedicated: {redditSubreddits.dedicated.map((s) => `r/${s}`).join(", ")}</p>
+                      )}
+                      {redditSubreddits.broader.length > 0 && (
+                        <p>Mentions in: {redditSubreddits.broader.map((s) => `r/${s}`).join(", ")}</p>
+                      )}
+                    </div>
+                  )}
                   <ChartBoundary>
                     <LineChart
                       labels={series.labels}

@@ -22,6 +22,11 @@ GR_BOOK_ID_PATTERN = re.compile(r'/book/show/(\d+)')
 SYSTEM_PROMPT = """You resolve source-specific identifiers for book/IP topics so they can be tracked across platforms. Return JSON only, no markdown fences.
 
 For each source, follow these rules:
+- reddit: Provide two lists of subreddits:
+  - "dedicated": Subreddits specifically about this topic/fandom (e.g. r/acotar, r/fourthwing, r/EmpyreanSeries). These are subs where every post is about the topic. Include alternate names (series name, fandom name, TV adaptation sub). List 1-5 subs.
+  - "broader": Larger subreddits where this topic is frequently discussed but not the sole focus (e.g. r/RomanceBooks, r/Fantasy, r/books, r/television, r/netflix). Pick subs where fans of this genre/medium actually congregate. List 2-6 subs.
+  - "keywords": Search terms to find mentions of this topic in broader subs. Include title, author name, abbreviations, and common misspellings. List 2-5 keywords.
+  Subreddit names should NOT include the "r/" prefix.
 - wikipedia: Article titles must be exact Wikipedia article names. Include disambiguation variants (e.g. both "Title" and "Title (novel)" or "Title (TV series)"). List 1-3 articles.
 - ao3: Tags use AO3's canonical fandom tag format: "Series Name - Author Name" for books, "Title (TV)" for shows. List 1-3 tags.
 - goodreads: Provide the most representative single book. Include book_id if you know it, otherwise just title and author.
@@ -33,6 +38,7 @@ For ao3, tumblr, and youtube, include start_year (year the source material was f
 
 Return format:
 {
+  "reddit": {"dedicated": ["..."], "broader": ["..."], "keywords": ["..."]},
   "wikipedia": {"articles": ["..."]},
   "ao3": {"tags": ["..."], "start_year": YYYY},
   "goodreads": {"book_id": "...", "title": "...", "author": "..."},
@@ -85,10 +91,17 @@ def call_claude(topic):
     )
 
     text = response.content[0].text.strip()
+    logger.info("Raw Claude response (%d chars): %s", len(text), text[:200])
     # Strip markdown fences if present
-    if text.startswith("```"):
-        text = re.sub(r'^```\w*\n?', '', text)
-        text = re.sub(r'\n?```$', '', text)
+    if "```" in text:
+        match = re.search(r'```(?:json)?\s*\n?(.*?)\n?\s*```', text, re.DOTALL)
+        if match:
+            text = match.group(1).strip()
+    # Try to find JSON object if there's surrounding text
+    if not text.startswith("{"):
+        match = re.search(r'\{.*\}', text, re.DOTALL)
+        if match:
+            text = match.group(0)
     return json.loads(text)
 
 
@@ -233,6 +246,78 @@ def validate_tumblr(config):
     return None
 
 
+def validate_reddit(config, topic_id):
+    session = requests.Session()
+    session.headers.update({"User-Agent": "audience-intelligence:v1.0 (trend analysis bot)"})
+
+    validated_dedicated = []
+    for sub_name in config.get("dedicated", []):
+        try:
+            time.sleep(2)
+            resp = session.get(
+                f"https://www.reddit.com/r/{sub_name}/about.json",
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("kind") == "t5" and "data" in data:
+                    subscribers = data["data"].get("subscribers", 0)
+                    logger.info("  Reddit OK: r/%s (%d subscribers)", sub_name, subscribers)
+                    validated_dedicated.append(sub_name)
+                    # Create reddit_community row linked to this topic
+                    execute_write(
+                        """
+                        INSERT INTO reddit_community (subreddit, display_name, topic_id, tracked)
+                        VALUES (%s, %s, %s, TRUE)
+                        ON CONFLICT (subreddit) DO UPDATE SET
+                            topic_id = COALESCE(reddit_community.topic_id, EXCLUDED.topic_id),
+                            tracked = TRUE
+                        """,
+                        [sub_name, data["data"].get("display_name", sub_name), topic_id],
+                    )
+                else:
+                    logger.warning("  Reddit NOT FOUND: r/%s (not a subreddit)", sub_name)
+            elif resp.status_code == 404:
+                logger.warning("  Reddit NOT FOUND: r/%s (404)", sub_name)
+            else:
+                logger.warning("  Reddit ERROR: r/%s (HTTP %d)", sub_name, resp.status_code)
+        except Exception as e:
+            logger.warning("  Reddit ERROR: r/%s (%s)", sub_name, e)
+
+    validated_broader = []
+    for sub_name in config.get("broader", []):
+        try:
+            time.sleep(2)
+            resp = session.get(
+                f"https://www.reddit.com/r/{sub_name}/about.json",
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("kind") == "t5":
+                    subscribers = data["data"].get("subscribers", 0)
+                    logger.info("  Reddit OK: r/%s (%d subscribers, broader)", sub_name, subscribers)
+                    validated_broader.append(sub_name)
+            elif resp.status_code == 404:
+                logger.warning("  Reddit NOT FOUND: r/%s (404)", sub_name)
+            else:
+                logger.warning("  Reddit ERROR: r/%s (HTTP %d)", sub_name, resp.status_code)
+        except Exception as e:
+            logger.warning("  Reddit ERROR: r/%s (%s)", sub_name, e)
+
+    if not validated_dedicated and not validated_broader:
+        return None
+
+    result = {}
+    if validated_dedicated:
+        result["dedicated"] = validated_dedicated
+    if validated_broader:
+        result["broader"] = validated_broader
+    if config.get("keywords"):
+        result["keywords"] = config["keywords"]
+    return result
+
+
 def resolve(topic_id, skip_validation=False):
     topic = get_topic(topic_id)
     if not topic:
@@ -257,6 +342,11 @@ def resolve(topic_id, skip_validation=False):
         final = {}
         logger.info("")
         logger.info("Validating proposed identifiers...")
+
+        if "reddit" in proposed:
+            result = validate_reddit(proposed["reddit"], topic_id)
+            if result:
+                final["reddit"] = result
 
         if "wikipedia" in proposed:
             result = validate_wikipedia(proposed["wikipedia"])
@@ -298,7 +388,7 @@ def resolve(topic_id, skip_validation=False):
 
     logger.info("")
     logger.info("=== Summary for %s (topic %d) ===", topic["display_name"], topic_id)
-    for source in ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"]:
+    for source in ["reddit", "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"]:
         if source in final:
             logger.info("  %-12s RESOLVED", source)
         elif source in merged:
