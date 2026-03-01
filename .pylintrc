@@ -36,5 +36,9 @@ disable =
     # Popen managed manually in Job.run()
     R1732,  # consider-using-with
 
+[TYPECHECK]
+# googleapiclient.discovery.build() returns dynamic Resource objects
+generated-members = search,videos,list,execute
+
 [FORMAT]
 max-line-length = 120

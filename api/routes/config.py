@@ -85,7 +85,7 @@ def system_api_keys():
         "TUMBLR_API_KEY": os.getenv("TUMBLR_API_KEY"),
         "YOUTUBE_API_KEY": os.getenv("YOUTUBE_API_KEY"),
         "SERPAPI_KEY": os.getenv("SERPAPI_KEY"),
-        "ANTHROPIC_API_KEY": os.getenv("ANTHROPIC_API_KEY"),
+        "OPENROUTER_API_KEY": os.getenv("OPENROUTER_API_KEY"),
     }
     missing = [k for k, v in keys.items() if not v]
     return {"missing": missing}

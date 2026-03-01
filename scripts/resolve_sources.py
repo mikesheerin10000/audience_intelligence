@@ -6,7 +6,7 @@ import time
 
 import requests
 
-from config.settings import ANTHROPIC_API_KEY, TUMBLR_API_KEY
+from config.settings import OPENROUTER_API_KEY, TUMBLR_API_KEY
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
@@ -76,8 +76,11 @@ def get_existing_config(topic_id):
 
 
 def call_claude(topic):
-    import anthropic
-    client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
+    from openai import OpenAI
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+    )
 
     aliases = topic.get("aliases") or []
     user_msg = (
@@ -89,14 +92,16 @@ def call_claude(topic):
     )
 
     logger.info("Calling Claude to propose source identifiers...")
-    response = client.messages.create(
-        model="claude-sonnet-4-20250514",
+    response = client.chat.completions.create(
+        model="anthropic/claude-sonnet-4",
         max_tokens=1024,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_msg}],
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_msg},
+        ],
     )
 
-    text = response.content[0].text.strip()
+    text = response.choices[0].message.content.strip()
     logger.info("Raw Claude response (%d chars): %s", len(text), text[:200])
     # Strip markdown fences if present
     if "```" in text:
@@ -505,8 +510,8 @@ def main():
     parser.add_argument("--skip-validation", action="store_true", help="Skip API validation of proposed identifiers")
     args = parser.parse_args()
 
-    if not ANTHROPIC_API_KEY:
-        print("ANTHROPIC_API_KEY not set in environment")
+    if not OPENROUTER_API_KEY:
+        print("OPENROUTER_API_KEY not set in environment")
         raise SystemExit(1)
 
     resolve(args.topic_id, skip_validation=args.skip_validation)
