@@ -128,6 +128,10 @@ tumblr-backfill topic_id="":
 youtube-backfill:
     uv run python -m scripts.backfill_youtube --all
 
+# Backfill Bluesky post activity (free, no auth needed)
+bluesky-backfill topic_id="":
+    uv run python -m scripts.backfill_bluesky {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
 # ---------------------------------------------------------------------------
 # Kindle pipeline -- category-level scanning and spike detection
 # ---------------------------------------------------------------------------
