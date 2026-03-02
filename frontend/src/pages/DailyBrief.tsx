@@ -216,28 +216,6 @@ export default function DailyBrief() {
                 ))}
               </select>
             </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              <span className="muted">Show alerts from</span>
-              <select
-                value={maxAgeDays}
-                onChange={(e) => setMaxAgeDays(Number(e.target.value))}
-              >
-                {AGE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-              <span className="muted">Sort by</span>
-              <select
-                value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value)}
-              >
-                {SORT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-            </label>
           </div>
 
           <details style={{ marginTop: "1rem" }}>
@@ -333,7 +311,7 @@ export default function DailyBrief() {
         <div className="card">
           <div className="row-between">
             <h3>Kindle signals</h3>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
@@ -342,6 +320,24 @@ export default function DailyBrief() {
                 <option value="">All categories</option>
                 {alertCategories.map((name) => (
                   <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+              <select
+                value={maxAgeDays}
+                onChange={(e) => setMaxAgeDays(Number(e.target.value))}
+                style={{ fontSize: "0.85rem" }}
+              >
+                {AGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                style={{ fontSize: "0.85rem" }}
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
               <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
