@@ -22,6 +22,25 @@ DISCOVERY_POST_LIMIT = 25
 SEARCH_RESULT_LIMIT = 10
 POSTS_SAMPLE_LIMIT = 100
 
+_COMMON_WORDS = frozenset({
+    "all", "and", "are", "but", "can", "com", "did", "for", "from", "get",
+    "got", "had", "has", "have", "her", "here", "his", "how", "its", "just",
+    "let", "like", "made", "make", "may", "more", "most", "new", "not", "now",
+    "off", "one", "only", "ore", "other", "our", "out", "over", "own", "per",
+    "put", "run", "say", "she", "some", "still", "such", "than", "that",
+    "the", "them", "then", "they", "this", "too", "top", "two", "use", "very",
+    "was", "way", "well", "were", "what", "when", "who", "why", "will", "with",
+    "you", "your", "also", "been", "best", "both", "come", "each", "even",
+    "first", "going", "good", "gore", "into", "keep", "know", "last", "long",
+    "much", "must", "need", "next", "once", "part", "same", "take", "tell",
+    "these", "thing", "those", "time", "want", "week", "where", "which",
+    "while", "work", "would", "year", "about", "after", "back", "being",
+    "could", "down", "every", "great", "help", "home", "look", "many",
+    "never", "people", "really", "right", "should", "start",
+    "think", "through", "under", "world", "before", "between", "national",
+    "stocking", "categories", "window",
+})
+
 
 class RedditSource(BaseSource):
 
@@ -31,6 +50,7 @@ class RedditSource(BaseSource):
         self._request_count = 0
         self._errors: list[dict] = []
         self._last_request_time = 0.0
+        self._consecutive_429s = 0
 
     def _throttle(self):
         elapsed = time.monotonic() - self._last_request_time
@@ -49,7 +69,7 @@ class RedditSource(BaseSource):
                     self._consecutive_429s = 0
                     return resp.json()
                 if resp.status_code == 429:
-                    self._consecutive_429s = getattr(self, "_consecutive_429s", 0) + 1
+                    self._consecutive_429s = self._consecutive_429s + 1
                     wait = min(120, 10 * self._consecutive_429s)
                     logger.warning("Rate limited (429), sleeping %ds (attempt %d/%d, streak=%d)",
                                    wait, attempt + 1, MAX_RETRIES, self._consecutive_429s)
@@ -144,26 +164,6 @@ class RedditSource(BaseSource):
             mentions = re.findall(r'(?<![/\w])r/([a-zA-Z][a-zA-Z0-9_]{2,20})(?![/\w])', text)
             names.update(m for m in mentions if m.lower() not in _COMMON_WORDS)
         return names
-
-
-_COMMON_WORDS = frozenset({
-    "all", "and", "are", "but", "can", "com", "did", "for", "from", "get",
-    "got", "had", "has", "have", "her", "here", "his", "how", "its", "just",
-    "let", "like", "made", "make", "may", "more", "most", "new", "not", "now",
-    "off", "one", "only", "ore", "other", "our", "out", "over", "own", "per",
-    "put", "run", "say", "she", "some", "still", "such", "than", "that",
-    "the", "them", "then", "they", "this", "too", "top", "two", "use", "very",
-    "was", "way", "well", "were", "what", "when", "who", "why", "will", "with",
-    "you", "your", "also", "been", "best", "both", "come", "each", "even",
-    "first", "going", "good", "gore", "into", "keep", "know", "last", "long",
-    "much", "must", "need", "next", "once", "part", "same", "take", "tell",
-    "these", "thing", "those", "time", "want", "week", "where", "which",
-    "while", "work", "would", "year", "about", "after", "back", "being",
-    "could", "down", "every", "great", "help", "home", "look", "many",
-    "never", "people", "really", "right", "should", "start", "still",
-    "think", "through", "under", "world", "before", "between", "national",
-    "stocking", "categories", "window",
-})
 
     def _extract_subreddits_from_posts(self, posts: list[dict]) -> set[str]:
         return {post["subreddit"] for post in posts if post.get("subreddit")}
@@ -314,7 +314,7 @@ _COMMON_WORDS = frozenset({
             if result:
                 all_results.append(result)
 
-        if getattr(self, "_consecutive_429s", 0) >= 3:
+        if self._consecutive_429s >= 3:
             logger.warning("Skipping topic search phase: too many consecutive 429s")
         else:
             self._topic_search(all_results, seen)
@@ -328,7 +328,7 @@ _COMMON_WORDS = frozenset({
     def _topic_search(self, all_results, seen):
         topic_slugs = self._get_active_topic_slugs()
         for slug in topic_slugs:
-            if getattr(self, "_consecutive_429s", 0) >= 3:
+            if self._consecutive_429s >= 3:
                 logger.warning("Aborting topic search: rate limited")
                 break
             search_term = slug.replace("-", " ")

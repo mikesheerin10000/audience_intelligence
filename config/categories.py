@@ -75,7 +75,7 @@ _BASE_META_SUBREDDITS = [
 ]
 
 META_SUBREDDITS = sorted(
-    {s for s in _BASE_META_SUBREDDITS}
+    set(_BASE_META_SUBREDDITS)
     | {s for subs in BROADER_COMMUNITY_SUBREDDITS.values() for s in subs},
     key=str.lower,
 )
