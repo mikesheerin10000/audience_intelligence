@@ -6,7 +6,7 @@ import requests
 
 from config.settings import KEEPA_API_KEY
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from sources.config import get_source_config
+from sources.config import already_measured_today, get_source_config
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,10 @@ class KeepaBsrSource(BaseSource):
     ) -> list[MetricResult]:
         if not KEEPA_API_KEY:
             logger.debug("KEEPA_API_KEY not set, skipping Keepa")
+            return []
+
+        if already_measured_today(topic_id, "kindle"):
+            logger.debug("Keepa: already measured today for topic=%s, skipping", topic_slug)
             return []
 
         cfg = get_source_config(topic_id, "keepa")

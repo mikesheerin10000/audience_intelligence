@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from sources.config import get_source_config
+from sources.config import already_measured_today, get_source_config
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,12 @@ class BlueskySource(BaseSource):
         return []
 
     def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+        yesterday = date.today() - timedelta(days=1)
+
+        if already_measured_today(topic_id, "bluesky", yesterday):
+            logger.debug("Bluesky: already measured yesterday for topic=%s, skipping", topic_slug)
+            return []
+
         cfg = get_source_config(topic_id, "bluesky")
         if not cfg:
             return []
@@ -51,7 +57,6 @@ class BlueskySource(BaseSource):
             keywords = [topic_slug] + aliases
 
         today = date.today()
-        yesterday = today - timedelta(days=1)
         since_str = yesterday.isoformat() + "T00:00:00Z"
         until_str = today.isoformat() + "T00:00:00Z"
 
