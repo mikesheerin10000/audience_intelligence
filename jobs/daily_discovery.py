@@ -17,7 +17,6 @@ from sources.tumblr import TumblrSource
 from sources.goodreads import GoodreadsSource
 from sources.openlibrary import OpenLibrarySource
 from sources.keepa_bsr import KeepaBsrSource
-from sources.tiktok_proxy import TikTokProxySource
 from engine import topic_resolver, cross_platform
 
 logger = logging.getLogger(__name__)
@@ -166,7 +165,6 @@ def run_daily_pipeline(target_date=None, quick=False):
             GoodreadsSource(),
             OpenLibrarySource(),
             KeepaBsrSource(),
-            TikTokProxySource(),
         ]
         total_metrics = 0
 
