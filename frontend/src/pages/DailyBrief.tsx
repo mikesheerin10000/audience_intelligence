@@ -12,6 +12,7 @@ import LineChart from "../components/LineChart";
 const STATUS_TABS = [
   { id: "new", label: "New" },
   { id: "investigating", label: "Investigating" },
+  { id: "dismissed", label: "Dismissed" },
 ] as const;
 
 const AGE_OPTIONS = [
@@ -369,9 +370,15 @@ export default function DailyBrief() {
                         Investigate
                       </button>
                     )}
-                    <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed")}>
-                      Dismiss
-                    </button>
+                    {status === "dismissed" ? (
+                      <button className="button ghost" onClick={() => handleStatus(alert.id, "new")}>
+                        Restore
+                      </button>
+                    ) : (
+                      <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed")}>
+                        Dismiss
+                      </button>
+                    )}
                   </>
                 }
               />
