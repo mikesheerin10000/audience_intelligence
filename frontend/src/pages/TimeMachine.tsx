@@ -49,11 +49,19 @@ export default function TimeMachine() {
 
   // Load backtested topics
   useEffect(() => {
-    getJson<{ items: TimeMachineTopic[] }>("/api/time-machine/topics").then((r) => {
-      setTopics(r.items);
-      const urlTopic = searchParams.get("topic");
-      if (urlTopic) setSelectedTopicId(Number(urlTopic));
-    });
+    let cancelled = false;
+    getJson<{ items: TimeMachineTopic[] }>("/api/time-machine/topics")
+      .then((r) => {
+        if (cancelled) return;
+        setTopics(r.items);
+        const urlTopic = searchParams.get("topic");
+        if (urlTopic) setSelectedTopicId(Number(urlTopic));
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : "Failed to load topics");
+      });
+    return () => { cancelled = true; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch context when topic changes
