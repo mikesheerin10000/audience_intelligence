@@ -51,14 +51,6 @@ GENRE_SEARCH_QUERIES = [
     "wedding dress", "bridal show", "wedding planning reality",
 ]
 
-META_SUBREDDITS = [
-    "television", "books", "cooking", "HomeImprovement", "TrueCrime",
-    "RomanceBooks", "NetflixBestOf", "ObscureMedia", "InternetIsBeautiful",
-    "Documentaries", "FoodPorn", "DIY", "gardening", "crafts",
-    "boardgames", "yoga", "running", "MealPrepSunday",
-    "UnresolvedMysteries", "BeautyGuruChatter",
-]
-
 BROADER_COMMUNITY_SUBREDDITS = {
     "romance": ["RomanceBooks", "MM_RomanceBooks", "suggestmeabook", "books"],
     "fantasy": ["Fantasy", "books", "suggestmeabook", "ProgressionFantasy"],
@@ -73,6 +65,20 @@ BROADER_COMMUNITY_SUBREDDITS = {
     "true_crime": ["TrueCrime", "UnresolvedMysteries", "Documentaries"],
     "gaming": ["gaming", "Games", "IndieGaming", "patientgamers"],
 }
+
+_BASE_META_SUBREDDITS = [
+    "television", "books", "cooking", "HomeImprovement", "TrueCrime",
+    "RomanceBooks", "NetflixBestOf", "ObscureMedia", "InternetIsBeautiful",
+    "Documentaries", "FoodPorn", "DIY", "gardening", "crafts",
+    "boardgames", "yoga", "running", "MealPrepSunday",
+    "UnresolvedMysteries", "BeautyGuruChatter",
+]
+
+META_SUBREDDITS = sorted(
+    {s for s in _BASE_META_SUBREDDITS}
+    | {s for subs in BROADER_COMMUNITY_SUBREDDITS.values() for s in subs},
+    key=str.lower,
+)
 
 TIKTOK_SUBCULTURES = [
     "booktok", "foodtok", "cleantok", "gymtok", "planttok",
