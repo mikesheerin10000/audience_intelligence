@@ -139,6 +139,7 @@ class YouTubeSource(BaseSource):
 
         def _call():
             return service.search().list(
+                part="snippet",
                 q=query,
                 type="video",
                 order="date",
