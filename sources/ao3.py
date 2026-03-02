@@ -7,7 +7,7 @@ from datetime import date
 import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from sources.config import get_source_config
+from sources.config import already_measured_today, get_source_config
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +75,15 @@ class AO3Source(BaseSource):
     def measure(
         self, topic_id: int, topic_slug: str, aliases: list[str]
     ) -> list[MetricResult]:
+        today = date.today()
+        year, month = today.year, today.month
+        _, last_day = calendar.monthrange(year, month)
+        snapshot_date = date(year, month, last_day)
+
+        if already_measured_today(topic_id, "ao3", snapshot_date):
+            logger.debug("AO3: already measured this month for topic=%s, skipping", topic_slug)
+            return []
+
         cfg = get_source_config(topic_id, "ao3")
         if not cfg:
             return []
@@ -82,11 +91,6 @@ class AO3Source(BaseSource):
         tags = cfg.get("tags", [])
         if not tags:
             return []
-
-        today = date.today()
-        year, month = today.year, today.month
-        _, last_day = calendar.monthrange(year, month)
-        snapshot_date = date(year, month, last_day)
 
         session = requests.Session()
         session.cookies.set("view_adult", "true", domain="archiveofourown.org")

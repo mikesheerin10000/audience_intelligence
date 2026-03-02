@@ -6,7 +6,7 @@ from urllib.parse import quote
 import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from sources.config import get_source_config
+from sources.config import already_measured_today, get_source_config
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,12 @@ class WikipediaSource(BaseSource):
         return []
 
     def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+        yesterday = date.today() - timedelta(days=1)
+
+        if already_measured_today(topic_id, "wikipedia", yesterday):
+            logger.debug("Wikipedia: already measured yesterday for topic=%s, skipping", topic_slug)
+            return []
+
         cfg = get_source_config(topic_id, "wikipedia")
         if not cfg:
             return []
@@ -47,8 +53,6 @@ class WikipediaSource(BaseSource):
         articles = cfg.get("articles", [])
         if not articles:
             return []
-
-        yesterday = date.today() - timedelta(days=1)
         total_views = 0
         articles_found = []
 

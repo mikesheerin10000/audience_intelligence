@@ -4,7 +4,7 @@ from datetime import date
 import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from sources.config import get_source_config
+from sources.config import already_measured_today, get_source_config
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,10 @@ class OpenLibrarySource(BaseSource):
     def measure(
         self, topic_id: int, topic_slug: str, aliases: list[str]
     ) -> list[MetricResult]:
+        if already_measured_today(topic_id, "openlibrary"):
+            logger.debug("Open Library: already measured today for topic=%s, skipping", topic_slug)
+            return []
+
         cfg = get_source_config(topic_id, "openlibrary")
         if not cfg:
             return []

@@ -6,7 +6,7 @@ import requests
 
 from config.settings import TUMBLR_API_KEY
 from sources.base import BaseSource, DiscoveryResult, MetricResult
-from sources.config import get_source_config
+from sources.config import already_measured_today, get_source_config
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +55,12 @@ class TumblrSource(BaseSource):
             logger.debug("TUMBLR_API_KEY not set, skipping Tumblr")
             return []
 
+        yesterday = date.today() - timedelta(days=1)
+
+        if already_measured_today(topic_id, "tumblr", yesterday):
+            logger.debug("Tumblr: already measured yesterday for topic=%s, skipping", topic_slug)
+            return []
+
         cfg = get_source_config(topic_id, "tumblr")
         if not cfg:
             return []
@@ -62,8 +68,6 @@ class TumblrSource(BaseSource):
         tags = cfg.get("tags", [])
         if not tags:
             return []
-
-        yesterday = date.today() - timedelta(days=1)
         cutoff_ts = datetime(
             yesterday.year, yesterday.month, yesterday.day, tzinfo=timezone.utc
         ).timestamp()

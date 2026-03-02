@@ -12,6 +12,7 @@ from config import settings
 from config.categories import GENRE_SEARCH_QUERIES
 from db.connection import execute_batch
 from sources.base import BaseSource, DiscoveryResult, MetricResult
+from sources.config import already_measured_today
 
 logger = logging.getLogger(__name__)
 
@@ -351,6 +352,9 @@ class YouTubeSource(BaseSource):
         return all_results
 
     def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+        if already_measured_today(topic_id, "youtube"):
+            logger.debug("YouTube: already measured today for topic=%s, skipping", topic_slug)
+            return []
         logger.info("Measuring YouTube metrics for topic=%s (id=%d)", topic_slug, topic_id)
         today = date.today()
         seven_days_ago = (datetime.now(timezone.utc) - timedelta(days=7)).strftime(
