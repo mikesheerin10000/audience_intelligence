@@ -1,0 +1,95 @@
+import logging
+from datetime import date
+
+import requests
+
+from sources.base import BaseSource, DiscoveryResult, MetricResult
+from sources.config import get_source_config
+
+logger = logging.getLogger(__name__)
+
+SEARCH_URL = "https://openlibrary.org/search.json"
+
+
+def search_book(title, author=""):
+    params = {
+        "q": title,
+        "fields": (
+            "key,title,edition_count,want_to_read_count,"
+            "already_read_count,currently_reading_count,"
+            "ratings_count,ratings_average,first_publish_year"
+        ),
+        "limit": 5,
+    }
+    if author:
+        params["author"] = author
+
+    try:
+        resp = requests.get(SEARCH_URL, params=params, timeout=30)
+        resp.raise_for_status()
+        docs = resp.json().get("docs", [])
+        if not docs:
+            return None
+        return docs[0]
+    except Exception as e:
+        logger.warning("Open Library search error for '%s': %s", title, e)
+        return None
+
+
+class OpenLibrarySource(BaseSource):
+    def discover(self) -> list[DiscoveryResult]:
+        return []
+
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
+        cfg = get_source_config(topic_id, "openlibrary")
+        if not cfg:
+            return []
+
+        title = cfg.get("title", topic_slug)
+        author = cfg.get("author", "")
+
+        book = search_book(title, author)
+        if not book:
+            logger.info("No Open Library results for topic=%s", topic_slug)
+            return []
+
+        today = date.today()
+        meta = {
+            "work_key": book.get("key", ""),
+            "title": book.get("title", ""),
+            "source_api": "openlibrary_search",
+        }
+
+        metric_fields = {
+            "want_to_read_count": book.get("want_to_read_count"),
+            "currently_reading_count": book.get("currently_reading_count"),
+            "ratings_count": book.get("ratings_count"),
+            "edition_count": book.get("edition_count"),
+        }
+
+        results = []
+        for metric_name, value in metric_fields.items():
+            if value is not None:
+                results.append(
+                    MetricResult(
+                        source="openlibrary",
+                        topic_id=topic_id,
+                        metric_name=metric_name,
+                        metric_value=float(value),
+                        metadata=meta,
+                        snapshot_date=today,
+                    )
+                )
+
+        if results:
+            logger.info("Open Library: topic=%s metrics=%d", topic_slug, len(results))
+        return results
+
+    def health_check(self) -> dict:
+        try:
+            book = search_book("Pride and Prejudice", "Jane Austen")
+            return {"source": "openlibrary", "healthy": book is not None}
+        except Exception as e:
+            return {"source": "openlibrary", "healthy": False, "error": str(e)}
