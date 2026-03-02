@@ -46,12 +46,18 @@ class RedditSource(BaseSource):
                 resp = self._session.get(url, params=params, timeout=REQUEST_TIMEOUT)
                 self._request_count += 1
                 if resp.status_code == 200:
+                    self._consecutive_429s = 0
                     return resp.json()
                 if resp.status_code == 429:
-                    wait = RETRY_BACKOFF_BASE ** attempt + 2
-                    logger.warning("Rate limited (429), sleeping %.1fs (attempt %d/%d)", wait, attempt + 1, MAX_RETRIES)
+                    self._consecutive_429s = getattr(self, "_consecutive_429s", 0) + 1
+                    wait = min(120, 10 * self._consecutive_429s)
+                    logger.warning("Rate limited (429), sleeping %ds (attempt %d/%d, streak=%d)",
+                                   wait, attempt + 1, MAX_RETRIES, self._consecutive_429s)
                     time.sleep(wait)
                     continue
+                if resp.status_code in (403, 404):
+                    logger.warning("Reddit returned %d for %s, skipping", resp.status_code, path)
+                    return None
                 logger.error("Reddit returned %d for %s (attempt %d/%d)",
                              resp.status_code, path, attempt + 1, MAX_RETRIES)
                 if attempt < MAX_RETRIES - 1:
@@ -135,9 +141,29 @@ class RedditSource(BaseSource):
             title = post.get("title", "")
             body = post.get("selftext", "")
             text = title + " " + body
-            mentions = re.findall(r'r/([a-zA-Z0-9_]{3,})', text)
-            names.update(mentions)
+            mentions = re.findall(r'(?<![/\w])r/([a-zA-Z][a-zA-Z0-9_]{2,20})(?![/\w])', text)
+            names.update(m for m in mentions if m.lower() not in _COMMON_WORDS)
         return names
+
+
+_COMMON_WORDS = frozenset({
+    "all", "and", "are", "but", "can", "com", "did", "for", "from", "get",
+    "got", "had", "has", "have", "her", "here", "his", "how", "its", "just",
+    "let", "like", "made", "make", "may", "more", "most", "new", "not", "now",
+    "off", "one", "only", "ore", "other", "our", "out", "over", "own", "per",
+    "put", "run", "say", "she", "some", "still", "such", "than", "that",
+    "the", "them", "then", "they", "this", "too", "top", "two", "use", "very",
+    "was", "way", "well", "were", "what", "when", "who", "why", "will", "with",
+    "you", "your", "also", "been", "best", "both", "come", "each", "even",
+    "first", "going", "good", "gore", "into", "keep", "know", "last", "long",
+    "much", "must", "need", "next", "once", "part", "same", "take", "tell",
+    "these", "thing", "those", "time", "want", "week", "where", "which",
+    "while", "work", "would", "year", "about", "after", "back", "being",
+    "could", "down", "every", "great", "help", "home", "look", "many",
+    "never", "people", "really", "right", "should", "start", "still",
+    "think", "through", "under", "world", "before", "between", "national",
+    "stocking", "categories", "window",
+})
 
     def _extract_subreddits_from_posts(self, posts: list[dict]) -> set[str]:
         return {post["subreddit"] for post in posts if post.get("subreddit")}
@@ -288,8 +314,23 @@ class RedditSource(BaseSource):
             if result:
                 all_results.append(result)
 
+        if getattr(self, "_consecutive_429s", 0) >= 3:
+            logger.warning("Skipping topic search phase: too many consecutive 429s")
+        else:
+            self._topic_search(all_results, seen)
+
+        logger.info(
+            "Reddit discovery complete: %d subreddits found, %d requests made",
+            len(all_results), self._request_count,
+        )
+        return all_results
+
+    def _topic_search(self, all_results, seen):
         topic_slugs = self._get_active_topic_slugs()
         for slug in topic_slugs:
+            if getattr(self, "_consecutive_429s", 0) >= 3:
+                logger.warning("Aborting topic search: rate limited")
+                break
             search_term = slug.replace("-", " ")
             logger.info("Searching Reddit for topic: %s", search_term)
 
@@ -309,12 +350,6 @@ class RedditSource(BaseSource):
                 result = self._process_subreddit(sub_name, seen, f"topic_search:{slug}")
                 if result:
                     all_results.append(result)
-
-        logger.info(
-            "Reddit discovery complete: %d subreddits found, %d requests made",
-            len(all_results), self._request_count,
-        )
-        return all_results
 
     def _get_communities_for_topic(self, topic_id: int) -> list[dict]:
         return execute_query(
