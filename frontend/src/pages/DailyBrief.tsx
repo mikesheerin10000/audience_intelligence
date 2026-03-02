@@ -9,11 +9,15 @@ import ChartBoundary from "../components/ChartBoundary";
 import JobConsole from "../components/JobConsole";
 import LineChart from "../components/LineChart";
 
-const STATUS_TABS = [
+const TABS = [
   { id: "new", label: "New" },
   { id: "investigating", label: "Investigating" },
   { id: "dismissed", label: "Dismissed" },
+  { id: "watchlist", label: "Watchlist" },
 ] as const;
+
+type TabId = (typeof TABS)[number]["id"];
+const ALERT_TABS = new Set<TabId>(["new", "investigating", "dismissed"]);
 
 const AGE_OPTIONS = [
   { value: 7, label: "Last 7 days" },
@@ -35,7 +39,7 @@ function catLabel(cat: KindleCategory): string {
 
 export default function DailyBrief() {
   const navigate = useNavigate();
-  const [status, setStatus] = useState<(typeof STATUS_TABS)[number]["id"]>("new");
+  const [activeTab, setActiveTab] = useState<TabId>("new");
   const [alerts, setAlerts] = useState<KindleAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [watchlist, setWatchlist] = useState<Topic[]>([]);
@@ -76,13 +80,14 @@ export default function DailyBrief() {
   }, [refreshKey, ageParam]);
 
   useEffect(() => {
+    if (!ALERT_TABS.has(activeTab)) return;
     setError(null);
     getJson<{ items: KindleAlert[] }>(
-      `/api/kindle/alerts?status=${status}&sort=${sortOrder}${ageParam}&_=${refreshKey}`
+      `/api/kindle/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}&_=${refreshKey}`
     )
       .then((resp) => setAlerts(resp.items))
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load Kindle alerts"));
-  }, [status, refreshKey, sortOrder, ageParam]);
+  }, [activeTab, refreshKey, sortOrder, ageParam]);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/watchlist/topics?kindle_only=false")
@@ -135,7 +140,7 @@ export default function DailyBrief() {
     setCatRefreshKey((k) => k + 1);
   };
 
-  useEffect(() => setPage(1), [status, sortOrder, maxAgeDays, categoryFilter, refreshKey]);
+  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, categoryFilter, refreshKey]);
 
   const alertCategories = useMemo(() => {
     const names = new Set(alerts.map((a) => a.category_name).filter((n): n is string => !!n));
@@ -150,8 +155,8 @@ export default function DailyBrief() {
   const totalPages = Math.max(1, Math.ceil(filteredAlerts.length / PAGE_SIZE));
   const paginatedAlerts = filteredAlerts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const displayedWatchlist = watchlist;
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
+  const isAlertTab = ALERT_TABS.has(activeTab);
 
   return (
     <section className="page">
@@ -307,20 +312,25 @@ export default function DailyBrief() {
       <JobConsole jobId={jobId} onDone={handleScanDone} />
 
       <div className="tabs">
-        {STATUS_TABS.map((tab) => (
+        {TABS.map((tab) => (
           <button
             key={tab.id}
-            className={`tab${status === tab.id ? " is-active" : ""}`}
-            onClick={() => setStatus(tab.id)}
+            className={`tab${activeTab === tab.id ? " is-active" : ""}`}
+            onClick={() => setActiveTab(tab.id)}
           >
             {tab.label}
-            <span className="chip muted">{counts[tab.id] ?? 0}</span>
+            {tab.id !== "watchlist" && (
+              <span className="chip muted">{counts[tab.id] ?? 0}</span>
+            )}
+            {tab.id === "watchlist" && (
+              <span className="chip muted">{watchlist.length}</span>
+            )}
           </button>
         ))}
       </div>
 
-      <div className="grid grid-3">
-        <div className="card span-2">
+      {isAlertTab && (
+        <div className="card">
           <div className="row-between">
             <h3>Kindle signals</h3>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -340,11 +350,11 @@ export default function DailyBrief() {
             </div>
           </div>
 
-          {!filteredAlerts.length && <div className="empty">No {status} Kindle signals.</div>}
+          {!filteredAlerts.length && <div className="empty">No {activeTab} Kindle signals.</div>}
 
           {filteredAlerts.length > 0 && (
             <p className="muted" style={{ fontSize: "0.85rem", margin: "0.25rem 0 0.5rem" }}>
-              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, filteredAlerts.length)} of {filteredAlerts.length} alerts
+              Showing {(page - 1) * PAGE_SIZE + 1}--{Math.min(page * PAGE_SIZE, filteredAlerts.length)} of {filteredAlerts.length} alerts
               {categoryFilter ? ` in ${categoryFilter}` : ""}
             </p>
           )}
@@ -365,12 +375,12 @@ export default function DailyBrief() {
                         Track
                       </button>
                     )}
-                    {status === "new" && (
+                    {activeTab === "new" && (
                       <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating")}>
                         Investigate
                       </button>
                     )}
-                    {status === "dismissed" ? (
+                    {activeTab === "dismissed" ? (
                       <button className="button ghost" onClick={() => handleStatus(alert.id, "new")}>
                         Restore
                       </button>
@@ -397,13 +407,20 @@ export default function DailyBrief() {
             </div>
           )}
         </div>
+      )}
 
-        <div className="card" style={{ position: "sticky", top: "1rem", alignSelf: "start" }}>
-          <h3>Watchlist</h3>
-          <p className="muted">Quick access to topics you care about.</p>
-          {!displayedWatchlist.length && <div className="empty">No tracked topics yet.</div>}
+      {activeTab === "watchlist" && (
+        <div className="card">
+          <div className="row-between">
+            <h3>Watchlist</h3>
+            <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
+              Refresh
+            </button>
+          </div>
+          <p className="muted">Topics you are tracking across sources.</p>
+          {!watchlist.length && <div className="empty">No tracked topics yet.</div>}
           <div className="list">
-            {displayedWatchlist.map((topic) => (
+            {watchlist.map((topic) => (
               <button
                 key={topic.id}
                 className="list-item"
@@ -420,7 +437,7 @@ export default function DailyBrief() {
             ))}
           </div>
         </div>
-      </div>
+      )}
     </section>
   );
 }
