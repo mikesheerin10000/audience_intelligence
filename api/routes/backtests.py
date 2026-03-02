@@ -282,28 +282,43 @@ def backtest_kindle_category(topic_id: int, cat_id: str):
 
 @router.get("/api/time-machine/topics")
 def time_machine_topics():
+    topic_ids = list(BACKTEST_TOPICS.keys())
+
+    date_ranges = _safe_query(
+        """
+        SELECT topic_id,
+               MIN(snapshot_date) as min_date,
+               MAX(snapshot_date) as max_date
+        FROM signal_snapshot
+        WHERE topic_id = ANY(%s) AND source = 'kindle'
+        GROUP BY topic_id
+        """,
+        [topic_ids],
+    )
+    source_rows = _safe_query(
+        """
+        SELECT topic_id, array_agg(DISTINCT source ORDER BY source) as sources
+        FROM signal_snapshot
+        WHERE topic_id = ANY(%s)
+        GROUP BY topic_id
+        """,
+        [topic_ids],
+    )
+
+    dr_map = {r["topic_id"]: r for r in date_ranges}
+    src_map = {r["topic_id"]: r["sources"] or [] for r in source_rows}
+
     items = []
     for tid, meta in BACKTEST_TOPICS.items():
-        date_range = _safe_query(
-            """
-            SELECT MIN(snapshot_date) as min_date, MAX(snapshot_date) as max_date
-            FROM signal_snapshot
-            WHERE topic_id = %s AND source = 'kindle'
-            """,
-            [tid],
-        )
-        sources = _safe_query(
-            "SELECT DISTINCT source FROM signal_snapshot WHERE topic_id = %s",
-            [tid],
-        )
-        min_d = date_range[0]["min_date"] if date_range and date_range[0]["min_date"] else None
-        max_d = date_range[0]["max_date"] if date_range and date_range[0]["max_date"] else None
+        dr = dr_map.get(tid, {})
+        min_d = dr.get("min_date")
+        max_d = dr.get("max_date")
         items.append({
             "topic_id": tid,
             **meta,
             "kindle_min_date": str(min_d) if min_d else None,
             "kindle_max_date": str(max_d) if max_d else None,
-            "sources": sorted(set(r["source"] for r in sources)),
+            "sources": src_map.get(tid, []),
         })
     return {"items": items}
 
