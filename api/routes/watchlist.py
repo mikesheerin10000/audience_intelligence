@@ -87,7 +87,7 @@ def watchlist_topics(kindle_only: bool = Query(True)):
         f"""
         SELECT tw.topic_id as id,
                t.display_name,
-               t.category,
+               COALESCE(kc.category_name, t.category) as category,
                t.subcategory,
                t.status,
                t.source_config,
@@ -97,6 +97,14 @@ def watchlist_topics(kindle_only: bool = Query(True)):
                tw.last_seen_at
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
+        LEFT JOIN LATERAL (
+            SELECT kc2.category_name
+            FROM kindle_bsr_alert a
+            JOIN kindle_category kc2 ON kc2.id = a.category_id
+            WHERE a.topic_id = t.id
+            ORDER BY a.detected_date DESC
+            LIMIT 1
+        ) kc ON TRUE
         WHERE tw.is_active = TRUE
           AND t.status IN ('active', 'watching')
           {where_kindle}
