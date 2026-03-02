@@ -84,11 +84,12 @@ class RedditSource(BaseSource):
         return []
 
     def search_subreddit_posts(self, subreddit, query, max_pages=10) -> list[dict]:
+        quoted = f'"{query}"' if " " in query and not query.startswith('"') else query
         posts = []
         after = None
         for page in range(max_pages):
             params = {
-                "q": query,
+                "q": quoted,
                 "restrict_sr": "on",
                 "sort": "new",
                 "limit": 100,
@@ -119,9 +120,10 @@ class RedditSource(BaseSource):
         return []
 
     def _search_posts(self, query, limit=25, time_filter="week") -> list[dict]:
+        quoted = f'"{query}"' if " " in query and not query.startswith('"') else query
         data = self._get_json(
             "/search.json",
-            params={"q": query, "limit": limit, "sort": "relevance", "t": time_filter},
+            params={"q": quoted, "limit": limit, "sort": "relevance", "t": time_filter},
         )
         if data and "data" in data:
             return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t3"]
