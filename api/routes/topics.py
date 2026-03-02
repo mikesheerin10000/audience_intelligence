@@ -142,15 +142,13 @@ def topic_metrics(topic_id: int, days: int = Query(30, ge=7, le=3650)):
 def topic_latest_signals(topic_id: int):
     rows = _safe_query(
         """
-        SELECT source, metric_name, metric_value, metadata, snapshot_date
+        SELECT DISTINCT ON (source, metric_name)
+               source, metric_name, metric_value, metadata, snapshot_date
         FROM signal_snapshot
         WHERE topic_id = %s
-          AND snapshot_date = (
-              SELECT MAX(snapshot_date) FROM signal_snapshot WHERE topic_id = %s
-          )
-        ORDER BY source, metric_name
+        ORDER BY source, metric_name, snapshot_date DESC
         """,
-        [topic_id, topic_id],
+        [topic_id],
     )
     return {"items": rows}
 

@@ -28,6 +28,147 @@ type MetricSeries = {
   values: Array<number | null>;
 };
 
+const REDDIT_POST_METRICS = [
+  "posts_per_day_avg", "dedicated_posts_per_day",
+];
+const REDDIT_COMMENT_METRICS = [
+  "comments_per_post_avg", "dedicated_comments_per_post",
+  "dedicated_comments_per_day", "broader_comments_per_day",
+];
+const REDDIT_CHART_COLORS = {
+  posts: "#FF4500",
+  comments: "#CC5500",
+};
+
+function friendlyMetricLabel(source: string, name: string): string {
+  if (source === "reddit") return redditMetricLabel(name);
+  if (name.startsWith("bsr ")) return "BSR rank";
+  if (name.startsWith("review_count_")) return "review count";
+  if (name.startsWith("rating_")) return "rating";
+  return name.replace(/_/g, " ");
+}
+
+function redditMetricLabel(name: string): string {
+  const labels: Record<string, string> = {
+    posts_per_day_avg: "posts/day (broader)",
+    dedicated_posts_per_day: "posts/day (dedicated)",
+    comments_per_post_avg: "comments/post (broader)",
+    dedicated_comments_per_post: "comments/post (dedicated)",
+    dedicated_comments_per_day: "comments/day (dedicated)",
+    broader_comments_per_day: "comments/day (broader)",
+    subscriber_count: "subscribers",
+  };
+  return labels[name] ?? name.replace(/_/g, " ");
+}
+
+function RedditContext({ metadata }: { metadata: Record<string, unknown> }) {
+  const subs = (metadata.communities ?? metadata.subreddits) as string[] | undefined;
+  const isDedicated = !!metadata.dedicated;
+  const isArctic = !!metadata.arctic_shift;
+
+  let sourceLabel = "live API";
+  if (isArctic) sourceLabel = "Arctic Shift";
+  else if (isDedicated || metadata.backfilled) sourceLabel = "backfill";
+
+  return (
+    <p className="muted" style={{ fontSize: "0.75rem", margin: "0.25rem 0" }}>
+      {subs && subs.length > 0 && <>r/{subs.join(", r/")}</>}
+      {subs && subs.length > 0 && <> -- </>}
+      {sourceLabel}
+    </p>
+  );
+}
+
+function RedditCharts({
+  metricsBySource,
+  latestBySource,
+}: {
+  metricsBySource: Record<string, Record<string, MetricSeries>>;
+  latestBySource: Record<string, MetricPoint[]>;
+}) {
+  const byMetric = metricsBySource["reddit"];
+  if (!byMetric) {
+    return (
+      <div className="card inner">
+        <strong>Reddit</strong>
+        <p className="muted">No trend data yet.</p>
+      </div>
+    );
+  }
+
+  const postSeries = REDDIT_POST_METRICS
+    .filter((m) => byMetric[m] && byMetric[m].labels.length >= 2)
+    .map((m) => byMetric[m]);
+  const commentSeries = REDDIT_COMMENT_METRICS
+    .filter((m) => byMetric[m] && byMetric[m].labels.length >= 2)
+    .map((m) => byMetric[m]);
+
+  const latestRows = latestBySource["reddit"] ?? [];
+  const latestMeta = latestRows.length > 0
+    ? (latestRows[0].metadata as Record<string, unknown> | null)
+    : null;
+
+  if (postSeries.length === 0 && commentSeries.length === 0) {
+    const fallback = Object.values(byMetric).find((s) => s.labels.length >= 2);
+    if (!fallback) {
+      return (
+        <div className="card inner">
+          <strong>Reddit</strong>
+          <p className="muted">No trend data yet.</p>
+        </div>
+      );
+    }
+    return (
+      <div className="card inner">
+        <strong>Reddit</strong>
+        {latestMeta && <RedditContext metadata={latestMeta} />}
+        <ChartBoundary>
+          <LineChart
+            labels={fallback.labels}
+            series={[{
+              label: redditMetricLabel(fallback.metricName),
+              data: fallback.values,
+              borderColor: REDDIT_CHART_COLORS.posts,
+            }]}
+            height={240}
+          />
+        </ChartBoundary>
+      </div>
+    );
+  }
+
+  const allSeries = [...postSeries, ...commentSeries];
+  const longestLabels = allSeries.reduce(
+    (best, s) => (s.labels.length > best.length ? s.labels : best),
+    [] as string[],
+  );
+
+  return (
+    <div className="card inner">
+      <strong>Reddit -- Posts vs Comments</strong>
+      {latestMeta && <RedditContext metadata={latestMeta} />}
+      <ChartBoundary>
+        <LineChart
+          labels={longestLabels}
+          series={[
+            ...postSeries.map((s) => ({
+              label: redditMetricLabel(s.metricName),
+              data: s.values,
+              borderColor: REDDIT_CHART_COLORS.posts,
+            })),
+            ...commentSeries.map((s) => ({
+              label: redditMetricLabel(s.metricName),
+              data: s.values,
+              borderColor: REDDIT_CHART_COLORS.comments,
+            })),
+          ]}
+          height={240}
+        />
+      </ChartBoundary>
+    </div>
+  );
+}
+
 export default function TopicDetailPage() {
   const { topicId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -258,6 +399,11 @@ export default function TopicDetailPage() {
       <div className="grid grid-4">
         {SOURCES.map((source) => {
           const latest = pickLatest(source.id, source.prefs);
+          const meta = latest?.metadata as Record<string, unknown> | null | undefined;
+          const subs = (meta?.communities ?? meta?.subreddits) as string[] | undefined;
+          const metricLabel = latest?.metric_name
+            ? friendlyMetricLabel(source.id, latest.metric_name)
+            : null;
           return (
             <div key={source.id} className="metric-card">
               <span>{source.label}</span>
@@ -266,7 +412,15 @@ export default function TopicDetailPage() {
                   ? Number(latest.metric_value).toLocaleString()
                   : "-"}
               </strong>
+              {metricLabel && (
+                <p className="muted" style={{ fontSize: "0.75rem" }}>{metricLabel}</p>
+              )}
               <p className="muted">{latest?.snapshot_date ?? "No recent data"}</p>
+              {source.id === "reddit" && subs && subs.length > 0 && (
+                <p className="muted" style={{ fontSize: "0.75rem", marginTop: "0.25rem" }}>
+                  r/{subs.join(", r/")}
+                </p>
+              )}
             </div>
           );
         })}
@@ -276,6 +430,10 @@ export default function TopicDetailPage() {
         <h3>Signals over time</h3>
         <div className="grid grid-2">
           {SOURCES.map((source) => {
+            if (source.id === "reddit") {
+              return <RedditCharts key="reddit" metricsBySource={metricsBySource} latestBySource={latestBySource} />;
+            }
+
             const series = pickSeries(source.id, source.prefs);
             if (!series || series.labels.length < 2) {
               return (
@@ -285,6 +443,7 @@ export default function TopicDetailPage() {
                 </div>
               );
             }
+
             return (
               <div key={source.id} className="card inner">
                 <strong>{source.label}</strong>
@@ -299,6 +458,7 @@ export default function TopicDetailPage() {
                       },
                     ]}
                     height={240}
+                    yReverse={series.metricName.startsWith("bsr")}
                   />
                 </ChartBoundary>
               </div>
