@@ -80,7 +80,8 @@ class WikipediaSource(BaseSource):
 
     def health_check(self) -> dict:
         try:
-            items = fetch_pageviews("Python_(programming_language)", date.today() - timedelta(days=2), date.today() - timedelta(days=2))
+            probe_date = date.today() - timedelta(days=2)
+            items = fetch_pageviews("Python_(programming_language)", probe_date, probe_date)
             return {"source": "wikipedia", "healthy": bool(items)}
         except Exception as e:
             return {"source": "wikipedia", "healthy": False, "error": str(e)}
