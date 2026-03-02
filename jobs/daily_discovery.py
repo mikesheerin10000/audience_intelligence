@@ -7,10 +7,17 @@ from datetime import date, datetime
 from db.connection import execute_query, execute_write
 from sources.base import DiscoveryResult, MetricResult
 from sources.google_trends import GoogleTrendsSource
-
-# from sources.youtube import YouTubeSource
+from sources.youtube import YouTubeSource
 from sources.kindle import KindleSource
 from sources.reddit import RedditSource
+from sources.wikipedia import WikipediaSource
+from sources.ao3 import AO3Source
+from sources.bluesky import BlueskySource
+from sources.tumblr import TumblrSource
+from sources.goodreads import GoodreadsSource
+from sources.openlibrary import OpenLibrarySource
+from sources.keepa_bsr import KeepaBsrSource
+from sources.tiktok_proxy import TikTokProxySource
 from engine import topic_resolver, cross_platform
 
 logger = logging.getLogger(__name__)
@@ -20,7 +27,7 @@ def get_topics_with_signals():
     rows = execute_query(
         """
         SELECT DISTINCT t.id, t.slug, t.display_name, t.aliases, t.category,
-               t.subcategory, t.tags, t.status
+               t.subcategory, t.tags, t.status, t.source_config
         FROM topic t
         JOIN signal_snapshot ss ON ss.topic_id = t.id
         WHERE t.status IN ('active', 'watching')
@@ -147,7 +154,20 @@ def run_daily_pipeline(target_date=None, quick=False):
             )
         else:
             active_topics = get_active_topics()
-        sources = [GoogleTrendsSource(), KindleSource(), RedditSource()]
+        sources = [
+            GoogleTrendsSource(),
+            KindleSource(),
+            RedditSource(),
+            YouTubeSource(),
+            WikipediaSource(),
+            AO3Source(),
+            BlueskySource(),
+            TumblrSource(),
+            GoodreadsSource(),
+            OpenLibrarySource(),
+            KeepaBsrSource(),
+            TikTokProxySource(),
+        ]
         total_metrics = 0
 
         for topic in active_topics:
@@ -304,7 +324,7 @@ def store_metrics(metrics: list[MetricResult]):
 def get_active_topics() -> list[dict]:
     rows = execute_query(
         """
-        SELECT id, slug, display_name, aliases, category, subcategory, tags, status
+        SELECT id, slug, display_name, aliases, category, subcategory, tags, status, source_config
         FROM topic
         WHERE status IN ('active', 'watching')
         ORDER BY id
