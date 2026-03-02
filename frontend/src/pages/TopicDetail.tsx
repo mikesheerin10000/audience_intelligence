@@ -40,6 +40,14 @@ const REDDIT_CHART_COLORS = {
   comments: "#CC5500",
 };
 
+function friendlyMetricLabel(source: string, name: string): string {
+  if (source === "reddit") return redditMetricLabel(name);
+  if (name.startsWith("bsr ")) return "BSR rank";
+  if (name.startsWith("review_count_")) return "review count";
+  if (name.startsWith("rating_")) return "rating";
+  return name.replace(/_/g, " ");
+}
+
 function redditMetricLabel(name: string): string {
   const labels: Record<string, string> = {
     posts_per_day_avg: "posts/day (broader)",
@@ -393,6 +401,9 @@ export default function TopicDetailPage() {
           const latest = pickLatest(source.id, source.prefs);
           const meta = latest?.metadata as Record<string, unknown> | null | undefined;
           const subs = (meta?.communities ?? meta?.subreddits) as string[] | undefined;
+          const metricLabel = latest?.metric_name
+            ? friendlyMetricLabel(source.id, latest.metric_name)
+            : null;
           return (
             <div key={source.id} className="metric-card">
               <span>{source.label}</span>
@@ -401,6 +412,9 @@ export default function TopicDetailPage() {
                   ? Number(latest.metric_value).toLocaleString()
                   : "-"}
               </strong>
+              {metricLabel && (
+                <p className="muted" style={{ fontSize: "0.75rem" }}>{metricLabel}</p>
+              )}
               <p className="muted">{latest?.snapshot_date ?? "No recent data"}</p>
               {source.id === "reddit" && subs && subs.length > 0 && (
                 <p className="muted" style={{ fontSize: "0.75rem", marginTop: "0.25rem" }}>
@@ -444,6 +458,7 @@ export default function TopicDetailPage() {
                       },
                     ]}
                     height={240}
+                    yReverse={series.metricName.startsWith("bsr")}
                   />
                 </ChartBoundary>
               </div>
