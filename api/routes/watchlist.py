@@ -87,6 +87,8 @@ def watchlist_topics(kindle_only: bool = Query(True)):
         f"""
         SELECT tw.topic_id as id,
                t.display_name,
+               t.category,
+               t.subcategory,
                t.status,
                t.source_config,
                EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals,
