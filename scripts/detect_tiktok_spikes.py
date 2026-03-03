@@ -1,6 +1,6 @@
 import argparse
 import logging
-from datetime import date, datetime
+from datetime import datetime
 
 from db.connection import execute_query
 from engine.tiktok_detector import run_detection

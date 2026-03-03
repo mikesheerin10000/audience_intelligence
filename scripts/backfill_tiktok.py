@@ -1,7 +1,6 @@
 import argparse
 import logging
 import time
-from datetime import date
 
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query
@@ -16,7 +15,6 @@ logger = logging.getLogger(__name__)
 
 def backfill_group(group):
     group_id = group["id"]
-    name = group["name"]
     total_rows = 0
     seen_keys = set()
 

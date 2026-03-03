@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
