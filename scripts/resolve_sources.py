@@ -16,8 +16,8 @@ AO3_SEARCH_URL = "https://archiveofourown.org/works/search"
 GOODREADS_SEARCH_URL = "https://www.goodreads.com/search"
 TUMBLR_TAGGED_URL = "https://api.tumblr.com/v2/tagged"
 
-COUNT_PATTERN = re.compile(r'([\d,]+)\s+Found')
-GR_BOOK_ID_PATTERN = re.compile(r'/book/show/(\d+)')
+COUNT_PATTERN = re.compile(r"([\d,]+)\s+Found")
+GR_BOOK_ID_PATTERN = re.compile(r"/book/show/(\d+)")
 
 SYSTEM_PROMPT = """\
 You resolve source-specific identifiers for book/IP topics so they can be \
@@ -77,6 +77,7 @@ def get_existing_config(topic_id):
 
 def call_claude(topic):
     from openai import OpenAI
+
     client = OpenAI(
         base_url="https://openrouter.ai/api/v1",
         api_key=OPENROUTER_API_KEY,
@@ -105,12 +106,12 @@ def call_claude(topic):
     logger.info("Raw Claude response (%d chars): %s", len(text), text[:200])
     # Strip markdown fences if present
     if "```" in text:
-        match = re.search(r'```(?:json)?\s*\n?(.*?)\n?\s*```', text, re.DOTALL)
+        match = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
         if match:
             text = match.group(1).strip()
     # Try to find JSON object if there's surrounding text
     if not text.startswith("{"):
-        match = re.search(r'\{.*\}', text, re.DOTALL)
+        match = re.search(r"\{.*\}", text, re.DOTALL)
         if match:
             text = match.group(0)
     return json.loads(text)
@@ -228,11 +229,17 @@ def validate_goodreads(config):
             match = GR_BOOK_ID_PATTERN.search(resp.text)
             if match:
                 found_id = match.group(1)
-                logger.info("  Goodreads OK: searched '%s', found book_id=%s", query, found_id)
+                logger.info(
+                    "  Goodreads OK: searched '%s', found book_id=%s", query, found_id
+                )
                 return {"book_id": found_id, "title": title}
-            logger.warning("  Goodreads: no book_id found in search results for '%s'", query)
+            logger.warning(
+                "  Goodreads: no book_id found in search results for '%s'", query
+            )
         else:
-            logger.warning("  Goodreads ERROR: HTTP %d for search '%s'", resp.status_code, query)
+            logger.warning(
+                "  Goodreads ERROR: HTTP %d for search '%s'", resp.status_code, query
+            )
     except Exception as e:
         logger.warning("  Goodreads ERROR: %s", e)
 
@@ -289,12 +296,16 @@ def validate_bluesky(config):
             if resp.status_code == 200:
                 posts = resp.json().get("posts", [])
                 if posts:
-                    logger.info("  Bluesky OK: '%s' (%d posts found)", keyword, len(posts))
+                    logger.info(
+                        "  Bluesky OK: '%s' (%d posts found)", keyword, len(posts)
+                    )
                     validated.append(keyword)
                 else:
                     logger.warning("  Bluesky EMPTY: '%s' (no posts)", keyword)
             else:
-                logger.warning("  Bluesky ERROR: '%s' (HTTP %d)", keyword, resp.status_code)
+                logger.warning(
+                    "  Bluesky ERROR: '%s' (HTTP %d)", keyword, resp.status_code
+                )
         except Exception as e:
             logger.warning("  Bluesky ERROR: '%s' (%s)", keyword, e)
         time.sleep(1)
@@ -305,7 +316,6 @@ def validate_bluesky(config):
             result["start_year"] = config["start_year"]
         return result
     return None
-
 
 
 def validate_openlibrary(config):
@@ -324,11 +334,15 @@ def validate_openlibrary(config):
             if docs:
                 work_key = docs[0].get("key", "")
                 found_title = docs[0].get("title", "")
-                logger.info("  Open Library OK: '%s' -> %s (%s)", title, work_key, found_title)
+                logger.info(
+                    "  Open Library OK: '%s' -> %s (%s)", title, work_key, found_title
+                )
                 return {"title": title, "author": author, "work_key": work_key}
             logger.warning("  Open Library EMPTY: '%s' (no results)", title)
         else:
-            logger.warning("  Open Library ERROR: HTTP %d for '%s'", resp.status_code, title)
+            logger.warning(
+                "  Open Library ERROR: HTTP %d for '%s'", resp.status_code, title
+            )
     except Exception as e:
         logger.warning("  Open Library ERROR: '%s' (%s)", title, e)
 
@@ -337,7 +351,9 @@ def validate_openlibrary(config):
 
 def validate_reddit(config, topic_id):
     session = requests.Session()
-    session.headers.update({"User-Agent": "audience-intelligence:v1.0 (trend analysis bot)"})
+    session.headers.update(
+        {"User-Agent": "audience-intelligence:v1.0 (trend analysis bot)"}
+    )
 
     validated_dedicated = []
     for sub_name in config.get("dedicated", []):
@@ -351,7 +367,9 @@ def validate_reddit(config, topic_id):
                 data = resp.json()
                 if data.get("kind") == "t5" and "data" in data:
                     subscribers = data["data"].get("subscribers", 0)
-                    logger.info("  Reddit OK: r/%s (%d subscribers)", sub_name, subscribers)
+                    logger.info(
+                        "  Reddit OK: r/%s (%d subscribers)", sub_name, subscribers
+                    )
                     validated_dedicated.append(sub_name)
                     # Create reddit_community row linked to this topic
                     execute_write(
@@ -362,14 +380,22 @@ def validate_reddit(config, topic_id):
                             topic_id = COALESCE(reddit_community.topic_id, EXCLUDED.topic_id),
                             tracked = TRUE
                         """,
-                        [sub_name, data["data"].get("display_name", sub_name), topic_id],
+                        [
+                            sub_name,
+                            data["data"].get("display_name", sub_name),
+                            topic_id,
+                        ],
                     )
                 else:
-                    logger.warning("  Reddit NOT FOUND: r/%s (not a subreddit)", sub_name)
+                    logger.warning(
+                        "  Reddit NOT FOUND: r/%s (not a subreddit)", sub_name
+                    )
             elif resp.status_code == 404:
                 logger.warning("  Reddit NOT FOUND: r/%s (404)", sub_name)
             else:
-                logger.warning("  Reddit ERROR: r/%s (HTTP %d)", sub_name, resp.status_code)
+                logger.warning(
+                    "  Reddit ERROR: r/%s (HTTP %d)", sub_name, resp.status_code
+                )
         except Exception as e:
             logger.warning("  Reddit ERROR: r/%s (%s)", sub_name, e)
 
@@ -385,12 +411,18 @@ def validate_reddit(config, topic_id):
                 data = resp.json()
                 if data.get("kind") == "t5":
                     subscribers = data["data"].get("subscribers", 0)
-                    logger.info("  Reddit OK: r/%s (%d subscribers, broader)", sub_name, subscribers)
+                    logger.info(
+                        "  Reddit OK: r/%s (%d subscribers, broader)",
+                        sub_name,
+                        subscribers,
+                    )
                     validated_broader.append(sub_name)
             elif resp.status_code == 404:
                 logger.warning("  Reddit NOT FOUND: r/%s (404)", sub_name)
             else:
-                logger.warning("  Reddit ERROR: r/%s (HTTP %d)", sub_name, resp.status_code)
+                logger.warning(
+                    "  Reddit ERROR: r/%s (HTTP %d)", sub_name, resp.status_code
+                )
         except Exception as e:
             logger.warning("  Reddit ERROR: r/%s (%s)", sub_name, e)
 
@@ -415,9 +447,15 @@ def resolve(topic_id, skip_validation=False):
 
     existing = get_existing_config(topic_id)
     if existing:
-        logger.info("Topic %d already has source_config with %d sources: %s",
-                     topic_id, len(existing), list(existing.keys()))
-        logger.info("Will merge new results (existing sources preserved unless re-resolved)")
+        logger.info(
+            "Topic %d already has source_config with %d sources: %s",
+            topic_id,
+            len(existing),
+            list(existing.keys()),
+        )
+        logger.info(
+            "Will merge new results (existing sources preserved unless re-resolved)"
+        )
 
     proposed = call_claude(topic)
     logger.info("Claude proposed %d sources: %s", len(proposed), list(proposed.keys()))
@@ -487,7 +525,17 @@ def resolve(topic_id, skip_validation=False):
 
     logger.info("")
     logger.info("=== Summary for %s (topic %d) ===", topic["display_name"], topic_id)
-    for source in ["reddit", "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "bluesky", "openlibrary", "keepa"]:
+    for source in [
+        "reddit",
+        "wikipedia",
+        "ao3",
+        "goodreads",
+        "tumblr",
+        "youtube",
+        "bluesky",
+        "openlibrary",
+        "keepa",
+    ]:
         if source in final:
             logger.info("  %-12s RESOLVED", source)
         elif source in merged:
@@ -505,9 +553,15 @@ def main():
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Resolve source identifiers for a topic using LLM + validation")
+    parser = argparse.ArgumentParser(
+        description="Resolve source identifiers for a topic using LLM + validation"
+    )
     parser.add_argument("topic_id", type=int, help="Topic ID to resolve")
-    parser.add_argument("--skip-validation", action="store_true", help="Skip API validation of proposed identifiers")
+    parser.add_argument(
+        "--skip-validation",
+        action="store_true",
+        help="Skip API validation of proposed identifiers",
+    )
     args = parser.parse_args()
 
     if not OPENROUTER_API_KEY:

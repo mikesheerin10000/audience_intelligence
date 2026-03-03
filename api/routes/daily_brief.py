@@ -33,11 +33,21 @@ def _fmt(val: float) -> str:
 
 
 def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
-    latest_map = {(r["topic_id"], r["source"], r["metric_name"]): r for r in latest_rows}
+    latest_map = {
+        (r["topic_id"], r["source"], r["metric_name"]): r for r in latest_rows
+    }
     prior_map = {(r["topic_id"], r["source"], r["metric_name"]): r for r in prior_rows}
 
-    kindle_now_map = {r["topic_id"]: float(r["best_bsr"]) for r in kindle_now if r.get("best_bsr") is not None}
-    kindle_prior_map = {r["topic_id"]: float(r["best_bsr"]) for r in kindle_prior if r.get("best_bsr") is not None}
+    kindle_now_map = {
+        r["topic_id"]: float(r["best_bsr"])
+        for r in kindle_now
+        if r.get("best_bsr") is not None
+    }
+    kindle_prior_map = {
+        r["topic_id"]: float(r["best_bsr"])
+        for r in kindle_prior
+        if r.get("best_bsr") is not None
+    }
 
     topic_names = {r["topic_id"]: r.get("display_name") for r in latest_rows}
 
@@ -46,7 +56,9 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
 
     for (tid, source, metric), curr in latest_map.items():
         name = topic_names.get(tid, f"Topic {tid}")
-        curr_val = float(curr["metric_value"]) if curr["metric_value"] is not None else None
+        curr_val = (
+            float(curr["metric_value"]) if curr["metric_value"] is not None else None
+        )
         if curr_val is None or curr_val == 0:
             continue
 
@@ -254,7 +266,9 @@ def daily_brief_metrics(topic_ids: str, days: int = Query(7, ge=1, le=30)):
         [ids],
     )
 
-    alerts, alerted_topics = build_metric_alerts(latest_rows, prior_rows, kindle_now_rows, kindle_prior_rows)
+    alerts, alerted_topics = build_metric_alerts(
+        latest_rows, prior_rows, kindle_now_rows, kindle_prior_rows
+    )
 
     return {
         "latest_metrics": latest_rows,
@@ -325,6 +339,11 @@ def sparkline(payload: SparklineRequest):
           AND snapshot_date >= %s
         ORDER BY snapshot_date ASC
         """,
-        [payload.topic_id, payload.source, payload.metric_name, date.today() - timedelta(days=payload.days)],
+        [
+            payload.topic_id,
+            payload.source,
+            payload.metric_name,
+            date.today() - timedelta(days=payload.days),
+        ],
     )
     return {"items": rows}

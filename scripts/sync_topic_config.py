@@ -13,7 +13,12 @@ logger = logging.getLogger(__name__)
 YAML_PATH = Path(__file__).resolve().parents[1] / "config" / "topics.yaml"
 
 SOURCES_ORDER = [
-    "wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa",
+    "wikipedia",
+    "ao3",
+    "goodreads",
+    "tumblr",
+    "youtube",
+    "keepa",
 ]
 
 
@@ -108,28 +113,53 @@ def sync_to_db(dry_run=False):
         subcategory = entry.get("subcategory")
         sources = entry.get("sources", {})
 
-        existing = execute_query("SELECT id, slug FROM topic WHERE id = %s", (topic_id,))
+        existing = execute_query(
+            "SELECT id, slug FROM topic WHERE id = %s", (topic_id,)
+        )
         if not existing:
-            logger.warning("Topic %d (%s) not found in DB, skipping", topic_id, display_name)
+            logger.warning(
+                "Topic %d (%s) not found in DB, skipping", topic_id, display_name
+            )
             continue
 
         if dry_run:
-            logger.info("[DRY RUN] Would update topic %d (%s): slug=%s, %d sources",
-                        topic_id, display_name, slug, len(sources))
+            logger.info(
+                "[DRY RUN] Would update topic %d (%s): slug=%s, %d sources",
+                topic_id,
+                display_name,
+                slug,
+                len(sources),
+            )
         else:
             execute_write(
                 "UPDATE topic SET slug = %s, display_name = %s, aliases = %s, "
                 "category = %s, subcategory = %s, source_config = %s::jsonb, "
                 "updated_at = NOW() WHERE id = %s",
-                (slug, display_name, aliases, category, subcategory,
-                 json.dumps(sources) if sources else "{}", topic_id),
+                (
+                    slug,
+                    display_name,
+                    aliases,
+                    category,
+                    subcategory,
+                    json.dumps(sources) if sources else "{}",
+                    topic_id,
+                ),
             )
-            logger.info("Updated topic %d (%s): %d sources", topic_id, display_name, len(sources))
+            logger.info(
+                "Updated topic %d (%s): %d sources",
+                topic_id,
+                display_name,
+                len(sources),
+            )
 
         kindle_cats = entry.get("kindle_categories", [])
         for node_id in kindle_cats:
             if dry_run:
-                logger.info("[DRY RUN] Would link kindle_category %s -> topic %d", node_id, topic_id)
+                logger.info(
+                    "[DRY RUN] Would link kindle_category %s -> topic %d",
+                    node_id,
+                    topic_id,
+                )
             else:
                 execute_write(
                     "UPDATE kindle_category SET topic_id = %s "
@@ -140,7 +170,11 @@ def sync_to_db(dry_run=False):
         reddit_subs = entry.get("reddit_communities", [])
         for sub in reddit_subs:
             if dry_run:
-                logger.info("[DRY RUN] Would link reddit_community %s -> topic %d", sub, topic_id)
+                logger.info(
+                    "[DRY RUN] Would link reddit_community %s -> topic %d",
+                    sub,
+                    topic_id,
+                )
             else:
                 execute_write(
                     "UPDATE reddit_community SET topic_id = %s "
@@ -167,8 +201,15 @@ def sync_single_topic(slug, entry, dry_run=False):
         "UPDATE topic SET slug = %s, display_name = %s, aliases = %s, "
         "category = %s, subcategory = %s, source_config = %s::jsonb, "
         "updated_at = NOW() WHERE id = %s",
-        (slug, display_name, aliases, category, subcategory,
-         json.dumps(sources) if sources else "{}", topic_id),
+        (
+            slug,
+            display_name,
+            aliases,
+            category,
+            subcategory,
+            json.dumps(sources) if sources else "{}",
+            topic_id,
+        ),
     )
 
     for node_id in entry.get("kindle_categories", []):
@@ -184,7 +225,9 @@ def sync_single_topic(slug, entry, dry_run=False):
             (topic_id, sub, topic_id),
         )
 
-    logger.info("Synced topic %d (%s): %d sources", topic_id, display_name, len(sources))
+    logger.info(
+        "Synced topic %d (%s): %d sources", topic_id, display_name, len(sources)
+    )
 
 
 def main():
@@ -193,9 +236,13 @@ def main():
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Sync topic config between YAML and DB")
+    parser = argparse.ArgumentParser(
+        description="Sync topic config between YAML and DB"
+    )
     parser.add_argument("--export", action="store_true", help="Export DB state to YAML")
-    parser.add_argument("--dry-run", action="store_true", help="Preview changes without writing")
+    parser.add_argument(
+        "--dry-run", action="store_true", help="Preview changes without writing"
+    )
     args = parser.parse_args()
 
     if args.export:

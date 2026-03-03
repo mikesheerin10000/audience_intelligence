@@ -44,7 +44,6 @@ USER_AGENT = "AudienceIntelligence/1.0 (trade-press-scanner)"
 
 
 class TradePressSource(BaseSource):
-
     def __init__(self):
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": USER_AGENT})
@@ -60,23 +59,31 @@ class TradePressSource(BaseSource):
             response.raise_for_status()
             parsed = feedparser.parse(response.content)
             if parsed.bozo and parsed.bozo_exception:
-                logger.warning("Feed parse warning for %s: %s", feed_url, parsed.bozo_exception)
+                logger.warning(
+                    "Feed parse warning for %s: %s", feed_url, parsed.bozo_exception
+                )
             return parsed
         except requests.RequestException as exc:
             logger.error("Failed to fetch feed %s: %s", feed_url, exc)
-            self._feed_errors.append({
-                "feed_url": feed_url,
-                "error": str(exc),
-                "timestamp": datetime.utcnow().isoformat(),
-            })
+            self._feed_errors.append(
+                {
+                    "feed_url": feed_url,
+                    "error": str(exc),
+                    "timestamp": datetime.utcnow().isoformat(),
+                }
+            )
             return None
         except Exception as exc:
-            logger.error("Unexpected error fetching feed %s: %s", feed_url, exc, exc_info=True)
-            self._feed_errors.append({
-                "feed_url": feed_url,
-                "error": str(exc),
-                "timestamp": datetime.utcnow().isoformat(),
-            })
+            logger.error(
+                "Unexpected error fetching feed %s: %s", feed_url, exc, exc_info=True
+            )
+            self._feed_errors.append(
+                {
+                    "feed_url": feed_url,
+                    "error": str(exc),
+                    "timestamp": datetime.utcnow().isoformat(),
+                }
+            )
             return None
 
     def _extract_source_name(self, feed_url: str) -> str:
@@ -132,25 +139,51 @@ class TradePressSource(BaseSource):
             ON CONFLICT DO NOTHING
         """
         try:
-            execute_write(insert_sql, (
-                topic_id,
-                signal_type,
-                title[:500],
-                network_or_platform,
-                source_url,
-                source_name,
-                published_date,
-                summary[:1000],
-            ))
+            execute_write(
+                insert_sql,
+                (
+                    topic_id,
+                    signal_type,
+                    title[:500],
+                    network_or_platform,
+                    source_url,
+                    source_name,
+                    published_date,
+                    summary[:1000],
+                ),
+            )
         except Exception as exc:
-            logger.error("Failed to persist adaptation_signal for '%s': %s", title[:80], exc)
+            logger.error(
+                "Failed to persist adaptation_signal for '%s': %s", title[:80], exc
+            )
 
     def _detect_network_or_platform(self, text: str) -> Optional[str]:
         platforms = [
-            "Netflix", "Hulu", "Disney+", "Disney Plus", "Amazon Prime",
-            "Prime Video", "HBO", "HBO Max", "Max", "Apple TV+", "Apple TV Plus",
-            "Peacock", "Paramount+", "Paramount Plus", "FX", "ABC", "NBC", "CBS",
-            "Fox", "AMC", "Showtime", "Starz", "Tubi", "Roku", "Crackle",
+            "Netflix",
+            "Hulu",
+            "Disney+",
+            "Disney Plus",
+            "Amazon Prime",
+            "Prime Video",
+            "HBO",
+            "HBO Max",
+            "Max",
+            "Apple TV+",
+            "Apple TV Plus",
+            "Peacock",
+            "Paramount+",
+            "Paramount Plus",
+            "FX",
+            "ABC",
+            "NBC",
+            "CBS",
+            "Fox",
+            "AMC",
+            "Showtime",
+            "Starz",
+            "Tubi",
+            "Roku",
+            "Crackle",
         ]
         text_lower = text.lower()
         for platform in platforms:
@@ -161,7 +194,9 @@ class TradePressSource(BaseSource):
     def discover(self) -> list[DiscoveryResult]:
         results: list[DiscoveryResult] = []
 
-        logger.info("Starting trade press discovery across %d feeds", len(TRADE_RSS_FEEDS))
+        logger.info(
+            "Starting trade press discovery across %d feeds", len(TRADE_RSS_FEEDS)
+        )
 
         for feed_url in TRADE_RSS_FEEDS:
             source_name = self._extract_source_name(feed_url)
@@ -222,16 +257,23 @@ class TradePressSource(BaseSource):
 
             logger.info(
                 "Feed %s: %d matching articles out of %d entries",
-                source_name, match_count, len(entries),
+                source_name,
+                match_count,
+                len(entries),
             )
 
-        logger.info("Trade press discovery complete: %d total matching articles", len(results))
+        logger.info(
+            "Trade press discovery complete: %d total matching articles", len(results)
+        )
         return results
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         logger.info(
             "measure() not applicable for trade_press source (topic_id=%d, slug='%s')",
-            topic_id, topic_slug,
+            topic_id,
+            topic_slug,
         )
         return []
 
@@ -255,7 +297,9 @@ class TradePressSource(BaseSource):
                 entry_count = len(parsed.get("entries", []))
                 if entry_count > 0:
                     status["feeds_ok"] += 1
-                    logger.info("Health check OK for %s: %d entries", feed_url, entry_count)
+                    logger.info(
+                        "Health check OK for %s: %d entries", feed_url, entry_count
+                    )
                 else:
                     status["feeds_failed"] += 1
                     logger.warning("Health check: %s returned 0 entries", feed_url)

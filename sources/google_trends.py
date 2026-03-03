@@ -5,11 +5,11 @@ from datetime import date
 from typing import Optional
 
 import pandas as pd
-from pytrends.request import TrendReq
 from pytrends.exceptions import ResponseError
+from pytrends.request import TrendReq
 
 from config.categories import TREND_CATEGORIES
-from config.settings import PYTRENDS_COOLDOWN_SECONDS, PYTRENDS_BATCH_SIZE
+from config.settings import PYTRENDS_BATCH_SIZE, PYTRENDS_COOLDOWN_SECONDS
 from db.connection import execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 class GoogleTrendsSource(BaseSource):
-
     def __init__(self):
         self._pytrends = TrendReq(hl="en-US", tz=360)
         self._request_count = 0
@@ -32,7 +31,9 @@ class GoogleTrendsSource(BaseSource):
             )
             time.sleep(PYTRENDS_COOLDOWN_SECONDS)
 
-    def _safe_trending_searches(self, pn: str = "united_states") -> Optional[pd.DataFrame]:
+    def _safe_trending_searches(
+        self, pn: str = "united_states"
+    ) -> Optional[pd.DataFrame]:
         try:
             self._throttle()
             df = self._pytrends.trending_searches(pn=pn)
@@ -41,35 +42,59 @@ class GoogleTrendsSource(BaseSource):
             logger.warning("pytrends ResponseError in trending_searches: %s", exc)
             return None
         except Exception as exc:
-            logger.error("Unexpected error in trending_searches: %s", exc, exc_info=True)
+            logger.error(
+                "Unexpected error in trending_searches: %s", exc, exc_info=True
+            )
             return None
 
-    def _safe_related_queries(self, keyword: str, cat: int, timeframe: str = "now 7-d") -> Optional[dict]:
+    def _safe_related_queries(
+        self, keyword: str, cat: int, timeframe: str = "now 7-d"
+    ) -> Optional[dict]:
         try:
             self._throttle()
-            self._pytrends.build_payload([keyword], cat=cat, timeframe=timeframe, geo="US")
+            self._pytrends.build_payload(
+                [keyword], cat=cat, timeframe=timeframe, geo="US"
+            )
             return self._pytrends.related_queries()
         except ResponseError as exc:
-            logger.warning("pytrends ResponseError in related_queries for '%s': %s", keyword, exc)
+            logger.warning(
+                "pytrends ResponseError in related_queries for '%s': %s", keyword, exc
+            )
             return None
         except Exception as exc:
-            logger.error("Unexpected error in related_queries for '%s': %s", keyword, exc, exc_info=True)
+            logger.error(
+                "Unexpected error in related_queries for '%s': %s",
+                keyword,
+                exc,
+                exc_info=True,
+            )
             return None
 
-    def _safe_interest_over_time(self, keywords: list[str], timeframe: str = "now 7-d") -> Optional[pd.DataFrame]:
+    def _safe_interest_over_time(
+        self, keywords: list[str], timeframe: str = "now 7-d"
+    ) -> Optional[pd.DataFrame]:
         try:
             self._throttle()
             self._pytrends.build_payload(keywords, timeframe=timeframe, geo="US")
             df = self._pytrends.interest_over_time()
             return df if not df.empty else None
         except ResponseError as exc:
-            logger.warning("pytrends ResponseError in interest_over_time for %s: %s", keywords, exc)
+            logger.warning(
+                "pytrends ResponseError in interest_over_time for %s: %s", keywords, exc
+            )
             return None
         except Exception as exc:
-            logger.error("Unexpected error in interest_over_time for %s: %s", keywords, exc, exc_info=True)
+            logger.error(
+                "Unexpected error in interest_over_time for %s: %s",
+                keywords,
+                exc,
+                exc_info=True,
+            )
             return None
 
-    def _persist_discovery(self, result: DiscoveryResult, category_name: str, today: date):
+    def _persist_discovery(
+        self, result: DiscoveryResult, category_name: str, today: date
+    ):
         related = result.metadata.get("related_rising", [])
         growth_label = result.growth_indicator or ""
         interest_value = result.metadata.get("interest_value")
@@ -82,23 +107,31 @@ class GoogleTrendsSource(BaseSource):
             ON CONFLICT ON CONSTRAINT google_trends_discovery_pkey DO NOTHING
         """
         try:
-            execute_write(upsert_sql, (
-                category_name,
-                result.raw_title,
-                result.metadata.get("topic_type", "query"),
-                growth_label,
-                interest_value,
-                related,
-                today,
-            ))
+            execute_write(
+                upsert_sql,
+                (
+                    category_name,
+                    result.raw_title,
+                    result.metadata.get("topic_type", "query"),
+                    growth_label,
+                    interest_value,
+                    related,
+                    today,
+                ),
+            )
         except Exception as exc:
-            logger.error("Failed to persist discovery row for '%s': %s", result.raw_title, exc)
+            logger.error(
+                "Failed to persist discovery row for '%s': %s", result.raw_title, exc
+            )
 
     def discover(self) -> list[DiscoveryResult]:
         results: list[DiscoveryResult] = []
         today = date.today()
 
-        logger.info("Starting Google Trends discovery across %d categories", len(TREND_CATEGORIES))
+        logger.info(
+            "Starting Google Trends discovery across %d categories",
+            len(TREND_CATEGORIES),
+        )
 
         trending_df = self._safe_trending_searches()
         if trending_df is not None:
@@ -118,7 +151,9 @@ class GoogleTrendsSource(BaseSource):
             logger.warning("Could not retrieve daily trending searches")
 
         for cat_name, cat_id in TREND_CATEGORIES.items():
-            logger.info("Scanning category '%s' (id=%d) for rising queries", cat_name, cat_id)
+            logger.info(
+                "Scanning category '%s' (id=%d) for rising queries", cat_name, cat_id
+            )
 
             related = self._safe_related_queries(cat_name.replace("_", " "), cat=cat_id)
             if related is None:
@@ -185,7 +220,9 @@ class GoogleTrendsSource(BaseSource):
         logger.info("Google Trends discovery complete: %d total results", len(results))
         return results
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         results: list[MetricResult] = []
         today = date.today()
 
@@ -212,33 +249,39 @@ class GoogleTrendsSource(BaseSource):
                     break
 
         if primary_col not in iot_df.columns:
-            logger.warning("Primary column '%s' not found in interest_over_time", primary_col)
+            logger.warning(
+                "Primary column '%s' not found in interest_over_time", primary_col
+            )
             return results
 
         series = iot_df[primary_col]
 
         latest_value = float(series.iloc[-1]) if len(series) > 0 else 0.0
 
-        results.append(MetricResult(
-            source="google_trends",
-            topic_id=topic_id,
-            metric_name="interest_over_time",
-            metric_value=latest_value,
-            metadata={"keyword": primary_col, "timeframe": "today 3-m"},
-            snapshot_date=today,
-        ))
+        results.append(
+            MetricResult(
+                source="google_trends",
+                topic_id=topic_id,
+                metric_name="interest_over_time",
+                metric_value=latest_value,
+                metadata={"keyword": primary_col, "timeframe": "today 3-m"},
+                snapshot_date=today,
+            )
+        )
 
         last_7 = series.tail(7)
         avg_7d = float(last_7.mean()) if len(last_7) > 0 else 0.0
 
-        results.append(MetricResult(
-            source="google_trends",
-            topic_id=topic_id,
-            metric_name="interest_7d_avg",
-            metric_value=avg_7d,
-            metadata={"keyword": primary_col, "window": 7},
-            snapshot_date=today,
-        ))
+        results.append(
+            MetricResult(
+                source="google_trends",
+                topic_id=topic_id,
+                metric_name="interest_7d_avg",
+                metric_value=avg_7d,
+                metadata={"keyword": primary_col, "window": 7},
+                snapshot_date=today,
+            )
+        )
 
         related = self._safe_related_queries(primary_col, cat=0, timeframe="now 7-d")
         rising_count = 0
@@ -260,23 +303,27 @@ class GoogleTrendsSource(BaseSource):
                             break
                     break
 
-        results.append(MetricResult(
-            source="google_trends",
-            topic_id=topic_id,
-            metric_name="related_rising_count",
-            metric_value=float(rising_count),
-            metadata={"keyword": primary_col},
-            snapshot_date=today,
-        ))
+        results.append(
+            MetricResult(
+                source="google_trends",
+                topic_id=topic_id,
+                metric_name="related_rising_count",
+                metric_value=float(rising_count),
+                metadata={"keyword": primary_col},
+                snapshot_date=today,
+            )
+        )
 
-        results.append(MetricResult(
-            source="google_trends",
-            topic_id=topic_id,
-            metric_name="breakout_flag",
-            metric_value=1.0 if has_breakout else 0.0,
-            metadata={"keyword": primary_col},
-            snapshot_date=today,
-        ))
+        results.append(
+            MetricResult(
+                source="google_trends",
+                topic_id=topic_id,
+                metric_name="breakout_flag",
+                metric_value=1.0 if has_breakout else 0.0,
+                metadata={"keyword": primary_col},
+                snapshot_date=today,
+            )
+        )
 
         upsert_sql = """
             INSERT INTO signal_snapshot
@@ -291,14 +338,17 @@ class GoogleTrendsSource(BaseSource):
 
         for mr in results:
             try:
-                execute_write(upsert_sql, (
-                    mr.topic_id,
-                    mr.source,
-                    mr.metric_name,
-                    mr.metric_value,
-                    json.dumps(mr.metadata),
-                    mr.snapshot_date,
-                ))
+                execute_write(
+                    upsert_sql,
+                    (
+                        mr.topic_id,
+                        mr.source,
+                        mr.metric_name,
+                        mr.metric_value,
+                        json.dumps(mr.metadata),
+                        mr.snapshot_date,
+                    ),
+                )
             except Exception as exc:
                 logger.error(
                     "Failed to persist metric '%s' for topic_id=%d: %s",
@@ -326,7 +376,9 @@ class GoogleTrendsSource(BaseSource):
             if df is not None and not df.empty:
                 status["healthy"] = True
                 status["trending_count"] = len(df)
-                logger.info("Google Trends health check passed: %d trending items", len(df))
+                logger.info(
+                    "Google Trends health check passed: %d trending items", len(df)
+                )
             else:
                 status["error"] = "Empty response from trending_searches"
                 logger.warning("Google Trends health check: empty response")
@@ -335,5 +387,7 @@ class GoogleTrendsSource(BaseSource):
             logger.error("Google Trends health check failed: %s", exc)
         except Exception as exc:
             status["error"] = f"Unexpected: {exc}"
-            logger.error("Google Trends health check unexpected error: %s", exc, exc_info=True)
+            logger.error(
+                "Google Trends health check unexpected error: %s", exc, exc_info=True
+            )
         return status

@@ -6,11 +6,11 @@ from datetime import date
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query
 from sources.tiktok import (
-    fetch_hashtag_posts,
-    aggregate_posts_by_date,
+    _already_fetched_today,
     _upsert_daily,
     _upsert_posts,
-    _already_fetched_today,
+    aggregate_posts_by_date,
+    fetch_hashtag_posts,
 )
 
 logger = logging.getLogger(__name__)
@@ -74,9 +74,13 @@ if __name__ == "__main__":
         print("ENSEMBLEDATA_API_TOKEN not set in environment")
         raise SystemExit(1)
 
-    parser = argparse.ArgumentParser(description="Scan TikTok hashtag groups via EnsembleData")
+    parser = argparse.ArgumentParser(
+        description="Scan TikTok hashtag groups via EnsembleData"
+    )
     parser.add_argument("--all", action="store_true", help="Scan all tracked groups")
-    parser.add_argument("--group-id", type=int, help="Single tiktok_hashtag_group.id to scan")
+    parser.add_argument(
+        "--group-id", type=int, help="Single tiktok_hashtag_group.id to scan"
+    )
     args = parser.parse_args()
 
     if not args.all and not args.group_id:

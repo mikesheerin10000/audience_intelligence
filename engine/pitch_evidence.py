@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import datetime, date
+from datetime import date, datetime
 
 from db.connection import execute_query, execute_write
 
@@ -156,7 +156,9 @@ def _build_executive_summary(topic, profile, latest_score):
     lines.append("")
 
     if latest_score:
-        lines.append(f"**Composite Score:** {_fmt_number(latest_score.get('composite_score'))}")
+        lines.append(
+            f"**Composite Score:** {_fmt_number(latest_score.get('composite_score'))}"
+        )
         lines.append(f"**Rank:** #{latest_score.get('composite_rank', 'N/A')}")
         lines.append(f"**Platforms Active:** {latest_score.get('platform_count', 0)}")
         if latest_score.get("score_7d_change") is not None:
@@ -198,8 +200,12 @@ def _build_signal_dashboard(scores):
         lines.append("*No scoring data available.*")
         return "\n".join(lines)
 
-    lines.append("| Date | Composite | Rank | GT Velocity | YT Velocity | Reddit | Kindle | TikTok | Platforms |")
-    lines.append("|------|-----------|------|-------------|-------------|--------|--------|--------|-----------|")
+    lines.append(
+        "| Date | Composite | Rank | GT Velocity | YT Velocity | Reddit | Kindle | TikTok | Platforms |"
+    )
+    lines.append(
+        "|------|-----------|------|-------------|-------------|--------|--------|--------|-----------|"
+    )
 
     for s in scores[:10]:
         lines.append(
@@ -314,8 +320,12 @@ def _build_reddit_section(reddit_communities):
     lines.append(f"**Combined Subscribers:** {_fmt_number(total_subs)}")
     lines.append("")
 
-    lines.append("| Subreddit | Subscribers | Active Users | Posts/24h | Comments/24h | Avg Score |")
-    lines.append("|-----------|-------------|--------------|-----------|--------------|-----------|")
+    lines.append(
+        "| Subreddit | Subscribers | Active Users | Posts/24h | Comments/24h | Avg Score |"
+    )
+    lines.append(
+        "|-----------|-------------|--------------|-----------|--------------|-----------|"
+    )
 
     for rc in reddit_communities:
         lines.append(
@@ -377,14 +387,18 @@ def _build_competitive_section(adaptations):
     lines.append("")
 
     if not adaptations:
-        lines.append("*No existing adaptation signals detected -- white space opportunity.*")
+        lines.append(
+            "*No existing adaptation signals detected -- white space opportunity.*"
+        )
         return "\n".join(lines)
 
     lines.append(f"**Existing Signals:** {len(adaptations)}")
     lines.append("")
 
     for sig in adaptations:
-        lines.append(f"### {sig.get('title', 'Untitled')} ({sig.get('signal_type', 'Unknown')})")
+        lines.append(
+            f"### {sig.get('title', 'Untitled')} ({sig.get('signal_type', 'Unknown')})"
+        )
         lines.append("")
         if sig.get("network_or_platform"):
             lines.append(f"**Platform/Network:** {sig['network_or_platform']}")
@@ -455,7 +469,9 @@ def _build_comparable_shows_section(profile):
         if community.get("gender_skew"):
             lines.append(f"- **Gender Skew:** {community['gender_skew']}")
         if community.get("geographic_concentration"):
-            lines.append(f"- **Geographic Concentration:** {community['geographic_concentration']}")
+            lines.append(
+                f"- **Geographic Concentration:** {community['geographic_concentration']}"
+            )
         if community.get("content_creation"):
             lines.append(f"- **Content Creation:** {community['content_creation']}")
         lines.append("")
@@ -532,8 +548,8 @@ def generate_pitch_export(topic_id):
 
     sections = []
 
-    header = f"---\ntitle: \"Pitch Evidence: {topic['display_name']}\"\n"
-    header += f"generated: \"{datetime.utcnow().isoformat()}Z\"\n"
+    header = f'---\ntitle: "Pitch Evidence: {topic["display_name"]}"\n'
+    header += f'generated: "{datetime.utcnow().isoformat()}Z"\n'
     header += f"topic_id: {topic_id}\n---\n"
     sections.append(header)
 

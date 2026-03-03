@@ -6,7 +6,13 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from api.helpers import PYTHON, _safe_query, _safe_write, start_job, WatchlistStateRequest
+from api.helpers import (
+    PYTHON,
+    WatchlistStateRequest,
+    _safe_query,
+    _safe_write,
+    start_job,
+)
 
 router = APIRouter()
 
@@ -247,6 +253,7 @@ def topic_adaptations(topic_id: int):
 @router.get("/api/topics/{topic_id:int}/watchlist")
 def topic_watchlist_state(topic_id: int):
     from api.routes.watchlist import watchlist_supported
+
     if not watchlist_supported():
         return {"is_active": False}
     rows = _safe_query(
@@ -261,6 +268,7 @@ def topic_watchlist_state(topic_id: int):
 @router.post("/api/topics/{topic_id:int}/watchlist")
 def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
     from api.routes.watchlist import watchlist_supported
+
     if not watchlist_supported():
         return {"ok": False}
     if payload.active:
@@ -293,13 +301,19 @@ def topic_setup(topic_id: int):
 
 @router.post("/api/topics/{topic_id:int}/resolve")
 def topic_resolve(topic_id: int):
-    job = start_job([[PYTHON, "-m", "scripts.resolve_sources", str(topic_id)]], label=f"Resolve sources {topic_id}")
+    job = start_job(
+        [[PYTHON, "-m", "scripts.resolve_sources", str(topic_id)]],
+        label=f"Resolve sources {topic_id}",
+    )
     return {"job_id": job.id}
 
 
 @router.post("/api/topics/{topic_id:int}/investigate")
 def topic_investigate(topic_id: int):
-    job = start_job([[PYTHON, "-m", "scripts.investigate", str(topic_id)]], label=f"Investigate sources {topic_id}")
+    job = start_job(
+        [[PYTHON, "-m", "scripts.investigate", str(topic_id)]],
+        label=f"Investigate sources {topic_id}",
+    )
     return {"job_id": job.id}
 
 

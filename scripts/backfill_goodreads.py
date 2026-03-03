@@ -81,8 +81,21 @@ TOPIC_BOOKS = {
 
 REVIEWS_URL = "https://www.goodreads.com/book/reviews/{book_id}"
 BOOK_URL = "https://www.goodreads.com/book/show/{book_id}"
-DATE_PATTERN = re.compile(r'(\w{3} \d{1,2}, \d{4})')
-MONTH_NAMES = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+DATE_PATTERN = re.compile(r"(\w{3} \d{1,2}, \d{4})")
+MONTH_NAMES = {
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+}
 
 
 def parse_review_date(date_str):
@@ -107,7 +120,9 @@ def fetch_book_stats(session, book_id):
     resp.raise_for_status()
 
     stats = {}
-    ld_match = re.search(r'<script type="application/ld\+json">(.*?)</script>', resp.text, re.DOTALL)
+    ld_match = re.search(
+        r'<script type="application/ld\+json">(.*?)</script>', resp.text, re.DOTALL
+    )
     if ld_match:
         try:
             ld = json.loads(ld_match.group(1))
@@ -118,7 +133,9 @@ def fetch_book_stats(session, book_id):
         except (json.JSONDecodeError, KeyError):
             pass
 
-    next_match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', resp.text, re.DOTALL)
+    next_match = re.search(
+        r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', resp.text, re.DOTALL
+    )
     if next_match:
         try:
             data = json.loads(next_match.group(1))
@@ -126,9 +143,15 @@ def fetch_book_stats(session, book_id):
             for key, val in apollo.items():
                 if key.startswith("Work:") and isinstance(val, dict) and "stats" in val:
                     ws = val["stats"]
-                    stats["total_ratings"] = ws.get("ratingsCount", stats.get("total_ratings", 0))
-                    stats["total_reviews"] = ws.get("textReviewsCount", stats.get("total_reviews", 0))
-                    stats["avg_rating"] = ws.get("averageRating", stats.get("avg_rating", 0))
+                    stats["total_ratings"] = ws.get(
+                        "ratingsCount", stats.get("total_ratings", 0)
+                    )
+                    stats["total_reviews"] = ws.get(
+                        "textReviewsCount", stats.get("total_reviews", 0)
+                    )
+                    stats["avg_rating"] = ws.get(
+                        "averageRating", stats.get("avg_rating", 0)
+                    )
                     stats["ratings_dist"] = ws.get("ratingsCountDist", [])
                     break
         except (json.JSONDecodeError, KeyError):
@@ -157,7 +180,9 @@ def fetch_review_dates(session, book_id, page, sort="oldest", rating=None):
                 time.sleep(wait)
                 continue
             if resp.status_code == 406:
-                logger.warning("406 on page %d (attempt %d), retrying", page, attempt + 1)
+                logger.warning(
+                    "406 on page %d (attempt %d), retrying", page, attempt + 1
+                )
                 time.sleep(10 * (attempt + 1))
                 continue
             resp.raise_for_status()
@@ -215,8 +240,12 @@ def backfill_topic(topic_id, cfg, _args=None):
     total_reviews = stats.get("total_reviews", 0)
     total_ratings = stats.get("total_ratings", 0)
     avg_rating = stats.get("avg_rating", 0)
-    logger.info("  Total ratings: %s, text reviews: %s, avg: %s",
-                f"{total_ratings:,}", f"{total_reviews:,}", avg_rating)
+    logger.info(
+        "  Total ratings: %s, text reviews: %s, avg: %s",
+        f"{total_ratings:,}",
+        f"{total_reviews:,}",
+        avg_rating,
+    )
 
     today = date.today()
     for metric, value in [
@@ -225,9 +254,17 @@ def backfill_topic(topic_id, cfg, _args=None):
         ("avg_rating", float(avg_rating)),
     ]:
         meta = json.dumps({"book_id": book_id, "title": cfg["title"]})
-        execute_write(UPSERT_SQL, (
-            topic_id, "goodreads", metric, value, meta, today,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "goodreads",
+                metric,
+                value,
+                meta,
+                today,
+            ),
+        )
 
     logger.info("  Scraping oldest reviews...")
     oldest_dates = scrape_reviews(session, book_id, "oldest", cfg["label"])
@@ -243,8 +280,12 @@ def backfill_topic(topic_id, cfg, _args=None):
         logger.warning("  No review dates found for %s", cfg["label"])
         return 0
 
-    logger.info("  Combined: %d dates (oldest: %s, newest: %s)",
-                len(all_dates), min(all_dates), max(all_dates))
+    logger.info(
+        "  Combined: %d dates (oldest: %s, newest: %s)",
+        len(all_dates),
+        min(all_dates),
+        max(all_dates),
+    )
 
     monthly = defaultdict(int)
     for d in all_dates:
@@ -252,22 +293,31 @@ def backfill_topic(topic_id, cfg, _args=None):
         monthly[key] += 1
 
     months_stored = 0
-    meta = json.dumps({
-        "book_id": book_id,
-        "title": cfg["title"],
-        "total_ratings": total_ratings,
-        "total_reviews": total_reviews,
-        "sampled_dates": len(all_dates),
-        "source_api": "goodreads_scrape",
-    })
+    meta = json.dumps(
+        {
+            "book_id": book_id,
+            "title": cfg["title"],
+            "total_ratings": total_ratings,
+            "total_reviews": total_reviews,
+            "sampled_dates": len(all_dates),
+            "source_api": "goodreads_scrape",
+        }
+    )
 
     for month_start in sorted(monthly):
         count = monthly[month_start]
         snapshot_date = date(month_start.year, month_start.month, 28)
-        execute_write(UPSERT_SQL, (
-            topic_id, "goodreads", "new_reviews_sampled",
-            float(count), meta, snapshot_date,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "goodreads",
+                "new_reviews_sampled",
+                float(count),
+                meta,
+                snapshot_date,
+            ),
+        )
         months_stored += 1
 
     logger.info("  Stored %d months of review data for %s", months_stored, cfg["label"])

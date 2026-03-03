@@ -49,24 +49,40 @@ def backfill_from_pytrends(topic_id: int, keywords: list[str]):
         snapshot_date = ts.date()
         interest_val = float(value)
 
-        execute_write(UPSERT_SQL, (
-            topic_id, "google_trends", "interest_over_time",
-            interest_val,
-            json.dumps({"keyword": primary_col, "timeframe": "today 3-m", "backfilled": True}),
-            snapshot_date,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "google_trends",
+                "interest_over_time",
+                interest_val,
+                json.dumps(
+                    {
+                        "keyword": primary_col,
+                        "timeframe": "today 3-m",
+                        "backfilled": True,
+                    }
+                ),
+                snapshot_date,
+            ),
+        )
 
         idx = series.index.get_loc(ts)
         start_idx = max(0, idx - 6)
-        window = series.iloc[start_idx:idx + 1]
+        window = series.iloc[start_idx : idx + 1]
         avg_7d = float(window.mean())
 
-        execute_write(UPSERT_SQL, (
-            topic_id, "google_trends", "interest_7d_avg",
-            avg_7d,
-            json.dumps({"keyword": primary_col, "window": 7, "backfilled": True}),
-            snapshot_date,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "google_trends",
+                "interest_7d_avg",
+                avg_7d,
+                json.dumps({"keyword": primary_col, "window": 7, "backfilled": True}),
+                snapshot_date,
+            ),
+        )
         count += 1
 
     logger.info("Stored %d days of GT interest data for topic_id=%d", count, topic_id)
@@ -94,10 +110,18 @@ if __name__ == "__main__":
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Backfill Google Trends data from pytrends time series")
-    parser.add_argument("--topic-id", type=int, required=True, help="Topic ID to backfill")
-    parser.add_argument("--keywords", nargs="+", required=True, help="Keywords to search")
-    parser.add_argument("--rescore", action="store_true", help="Re-score all dates after backfill")
+    parser = argparse.ArgumentParser(
+        description="Backfill Google Trends data from pytrends time series"
+    )
+    parser.add_argument(
+        "--topic-id", type=int, required=True, help="Topic ID to backfill"
+    )
+    parser.add_argument(
+        "--keywords", nargs="+", required=True, help="Keywords to search"
+    )
+    parser.add_argument(
+        "--rescore", action="store_true", help="Re-score all dates after backfill"
+    )
     args = parser.parse_args()
 
     days_stored = backfill_from_pytrends(args.topic_id, args.keywords)

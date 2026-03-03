@@ -40,7 +40,10 @@ TOPIC_TAGS = {
         "start_year": 2013,
     },
     640: {
-        "tags": ["Daisy Jones & The Six - Taylor Jenkins Reid", "Daisy Jones & The Six (TV)"],
+        "tags": [
+            "Daisy Jones & The Six - Taylor Jenkins Reid",
+            "Daisy Jones & The Six (TV)",
+        ],
         "label": "Daisy Jones",
         "start_year": 2019,
     },
@@ -71,7 +74,7 @@ TOPIC_TAGS = {
     },
 }
 
-COUNT_PATTERN = re.compile(r'([\d,]+)\s+Found')
+COUNT_PATTERN = re.compile(r"([\d,]+)\s+Found")
 
 
 def fetch_month_count(session, fandom_tag, year, month):
@@ -88,8 +91,13 @@ def fetch_month_count(session, fandom_tag, year, month):
 
     for attempt in range(MAX_RETRIES):
         try:
-            resp = session.get(AO3_SEARCH_URL, params=params, headers=HEADERS,
-                               timeout=30, allow_redirects=True)
+            resp = session.get(
+                AO3_SEARCH_URL,
+                params=params,
+                headers=HEADERS,
+                timeout=30,
+                allow_redirects=True,
+            )
             if resp.status_code == 429:
                 wait = 60 * (attempt + 1)
                 logger.warning("Rate limited by AO3, waiting %ds...", wait)
@@ -104,16 +112,26 @@ def fetch_month_count(session, fandom_tag, year, month):
             if "No results found" in resp.text or "0 Found" in resp.text:
                 return 0
 
-            logger.warning("Could not parse count for tag='%s' month=%s (attempt %d)",
-                           fandom_tag, date_from, attempt + 1)
+            logger.warning(
+                "Could not parse count for tag='%s' month=%s (attempt %d)",
+                fandom_tag,
+                date_from,
+                attempt + 1,
+            )
             return 0
 
         except requests.exceptions.Timeout:
-            logger.warning("Timeout for tag='%s' month=%s (attempt %d)",
-                           fandom_tag, date_from, attempt + 1)
+            logger.warning(
+                "Timeout for tag='%s' month=%s (attempt %d)",
+                fandom_tag,
+                date_from,
+                attempt + 1,
+            )
             time.sleep(10 * (attempt + 1))
         except requests.exceptions.RequestException as e:
-            logger.warning("Request error for tag='%s' month=%s: %s", fandom_tag, date_from, e)
+            logger.warning(
+                "Request error for tag='%s' month=%s: %s", fandom_tag, date_from, e
+            )
             time.sleep(10 * (attempt + 1))
 
     return None
@@ -138,7 +156,9 @@ def backfill_topic(topic_id, cfg, _args=None):
             count = fetch_month_count(session, tag, year, month)
 
             if count is None:
-                logger.warning("Failed to fetch tag='%s' month=%d-%02d, skipping", tag, year, month)
+                logger.warning(
+                    "Failed to fetch tag='%s' month=%d-%02d, skipping", tag, year, month
+                )
             elif count > 0:
                 _, last_day = calendar.monthrange(year, month)
                 key = date(year, month, last_day)
@@ -158,17 +178,31 @@ def backfill_topic(topic_id, cfg, _args=None):
     meta_base = json.dumps({"tags": tag_names, "source_api": "ao3_search"})
     for snapshot_date in sorted(monthly_totals):
         count = monthly_totals[snapshot_date]
-        execute_write(UPSERT_SQL, (
-            topic_id, "ao3", "new_works",
-            float(count), meta_base, snapshot_date,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "ao3",
+                "new_works",
+                float(count),
+                meta_base,
+                snapshot_date,
+            ),
+        )
         months_stored += 1
         total_works += count
 
-    logger.info("Stored %d months (%d total works) for topic %d (%s)",
-                months_stored, total_works, topic_id, cfg["label"])
+    logger.info(
+        "Stored %d months (%d total works) for topic %d (%s)",
+        months_stored,
+        total_works,
+        topic_id,
+        cfg["label"],
+    )
     return months_stored
 
 
 if __name__ == "__main__":
-    run_backfill_main(TOPIC_TAGS, backfill_topic, "Backfill AO3 fanfiction counts by month")
+    run_backfill_main(
+        TOPIC_TAGS, backfill_topic, "Backfill AO3 fanfiction counts by month"
+    )

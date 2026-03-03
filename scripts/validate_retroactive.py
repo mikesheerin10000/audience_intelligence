@@ -1,21 +1,30 @@
 import logging
 
+from engine.topic_resolver import generate_slug
 from sources.google_trends import GoogleTrendsSource
 from sources.youtube import YouTubeSource
-from engine.topic_resolver import generate_slug
 
 logger = logging.getLogger(__name__)
 
 VALIDATION_CASES = [
     {
         "name": "Heated Rivalry",
-        "search_terms": ["heated rivalry book", "heated rivalry rachel reid", "gay hockey romance"],
+        "search_terms": [
+            "heated rivalry book",
+            "heated rivalry rachel reid",
+            "gay hockey romance",
+        ],
         "category": "books",
         "expected_signals": ["kindle", "google_trends", "reddit"],
     },
     {
         "name": "The Bear",
-        "search_terms": ["the bear tv show", "kitchen culture", "fine dining show", "restaurant drama"],
+        "search_terms": [
+            "the bear tv show",
+            "kitchen culture",
+            "fine dining show",
+            "restaurant drama",
+        ],
         "category": "food",
         "expected_signals": ["google_trends", "youtube", "reddit"],
     },
@@ -58,7 +67,11 @@ def validate_case(case):
                     "max_value": max_val,
                     "metrics_count": len(metrics),
                 }
-                logger.info("  Google Trends: max_value=%.1f (%d metrics)", max_val, len(metrics))
+                logger.info(
+                    "  Google Trends: max_value=%.1f (%d metrics)",
+                    max_val,
+                    len(metrics),
+                )
             break
         except Exception as e:
             logger.warning("  Google Trends failed for '%s': %s", term, e)
@@ -71,8 +84,14 @@ def validate_case(case):
             aliases=case["search_terms"][1:],
         )
         if metrics:
-            video_count = next((m.metric_value for m in metrics if m.metric_name == "video_count_7d"), 0)
-            total_views = next((m.metric_value for m in metrics if m.metric_name == "total_views_7d"), 0)
+            video_count = next(
+                (m.metric_value for m in metrics if m.metric_name == "video_count_7d"),
+                0,
+            )
+            total_views = next(
+                (m.metric_value for m in metrics if m.metric_name == "total_views_7d"),
+                0,
+            )
             results["signals_found"]["youtube"] = {
                 "video_count_7d": video_count,
                 "total_views_7d": total_views,
@@ -86,7 +105,9 @@ def validate_case(case):
     overlap = expected & found
     logger.info(
         "  Result: found %d/%d expected signals (%s)",
-        len(overlap), len(expected), ", ".join(sorted(overlap)) or "none",
+        len(overlap),
+        len(expected),
+        ", ".join(sorted(overlap)) or "none",
     )
 
     return results

@@ -26,11 +26,16 @@ if __name__ == "__main__":
     )
 
     parser = argparse.ArgumentParser(description="Backfill historical data")
-    parser.add_argument("--start", type=str, required=True, help="Start date YYYY-MM-DD")
-    parser.add_argument("--end", type=str, default=None, help="End date YYYY-MM-DD (default: today)")
+    parser.add_argument(
+        "--start", type=str, required=True, help="Start date YYYY-MM-DD"
+    )
+    parser.add_argument(
+        "--end", type=str, default=None, help="End date YYYY-MM-DD (default: today)"
+    )
     args = parser.parse_args()
 
     from datetime import datetime
+
     start = datetime.strptime(args.start, "%Y-%m-%d").date()
     end = datetime.strptime(args.end, "%Y-%m-%d").date() if args.end else date.today()
 

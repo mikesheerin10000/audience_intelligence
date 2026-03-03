@@ -97,40 +97,67 @@ def fetch_tagged(tag, before=None):
             return resp.json().get("response", [])
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
             wait = 15 * (attempt + 1)
-            logger.warning("Request error (attempt %d/%d): %s. Retrying in %ds...",
-                           attempt + 1, MAX_RETRIES, type(e).__name__, wait)
+            logger.warning(
+                "Request error (attempt %d/%d): %s. Retrying in %ds...",
+                attempt + 1,
+                MAX_RETRIES,
+                type(e).__name__,
+                wait,
+            )
             time.sleep(wait)
 
-    logger.warning("Failed after %d retries for tag='%s' before=%s", MAX_RETRIES, tag, before)
+    logger.warning(
+        "Failed after %d retries for tag='%s' before=%s", MAX_RETRIES, tag, before
+    )
     return []
 
 
 def store_daily(topic_id, daily_counts, daily_notes, tags, total_posts):
     if not daily_counts:
         return 0
-    meta = json.dumps({
-        "tags": tags,
-        "source_api": "tumblr_v2_tagged",
-        "total_original_posts": total_posts,
-    })
+    meta = json.dumps(
+        {
+            "tags": tags,
+            "source_api": "tumblr_v2_tagged",
+            "total_original_posts": total_posts,
+        }
+    )
     rows = 0
     for d in sorted(daily_counts):
-        execute_write(UPSERT_SQL, (
-            topic_id, "tumblr", "posts_per_day",
-            float(daily_counts[d]), meta, d,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "tumblr",
+                "posts_per_day",
+                float(daily_counts[d]),
+                meta,
+                d,
+            ),
+        )
         if daily_notes.get(d, 0) > 0:
-            execute_write(UPSERT_SQL, (
-                topic_id, "tumblr", "notes_per_day",
-                float(daily_notes[d]), meta, d,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "tumblr",
+                    "notes_per_day",
+                    float(daily_notes[d]),
+                    meta,
+                    d,
+                ),
+            )
         rows += 1
     return rows
 
 
 def crawl_tag(tag, start_year, topic_id, end_year=None):
     cutoff = datetime(start_year, 1, 1, tzinfo=timezone.utc).timestamp()
-    end_ts = datetime(end_year + 1, 1, 1, tzinfo=timezone.utc).timestamp() if end_year else None
+    end_ts = (
+        datetime(end_year + 1, 1, 1, tzinfo=timezone.utc).timestamp()
+        if end_year
+        else None
+    )
     daily_counts = defaultdict(int)
     daily_notes = defaultdict(int)
     before = end_ts  # start crawling backwards from end_year, not from now
@@ -169,12 +196,19 @@ def crawl_tag(tag, start_year, topic_id, end_year=None):
 
         if total_posts % 500 == 0:
             oldest_date = datetime.fromtimestamp(oldest_ts, tz=timezone.utc).date()
-            logger.info("    [%s] %d posts so far, reached %s", tag, total_posts, oldest_date)
+            logger.info(
+                "    [%s] %d posts so far, reached %s", tag, total_posts, oldest_date
+            )
 
         # Flush to DB every 2000 posts so progress isn't lost on crash
         if total_posts - last_flush >= 2000:
             rows = store_daily(topic_id, daily_counts, daily_notes, [tag], total_posts)
-            logger.info("    [%s] Flushed %d days to DB (%d posts so far)", tag, rows, total_posts)
+            logger.info(
+                "    [%s] Flushed %d days to DB (%d posts so far)",
+                tag,
+                rows,
+                total_posts,
+            )
             last_flush = total_posts
 
         if reached_cutoff or oldest_ts <= cutoff:
@@ -187,7 +221,7 @@ def crawl_tag(tag, start_year, topic_id, end_year=None):
 
 
 def backfill_topic(topic_id, cfg, args=None):
-    end_year = getattr(args, 'end_year', None) if args else None
+    end_year = getattr(args, "end_year", None) if args else None
     combined_daily = defaultdict(int)
     combined_notes = defaultdict(int)
     all_tags = []
@@ -195,10 +229,15 @@ def backfill_topic(topic_id, cfg, args=None):
 
     for tag in cfg["tags"]:
         end_label = f" to {end_year}" if end_year else ""
-        logger.info("Crawling tag '%s' back to %d%s...", tag, cfg["start_year"], end_label)
-        daily, notes, count = crawl_tag(tag, cfg["start_year"], topic_id, end_year=end_year)
-        logger.info("  Tag '%s': %d original posts, %d unique days",
-                     tag, count, len(daily))
+        logger.info(
+            "Crawling tag '%s' back to %d%s...", tag, cfg["start_year"], end_label
+        )
+        daily, notes, count = crawl_tag(
+            tag, cfg["start_year"], topic_id, end_year=end_year
+        )
+        logger.info(
+            "  Tag '%s': %d original posts, %d unique days", tag, count, len(daily)
+        )
         all_tags.append(tag)
         grand_total += count
         for d, c in daily.items():
@@ -211,8 +250,13 @@ def backfill_topic(topic_id, cfg, args=None):
         return 0
 
     rows = store_daily(topic_id, combined_daily, combined_notes, all_tags, grand_total)
-    logger.info("Stored %d days of Tumblr data for topic %d (%s) (%d total posts)",
-                rows, topic_id, cfg["label"], grand_total)
+    logger.info(
+        "Stored %d days of Tumblr data for topic %d (%s) (%d total posts)",
+        rows,
+        topic_id,
+        cfg["label"],
+        grand_total,
+    )
     return rows
 
 
@@ -223,9 +267,18 @@ def _pre_check(_args):
 
 
 def _extra_args(parser):
-    parser.add_argument("--end-year", type=int, help="Crawl backwards starting from this year (default: current year)")
+    parser.add_argument(
+        "--end-year",
+        type=int,
+        help="Crawl backwards starting from this year (default: current year)",
+    )
 
 
 if __name__ == "__main__":
-    run_backfill_main(TOPIC_TAGS, backfill_topic, "Backfill Tumblr tag activity via API v2",
-                      pre_check=_pre_check, extra_args=_extra_args)
+    run_backfill_main(
+        TOPIC_TAGS,
+        backfill_topic,
+        "Backfill Tumblr tag activity via API v2",
+        pre_check=_pre_check,
+        extra_args=_extra_args,
+    )

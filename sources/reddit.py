@@ -6,9 +6,9 @@ from typing import Optional
 
 import requests
 
-from sources.base import BaseSource, DiscoveryResult, MetricResult
 from config.categories import META_SUBREDDITS
 from db.connection import execute_query, execute_write
+from sources.base import BaseSource, DiscoveryResult, MetricResult
 
 logger = logging.getLogger(__name__)
 
@@ -22,28 +22,149 @@ DISCOVERY_POST_LIMIT = 25
 SEARCH_RESULT_LIMIT = 10
 POSTS_SAMPLE_LIMIT = 100
 
-_COMMON_WORDS = frozenset({
-    "all", "and", "are", "but", "can", "com", "did", "for", "from", "get",
-    "got", "had", "has", "have", "her", "here", "his", "how", "its", "just",
-    "let", "like", "made", "make", "may", "more", "most", "new", "not", "now",
-    "off", "one", "only", "ore", "other", "our", "out", "over", "own", "per",
-    "put", "run", "say", "she", "some", "still", "such", "than", "that",
-    "the", "them", "then", "they", "this", "too", "top", "two", "use", "very",
-    "was", "way", "well", "were", "what", "when", "who", "why", "will", "with",
-    "you", "your", "also", "been", "best", "both", "come", "each", "even",
-    "first", "going", "good", "gore", "into", "keep", "know", "last", "long",
-    "much", "must", "need", "next", "once", "part", "same", "take", "tell",
-    "these", "thing", "those", "time", "want", "week", "where", "which",
-    "while", "work", "would", "year", "about", "after", "back", "being",
-    "could", "down", "every", "great", "help", "home", "look", "many",
-    "never", "people", "really", "right", "should", "start",
-    "think", "through", "under", "world", "before", "between", "national",
-    "stocking", "categories", "window",
-})
+_COMMON_WORDS = frozenset(
+    {
+        "all",
+        "and",
+        "are",
+        "but",
+        "can",
+        "com",
+        "did",
+        "for",
+        "from",
+        "get",
+        "got",
+        "had",
+        "has",
+        "have",
+        "her",
+        "here",
+        "his",
+        "how",
+        "its",
+        "just",
+        "let",
+        "like",
+        "made",
+        "make",
+        "may",
+        "more",
+        "most",
+        "new",
+        "not",
+        "now",
+        "off",
+        "one",
+        "only",
+        "ore",
+        "other",
+        "our",
+        "out",
+        "over",
+        "own",
+        "per",
+        "put",
+        "run",
+        "say",
+        "she",
+        "some",
+        "still",
+        "such",
+        "than",
+        "that",
+        "the",
+        "them",
+        "then",
+        "they",
+        "this",
+        "too",
+        "top",
+        "two",
+        "use",
+        "very",
+        "was",
+        "way",
+        "well",
+        "were",
+        "what",
+        "when",
+        "who",
+        "why",
+        "will",
+        "with",
+        "you",
+        "your",
+        "also",
+        "been",
+        "best",
+        "both",
+        "come",
+        "each",
+        "even",
+        "first",
+        "going",
+        "good",
+        "gore",
+        "into",
+        "keep",
+        "know",
+        "last",
+        "long",
+        "much",
+        "must",
+        "need",
+        "next",
+        "once",
+        "part",
+        "same",
+        "take",
+        "tell",
+        "these",
+        "thing",
+        "those",
+        "time",
+        "want",
+        "week",
+        "where",
+        "which",
+        "while",
+        "work",
+        "would",
+        "year",
+        "about",
+        "after",
+        "back",
+        "being",
+        "could",
+        "down",
+        "every",
+        "great",
+        "help",
+        "home",
+        "look",
+        "many",
+        "never",
+        "people",
+        "really",
+        "right",
+        "should",
+        "start",
+        "think",
+        "through",
+        "under",
+        "world",
+        "before",
+        "between",
+        "national",
+        "stocking",
+        "categories",
+        "window",
+    }
+)
 
 
 class RedditSource(BaseSource):
-
     def __init__(self):
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": USER_AGENT})
@@ -71,28 +192,47 @@ class RedditSource(BaseSource):
                 if resp.status_code == 429:
                     self._consecutive_429s = self._consecutive_429s + 1
                     wait = min(120, 10 * self._consecutive_429s)
-                    logger.warning("Rate limited (429), sleeping %ds (attempt %d/%d, streak=%d)",
-                                   wait, attempt + 1, MAX_RETRIES, self._consecutive_429s)
+                    logger.warning(
+                        "Rate limited (429), sleeping %ds (attempt %d/%d, streak=%d)",
+                        wait,
+                        attempt + 1,
+                        MAX_RETRIES,
+                        self._consecutive_429s,
+                    )
                     time.sleep(wait)
                     continue
                 if resp.status_code in (403, 404):
-                    logger.warning("Reddit returned %d for %s, skipping", resp.status_code, path)
+                    logger.warning(
+                        "Reddit returned %d for %s, skipping", resp.status_code, path
+                    )
                     return None
-                logger.error("Reddit returned %d for %s (attempt %d/%d)",
-                             resp.status_code, path, attempt + 1, MAX_RETRIES)
+                logger.error(
+                    "Reddit returned %d for %s (attempt %d/%d)",
+                    resp.status_code,
+                    path,
+                    attempt + 1,
+                    MAX_RETRIES,
+                )
                 if attempt < MAX_RETRIES - 1:
-                    time.sleep(RETRY_BACKOFF_BASE ** attempt)
+                    time.sleep(RETRY_BACKOFF_BASE**attempt)
                     continue
                 return None
             except requests.RequestException as e:
-                self._errors.append({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "message": str(e),
-                    "attempt": attempt + 1,
-                })
-                logger.error("Reddit request failed (attempt %d/%d): %s", attempt + 1, MAX_RETRIES, e)
+                self._errors.append(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "message": str(e),
+                        "attempt": attempt + 1,
+                    }
+                )
+                logger.error(
+                    "Reddit request failed (attempt %d/%d): %s",
+                    attempt + 1,
+                    MAX_RETRIES,
+                    e,
+                )
                 if attempt < MAX_RETRIES - 1:
-                    time.sleep(RETRY_BACKOFF_BASE ** attempt)
+                    time.sleep(RETRY_BACKOFF_BASE**attempt)
                     continue
                 return None
         return None
@@ -103,10 +243,18 @@ class RedditSource(BaseSource):
             return data["data"]
         return None
 
-    def _get_subreddit_posts(self, subreddit_name, sort="hot", limit=DISCOVERY_POST_LIMIT) -> list[dict]:
-        data = self._get_json(f"/r/{subreddit_name}/{sort}.json", params={"limit": limit})
+    def _get_subreddit_posts(
+        self, subreddit_name, sort="hot", limit=DISCOVERY_POST_LIMIT
+    ) -> list[dict]:
+        data = self._get_json(
+            f"/r/{subreddit_name}/{sort}.json", params={"limit": limit}
+        )
         if data and "data" in data:
-            return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t3"]
+            return [
+                child["data"]
+                for child in data["data"].get("children", [])
+                if child.get("kind") == "t3"
+            ]
         return []
 
     def search_subreddit_posts(self, subreddit, query, max_pages=10) -> list[dict]:
@@ -135,14 +283,27 @@ class RedditSource(BaseSource):
             after = data["data"].get("after")
             if not after:
                 break
-            logger.info("  page %d: %d posts so far (after=%s)", page + 1, len(posts), after[:20] if after else "")
-        logger.info("Fetched %d posts from r/%s for query '%s'", len(posts), subreddit, query)
+            logger.info(
+                "  page %d: %d posts so far (after=%s)",
+                page + 1,
+                len(posts),
+                after[:20] if after else "",
+            )
+        logger.info(
+            "Fetched %d posts from r/%s for query '%s'", len(posts), subreddit, query
+        )
         return posts
 
     def _search_subreddits(self, query, limit=SEARCH_RESULT_LIMIT) -> list[dict]:
-        data = self._get_json("/subreddits/search.json", params={"q": query, "limit": limit})
+        data = self._get_json(
+            "/subreddits/search.json", params={"q": query, "limit": limit}
+        )
         if data and "data" in data:
-            return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t5"]
+            return [
+                child["data"]
+                for child in data["data"].get("children", [])
+                if child.get("kind") == "t5"
+            ]
         return []
 
     def _search_posts(self, query, limit=25, time_filter="week") -> list[dict]:
@@ -152,7 +313,11 @@ class RedditSource(BaseSource):
             params={"q": quoted, "limit": limit, "sort": "relevance", "t": time_filter},
         )
         if data and "data" in data:
-            return [child["data"] for child in data["data"].get("children", []) if child.get("kind") == "t3"]
+            return [
+                child["data"]
+                for child in data["data"].get("children", [])
+                if child.get("kind") == "t3"
+            ]
         return []
 
     def _extract_subreddit_names_from_posts(self, posts: list[dict]) -> set[str]:
@@ -161,7 +326,9 @@ class RedditSource(BaseSource):
             title = post.get("title", "")
             body = post.get("selftext", "")
             text = title + " " + body
-            mentions = re.findall(r'(?<![/\w])r/([a-zA-Z][a-zA-Z0-9_]{2,20})(?![/\w])', text)
+            mentions = re.findall(
+                r"(?<![/\w])r/([a-zA-Z][a-zA-Z0-9_]{2,20})(?![/\w])", text
+            )
             names.update(m for m in mentions if m.lower() not in _COMMON_WORDS)
         return names
 
@@ -235,7 +402,11 @@ class RedditSource(BaseSource):
         if not display_name:
             return None
         created_utc = about.get("created_utc")
-        created_dt = datetime.fromtimestamp(created_utc, tz=timezone.utc) if created_utc else None
+        created_dt = (
+            datetime.fromtimestamp(created_utc, tz=timezone.utc)
+            if created_utc
+            else None
+        )
         description = (about.get("public_description") or "")[:1000]
 
         rows = execute_write(
@@ -253,7 +424,9 @@ class RedditSource(BaseSource):
             return rows[0]["id"]
         return None
 
-    def _process_subreddit(self, sub_name, seen, category_context) -> Optional[DiscoveryResult]:
+    def _process_subreddit(
+        self, sub_name, seen, category_context
+    ) -> Optional[DiscoveryResult]:
         if sub_name.lower() in seen:
             return None
         seen.add(sub_name.lower())
@@ -293,7 +466,10 @@ class RedditSource(BaseSource):
         return [r["slug"] for r in rows] + [r["display_name"] for r in rows]
 
     def discover(self) -> list[DiscoveryResult]:
-        logger.info("Starting Reddit discovery cycle across %d meta-subreddits", len(META_SUBREDDITS))
+        logger.info(
+            "Starting Reddit discovery cycle across %d meta-subreddits",
+            len(META_SUBREDDITS),
+        )
         all_results: list[DiscoveryResult] = []
         seen: set[str] = set()
         discovered_names: set[str] = set()
@@ -303,9 +479,13 @@ class RedditSource(BaseSource):
 
             hot_posts = self._get_subreddit_posts(meta_sub_name, sort="hot")
             if hot_posts:
-                discovered_names.update(self._extract_subreddit_names_from_posts(hot_posts))
+                discovered_names.update(
+                    self._extract_subreddit_names_from_posts(hot_posts)
+                )
 
-            result = self._process_subreddit(meta_sub_name, seen, f"meta_subreddit:{meta_sub_name}")
+            result = self._process_subreddit(
+                meta_sub_name, seen, f"meta_subreddit:{meta_sub_name}"
+            )
             if result:
                 all_results.append(result)
 
@@ -321,7 +501,8 @@ class RedditSource(BaseSource):
 
         logger.info(
             "Reddit discovery complete: %d subreddits found, %d requests made",
-            len(all_results), self._request_count,
+            len(all_results),
+            self._request_count,
         )
         return all_results
 
@@ -338,7 +519,9 @@ class RedditSource(BaseSource):
             if posts:
                 post_subreddits = self._extract_subreddits_from_posts(posts)
                 for sub_name in post_subreddits:
-                    result = self._process_subreddit(sub_name, seen, f"topic_search:{slug}")
+                    result = self._process_subreddit(
+                        sub_name, seen, f"topic_search:{slug}"
+                    )
                     if result:
                         all_results.append(result)
 
@@ -363,14 +546,18 @@ class RedditSource(BaseSource):
             return None
 
         subscribers = about.get("subscribers") or 0
-        active_users = about.get("accounts_active") or about.get("active_user_count") or 0
+        active_users = (
+            about.get("accounts_active") or about.get("active_user_count") or 0
+        )
 
         posts_24h = 0
         comments_24h = 0
         post_scores = []
         cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
 
-        new_posts = self._get_subreddit_posts(subreddit_name, sort="new", limit=POSTS_SAMPLE_LIMIT)
+        new_posts = self._get_subreddit_posts(
+            subreddit_name, sort="new", limit=POSTS_SAMPLE_LIMIT
+        )
         for post in new_posts:
             created_utc = post.get("created_utc")
             if created_utc:
@@ -416,7 +603,9 @@ class RedditSource(BaseSource):
             ),
         )
 
-    def _get_subscriber_growth_7d(self, community_id: int, current_subscribers: int) -> Optional[float]:
+    def _get_subscriber_growth_7d(
+        self, community_id: int, current_subscribers: int
+    ) -> Optional[float]:
         seven_days_ago = date.today() - timedelta(days=7)
         rows = execute_query(
             "SELECT subscribers FROM reddit_snapshot "
@@ -429,10 +618,16 @@ class RedditSource(BaseSource):
         old_subscribers = rows[0]["subscribers"]
         if old_subscribers == 0:
             return None
-        return round(((current_subscribers - old_subscribers) / old_subscribers) * 100, 4)
+        return round(
+            ((current_subscribers - old_subscribers) / old_subscribers) * 100, 4
+        )
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
-        logger.info("Measuring Reddit metrics for topic=%s (id=%d)", topic_slug, topic_id)
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
+        logger.info(
+            "Measuring Reddit metrics for topic=%s (id=%d)", topic_slug, topic_id
+        )
         today = date.today()
 
         communities = self._get_communities_for_topic(topic_id)
@@ -440,7 +635,9 @@ class RedditSource(BaseSource):
             logger.info("No tracked Reddit communities for topic=%s", topic_slug)
             return []
 
-        logger.info("Found %d tracked communities for topic=%s", len(communities), topic_slug)
+        logger.info(
+            "Found %d tracked communities for topic=%s", len(communities), topic_slug
+        )
 
         total_subscribers = 0
         total_active_users = 0
@@ -454,10 +651,16 @@ class RedditSource(BaseSource):
             community_id = community["id"]
             subreddit_name = community["subreddit"]
 
-            logger.info("Collecting metrics for r/%s (community_id=%d)", subreddit_name, community_id)
+            logger.info(
+                "Collecting metrics for r/%s (community_id=%d)",
+                subreddit_name,
+                community_id,
+            )
             metrics = self._collect_subreddit_metrics(subreddit_name)
             if metrics is None:
-                logger.warning("Skipping r/%s: failed to collect metrics", subreddit_name)
+                logger.warning(
+                    "Skipping r/%s: failed to collect metrics", subreddit_name
+                )
                 continue
 
             self._store_snapshot(community_id, metrics, today)
@@ -468,7 +671,9 @@ class RedditSource(BaseSource):
             total_posts_24h += metrics["posts_24h"]
             total_comments_24h += metrics["comments_24h"]
 
-            growth = self._get_subscriber_growth_7d(community_id, metrics["subscribers"])
+            growth = self._get_subscriber_growth_7d(
+                community_id, metrics["subscribers"]
+            )
             if growth is not None:
                 total_subscriber_growth_7d += growth
                 growth_communities += 1
@@ -482,7 +687,10 @@ class RedditSource(BaseSource):
             total_comments_24h / total_posts_24h if total_posts_24h > 0 else 0.0, 2
         )
         avg_subscriber_growth_7d = round(
-            total_subscriber_growth_7d / growth_communities if growth_communities > 0 else 0.0, 4
+            total_subscriber_growth_7d / growth_communities
+            if growth_communities > 0
+            else 0.0,
+            4,
         )
 
         base_metadata = {
@@ -492,33 +700,69 @@ class RedditSource(BaseSource):
         }
 
         metrics_list = [
-            MetricResult(source="reddit", topic_id=topic_id, metric_name="subscriber_count",
-                         metric_value=float(total_subscribers), metadata={**base_metadata}, snapshot_date=today),
             MetricResult(
-                source="reddit", topic_id=topic_id, metric_name="subscriber_growth_7d",
+                source="reddit",
+                topic_id=topic_id,
+                metric_name="subscriber_count",
+                metric_value=float(total_subscribers),
+                metadata={**base_metadata},
+                snapshot_date=today,
+            ),
+            MetricResult(
+                source="reddit",
+                topic_id=topic_id,
+                metric_name="subscriber_growth_7d",
                 metric_value=float(avg_subscriber_growth_7d),
-                metadata={**base_metadata, "growth_communities_counted": growth_communities},
-                snapshot_date=today),
-            MetricResult(source="reddit", topic_id=topic_id, metric_name="active_users",
-                         metric_value=float(total_active_users), metadata={**base_metadata}, snapshot_date=today),
-            MetricResult(source="reddit", topic_id=topic_id, metric_name="posts_per_day_avg",
-                         metric_value=float(posts_per_day_avg), metadata={**base_metadata}, snapshot_date=today),
+                metadata={
+                    **base_metadata,
+                    "growth_communities_counted": growth_communities,
+                },
+                snapshot_date=today,
+            ),
             MetricResult(
-                source="reddit", topic_id=topic_id, metric_name="comments_per_post_avg",
+                source="reddit",
+                topic_id=topic_id,
+                metric_name="active_users",
+                metric_value=float(total_active_users),
+                metadata={**base_metadata},
+                snapshot_date=today,
+            ),
+            MetricResult(
+                source="reddit",
+                topic_id=topic_id,
+                metric_name="posts_per_day_avg",
+                metric_value=float(posts_per_day_avg),
+                metadata={**base_metadata},
+                snapshot_date=today,
+            ),
+            MetricResult(
+                source="reddit",
+                topic_id=topic_id,
+                metric_name="comments_per_post_avg",
                 metric_value=float(comments_per_post_avg),
                 metadata={
                     **base_metadata,
                     "total_posts_24h": total_posts_24h,
                     "total_comments_24h": total_comments_24h,
                 },
-                snapshot_date=today),
-            MetricResult(source="reddit", topic_id=topic_id, metric_name="community_count",
-                         metric_value=float(community_count), metadata={**base_metadata}, snapshot_date=today),
+                snapshot_date=today,
+            ),
+            MetricResult(
+                source="reddit",
+                topic_id=topic_id,
+                metric_name="community_count",
+                metric_value=float(community_count),
+                metadata={**base_metadata},
+                snapshot_date=today,
+            ),
         ]
 
         logger.info(
             "Reddit measurement complete for topic=%s: %d communities, %d subscribers, %d active users",
-            topic_slug, community_count, total_subscribers, total_active_users,
+            topic_slug,
+            community_count,
+            total_subscribers,
+            total_active_users,
         )
         return metrics_list
 

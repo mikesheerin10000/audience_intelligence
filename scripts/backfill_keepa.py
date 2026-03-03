@@ -124,11 +124,15 @@ def _resolve_category_names(cat_ids):
     names = {}
     for cid in cat_ids:
         try:
-            resp = requests.get("https://api.keepa.com/category", params={
-                "key": KEEPA_API_KEY,
-                "domain": 1,
-                "category": cid,
-            }, timeout=15)
+            resp = requests.get(
+                "https://api.keepa.com/category",
+                params={
+                    "key": KEEPA_API_KEY,
+                    "domain": 1,
+                    "category": cid,
+                },
+                timeout=15,
+            )
             if resp.status_code == 200:
                 data = resp.json()
                 cat = data.get("categories", {}).get(str(cid), {})
@@ -176,17 +180,26 @@ def backfill_asin(topic_id, asin, book_title):
     if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
         pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
         daily_bsr = aggregate_daily(pairs)
-        logger.info("  BSR: %d daily data points (%s to %s)",
-                     len(daily_bsr),
-                     min(daily_bsr.keys()) if daily_bsr else "?",
-                     max(daily_bsr.keys()) if daily_bsr else "?")
+        logger.info(
+            "  BSR: %d daily data points (%s to %s)",
+            len(daily_bsr),
+            min(daily_bsr.keys()) if daily_bsr else "?",
+            max(daily_bsr.keys()) if daily_bsr else "?",
+        )
 
         for d in sorted(daily_bsr):
             meta = json.dumps({**meta_base, "metric_detail": "best_seller_rank"})
-            execute_write(UPSERT_SQL, (
-                topic_id, "kindle", f"bsr_{asin}",
-                float(daily_bsr[d]), meta, d,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "kindle",
+                    f"bsr_{asin}",
+                    float(daily_bsr[d]),
+                    meta,
+                    d,
+                ),
+            )
             rows_stored += 1
 
     # Subcategory BSR history (salesRanks)
@@ -200,20 +213,30 @@ def backfill_asin(topic_id, asin, book_title):
             if not daily:
                 continue
             cat_label = cat_names.get(cat_id, f"cat_{cat_id}")
-            logger.info("  Subcategory %s (%s): %d daily points",
-                        cat_id, cat_label, len(daily))
+            logger.info(
+                "  Subcategory %s (%s): %d daily points", cat_id, cat_label, len(daily)
+            )
 
             for d in sorted(daily):
-                meta = json.dumps({
-                    **meta_base,
-                    "metric_detail": "subcategory_bsr",
-                    "category_id": cat_id,
-                    "category_name": cat_label,
-                })
-                execute_write(UPSERT_SQL, (
-                    topic_id, "kindle", f"bsr_{asin}_cat_{cat_id}",
-                    float(daily[d]), meta, d,
-                ))
+                meta = json.dumps(
+                    {
+                        **meta_base,
+                        "metric_detail": "subcategory_bsr",
+                        "category_id": cat_id,
+                        "category_name": cat_label,
+                    }
+                )
+                execute_write(
+                    UPSERT_SQL,
+                    (
+                        topic_id,
+                        "kindle",
+                        f"bsr_{asin}_cat_{cat_id}",
+                        float(daily[d]),
+                        meta,
+                        d,
+                    ),
+                )
                 rows_stored += 1
 
     # Review count history (csv[17])
@@ -224,10 +247,17 @@ def backfill_asin(topic_id, asin, book_title):
 
         for d in sorted(daily_reviews):
             meta = json.dumps({**meta_base, "metric_detail": "review_count"})
-            execute_write(UPSERT_SQL, (
-                topic_id, "kindle", f"review_count_{asin}",
-                float(daily_reviews[d]), meta, d,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "kindle",
+                    f"review_count_{asin}",
+                    float(daily_reviews[d]),
+                    meta,
+                    d,
+                ),
+            )
             rows_stored += 1
 
     # Rating history (csv[16])
@@ -239,17 +269,24 @@ def backfill_asin(topic_id, asin, book_title):
         for d in sorted(daily_rating):
             rating_val = daily_rating[d] / 10.0
             meta = json.dumps({**meta_base, "metric_detail": "star_rating"})
-            execute_write(UPSERT_SQL, (
-                topic_id, "kindle", f"rating_{asin}",
-                rating_val, meta, d,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "kindle",
+                    f"rating_{asin}",
+                    rating_val,
+                    meta,
+                    d,
+                ),
+            )
             rows_stored += 1
 
     return rows_stored
 
 
 def backfill_topic(topic_id, cfg, args=None):
-    asin_override = getattr(args, 'asin', None) if args else None
+    asin_override = getattr(args, "asin", None) if args else None
     if asin_override:
         asins = {asin_override: cfg.get("asins", {}).get(asin_override, asin_override)}
     else:
@@ -271,9 +308,16 @@ def _pre_check(_args):
 
 
 def _extra_args(parser):
-    parser.add_argument("--asin", type=str, help="Single ASIN to fetch (requires --topic-id)")
+    parser.add_argument(
+        "--asin", type=str, help="Single ASIN to fetch (requires --topic-id)"
+    )
 
 
 if __name__ == "__main__":
-    run_backfill_main(TOPIC_ASINS, backfill_topic, "Backfill Amazon BSR/review data via Keepa API",
-                      pre_check=_pre_check, extra_args=_extra_args)
+    run_backfill_main(
+        TOPIC_ASINS,
+        backfill_topic,
+        "Backfill Amazon BSR/review data via Keepa API",
+        pre_check=_pre_check,
+        extra_args=_extra_args,
+    )

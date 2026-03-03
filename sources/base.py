@@ -25,13 +25,14 @@ class MetricResult:
 
 
 class BaseSource(ABC):
-
     @abstractmethod
     def discover(self) -> list[DiscoveryResult]:
         pass
 
     @abstractmethod
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         pass
 
     @abstractmethod

@@ -75,9 +75,11 @@ TOPIC_BOOKS = {
 def search_book(title, author=""):
     params = {
         "q": title,
-        "fields": ("key,title,edition_count,want_to_read_count,"
-                   "already_read_count,currently_reading_count,"
-                   "ratings_count,ratings_average,first_publish_year"),
+        "fields": (
+            "key,title,edition_count,want_to_read_count,"
+            "already_read_count,currently_reading_count,"
+            "ratings_count,ratings_average,first_publish_year"
+        ),
         "limit": 5,
     }
     if author:
@@ -90,8 +92,12 @@ def search_book(title, author=""):
         if not docs:
             return None
         best = docs[0]
-        logger.info("  Found: %s (%s) -- key=%s",
-                     best.get("title"), best.get("first_publish_year"), best.get("key"))
+        logger.info(
+            "  Found: %s (%s) -- key=%s",
+            best.get("title"),
+            best.get("first_publish_year"),
+            best.get("key"),
+        )
         return best
     except Exception as e:
         logger.warning("  Search error for '%s': %s", title, e)
@@ -108,15 +114,19 @@ def backfill_topic(topic_id, cfg, args=None):
     logger.info("Searching Open Library for '%s' by %s...", title, author)
     book = search_book(title, author)
     if not book:
-        logger.warning("No Open Library results for topic %d (%s)", topic_id, cfg.get("label", ""))
+        logger.warning(
+            "No Open Library results for topic %d (%s)", topic_id, cfg.get("label", "")
+        )
         return 0
 
     today = date.today()
-    meta = json.dumps({
-        "work_key": book.get("key", ""),
-        "title": book.get("title", ""),
-        "source_api": "openlibrary_search",
-    })
+    meta = json.dumps(
+        {
+            "work_key": book.get("key", ""),
+            "title": book.get("title", ""),
+            "source_api": "openlibrary_search",
+        }
+    )
 
     metrics = {
         "want_to_read_count": book.get("want_to_read_count"),
@@ -128,21 +138,36 @@ def backfill_topic(topic_id, cfg, args=None):
     rows = 0
     for metric_name, value in metrics.items():
         if value is not None:
-            execute_write(UPSERT_SQL, (
-                topic_id, "openlibrary", metric_name,
-                float(value), meta, today,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "openlibrary",
+                    metric_name,
+                    float(value),
+                    meta,
+                    today,
+                ),
+            )
             rows += 1
             logger.info("  %s = %s", metric_name, value)
 
     if rows:
-        logger.info("Stored %d metrics for topic %d (%s)", rows, topic_id, cfg.get("label", ""))
+        logger.info(
+            "Stored %d metrics for topic %d (%s)", rows, topic_id, cfg.get("label", "")
+        )
     else:
-        logger.warning("No metrics available for topic %d (%s)", topic_id, cfg.get("label", ""))
+        logger.warning(
+            "No metrics available for topic %d (%s)", topic_id, cfg.get("label", "")
+        )
 
     time.sleep(DELAY)
     return rows
 
 
 if __name__ == "__main__":
-    run_backfill_main(TOPIC_BOOKS, backfill_topic, "Backfill Open Library reading stats (free, no auth)")
+    run_backfill_main(
+        TOPIC_BOOKS,
+        backfill_topic,
+        "Backfill Open Library reading stats (free, no auth)",
+    )

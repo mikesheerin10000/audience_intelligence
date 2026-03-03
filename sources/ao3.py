@@ -81,7 +81,9 @@ class AO3Source(BaseSource):
         snapshot_date = date(year, month, last_day)
 
         if already_measured_today(topic_id, "ao3", snapshot_date):
-            logger.debug("AO3: already measured this month for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "AO3: already measured this month for topic=%s, skipping", topic_slug
+            )
             return []
 
         cfg = get_source_config(topic_id, "ao3")

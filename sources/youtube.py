@@ -1,7 +1,7 @@
-import logging
-import time
-import random
 import json
+import logging
+import random
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
@@ -53,7 +53,9 @@ class QuotaTracker:
         if self._used + units > self._daily_limit:
             logger.warning(
                 "Quota would be exceeded: used=%d, requested=%d, limit=%d",
-                self._used, units, self._daily_limit,
+                self._used,
+                units,
+                self._daily_limit,
             )
             return False
         self._used += units
@@ -107,7 +109,10 @@ class YouTubeSource(BaseSource):
                 self._errors.append(error_entry)
                 logger.error(
                     "YouTube API error (attempt %d/%d, status=%d): %s",
-                    attempt + 1, MAX_RETRIES, status, e,
+                    attempt + 1,
+                    MAX_RETRIES,
+                    status,
+                    e,
                 )
 
                 if status == 403 and "quotaExceeded" in str(e):
@@ -116,19 +121,21 @@ class YouTubeSource(BaseSource):
                     return None
 
                 if status in (403, 429, 500, 503):
-                    sleep_time = RETRY_BACKOFF_BASE ** attempt + random.uniform(0, 1)
+                    sleep_time = RETRY_BACKOFF_BASE**attempt + random.uniform(0, 1)
                     logger.info("Sleeping %.1fs before retry", sleep_time)
                     time.sleep(sleep_time)
                     continue
 
                 return None
             except Exception as e:
-                self._errors.append({
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                    "status": 0,
-                    "message": str(e),
-                    "attempt": attempt + 1,
-                })
+                self._errors.append(
+                    {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "status": 0,
+                        "message": str(e),
+                        "attempt": attempt + 1,
+                    }
+                )
                 logger.exception("Unexpected error during YouTube API call")
                 return None
 
@@ -139,16 +146,20 @@ class YouTubeSource(BaseSource):
         service = self._get_service()
 
         def _call():
-            return service.search().list(
-                part="snippet",
-                q=query,
-                type="video",
-                order="date",
-                publishedAfter=published_after,
-                maxResults=MAX_RESULTS_PER_SEARCH,
-                regionCode="US",
-                relevanceLanguage="en",
-            ).execute()
+            return (
+                service.search()
+                .list(
+                    part="snippet",
+                    q=query,
+                    type="video",
+                    order="date",
+                    publishedAfter=published_after,
+                    maxResults=MAX_RESULTS_PER_SEARCH,
+                    regionCode="US",
+                    relevanceLanguage="en",
+                )
+                .execute()
+            )
 
         response = self._retry_api_call(_call, SEARCH_LIST_COST)
         if response is None:
@@ -165,14 +176,18 @@ class YouTubeSource(BaseSource):
         service = self._get_service()
 
         for i in range(0, len(video_ids), BATCH_SIZE):
-            batch_ids = video_ids[i:i + BATCH_SIZE]
+            batch_ids = video_ids[i : i + BATCH_SIZE]
             cost = len(batch_ids) * VIDEO_LIST_COST
 
             def _call(ids=batch_ids):
-                return service.videos().list(
-                    id=",".join(ids),
-                    part="statistics,snippet",
-                ).execute()
+                return (
+                    service.videos()
+                    .list(
+                        id=",".join(ids),
+                        part="statistics,snippet",
+                    )
+                    .execute()
+                )
 
             response = self._retry_api_call(_call, cost)
             if response is None:
@@ -228,7 +243,9 @@ class YouTubeSource(BaseSource):
 
         try:
             published_dt = datetime.fromisoformat(published_str.replace("Z", "+00:00"))
-            age_hours = (datetime.now(timezone.utc) - published_dt).total_seconds() / 3600
+            age_hours = (
+                datetime.now(timezone.utc) - published_dt
+            ).total_seconds() / 3600
         except (ValueError, TypeError):
             return None
 
@@ -273,7 +290,9 @@ class YouTubeSource(BaseSource):
 
         try:
             execute_batch(query, params_list)
-            logger.info("Stored %d discovery results in youtube_discovery", len(params_list))
+            logger.info(
+                "Stored %d discovery results in youtube_discovery", len(params_list)
+            )
         except Exception:
             logger.exception("Failed to store discovery results")
 
@@ -290,7 +309,8 @@ class YouTubeSource(BaseSource):
         for query in queries:
             if not self._quota.can_afford(SEARCH_LIST_COST):
                 logger.warning(
-                    "Stopping discovery: insufficient quota (remaining=%d)", self._quota.remaining
+                    "Stopping discovery: insufficient quota (remaining=%d)",
+                    self._quota.remaining,
                 )
                 break
 
@@ -351,11 +371,17 @@ class YouTubeSource(BaseSource):
         self._store_discovery_results(all_results)
         return all_results
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         if already_measured_today(topic_id, "youtube"):
-            logger.debug("YouTube: already measured today for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "YouTube: already measured today for topic=%s, skipping", topic_slug
+            )
             return []
-        logger.info("Measuring YouTube metrics for topic=%s (id=%d)", topic_slug, topic_id)
+        logger.info(
+            "Measuring YouTube metrics for topic=%s (id=%d)", topic_slug, topic_id
+        )
         today = date.today()
         seven_days_ago = (datetime.now(timezone.utc) - timedelta(days=7)).strftime(
             "%Y-%m-%dT%H:%M:%SZ"
@@ -368,7 +394,10 @@ class YouTubeSource(BaseSource):
 
         for term in search_terms:
             if not self._quota.can_afford(SEARCH_LIST_COST):
-                logger.warning("Stopping measurement searches: quota low (remaining=%d)", self._quota.remaining)
+                logger.warning(
+                    "Stopping measurement searches: quota low (remaining=%d)",
+                    self._quota.remaining,
+                )
                 break
 
             items = self._search_videos(term, seven_days_ago)
@@ -467,7 +496,10 @@ class YouTubeSource(BaseSource):
 
         logger.info(
             "Measurement complete for topic=%s: %d videos, %d views, %d creators",
-            topic_slug, video_count, total_views, creator_count,
+            topic_slug,
+            video_count,
+            total_views,
+            creator_count,
         )
         return metrics
 
@@ -500,10 +532,14 @@ class YouTubeSource(BaseSource):
         try:
             service = self._get_service()
             response = self._retry_api_call(
-                lambda: service.videos().list(
-                    id="dQw4w9WgXcQ",
-                    part="snippet",
-                ).execute(),
+                lambda: (
+                    service.videos()
+                    .list(
+                        id="dQw4w9WgXcQ",
+                        part="snippet",
+                    )
+                    .execute()
+                ),
                 VIDEO_LIST_COST,
             )
             if response is None:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from api.helpers import _safe_query, _safe_write, WatchlistUpdate
+from api.helpers import WatchlistUpdate, _safe_query, _safe_write
 
 router = APIRouter()
 
@@ -19,7 +19,9 @@ def bootstrap_watchlist_from_kindle_topics():
     if not watchlist_supported():
         return
     try:
-        existing = _safe_query("SELECT COUNT(*) as n FROM topic_watchlist WHERE is_active = TRUE")
+        existing = _safe_query(
+            "SELECT COUNT(*) as n FROM topic_watchlist WHERE is_active = TRUE"
+        )
         if existing and int(existing[0].get("n") or 0) > 0:
             return
     except Exception:
@@ -153,7 +155,9 @@ def watchlist_clear(payload: WatchlistUpdate):
             [payload.topic_ids],
         )
     else:
-        _safe_write("UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE")
+        _safe_write(
+            "UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE"
+        )
     return {"ok": True}
 
 

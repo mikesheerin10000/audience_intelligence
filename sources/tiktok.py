@@ -47,10 +47,16 @@ def _upsert_daily(group_id, hashtag, stats, snapshot_date):
             captured_at     = NOW()
         """,
         (
-            group_id, hashtag,
-            stats["post_count"], stats["total_views"], stats["total_likes"],
-            stats["total_shares"], stats["total_comments"], stats["unique_creators"],
-            stats["avg_views"], stats["avg_likes"],
+            group_id,
+            hashtag,
+            stats["post_count"],
+            stats["total_views"],
+            stats["total_likes"],
+            stats["total_shares"],
+            stats["total_comments"],
+            stats["unique_creators"],
+            stats["avg_views"],
+            stats["avg_likes"],
             snapshot_date,
         ),
     )
@@ -86,12 +92,16 @@ def fetch_hashtag_posts(hashtag, days=7, max_cursor=None):
         max_cursor = DEFAULT_MAX_CURSOR
     client = EDClient(ENSEMBLEDATA_API_TOKEN)
     result = client.tiktok.full_hashtag_search(
-        hashtag=hashtag, days=days, max_cursor=max_cursor,
+        hashtag=hashtag,
+        days=days,
+        max_cursor=max_cursor,
     )
     data = result.data
     if not data:
         return [], []
-    raw_posts = data if isinstance(data, list) else data.get("posts", data.get("data", []))
+    raw_posts = (
+        data if isinstance(data, list) else data.get("posts", data.get("data", []))
+    )
     posts = [_normalize_post(p) for p in raw_posts]
     return posts, posts
 
@@ -121,17 +131,37 @@ def aggregate_posts_by_date(posts):
         total_comments = 0
         for p in day_posts:
             stats = p.get("stats") or p.get("statistics") or {}
-            views = stats.get("playCount") or stats.get("play_count") or stats.get("views", 0)
-            likes = stats.get("diggCount") or stats.get("digg_count") or stats.get("likes", 0)
-            shares = stats.get("shareCount") or stats.get("share_count") or stats.get("shares", 0)
-            comments = stats.get("commentCount") or stats.get("comment_count") or stats.get("comments", 0)
+            views = (
+                stats.get("playCount")
+                or stats.get("play_count")
+                or stats.get("views", 0)
+            )
+            likes = (
+                stats.get("diggCount")
+                or stats.get("digg_count")
+                or stats.get("likes", 0)
+            )
+            shares = (
+                stats.get("shareCount")
+                or stats.get("share_count")
+                or stats.get("shares", 0)
+            )
+            comments = (
+                stats.get("commentCount")
+                or stats.get("comment_count")
+                or stats.get("comments", 0)
+            )
             total_views += int(views or 0)
             total_likes += int(likes or 0)
             total_shares += int(shares or 0)
             total_comments += int(comments or 0)
 
             author = p.get("author") or {}
-            author_id = author.get("uniqueId") or author.get("unique_id") or p.get("author_id", "")
+            author_id = (
+                author.get("uniqueId")
+                or author.get("unique_id")
+                or p.get("author_id", "")
+            )
             if author_id:
                 creators.add(author_id)
 
@@ -153,19 +183,31 @@ def get_top_posts(posts, n=5):
     scored = []
     for p in posts:
         stats = p.get("stats") or p.get("statistics") or {}
-        views = int(stats.get("playCount") or stats.get("play_count") or stats.get("views", 0) or 0)
-        likes = int(stats.get("diggCount") or stats.get("digg_count") or stats.get("likes", 0) or 0)
+        views = int(
+            stats.get("playCount")
+            or stats.get("play_count")
+            or stats.get("views", 0)
+            or 0
+        )
+        likes = int(
+            stats.get("diggCount")
+            or stats.get("digg_count")
+            or stats.get("likes", 0)
+            or 0
+        )
         author = p.get("author") or {}
         author_name = author.get("uniqueId") or author.get("unique_id") or ""
         desc = p.get("desc") or p.get("description") or ""
         post_id = p.get("id") or p.get("video_id") or ""
-        scored.append({
-            "id": str(post_id),
-            "author": author_name,
-            "desc": desc[:200],
-            "views": views,
-            "likes": likes,
-        })
+        scored.append(
+            {
+                "id": str(post_id),
+                "author": author_name,
+                "desc": desc[:200],
+                "views": views,
+                "likes": likes,
+            }
+        )
     scored.sort(key=lambda x: x["views"], reverse=True)
     return scored[:n]
 
@@ -174,7 +216,12 @@ def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=50):
     scored = []
     for p in posts:
         stats = p.get("stats") or p.get("statistics") or {}
-        views = int(stats.get("playCount") or stats.get("play_count") or stats.get("views", 0) or 0)
+        views = int(
+            stats.get("playCount")
+            or stats.get("play_count")
+            or stats.get("views", 0)
+            or 0
+        )
         scored.append((views, p))
     scored.sort(key=lambda x: x[0], reverse=True)
 
@@ -185,12 +232,37 @@ def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=50):
         stats = p.get("stats") or p.get("statistics") or {}
         author = p.get("author") or {}
         author_id = author.get("uniqueId") or author.get("unique_id") or ""
-        author_name = author.get("nickname") or author.get("uniqueId") or author.get("unique_id") or ""
+        author_name = (
+            author.get("nickname")
+            or author.get("uniqueId")
+            or author.get("unique_id")
+            or ""
+        )
         desc = p.get("desc") or p.get("description") or ""
-        play = int(stats.get("playCount") or stats.get("play_count") or stats.get("views", 0) or 0)
-        digg = int(stats.get("diggCount") or stats.get("digg_count") or stats.get("likes", 0) or 0)
-        share = int(stats.get("shareCount") or stats.get("share_count") or stats.get("shares", 0) or 0)
-        comment = int(stats.get("commentCount") or stats.get("comment_count") or stats.get("comments", 0) or 0)
+        play = int(
+            stats.get("playCount")
+            or stats.get("play_count")
+            or stats.get("views", 0)
+            or 0
+        )
+        digg = int(
+            stats.get("diggCount")
+            or stats.get("digg_count")
+            or stats.get("likes", 0)
+            or 0
+        )
+        share = int(
+            stats.get("shareCount")
+            or stats.get("share_count")
+            or stats.get("shares", 0)
+            or 0
+        )
+        comment = int(
+            stats.get("commentCount")
+            or stats.get("comment_count")
+            or stats.get("comments", 0)
+            or 0
+        )
 
         create_time = p.get("createTime") or p.get("create_time")
         created_ts = None
@@ -219,15 +291,24 @@ def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=50):
                 captured_at   = NOW()
             """,
             (
-                str(post_id), group_id, hashtag, author_id, author_name, desc[:500],
-                play, digg, share, comment,
-                created_ts, post_date, snapshot_date,
+                str(post_id),
+                group_id,
+                hashtag,
+                author_id,
+                author_name,
+                desc[:500],
+                play,
+                digg,
+                share,
+                comment,
+                created_ts,
+                post_date,
+                snapshot_date,
             ),
         )
 
 
 class TikTokSource(BaseSource):
-
     def discover(self) -> list[DiscoveryResult]:
         groups = _get_tracked_groups()
         today = date.today()
@@ -241,7 +322,9 @@ class TikTokSource(BaseSource):
             all_posts = []
             seen_keys = set()
             for hashtag in group["hashtags"]:
-                logger.info("Fetching hashtag #%s for group '%s'", hashtag, group["name"])
+                logger.info(
+                    "Fetching hashtag #%s for group '%s'", hashtag, group["name"]
+                )
                 try:
                     posts, _ = fetch_hashtag_posts(hashtag, days=7)
                 except Exception as e:
@@ -264,23 +347,32 @@ class TikTokSource(BaseSource):
 
                 _upsert_posts(group["id"], hashtag, deduped, today)
                 all_posts.extend(deduped)
-                logger.info("  #%s: %d posts, %d daily buckets", hashtag, len(deduped), len(daily))
+                logger.info(
+                    "  #%s: %d posts, %d daily buckets",
+                    hashtag,
+                    len(deduped),
+                    len(daily),
+                )
                 time.sleep(1)
 
             total_posts = len(all_posts)
             if total_posts > 0:
-                results.append(DiscoveryResult(
-                    source="tiktok",
-                    raw_title=group["name"],
-                    confidence=0.5,
-                    growth_indicator=None,
-                    category_context="tiktok_hashtag_group",
-                    metadata={"group_id": group["id"], "post_count": total_posts},
-                ))
+                results.append(
+                    DiscoveryResult(
+                        source="tiktok",
+                        raw_title=group["name"],
+                        confidence=0.5,
+                        growth_indicator=None,
+                        category_context="tiktok_hashtag_group",
+                        metadata={"group_id": group["id"], "post_count": total_posts},
+                    )
+                )
 
         return results
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         rows = execute_query(
             """
             SELECT thg.id, thg.name, thg.hashtags
@@ -338,7 +430,14 @@ class TikTokSource(BaseSource):
                         metadata     = EXCLUDED.metadata,
                         captured_at  = NOW()
                     """,
-                    (topic_id, "tiktok", metric_name, value, json.dumps(mr.metadata), today),
+                    (
+                        topic_id,
+                        "tiktok",
+                        metric_name,
+                        value,
+                        json.dumps(mr.metadata),
+                        today,
+                    ),
                 )
 
         return results

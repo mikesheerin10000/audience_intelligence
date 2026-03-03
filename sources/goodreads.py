@@ -33,7 +33,9 @@ def fetch_book_stats(session, book_id):
     resp.raise_for_status()
 
     stats = {}
-    ld_match = re.search(r'<script type="application/ld\+json">(.*?)</script>', resp.text, re.DOTALL)
+    ld_match = re.search(
+        r'<script type="application/ld\+json">(.*?)</script>', resp.text, re.DOTALL
+    )
     if ld_match:
         try:
             ld = json.loads(ld_match.group(1))
@@ -44,7 +46,9 @@ def fetch_book_stats(session, book_id):
         except (json.JSONDecodeError, KeyError):
             pass
 
-    next_match = re.search(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', resp.text, re.DOTALL)
+    next_match = re.search(
+        r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', resp.text, re.DOTALL
+    )
     if next_match:
         try:
             data = json.loads(next_match.group(1))
@@ -52,9 +56,15 @@ def fetch_book_stats(session, book_id):
             for key, val in apollo.items():
                 if key.startswith("Work:") and isinstance(val, dict) and "stats" in val:
                     ws = val["stats"]
-                    stats["total_ratings"] = ws.get("ratingsCount", stats.get("total_ratings", 0))
-                    stats["total_reviews"] = ws.get("textReviewsCount", stats.get("total_reviews", 0))
-                    stats["avg_rating"] = ws.get("averageRating", stats.get("avg_rating", 0))
+                    stats["total_ratings"] = ws.get(
+                        "ratingsCount", stats.get("total_ratings", 0)
+                    )
+                    stats["total_reviews"] = ws.get(
+                        "textReviewsCount", stats.get("total_reviews", 0)
+                    )
+                    stats["avg_rating"] = ws.get(
+                        "averageRating", stats.get("avg_rating", 0)
+                    )
                     break
         except (json.JSONDecodeError, KeyError):
             pass
@@ -63,13 +73,16 @@ def fetch_book_stats(session, book_id):
 
 
 class GoodreadsSource(BaseSource):
-
     def discover(self) -> list[DiscoveryResult]:
         return []
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         if already_measured_today(topic_id, "goodreads"):
-            logger.debug("Goodreads: already measured today for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "Goodreads: already measured today for topic=%s, skipping", topic_slug
+            )
             return []
 
         cfg = get_source_config(topic_id, "goodreads")
@@ -85,7 +98,12 @@ class GoodreadsSource(BaseSource):
             session = make_session(book_id)
             stats = fetch_book_stats(session, book_id)
         except Exception as e:
-            logger.warning("Goodreads fetch failed for topic=%s book=%s: %s", topic_slug, book_id, e)
+            logger.warning(
+                "Goodreads fetch failed for topic=%s book=%s: %s",
+                topic_slug,
+                book_id,
+                e,
+            )
             return []
 
         if not stats:
@@ -96,26 +114,31 @@ class GoodreadsSource(BaseSource):
         for metric_name in ("total_ratings", "total_reviews", "avg_rating"):
             value = stats.get(metric_name)
             if value is not None:
-                results.append(MetricResult(
-                    source="goodreads",
-                    topic_id=topic_id,
-                    metric_name=metric_name,
-                    metric_value=float(value),
-                    metadata=meta,
-                    snapshot_date=today,
-                ))
+                results.append(
+                    MetricResult(
+                        source="goodreads",
+                        topic_id=topic_id,
+                        metric_name=metric_name,
+                        metric_value=float(value),
+                        metadata=meta,
+                        snapshot_date=today,
+                    )
+                )
 
-        logger.info("Goodreads: topic=%s ratings=%s reviews=%s avg=%.2f",
-                     topic_slug,
-                     stats.get("total_ratings", "?"),
-                     stats.get("total_reviews", "?"),
-                     float(stats.get("avg_rating", 0)))
+        logger.info(
+            "Goodreads: topic=%s ratings=%s reviews=%s avg=%.2f",
+            topic_slug,
+            stats.get("total_ratings", "?"),
+            stats.get("total_reviews", "?"),
+            float(stats.get("avg_rating", 0)),
+        )
         return results
 
     def health_check(self) -> dict:
         try:
-            resp = requests.get("https://www.goodreads.com", timeout=15,
-                                headers={"User-Agent": UA})
+            resp = requests.get(
+                "https://www.goodreads.com", timeout=15, headers={"User-Agent": UA}
+            )
             return {"source": "goodreads", "healthy": resp.status_code == 200}
         except Exception as e:
             return {"source": "goodreads", "healthy": False, "error": str(e)}

@@ -27,7 +27,9 @@ def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str])
 
     logger.info("Total unique posts: %d", len(all_posts))
 
-    daily = defaultdict(lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()})
+    daily = defaultdict(
+        lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()}
+    )
     for p in all_posts.values():
         created_utc = p.get("created_utc")
         if not created_utc:
@@ -46,7 +48,12 @@ def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str])
     sorted_dates = sorted(daily.keys())
     min_date = sorted_dates[0]
     max_date = sorted_dates[-1]
-    logger.info("Date range: %s to %s (%d days with posts)", min_date, max_date, len(sorted_dates))
+    logger.info(
+        "Date range: %s to %s (%d days with posts)",
+        min_date,
+        max_date,
+        len(sorted_dates),
+    )
 
     rows_stored = 0
     current = min_date
@@ -63,25 +70,36 @@ def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str])
                 window_subs.update(daily[check_date]["subs"])
 
         posts_per_day = round(window_posts / 7.0, 4)
-        comments_per_post = round(window_comments / window_posts, 4) if window_posts > 0 else 0.0
+        comments_per_post = (
+            round(window_comments / window_posts, 4) if window_posts > 0 else 0.0
+        )
         community_count = len(window_subs)
 
-        meta = json.dumps({
-            "subreddits": sorted(window_subs),
-            "keywords": keywords,
-            "backfilled": True,
-            "window_posts": window_posts,
-        })
+        meta = json.dumps(
+            {
+                "subreddits": sorted(window_subs),
+                "keywords": keywords,
+                "backfilled": True,
+                "window_posts": window_posts,
+            }
+        )
 
         for metric_name, metric_value in [
             ("posts_per_day_avg", posts_per_day),
             ("comments_per_post_avg", comments_per_post),
             ("community_count", float(community_count)),
         ]:
-            execute_write(UPSERT_SQL, (
-                topic_id, "reddit", metric_name,
-                metric_value, meta, current,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "reddit",
+                    metric_name,
+                    metric_value,
+                    meta,
+                    current,
+                ),
+            )
 
         rows_stored += 3
         current += timedelta(days=1)
@@ -111,15 +129,29 @@ if __name__ == "__main__":
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Backfill Reddit broader community mentions for a topic")
+    parser = argparse.ArgumentParser(
+        description="Backfill Reddit broader community mentions for a topic"
+    )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--topic-id", type=int, help="Topic ID to backfill")
-    group.add_argument("--topic-name", type=str, help="Topic name (case-insensitive lookup)")
-    parser.add_argument("--keywords", nargs="+", required=True,
-                        help="Search keywords (e.g. 'heated rivalry' 'rachel reid')")
-    parser.add_argument("--subreddits", nargs="+", required=True,
-                        help="Broader subreddits to search (e.g. RomanceBooks Fantasy)")
-    parser.add_argument("--rescore", action="store_true", help="Re-score all dates after backfill")
+    group.add_argument(
+        "--topic-name", type=str, help="Topic name (case-insensitive lookup)"
+    )
+    parser.add_argument(
+        "--keywords",
+        nargs="+",
+        required=True,
+        help="Search keywords (e.g. 'heated rivalry' 'rachel reid')",
+    )
+    parser.add_argument(
+        "--subreddits",
+        nargs="+",
+        required=True,
+        help="Broader subreddits to search (e.g. RomanceBooks Fantasy)",
+    )
+    parser.add_argument(
+        "--rescore", action="store_true", help="Re-score all dates after backfill"
+    )
     args = parser.parse_args()
 
     if args.topic_id:

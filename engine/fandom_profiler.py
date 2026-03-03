@@ -1,8 +1,8 @@
 import json
 import logging
-from datetime import datetime, date
+from datetime import date, datetime
 
-from openai import OpenAI, APIError
+from openai import APIError, OpenAI
 
 from config.settings import OPENROUTER_API_KEY
 from db.connection import execute_query, execute_write
@@ -45,9 +45,7 @@ Return a JSON object with exactly this structure:
 
 
 def _gather_topic_data(topic_id):
-    topic_rows = execute_query(
-        "SELECT * FROM topic WHERE id = %s", (topic_id,)
-    )
+    topic_rows = execute_query("SELECT * FROM topic WHERE id = %s", (topic_id,))
     if not topic_rows:
         return None
 
@@ -182,7 +180,7 @@ def _build_prompt(data):
         sections.append("\n--- TOP YOUTUBE VIDEOS ---")
         for v in data["youtube_videos"]:
             sections.append(
-                f"  \"{v['video_title']}\" by {v.get('channel_title', 'Unknown')} "
+                f'  "{v["video_title"]}" by {v.get("channel_title", "Unknown")} '
                 f"- {v.get('view_count', 0):,} views, "
                 f"{v.get('like_count', 0):,} likes, "
                 f"{v.get('comment_count', 0):,} comments"
@@ -205,7 +203,7 @@ def _build_prompt(data):
         for kb in data["kindle_data"]:
             sections.append(
                 f"  #{kb.get('rank_position', '?')} in {kb.get('category_name', 'Unknown')}: "
-                f"\"{kb['title']}\" by {kb.get('author', 'Unknown')} "
+                f'"{kb["title"]}" by {kb.get("author", "Unknown")} '
                 f"({kb.get('star_rating', 'N/A')} stars, "
                 f"{kb.get('review_count', 0)} reviews)"
             )
@@ -256,9 +254,7 @@ def generate_profile(topic_id):
         response = client.chat.completions.create(
             model=MODEL,
             max_tokens=4096,
-            messages=[
-                {"role": "user", "content": prompt}
-            ],
+            messages=[{"role": "user", "content": prompt}],
         )
     except APIError as e:
         logger.error("OpenRouter API error for topic_id=%s: %s", topic_id, e)
@@ -279,7 +275,9 @@ def generate_profile(topic_id):
     except json.JSONDecodeError as e:
         logger.error(
             "Failed to parse profile JSON for topic_id=%s: %s\nRaw response: %s",
-            topic_id, e, raw_text[:500],
+            topic_id,
+            e,
+            raw_text[:500],
         )
         return None
 
@@ -298,7 +296,9 @@ def generate_profile(topic_id):
 
     logger.info(
         "Profile generated and stored for topic_id=%s (model=%s, prompt=%s)",
-        topic_id, MODEL, PROMPT_VERSION,
+        topic_id,
+        MODEL,
+        PROMPT_VERSION,
     )
     return profile
 
@@ -337,19 +337,25 @@ def auto_profile_top_topics(min_score=60):
         score = row["composite_score"]
         logger.info(
             "Profiling topic_id=%s (%s) with score=%.2f",
-            topic_id, display_name, float(score),
+            topic_id,
+            display_name,
+            float(score),
         )
         try:
             profile = generate_profile(topic_id)
             if profile:
-                results.append({
-                    "topic_id": topic_id,
-                    "display_name": display_name,
-                    "score": float(score),
-                    "profile": profile,
-                })
+                results.append(
+                    {
+                        "topic_id": topic_id,
+                        "display_name": display_name,
+                        "score": float(score),
+                        "profile": profile,
+                    }
+                )
         except Exception:
-            logger.exception("Failed to profile topic_id=%s (%s)", topic_id, display_name)
+            logger.exception(
+                "Failed to profile topic_id=%s (%s)", topic_id, display_name
+            )
 
     logger.info("Auto-profiling complete: %d/%d succeeded", len(results), len(topics))
     return results

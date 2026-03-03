@@ -35,15 +35,19 @@ def fetch_pageviews(article, start_date, end_date):
 
 
 class WikipediaSource(BaseSource):
-
     def discover(self) -> list[DiscoveryResult]:
         return []
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         yesterday = date.today() - timedelta(days=1)
 
         if already_measured_today(topic_id, "wikipedia", yesterday):
-            logger.debug("Wikipedia: already measured yesterday for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "Wikipedia: already measured yesterday for topic=%s, skipping",
+                topic_slug,
+            )
             return []
 
         cfg = get_source_config(topic_id, "wikipedia")
@@ -73,19 +77,23 @@ class WikipediaSource(BaseSource):
             logger.info("No Wikipedia data for topic=%s", topic_slug)
             return []
 
-        return [MetricResult(
-            source="wikipedia",
-            topic_id=topic_id,
-            metric_name="page_views",
-            metric_value=float(total_views),
-            metadata={"articles": articles_found, "source_api": "wikimedia"},
-            snapshot_date=yesterday,
-        )]
+        return [
+            MetricResult(
+                source="wikipedia",
+                topic_id=topic_id,
+                metric_name="page_views",
+                metric_value=float(total_views),
+                metadata={"articles": articles_found, "source_api": "wikimedia"},
+                snapshot_date=yesterday,
+            )
+        ]
 
     def health_check(self) -> dict:
         try:
             probe_date = date.today() - timedelta(days=2)
-            items = fetch_pageviews("Python_(programming_language)", probe_date, probe_date)
+            items = fetch_pageviews(
+                "Python_(programming_language)", probe_date, probe_date
+            )
             return {"source": "wikipedia", "healthy": bool(items)}
         except Exception as e:
             return {"source": "wikipedia", "healthy": False, "error": str(e)}

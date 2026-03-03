@@ -239,7 +239,11 @@ def backtest_topic(topic_id: int):
         """,
         [topic_id],
     )
-    gr_stats = {r["metric_name"]: r["metric_value"] for r in gr_stats_rows} if gr_stats_rows else {}
+    gr_stats = (
+        {r["metric_name"]: r["metric_value"] for r in gr_stats_rows}
+        if gr_stats_rows
+        else {}
+    )
 
     return {
         "meta": BACKTEST_TOPICS[topic_id],
@@ -313,13 +317,15 @@ def time_machine_topics():
         dr = dr_map.get(tid, {})
         min_d = dr.get("min_date")
         max_d = dr.get("max_date")
-        items.append({
-            "topic_id": tid,
-            **meta,
-            "kindle_min_date": str(min_d) if min_d else None,
-            "kindle_max_date": str(max_d) if max_d else None,
-            "sources": src_map.get(tid, []),
-        })
+        items.append(
+            {
+                "topic_id": tid,
+                **meta,
+                "kindle_min_date": str(min_d) if min_d else None,
+                "kindle_max_date": str(max_d) if max_d else None,
+                "sources": src_map.get(tid, []),
+            }
+        )
     return {"items": items}
 
 
@@ -337,8 +343,12 @@ def time_machine_context(topic_id: int):
         """,
         [topic_id],
     )
-    min_d = date_range[0]["min_date"] if date_range and date_range[0]["min_date"] else None
-    max_d = date_range[0]["max_date"] if date_range and date_range[0]["max_date"] else None
+    min_d = (
+        date_range[0]["min_date"] if date_range and date_range[0]["min_date"] else None
+    )
+    max_d = (
+        date_range[0]["max_date"] if date_range and date_range[0]["max_date"] else None
+    )
 
     # Kindle subcategories this topic appears in
     kindle_categories = _safe_query(
@@ -360,15 +370,20 @@ def time_machine_context(topic_id: int):
     # Notable dates: inflection + any dates where BSR dropped significantly
     notable_dates = []
     if meta.get("inflection_date"):
-        notable_dates.append({
-            "date": meta["inflection_date"],
-            "label": meta["inflection"],
-            "type": "inflection",
-        })
+        notable_dates.append(
+            {
+                "date": meta["inflection_date"],
+                "label": meta["inflection"],
+                "type": "inflection",
+            }
+        )
 
     return {
         "meta": meta,
-        "date_range": {"min": str(min_d) if min_d else None, "max": str(max_d) if max_d else None},
+        "date_range": {
+            "min": str(min_d) if min_d else None,
+            "max": str(max_d) if max_d else None,
+        },
         "kindle_categories": kindle_categories,
         "notable_dates": notable_dates,
     }
@@ -417,11 +432,21 @@ def time_machine_bsr(topic_id: int, as_of: str = Query(...), days: int = Query(1
     # Compute spike stats from overall BSR
     spike = None
     if len(overall) >= 7:
-        bsr_values = [float(r["best_bsr"]) for r in overall if r["best_bsr"] is not None]
-        recent_7d = [float(r["best_bsr"]) for r in overall
-                     if r["best_bsr"] is not None and r["snapshot_date"] >= as_of_date - timedelta(days=7)]
-        recent_30d = [float(r["best_bsr"]) for r in overall
-                      if r["best_bsr"] is not None and r["snapshot_date"] >= as_of_date - timedelta(days=30)]
+        bsr_values = [
+            float(r["best_bsr"]) for r in overall if r["best_bsr"] is not None
+        ]
+        recent_7d = [
+            float(r["best_bsr"])
+            for r in overall
+            if r["best_bsr"] is not None
+            and r["snapshot_date"] >= as_of_date - timedelta(days=7)
+        ]
+        recent_30d = [
+            float(r["best_bsr"])
+            for r in overall
+            if r["best_bsr"] is not None
+            and r["snapshot_date"] >= as_of_date - timedelta(days=30)
+        ]
         if recent_7d and recent_30d:
             avg_7d = sum(recent_7d) / len(recent_7d)
             avg_30d = sum(recent_30d) / len(recent_30d)
@@ -446,13 +471,18 @@ def time_machine_bsr(topic_id: int, as_of: str = Query(...), days: int = Query(1
         [topic_id, start_date, as_of_date],
     )
 
-    return {"overall": overall, "by_category": by_category, "review_counts": review_counts, "spike": spike}
+    return {
+        "overall": overall,
+        "by_category": by_category,
+        "review_counts": review_counts,
+        "spike": spike,
+    }
 
 
 @router.get("/api/time-machine/{topic_id}/signals")
 def time_machine_signals(topic_id: int, as_of: str = Query(...), days: int = Query(90)):
-    from engine.spike_detector import compute_all_velocities
     from engine.cross_platform import compute_composite_score
+    from engine.spike_detector import compute_all_velocities
 
     as_of_date = date.fromisoformat(as_of)
     start_date = as_of_date - timedelta(days=days)

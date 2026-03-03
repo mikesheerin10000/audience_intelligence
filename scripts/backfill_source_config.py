@@ -38,7 +38,12 @@ def main():
         config_json = json.dumps(config)
         execute_write(UPDATE_SQL, (config_json, topic_id))
         sources = list(config.keys())
-        logger.info("Topic %d: wrote %d sources (%s)", topic_id, len(sources), ", ".join(sources))
+        logger.info(
+            "Topic %d: wrote %d sources (%s)",
+            topic_id,
+            len(sources),
+            ", ".join(sources),
+        )
 
     print(f"\nDone. Backfilled source_config for {len(configs)} topics.")
 

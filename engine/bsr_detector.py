@@ -37,7 +37,9 @@ def _mean(values):
     return sum(values) / len(values)
 
 
-def _analyze_book_in_category(book_id, asin, title, author, category_id, category_name, as_of_date):
+def _analyze_book_in_category(
+    book_id, asin, title, author, category_id, category_name, as_of_date
+):
     history = get_book_bsr_history(book_id, category_id, as_of_date, days=90)
     if len(history) < 7:
         return None
@@ -45,10 +47,16 @@ def _analyze_book_in_category(book_id, asin, title, author, category_id, categor
     bsr_values = [int(r["bsr"]) for r in history]
     prices = [float(r["price"]) for r in history if r["price"] is not None]
 
-    recent_7d = [int(r["bsr"]) for r in history
-                 if r["snapshot_date"] >= as_of_date - timedelta(days=7)]
-    recent_30d = [int(r["bsr"]) for r in history
-                  if r["snapshot_date"] >= as_of_date - timedelta(days=30)]
+    recent_7d = [
+        int(r["bsr"])
+        for r in history
+        if r["snapshot_date"] >= as_of_date - timedelta(days=7)
+    ]
+    recent_30d = [
+        int(r["bsr"])
+        for r in history
+        if r["snapshot_date"] >= as_of_date - timedelta(days=30)
+    ]
 
     if not recent_7d or not recent_30d:
         return None
@@ -73,12 +81,18 @@ def _analyze_book_in_category(book_id, asin, title, author, category_id, categor
     price_30d_avg = None
 
     if prices:
-        recent_prices = [float(r["price"]) for r in history
-                         if r["price"] is not None
-                         and r["snapshot_date"] >= as_of_date - timedelta(days=30)]
-        older_prices = [float(r["price"]) for r in history
-                        if r["price"] is not None
-                        and r["snapshot_date"] < as_of_date - timedelta(days=30)]
+        recent_prices = [
+            float(r["price"])
+            for r in history
+            if r["price"] is not None
+            and r["snapshot_date"] >= as_of_date - timedelta(days=30)
+        ]
+        older_prices = [
+            float(r["price"])
+            for r in history
+            if r["price"] is not None
+            and r["snapshot_date"] < as_of_date - timedelta(days=30)
+        ]
 
         price_30d_avg = _mean(recent_prices) if recent_prices else None
 
@@ -96,8 +110,13 @@ def _analyze_book_in_category(book_id, asin, title, author, category_id, categor
 
     logger.info(
         "BSR spike detected: %s by %s in %s | BSR %d -> %d (%.0f%% improvement) | %s",
-        title, author, category_name, int(avg_30d), current_bsr,
-        bsr_improvement * 100, spike_type,
+        title,
+        author,
+        category_name,
+        int(avg_30d),
+        current_bsr,
+        bsr_improvement * 100,
+        spike_type,
     )
 
     return {
@@ -149,14 +168,20 @@ def detect_bsr_spikes(category_id, as_of_date=None):
     alerts = []
     for book in books:
         alert = _analyze_book_in_category(
-            book["book_id"], book["asin"], book["title"], book["author"],
-            category_id, cat_name, as_of_date,
+            book["book_id"],
+            book["asin"],
+            book["title"],
+            book["author"],
+            category_id,
+            cat_name,
+            as_of_date,
         )
         if alert:
             alerts.append(alert)
 
-    logger.info("Detected %d BSR spikes in %s as of %s",
-                len(alerts), cat_name, as_of_date)
+    logger.info(
+        "Detected %d BSR spikes in %s as of %s", len(alerts), cat_name, as_of_date
+    )
     return alerts
 
 
@@ -199,8 +224,13 @@ def detect_bsr_spikes_all_subcategories(scan_category_id, as_of_date=None):
 
         for cat in book_cats:
             alert = _analyze_book_in_category(
-                book["book_id"], book["asin"], book["title"], book["author"],
-                cat["category_id"], cat["category_name"], as_of_date,
+                book["book_id"],
+                book["asin"],
+                book["title"],
+                book["author"],
+                cat["category_id"],
+                cat["category_name"],
+                as_of_date,
             )
             if alert:
                 alerts.append(alert)
@@ -213,21 +243,31 @@ def detect_bsr_spikes_all_subcategories(scan_category_id, as_of_date=None):
         if asin not in all_by_book:
             all_by_book[asin] = []
         all_by_book[asin].append(a)
-        if asin not in best_by_book or a["bsr_improvement"] > best_by_book[asin]["bsr_improvement"]:
+        if (
+            asin not in best_by_book
+            or a["bsr_improvement"] > best_by_book[asin]["bsr_improvement"]
+        ):
             best_by_book[asin] = a
 
     # Attach list of all spiking categories to each alert
     for asin, alert in best_by_book.items():
         spiking_cats = [
-            {"category": a["category_name"], "improvement": f"{a['bsr_improvement']:.0%}",
-             "bsr": a["bsr_current"], "type": a["spike_type"]}
+            {
+                "category": a["category_name"],
+                "improvement": f"{a['bsr_improvement']:.0%}",
+                "bsr": a["bsr_current"],
+                "type": a["spike_type"],
+            }
             for a in sorted(all_by_book[asin], key=lambda x: -x["bsr_improvement"])
         ]
         alert["spiking_categories"] = spiking_cats
 
     result = list(best_by_book.values())
-    logger.info("Detected %d books with BSR spikes across subcategories as of %s",
-                len(result), as_of_date)
+    logger.info(
+        "Detected %d books with BSR spikes across subcategories as of %s",
+        len(result),
+        as_of_date,
+    )
     return result
 
 
@@ -237,11 +277,15 @@ def corroborate_spike(asin, title, author):
     if SERPAPI_KEY:
         try:
             search_term = f"{title} {author}" if author else title
-            resp = requests.get("https://serpapi.com/search.json", params={
-                "engine": "google_trends",
-                "q": search_term,
-                "api_key": SERPAPI_KEY,
-            }, timeout=15)
+            resp = requests.get(
+                "https://serpapi.com/search.json",
+                params={
+                    "engine": "google_trends",
+                    "q": search_term,
+                    "api_key": SERPAPI_KEY,
+                },
+                timeout=15,
+            )
             if resp.status_code == 200:
                 data = resp.json()
                 interest = data.get("interest_over_time", {})
@@ -316,6 +360,7 @@ def corroborate_spike(asin, title, author):
 
 def store_alert(alert, corroboration=None):
     import json
+
     corr_data = dict(corroboration or {})
     if alert.get("spiking_categories"):
         corr_data["spiking_categories"] = alert["spiking_categories"]
@@ -330,11 +375,17 @@ def store_alert(alert, corroboration=None):
         ON CONFLICT DO NOTHING
         """,
         (
-            alert["book_id"], alert["category_id"], alert["asin"],
-            alert["alert_type"], alert["spike_type"],
-            alert["bsr_current"], alert["bsr_7d_avg"], alert["bsr_30d_avg"],
+            alert["book_id"],
+            alert["category_id"],
+            alert["asin"],
+            alert["alert_type"],
+            alert["spike_type"],
+            alert["bsr_current"],
+            alert["bsr_7d_avg"],
+            alert["bsr_30d_avg"],
             alert["bsr_improvement"],
-            alert["price_current"], alert["price_30d_avg"],
+            alert["price_current"],
+            alert["price_30d_avg"],
             alert["is_likely_promo"],
             json.dumps(corr_data),
             alert["detected_date"],
@@ -349,7 +400,10 @@ def run_detection(category_id, as_of_date=None, corroborate=True):
         if corroborate and not alert["is_likely_promo"]:
             corr = corroborate_spike(alert["asin"], alert["title"], alert["author"])
             alert["corroboration"] = corr
-            logger.info("  Corroboration for %s: %s",
-                        alert["title"], list(corr.keys()) if corr else "none")
+            logger.info(
+                "  Corroboration for %s: %s",
+                alert["title"],
+                list(corr.keys()) if corr else "none",
+            )
         store_alert(alert, corr)
     return alerts

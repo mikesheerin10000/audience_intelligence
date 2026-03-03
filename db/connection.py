@@ -6,9 +6,9 @@ except ModuleNotFoundError as e:
         "No module named 'psycopg2'. This project expects dependencies to be installed in its environment "
         "(e.g. run `uv sync`, then start the dashboard with `just run` / `uv run python -m streamlit ...`)."
     ) from e
-from contextlib import contextmanager
-import logging
 import json
+import logging
+from contextlib import contextmanager
 
 from config.settings import DATABASE_URL
 
@@ -71,6 +71,7 @@ def execute_batch(query, params_list):
 
 def init_db():
     import os
+
     schema_path = os.path.join(os.path.dirname(__file__), "schema.sql")
     with open(schema_path, encoding="utf-8") as f:
         schema_sql = f.read()

@@ -1,10 +1,10 @@
 import unittest
 from unittest.mock import patch
-from engine.topic_resolver import normalize_text, generate_slug, find_matching_topic
+
+from engine.topic_resolver import find_matching_topic, generate_slug, normalize_text
 
 
 class TestNormalizeText(unittest.TestCase):
-
     def test_lowercase(self):
         assert normalize_text("Cozy Mystery") == "cozy mystery"
 
@@ -22,7 +22,6 @@ class TestNormalizeText(unittest.TestCase):
 
 
 class TestGenerateSlug(unittest.TestCase):
-
     def test_basic(self):
         assert generate_slug("Cozy Mystery") == "cozy-mystery"
 
@@ -40,28 +39,45 @@ class TestGenerateSlug(unittest.TestCase):
 
 
 class TestFindMatchingTopic(unittest.TestCase):
-
     @patch("engine.topic_resolver._load_all_topics")
     def test_exact_match(self, mock_load):
         mock_load.return_value = [
-            {"id": 1, "slug": "cozy-mystery", "display_name": "Cozy Mystery",
-             "aliases": ["cozy mysteries"], "category": "books", "status": "active"}
+            {
+                "id": 1,
+                "slug": "cozy-mystery",
+                "display_name": "Cozy Mystery",
+                "aliases": ["cozy mysteries"],
+                "category": "books",
+                "status": "active",
+            }
         ]
         assert find_matching_topic("cozy mystery") == 1
 
     @patch("engine.topic_resolver._load_all_topics")
     def test_alias_match(self, mock_load):
         mock_load.return_value = [
-            {"id": 1, "slug": "cozy-mystery", "display_name": "Cozy Mystery",
-             "aliases": ["cozy mysteries", "cozy mystery books"], "category": "books", "status": "active"}
+            {
+                "id": 1,
+                "slug": "cozy-mystery",
+                "display_name": "Cozy Mystery",
+                "aliases": ["cozy mysteries", "cozy mystery books"],
+                "category": "books",
+                "status": "active",
+            }
         ]
         assert find_matching_topic("cozy mystery books") == 1
 
     @patch("engine.topic_resolver._load_all_topics")
     def test_no_match(self, mock_load):
         mock_load.return_value = [
-            {"id": 1, "slug": "cozy-mystery", "display_name": "Cozy Mystery",
-             "aliases": [], "category": "books", "status": "active"}
+            {
+                "id": 1,
+                "slug": "cozy-mystery",
+                "display_name": "Cozy Mystery",
+                "aliases": [],
+                "category": "books",
+                "status": "active",
+            }
         ]
         result = find_matching_topic("completely unrelated topic xyz")
         assert result is None
