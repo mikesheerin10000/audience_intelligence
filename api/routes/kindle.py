@@ -10,6 +10,118 @@ from api.helpers import PYTHON, _safe_query, _safe_write, start_job
 router = APIRouter()
 
 
+@router.get("/api/kindle/search")
+def kindle_search(
+    q: str = Query("", min_length=1),
+    limit: int = Query(20, ge=1, le=100),
+):
+    term = f"%{q}%"
+    kindle_rows = _safe_query(
+        """
+        SELECT
+            kb.id AS book_id,
+            kb.asin,
+            kb.title,
+            kb.author,
+            kb.kindle_unlimited,
+            la.id AS alert_id,
+            la.status AS alert_status,
+            la.detected_date,
+            la.bsr_current,
+            la.bsr_improvement,
+            la.topic_id AS alert_topic_id,
+            tw.is_active AS watchlist_active
+        FROM kindle_book kb
+        LEFT JOIN LATERAL (
+            SELECT a.id, a.status, a.detected_date, a.bsr_current, a.bsr_improvement, a.topic_id
+            FROM kindle_bsr_alert a
+            WHERE a.book_id = kb.id
+            ORDER BY a.detected_date DESC
+            LIMIT 1
+        ) la ON TRUE
+        LEFT JOIN topic_watchlist tw
+            ON tw.topic_id = la.topic_id AND la.topic_id IS NOT NULL
+        WHERE kb.title ILIKE %s
+           OR kb.author ILIKE %s
+           OR kb.asin ILIKE %s
+        ORDER BY la.detected_date DESC NULLS LAST, kb.title ASC
+        LIMIT %s
+        """,
+        [term, term, term, limit],
+    )
+
+    results = []
+    seen_titles: set[str] = set()
+    for r in kindle_rows:
+        topic_id = r.get("alert_topic_id")
+        results.append(
+            {
+                "book_id": r["book_id"],
+                "asin": r["asin"],
+                "title": r["title"],
+                "author": r["author"],
+                "kindle_unlimited": r["kindle_unlimited"],
+                "alert_id": r["alert_id"],
+                "alert_status": r["alert_status"],
+                "detected_date": r.get("detected_date"),
+                "bsr_current": r.get("bsr_current"),
+                "bsr_improvement": r.get("bsr_improvement"),
+                "topic_id": topic_id,
+                "watchlist_active": r.get("watchlist_active"),
+                "source": "kindle",
+                "total_views": None,
+                "post_count": None,
+            }
+        )
+        seen_titles.add(r["title"].lower())
+
+    remaining = limit - len(results)
+    if remaining > 0:
+        tiktok_rows = _safe_query(
+            """
+            SELECT book_title, book_author, post_count, total_views, topic_id
+            FROM tiktok_book_mention
+            WHERE book_title ILIKE %s
+               OR book_author ILIKE %s
+            ORDER BY total_views DESC
+            LIMIT %s
+            """,
+            [term, term, remaining],
+        )
+        for r in tiktok_rows:
+            if r["book_title"].lower() in seen_titles:
+                continue
+            tt_topic = r.get("topic_id")
+            tw_active = None
+            if tt_topic:
+                tw_rows = _safe_query(
+                    "SELECT is_active FROM topic_watchlist WHERE topic_id = %s",
+                    [tt_topic],
+                )
+                tw_active = tw_rows[0]["is_active"] if tw_rows else None
+            results.append(
+                {
+                    "book_id": None,
+                    "asin": None,
+                    "title": r["book_title"],
+                    "author": r.get("book_author"),
+                    "kindle_unlimited": None,
+                    "alert_id": None,
+                    "alert_status": None,
+                    "detected_date": None,
+                    "bsr_current": None,
+                    "bsr_improvement": None,
+                    "topic_id": tt_topic,
+                    "watchlist_active": tw_active,
+                    "source": "tiktok",
+                    "total_views": r.get("total_views"),
+                    "post_count": r.get("post_count"),
+                }
+            )
+
+    return {"items": results}
+
+
 @router.get("/api/kindle/alerts")
 def kindle_alerts(
     status: str = Query("new"),
