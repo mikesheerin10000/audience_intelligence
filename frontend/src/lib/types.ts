@@ -209,6 +209,22 @@ export type TikTokBookMention = {
   topic_id: number | null;
 };
 
+export type KindleBookMatch = {
+  id: number;
+  asin: string;
+  title: string;
+  author: string | null;
+  score: number;
+};
+
+export type TikTokBookDetailResponse = {
+  mention: TikTokBookMention | null;
+  posts: TikTokPost[];
+  kindle_signals: MetricPoint[];
+  kindle_matches: KindleBookMatch[];
+  corroboration: Record<string, unknown> | null;
+};
+
 export type TikTokTimelinePoint = {
   snapshot_date: string;
   post_count: number;

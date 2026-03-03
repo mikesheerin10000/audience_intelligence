@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
+from rapidfuzz import fuzz, process as fuzz_process
 
 from api.helpers import PYTHON, _safe_query, _safe_write, start_job
 
@@ -272,6 +275,173 @@ def tiktok_books(
         [group_id, limit],
     )
     return {"items": rows}
+
+
+def _fuzzy_kindle_matches(title: str, limit: int = 5) -> list[dict]:
+    books = _safe_query(
+        "SELECT id, asin, title, author FROM kindle_book ORDER BY id"
+    )
+    if not books:
+        return []
+    choices = {i: b["title"] for i, b in enumerate(books)}
+    results = fuzz_process.extract(
+        title, choices, scorer=fuzz.token_sort_ratio, limit=limit, score_cutoff=50
+    )
+    matches = []
+    for match_title, score, idx in results:
+        b = books[idx]
+        matches.append({
+            "id": b["id"],
+            "asin": b["asin"],
+            "title": b["title"],
+            "author": b["author"],
+            "score": round(score, 1),
+        })
+    return matches
+
+
+@router.get("/api/tiktok/books/detail")
+def tiktok_book_detail(
+    book_title: str = Query(...),
+    group_id: int = Query(...),
+):
+    mention_rows = _safe_query(
+        """
+        SELECT book_title, book_author, post_count, total_views,
+               first_seen, last_seen, topic_id
+        FROM tiktok_book_mention
+        WHERE book_title = %s AND group_id = %s
+        """,
+        [book_title, group_id],
+    )
+    mention = mention_rows[0] if mention_rows else None
+
+    posts = _safe_query(
+        """
+        SELECT tiktok_id, hashtag, author_id, author_name, description,
+               play_count, digg_count, share_count, comment_count, post_date,
+               book_title, book_author
+        FROM tiktok_post
+        WHERE book_title = %s AND group_id = %s
+        ORDER BY play_count DESC
+        LIMIT 20
+        """,
+        [book_title, group_id],
+    )
+
+    kindle_signals: list[dict] = []
+    corroboration = None
+    topic_id = mention["topic_id"] if mention else None
+
+    if topic_id:
+        kindle_signals = _safe_query(
+            """
+            SELECT source, metric_name, snapshot_date, metric_value, metadata
+            FROM signal_snapshot
+            WHERE topic_id = %s AND source = 'kindle'
+            ORDER BY snapshot_date ASC
+            """,
+            [topic_id],
+        )
+        asin_rows = _safe_query(
+            """
+            SELECT jsonb_array_elements_text(source_config->'keepa'->'asins') as asin
+            FROM topic
+            WHERE id = %s AND source_config->'keepa'->'asins' IS NOT NULL
+            """,
+            [topic_id],
+        )
+        if asin_rows:
+            asins = [r["asin"] for r in asin_rows]
+            placeholders = ", ".join(["%s"] * len(asins))
+            corr_rows = _safe_query(
+                f"""
+                SELECT corroboration
+                FROM kindle_bsr_alert
+                WHERE asin IN ({placeholders})
+                ORDER BY detected_date DESC
+                LIMIT 1
+                """,
+                asins,
+            )
+            if corr_rows and corr_rows[0].get("corroboration"):
+                corroboration = corr_rows[0]["corroboration"]
+
+    kindle_matches = _fuzzy_kindle_matches(book_title)
+
+    return {
+        "mention": mention,
+        "posts": posts,
+        "kindle_signals": kindle_signals,
+        "kindle_matches": kindle_matches,
+        "corroboration": corroboration,
+    }
+
+
+class TrackBookRequest(BaseModel):
+    book_title: str
+    group_id: int
+    asin: Optional[str] = None
+    auto_setup: bool = False
+
+
+@router.post("/api/tiktok/books/track")
+def tiktok_book_track(payload: TrackBookRequest):
+    from engine.topic_resolver import create_topic as create_topic_impl
+
+    topic_id = create_topic_impl(payload.book_title, category="Books")
+
+    if payload.asin:
+        import json
+        existing = _safe_query(
+            "SELECT source_config FROM topic WHERE id = %s",
+            [topic_id],
+        )
+        config = {}
+        if existing and existing[0].get("source_config"):
+            raw = existing[0]["source_config"]
+            config = raw if isinstance(raw, dict) else json.loads(raw)
+        keepa = config.get("keepa", {})
+        asins = keepa.get("asins", [])
+        if payload.asin not in asins:
+            asins.append(payload.asin)
+        keepa["asins"] = asins
+        config["keepa"] = keepa
+        _safe_write(
+            "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+            [json.dumps(config), topic_id],
+        )
+
+    _safe_write(
+        """
+        UPDATE tiktok_book_mention SET topic_id = %s
+        WHERE book_title = %s AND group_id = %s AND topic_id IS NULL
+        """,
+        [topic_id, payload.book_title, payload.group_id],
+    )
+
+    try:
+        _safe_write(
+            """
+            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+            VALUES (%s, TRUE, NOW())
+            ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE
+            """,
+            [topic_id],
+        )
+    except Exception:
+        pass
+
+    job_id = None
+    if payload.auto_setup:
+        commands = [
+            [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
+            [PYTHON, "-m", "scripts.investigate", str(topic_id)],
+        ]
+        job = start_job(commands, label=f"Auto-setup topic {topic_id}")
+        job_id = job.id
+
+    return {"topic_id": topic_id, "job_id": job_id}
 
 
 # --- Posts ---

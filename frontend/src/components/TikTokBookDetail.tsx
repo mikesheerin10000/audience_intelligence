@@ -1,0 +1,289 @@
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
+import { getJson, postJson } from "../lib/api";
+import type {
+  TikTokBookDetailResponse,
+  KindleBookMatch,
+  MetricPoint,
+  TikTokPost,
+} from "../lib/types";
+import ChartBoundary from "./ChartBoundary";
+import LineChart from "./LineChart";
+
+type Props = {
+  bookTitle: string;
+  groupId: number;
+  onClose: () => void;
+  onTracked?: () => void;
+};
+
+export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracked }: Props) {
+  const navigate = useNavigate();
+  const [data, setData] = useState<TikTokBookDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [asinInput, setAsinInput] = useState("");
+  const [tracking, setTracking] = useState(false);
+
+  useEffect(() => {
+    setLoading(true);
+    const params = new URLSearchParams({ book_title: bookTitle, group_id: String(groupId) });
+    getJson<TikTokBookDetailResponse>(`/api/tiktok/books/detail?${params}`)
+      .then(setData)
+      .catch(() => setData(null))
+      .finally(() => setLoading(false));
+  }, [bookTitle, groupId]);
+
+  const handleTrack = async (autoSetup: boolean) => {
+    setTracking(true);
+    try {
+      const resp = await postJson<{ topic_id: number; job_id?: string | null }>(
+        "/api/tiktok/books/track",
+        {
+          book_title: bookTitle,
+          group_id: groupId,
+          asin: asinInput || undefined,
+          auto_setup: autoSetup,
+        }
+      );
+      onTracked?.();
+      navigate(`/topics/${resp.topic_id}`);
+    } catch {
+      setTracking(false);
+    }
+  };
+
+  const handleMatchSelect = (match: KindleBookMatch) => {
+    setAsinInput(match.asin);
+  };
+
+  const mention = data?.mention;
+  const posts = data?.posts ?? [];
+  const kindleSignals = data?.kindle_signals ?? [];
+  const kindleMatches = data?.kindle_matches ?? [];
+  const topicId = mention?.topic_id ?? null;
+
+  const bsrData = kindleSignals.filter(
+    (s: MetricPoint) => s.metric_name === "bsr" || s.metric_name === "best_sellers_rank"
+  );
+  const hasBsr = bsrData.length > 1;
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        top: 0,
+        right: 0,
+        width: "min(540px, 90vw)",
+        height: "100vh",
+        background: "var(--bg, white)",
+        borderLeft: "1px solid var(--border, #ddd)",
+        boxShadow: "-4px 0 24px rgba(0,0,0,0.12)",
+        zIndex: 1000,
+        overflowY: "auto",
+        padding: "1.5rem",
+      }}
+    >
+      <div className="row-between" style={{ marginBottom: "1rem" }}>
+        <h2 style={{ margin: 0 }}>{bookTitle}</h2>
+        <button
+          className="button ghost"
+          onClick={onClose}
+          style={{ fontSize: "1.2rem", padding: "0.25rem 0.5rem" }}
+        >
+          X
+        </button>
+      </div>
+
+      {loading && <p className="muted">Loading...</p>}
+
+      {!loading && !data && <p className="muted">Could not load book details.</p>}
+
+      {!loading && data && (
+        <>
+          {mention && (
+            <div style={{ marginBottom: "1rem" }}>
+              <p className="muted" style={{ margin: "0 0 0.25rem" }}>
+                {mention.book_author ? `by ${mention.book_author}` : ""}
+              </p>
+            </div>
+          )}
+
+          {/* TikTok section */}
+          <div className="card" style={{ marginBottom: "1rem" }}>
+            <h3>TikTok Activity</h3>
+            {mention && (
+              <div className="grid grid-3" style={{ marginBottom: "0.75rem" }}>
+                <div>
+                  <span className="muted" style={{ fontSize: "0.8rem" }}>Posts</span>
+                  <p style={{ margin: 0, fontWeight: 700 }}>{mention.post_count.toLocaleString()}</p>
+                </div>
+                <div>
+                  <span className="muted" style={{ fontSize: "0.8rem" }}>Total Views</span>
+                  <p style={{ margin: 0, fontWeight: 700 }}>{mention.total_views.toLocaleString()}</p>
+                </div>
+                <div>
+                  <span className="muted" style={{ fontSize: "0.8rem" }}>Last Seen</span>
+                  <p style={{ margin: 0, fontWeight: 700 }}>{mention.last_seen}</p>
+                </div>
+              </div>
+            )}
+
+            {posts.length > 0 && (
+              <>
+                <h4 style={{ margin: "0.5rem 0 0.25rem" }}>Top Posts</h4>
+                <div style={{ maxHeight: "300px", overflowY: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                        <th style={{ padding: "0.3rem 0.4rem" }}>Author</th>
+                        <th style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>Views</th>
+                        <th style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>Likes</th>
+                        <th style={{ padding: "0.3rem 0.4rem" }}>Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {posts.map((p: TikTokPost) => (
+                        <tr key={p.tiktok_id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                          <td style={{ padding: "0.3rem 0.4rem" }}>
+                            <a
+                              href={`https://www.tiktok.com/@${p.author_id}/video/${p.tiktok_id}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ fontWeight: 600 }}
+                            >
+                              @{p.author_id || p.author_name}
+                            </a>
+                          </td>
+                          <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
+                            {p.play_count?.toLocaleString()}
+                          </td>
+                          <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
+                            {p.digg_count?.toLocaleString()}
+                          </td>
+                          <td style={{ padding: "0.3rem 0.4rem" }}>{p.post_date}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Kindle BSR section */}
+          {topicId && hasBsr && (
+            <div className="card" style={{ marginBottom: "1rem" }}>
+              <h3>Kindle BSR</h3>
+              <ChartBoundary>
+                <LineChart
+                  labels={bsrData.map((s: MetricPoint) => s.snapshot_date)}
+                  series={[
+                    {
+                      label: "BSR",
+                      data: bsrData.map((s: MetricPoint) => s.metric_value),
+                      borderColor: "#e67e22",
+                    },
+                  ]}
+                  height={200}
+                  yReverse
+                />
+              </ChartBoundary>
+            </div>
+          )}
+
+          {/* Track button (no topic yet) */}
+          {!topicId && (
+            <div className="card" style={{ marginBottom: "1rem" }}>
+              <h3>Track this Book</h3>
+              <p className="muted" style={{ marginBottom: "0.5rem" }}>
+                Create a topic to start collecting cross-platform signals.
+              </p>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "0.5rem" }}>
+                <input
+                  placeholder="ASIN (optional)"
+                  value={asinInput}
+                  onChange={(e) => setAsinInput(e.target.value)}
+                  style={{ width: "10rem" }}
+                />
+                <button
+                  className="button"
+                  onClick={() => handleTrack(false)}
+                  disabled={tracking}
+                >
+                  Track
+                </button>
+                <button
+                  className="button ghost"
+                  onClick={() => handleTrack(true)}
+                  disabled={tracking}
+                >
+                  Track + Auto-Setup
+                </button>
+              </div>
+
+              {kindleMatches.length > 0 && (
+                <>
+                  <h4 style={{ margin: "0.75rem 0 0.25rem", fontSize: "0.85rem" }}>
+                    Kindle book matches
+                  </h4>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
+                    <thead>
+                      <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                        <th style={{ padding: "0.3rem 0.4rem" }}>Title</th>
+                        <th style={{ padding: "0.3rem 0.4rem" }}>ASIN</th>
+                        <th style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>Match</th>
+                        <th style={{ padding: "0.3rem 0.4rem" }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {kindleMatches.map((m: KindleBookMatch) => (
+                        <tr key={m.id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                          <td style={{ padding: "0.3rem 0.4rem" }}>
+                            {m.title}
+                            {m.author && (
+                              <span className="muted" style={{ marginLeft: "0.3rem" }}>
+                                by {m.author}
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ padding: "0.3rem 0.4rem" }}>
+                            <code style={{ fontSize: "0.8rem" }}>{m.asin}</code>
+                          </td>
+                          <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
+                            {m.score}%
+                          </td>
+                          <td style={{ padding: "0.3rem 0.4rem" }}>
+                            <button
+                              className="button ghost"
+                              style={{ fontSize: "0.75rem", padding: "0.1rem 0.3rem" }}
+                              onClick={() => handleMatchSelect(m)}
+                            >
+                              Use
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Link to topic */}
+          {topicId && (
+            <div className="card" style={{ marginBottom: "1rem" }}>
+              <button
+                className="button"
+                onClick={() => navigate(`/topics/${topicId}`)}
+              >
+                Open Full Topic Detail
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -12,6 +12,7 @@ import type {
   TikTokHashtagTimelinePoint,
 } from "../lib/types";
 import TikTokAlertCard from "../components/TikTokAlertCard";
+import TikTokBookDetail from "../components/TikTokBookDetail";
 import JobConsole from "../components/JobConsole";
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
@@ -70,6 +71,7 @@ export default function TikTokDiscovery() {
   const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
 
   const [showPresets, setShowPresets] = useState(false);
+  const [selectedBook, setSelectedBook] = useState<string | null>(null);
 
   const refreshKey = jobId;
 
@@ -542,13 +544,22 @@ export default function TikTokDiscovery() {
               {bookMentions.map((b) => (
                 <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
                   <td style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>
-                    {b.topic_id ? (
-                      <a href={`/topics/${b.topic_id}`} style={{ fontWeight: 600 }}>
-                        {b.book_title}
-                      </a>
-                    ) : (
-                      b.book_title
-                    )}
+                    <button
+                      onClick={() => setSelectedBook(b.book_title)}
+                      style={{
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        cursor: "pointer",
+                        fontWeight: 600,
+                        fontSize: "inherit",
+                        color: "var(--link, #2563eb)",
+                        textAlign: "left",
+                        textDecoration: "underline",
+                      }}
+                    >
+                      {b.book_title}
+                    </button>
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
                     <span className="muted">{b.book_author || "--"}</span>
@@ -755,6 +766,20 @@ export default function TikTokDiscovery() {
             4. <strong>Triage</strong> -- review alerts, dismiss noise, track winners to promote them to topics on your watchlist.
           </p>
         </div>
+      )}
+
+      {selectedBook && expandedGroupId != null && (
+        <TikTokBookDetail
+          bookTitle={selectedBook}
+          groupId={expandedGroupId}
+          onClose={() => setSelectedBook(null)}
+          onTracked={() => {
+            setSelectedBook(null);
+            getJson<{ items: TikTokBookMention[] }>(`/api/tiktok/books?group_id=${expandedGroupId}`)
+              .then((resp) => setBookMentions(resp.items))
+              .catch(() => {});
+          }}
+        />
       )}
     </section>
   );
