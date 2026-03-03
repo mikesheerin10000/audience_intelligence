@@ -308,7 +308,21 @@ def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=50):
         )
 
 
+def _run_book_extraction(group_id: int, posts: list[dict]):
+    try:
+        from engine.book_extractor import extract_books_from_posts, upsert_book_mentions
+
+        extractions = extract_books_from_posts(posts)
+        if extractions:
+            upsert_book_mentions(group_id, extractions, posts)
+    except Exception as e:
+        logger.error("Book extraction failed for group_id=%d: %s", group_id, e)
+
+
 class TikTokSource(BaseSource):
+    def __init__(self, skip_extraction: bool = False):
+        self.skip_extraction = skip_extraction
+
     def discover(self) -> list[DiscoveryResult]:
         groups = _get_tracked_groups()
         today = date.today()
@@ -357,6 +371,9 @@ class TikTokSource(BaseSource):
 
             total_posts = len(all_posts)
             if total_posts > 0:
+                if not self.skip_extraction:
+                    _run_book_extraction(group["id"], all_posts)
+
                 results.append(
                     DiscoveryResult(
                         source="tiktok",

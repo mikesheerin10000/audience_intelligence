@@ -5,6 +5,7 @@ from datetime import date
 
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query
+from engine.book_extractor import extract_books_from_posts, upsert_book_mentions
 from sources.tiktok import (
     _upsert_daily,
     _upsert_posts,
@@ -18,6 +19,7 @@ logger = logging.getLogger(__name__)
 def backfill_group(group, max_cursor=None):
     group_id = group["id"]
     total_rows = 0
+    all_posts = []
     seen_keys = set()
 
     for hashtag in group["hashtags"]:
@@ -44,8 +46,21 @@ def backfill_group(group, max_cursor=None):
             total_rows += 1
 
         _upsert_posts(group_id, hashtag, deduped, date.today())
+        all_posts.extend(deduped)
         print(f"    {len(deduped)} posts -> {len(daily)} daily rows")
         time.sleep(2)
+
+    if all_posts:
+        print(f"  Extracting book titles from {len(all_posts)} posts...")
+        try:
+            extractions = extract_books_from_posts(all_posts)
+            if extractions:
+                upsert_book_mentions(group_id, extractions, all_posts)
+                print(f"    {len(extractions)} book mentions extracted")
+            else:
+                print("    No book mentions found")
+        except Exception as e:
+            print(f"    Book extraction error: {e}")
 
     return total_rows
 

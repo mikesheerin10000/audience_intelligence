@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
 import type {
   TikTokAlert,
+  TikTokBookMention,
   TikTokHashtagGroup,
   TikTokGroupStats,
   TikTokPost,
@@ -65,6 +66,7 @@ export default function TikTokDiscovery() {
   const [timeline, setTimeline] = useState<TikTokTimelinePoint[]>([]);
   const [hashtagTimeline, setHashtagTimeline] = useState<Record<string, TikTokHashtagTimelinePoint[]>>({});
   const [topPosts, setTopPosts] = useState<TikTokPost[]>([]);
+  const [bookMentions, setBookMentions] = useState<TikTokBookMention[]>([]);
   const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
 
   const [showPresets, setShowPresets] = useState(false);
@@ -99,20 +101,24 @@ export default function TikTokDiscovery() {
       setTimeline([]);
       setHashtagTimeline({});
       setTopPosts([]);
+      setBookMentions([]);
       return;
     }
     Promise.all([
       getJson<{ items: TikTokTimelinePoint[] }>(`/api/tiktok/timeline?group_id=${expandedGroupId}`),
       getJson<{ by_hashtag: Record<string, TikTokHashtagTimelinePoint[]> }>(`/api/tiktok/timeline/by-hashtag?group_id=${expandedGroupId}`),
       getJson<{ items: TikTokPost[] }>(`/api/tiktok/posts?group_id=${expandedGroupId}&limit=20`),
-    ]).then(([aggResp, htResp, postsResp]) => {
+      getJson<{ items: TikTokBookMention[] }>(`/api/tiktok/books?group_id=${expandedGroupId}`).catch(() => ({ items: [] })),
+    ]).then(([aggResp, htResp, postsResp, booksResp]) => {
       setTimeline(aggResp.items);
       setHashtagTimeline(htResp.by_hashtag);
       setTopPosts(postsResp.items);
+      setBookMentions(booksResp.items);
     }).catch(() => {
       setTimeline([]);
       setHashtagTimeline({});
       setTopPosts([]);
+      setBookMentions([]);
     });
   }, [expandedGroupId, refreshKey]);
 
@@ -518,6 +524,50 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
+      {expandedGroupId != null && bookMentions.length > 0 && (
+        <div className="card">
+          <h3>Trending Books</h3>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Book</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Posts</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Total Views</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>First Seen</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bookMentions.map((b) => (
+                <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                  <td style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>
+                    {b.topic_id ? (
+                      <a href={`/topics/${b.topic_id}`} style={{ fontWeight: 600 }}>
+                        {b.book_title}
+                      </a>
+                    ) : (
+                      b.book_title
+                    )}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted">{b.book_author || "--"}</span>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {b.post_count.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {b.total_views.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>{b.first_seen}</td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>{b.last_seen}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {expandedGroupId != null && topPosts.length > 0 && (
         <div className="card">
           <h3>Top Posts</h3>
@@ -526,6 +576,7 @@ export default function TikTokDiscovery() {
               <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
                 <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
                 <th style={{ padding: "0.4rem 0.5rem" }}>Description</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Book</th>
                 <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Views</th>
                 <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Likes</th>
                 <th style={{ padding: "0.4rem 0.5rem" }}>Date</th>
@@ -553,6 +604,13 @@ export default function TikTokDiscovery() {
                     >
                       {p.description || "(no description)"}
                     </a>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    {p.book_title && (
+                      <span style={{ fontSize: "0.85rem", fontWeight: 500 }}>
+                        {p.book_title}
+                      </span>
+                    )}
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
                     {p.play_count?.toLocaleString()}
