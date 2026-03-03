@@ -115,7 +115,7 @@ export default function BookSearchBar({
     <div ref={containerRef} style={{ position: "relative", marginBottom: "1rem" }}>
       <input
         type="text"
-        placeholder="Search books by title, author, or ASIN..."
+        placeholder="Search tracked books by title, author, or ASIN..."
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onFocus={() => {
