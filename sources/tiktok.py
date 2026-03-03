@@ -4,7 +4,7 @@ import time
 from collections import defaultdict
 from datetime import date, datetime, timezone
 
-from ensembledata import EDClient
+from ensembledata.api import EDClient
 
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query, execute_write
@@ -56,9 +56,16 @@ def _upsert_daily(group_id, hashtag, stats, snapshot_date):
     )
 
 
-def fetch_hashtag_posts(hashtag, days=7):
+DEFAULT_MAX_CURSOR = 50  # ~1000 posts, costs 5 units per hashtag
+
+
+def fetch_hashtag_posts(hashtag, days=7, max_cursor=None):
+    if max_cursor is None:
+        max_cursor = DEFAULT_MAX_CURSOR
     client = EDClient(ENSEMBLEDATA_API_TOKEN)
-    result = client.tiktok.full_hashtag_search(hashtag=hashtag, days=days)
+    result = client.tiktok.full_hashtag_search(
+        hashtag=hashtag, days=days, max_cursor=max_cursor,
+    )
     data = result.data
     if not data:
         return [], []
@@ -263,7 +270,7 @@ class TikTokSource(BaseSource):
             return status
         try:
             client = EDClient(ENSEMBLEDATA_API_TOKEN)
-            result = client.tiktok.full_hashtag_search(hashtag="booktok", days=1)
+            result = client.tiktok.hashtag_search(hashtag="booktok")
             if result.data:
                 status["healthy"] = True
             else:

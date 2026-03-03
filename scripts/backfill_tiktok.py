@@ -13,7 +13,7 @@ from sources.tiktok import (
 logger = logging.getLogger(__name__)
 
 
-def backfill_group(group):
+def backfill_group(group, max_cursor=None):
     group_id = group["id"]
     total_rows = 0
     seen_keys = set()
@@ -21,7 +21,7 @@ def backfill_group(group):
     for hashtag in group["hashtags"]:
         print(f"  Backfilling #{hashtag} (30 days) ...")
         try:
-            posts, _ = fetch_hashtag_posts(hashtag, days=30)
+            posts, _ = fetch_hashtag_posts(hashtag, days=30, max_cursor=max_cursor)
         except Exception as e:
             print(f"    ERROR fetching #{hashtag}: {e}")
             continue
@@ -60,6 +60,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Backfill TikTok hashtag data (30 days)")
     parser.add_argument("--group-id", type=int, required=True,
                         help="tiktok_hashtag_group.id to backfill")
+    parser.add_argument("--max-cursor", type=int, default=None,
+                        help="Max cursor depth (controls cost: depth/10 = units per hashtag)")
     args = parser.parse_args()
 
     rows = execute_query(
@@ -72,5 +74,5 @@ if __name__ == "__main__":
 
     g = rows[0]
     print(f"Backfilling group: {g['name']} (hashtags: {g['hashtags']})")
-    total = backfill_group(g)
+    total = backfill_group(g, max_cursor=args.max_cursor)
     print(f"\nDone. {total} daily rows stored for '{g['name']}'.")

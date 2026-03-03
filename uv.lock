@@ -62,6 +62,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "apscheduler" },
+    { name = "ensembledata" },
     { name = "fastapi" },
     { name = "feedparser" },
     { name = "google-api-python-client" },
@@ -85,6 +86,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "apscheduler", specifier = ">=3.10" },
+    { name = "ensembledata", specifier = ">=0.2.11" },
     { name = "fastapi", specifier = ">=0.111" },
     { name = "feedparser", specifier = ">=6.0" },
     { name = "google-api-python-client", specifier = ">=2.100" },
@@ -307,6 +309,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/fc/f8/98eea607f65de6527f8a2e8885fc8015d3e6f5775df186e443e0964a11c3/distro-1.9.0.tar.gz", hash = "sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed", size = 60722 }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/12/b3/231ffd4ab1fc9d679809f356cebee130ac7daa00d6d6f3206dd4fd137e9e/distro-1.9.0-py3-none-any.whl", hash = "sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2", size = 20277 },
+]
+
+[[package]]
+name = "ensembledata"
+version = "0.2.11"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "httpx" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/17/c8/7eb5e523845b37898510542843dd1ae499a263b2344fcc8f2903e9c1172b/ensembledata-0.2.11.tar.gz", hash = "sha256:16508b17778abb44184e4b391e552d185fba11b64abfe5e129103a3152cb160b", size = 18052 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c4/ab/0a0fb8f388b81e6c1921ea2a822e0912c03982ae2944d377cd516b006f44/ensembledata-0.2.11-py3-none-any.whl", hash = "sha256:5c303912b378b0a68028199265e563baa6ac3207fdacb8c37963c1d25c256cae", size = 13140 },
 ]
 
 [[package]]
