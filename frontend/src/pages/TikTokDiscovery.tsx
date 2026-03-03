@@ -1,0 +1,663 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
+import { getJson, postJson, putJson, deleteJson } from "../lib/api";
+import type {
+  TikTokAlert,
+  TikTokHashtagGroup,
+  TikTokGroupStats,
+  TikTokPost,
+  TikTokTimelinePoint,
+  TikTokHashtagTimelinePoint,
+} from "../lib/types";
+import TikTokAlertCard from "../components/TikTokAlertCard";
+import JobConsole from "../components/JobConsole";
+import ChartBoundary from "../components/ChartBoundary";
+import LineChart from "../components/LineChart";
+
+const HASHTAG_COLORS = [
+  "#e74c3c", "#3498db", "#2ecc71", "#9b59b6", "#f39c12",
+  "#1abc9c", "#e67e22", "#34495e", "#d35400", "#8e44ad",
+];
+
+const HASHTAG_SUGGESTIONS: Record<string, string[]> = {
+  "Romance": ["romancebooks", "romancebooktok", "romancereads", "bookboyfriend", "enemiestolovers"],
+  "Spicy / Erotica": ["spicybooktok", "spicybooks", "smutbooks", "spicyromance", "steamyromance"],
+  "Dark Romance": ["darkromance", "darkromancebooks", "mafiaromance", "bullyromance", "antihero"],
+  "Romantasy": ["romantasy", "romantasybooktok", "fantasyromance"],
+  "General BookTok": ["booktok", "bookrecommendations", "bookrecs", "readersoftiktok"],
+  "KU / Indie": ["kindleunlimited", "indiebooks", "indieauthor", "selfpublished"],
+  "Tropes": ["forcedproximity", "grumpysunshine", "foundfamily", "slowburn", "secondchance"],
+};
+
+export default function TikTokDiscovery() {
+  const navigate = useNavigate();
+  const [statusFilter, setStatusFilter] = useState("new");
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [alerts, setAlerts] = useState<TikTokAlert[]>([]);
+  const [groups, setGroups] = useState<TikTokHashtagGroup[]>([]);
+  const [groupStats, setGroupStats] = useState<TikTokGroupStats[]>([]);
+  const [jobId, setJobId] = useState<string | null>(null);
+
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupHashtags, setNewGroupHashtags] = useState("");
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editHashtags, setEditHashtags] = useState("");
+
+  const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null);
+  const [timeline, setTimeline] = useState<TikTokTimelinePoint[]>([]);
+  const [hashtagTimeline, setHashtagTimeline] = useState<Record<string, TikTokHashtagTimelinePoint[]>>({});
+  const [topPosts, setTopPosts] = useState<TikTokPost[]>([]);
+  const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
+
+  const [showSuggestions, setShowSuggestions] = useState(false);
+
+  const refreshKey = jobId;
+
+  const refreshGroups = async () => {
+    const [gResp, sResp] = await Promise.all([
+      getJson<{ items: TikTokHashtagGroup[] }>("/api/tiktok/groups").catch(() => ({ items: [] })),
+      getJson<{ items: TikTokGroupStats[] }>("/api/tiktok/groups/stats").catch(() => ({ items: [] })),
+    ]);
+    setGroups(gResp.items);
+    setGroupStats(sResp.items);
+  };
+
+  useEffect(() => {
+    getJson<Record<string, number>>("/api/tiktok/alerts/counts").then(setCounts).catch(() => null);
+  }, [refreshKey]);
+
+  useEffect(() => {
+    getJson<{ items: TikTokAlert[] }>(`/api/tiktok/alerts?status=${statusFilter}`)
+      .then((resp) => setAlerts(resp.items))
+      .catch(() => setAlerts([]));
+  }, [statusFilter, refreshKey]);
+
+  useEffect(() => {
+    refreshGroups();
+  }, [refreshKey]);
+
+  useEffect(() => {
+    if (expandedGroupId == null) {
+      setTimeline([]);
+      setHashtagTimeline({});
+      setTopPosts([]);
+      return;
+    }
+    Promise.all([
+      getJson<{ items: TikTokTimelinePoint[] }>(`/api/tiktok/timeline?group_id=${expandedGroupId}`),
+      getJson<{ by_hashtag: Record<string, TikTokHashtagTimelinePoint[]> }>(`/api/tiktok/timeline/by-hashtag?group_id=${expandedGroupId}`),
+      getJson<{ items: TikTokPost[] }>(`/api/tiktok/posts?group_id=${expandedGroupId}&limit=20`),
+    ]).then(([aggResp, htResp, postsResp]) => {
+      setTimeline(aggResp.items);
+      setHashtagTimeline(htResp.by_hashtag);
+      setTopPosts(postsResp.items);
+    }).catch(() => {
+      setTimeline([]);
+      setHashtagTimeline({});
+      setTopPosts([]);
+    });
+  }, [expandedGroupId, refreshKey]);
+
+  const trackedGroups = useMemo(() => groups.filter((g) => g.tracked), [groups]);
+
+  const needsWarmup = useMemo(
+    () => groupStats.filter((g) => g.tracked && (g.days_with_data ?? 0) < 14),
+    [groupStats]
+  );
+
+  const hasGroups = groups.length > 0;
+  const hasTrackedGroups = trackedGroups.length > 0;
+  const totalAlerts = (counts.new ?? 0) + (counts.investigating ?? 0) + (counts.promoted ?? 0) + (counts.dismissed ?? 0);
+
+  const hashtags = useMemo(() => Object.keys(hashtagTimeline).sort(), [hashtagTimeline]);
+
+  const handleScan = async () => {
+    const resp = await postJson<{ job_id: string }>("/api/operations/tiktok/scan", {});
+    setJobId(resp.job_id);
+  };
+
+  const handleCreateGroup = async () => {
+    if (!newGroupName.trim() || !newGroupHashtags.trim()) return;
+    const tags = newGroupHashtags.split(",").map((h) => h.trim()).filter(Boolean);
+    await postJson("/api/tiktok/groups", { name: newGroupName.trim(), hashtags: tags });
+    setNewGroupName("");
+    setNewGroupHashtags("");
+    await refreshGroups();
+  };
+
+  const handleDeleteGroup = async (groupId: number) => {
+    await deleteJson(`/api/tiktok/groups/${groupId}`);
+    if (expandedGroupId === groupId) setExpandedGroupId(null);
+    await refreshGroups();
+  };
+
+  const handleToggleTracked = async (groupId: number, tracked: boolean) => {
+    await putJson(`/api/tiktok/groups/${groupId}`, { tracked });
+    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, tracked } : g)));
+  };
+
+  const startEdit = (g: TikTokHashtagGroup) => {
+    setEditingId(g.id);
+    setEditName(g.name);
+    setEditHashtags((g.hashtags || []).join(", "));
+  };
+
+  const handleSaveEdit = async () => {
+    if (editingId == null) return;
+    const tags = editHashtags.split(",").map((h) => h.trim()).filter(Boolean);
+    await putJson(`/api/tiktok/groups/${editingId}`, { name: editName.trim(), hashtags: tags });
+    setEditingId(null);
+    await refreshGroups();
+  };
+
+  const handleWarmup = async (groupId: number) => {
+    const resp = await postJson<{ job_id: string }>("/api/operations/tiktok/warmup", {
+      group_id: groupId,
+    });
+    setJobId(resp.job_id);
+  };
+
+  const handleUpdateStatus = async (alertId: number, status: string) => {
+    await postJson(`/api/tiktok/alerts/${alertId}/status`, { status });
+    setAlerts((prev) => prev.filter((a) => a.id !== alertId));
+    const newCounts = await getJson<Record<string, number>>("/api/tiktok/alerts/counts");
+    setCounts(newCounts);
+  };
+
+  const handleTrack = async (alertId: number, autoSetup: boolean) => {
+    const resp = await postJson<{ topic_id: number; job_id?: string | null }>(
+      `/api/tiktok/alerts/${alertId}/track`,
+      { auto_setup: autoSetup }
+    );
+    if (resp.job_id) setJobId(resp.job_id);
+    navigate(`/topics/${resp.topic_id}`);
+  };
+
+  const toggleExpand = (groupId: number) => {
+    setExpandedGroupId((prev) => (prev === groupId ? null : groupId));
+  };
+
+  const expandedGroupName = expandedGroupId != null
+    ? groups.find((g) => g.id === expandedGroupId)?.name ?? ""
+    : "";
+
+  const addSuggestionToInput = (tag: string) => {
+    const current = newGroupHashtags
+      .split(",")
+      .map((h) => h.trim())
+      .filter(Boolean);
+    if (!current.includes(tag)) {
+      setNewGroupHashtags([...current, tag].join(", "));
+    }
+  };
+
+  const renderPerHashtagChart = (
+    metric: string,
+    accessor: (p: TikTokHashtagTimelinePoint) => number,
+    height = 220,
+  ) => {
+    const allDates = Array.from(
+      new Set(Object.values(hashtagTimeline).flat().map((p) => p.snapshot_date))
+    ).sort();
+    if (allDates.length < 2) return null;
+    const series = hashtags.map((ht, i) => {
+      const points = hashtagTimeline[ht] || [];
+      const byDate: Record<string, number> = {};
+      for (const p of points) byDate[p.snapshot_date] = accessor(p);
+      return {
+        label: `#${ht}`,
+        data: allDates.map((d) => byDate[d] ?? null),
+        borderColor: HASHTAG_COLORS[i % HASHTAG_COLORS.length],
+      };
+    });
+    return (
+      <div className="card inner">
+        <strong>{metric}</strong>
+        <ChartBoundary>
+          <LineChart labels={allDates} series={series} height={height} />
+        </ChartBoundary>
+      </div>
+    );
+  };
+
+  const renderCombinedChart = (
+    metric: string,
+    accessor: (p: TikTokTimelinePoint) => number,
+    color: string,
+    height = 200,
+  ) => {
+    if (timeline.length < 2) return null;
+    return (
+      <div className="card inner">
+        <strong>{metric}</strong>
+        <ChartBoundary>
+          <LineChart
+            labels={timeline.map((r) => r.snapshot_date)}
+            series={[{ label: metric, data: timeline.map(accessor), borderColor: color }]}
+            height={height}
+          />
+        </ChartBoundary>
+      </div>
+    );
+  };
+
+  const hasTimelineData = timeline.length > 1 || Object.keys(hashtagTimeline).length > 0;
+
+  return (
+    <section className="page">
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">TikTok Discovery</p>
+          <h1>Monitor TikTok hashtags for engagement spikes</h1>
+          <p className="subtitle">
+            {!hasGroups
+              ? "Start by creating a hashtag group below, then scan to detect spikes."
+              : !hasTrackedGroups
+              ? "You have groups but none are tracked. Enable tracking, then scan."
+              : `Tracking ${trackedGroups.length} group${trackedGroups.length !== 1 ? "s" : ""}. Scan to fetch latest data and detect spikes.`}
+          </p>
+        </div>
+        <button className="button" onClick={handleScan} disabled={!hasTrackedGroups}>
+          Scan TikTok
+        </button>
+      </header>
+
+      {jobId && <JobConsole jobId={jobId} />}
+
+      {/* Groups */}
+      <div className="card">
+        <div className="row-between">
+          <div>
+            <h3>
+              {hasGroups ? `Hashtag Groups (${groups.length})` : "Step 1: Create a hashtag group"}
+            </h3>
+            <p className="muted">
+              {hasGroups
+                ? "Each group bundles related hashtags. Click a group name to see its timeline."
+                : "A group bundles related TikTok hashtags (e.g., \"Romance BookTok\" = romancebooks, romancebooktok). Add one to get started."}
+            </p>
+          </div>
+          <button
+            className="button ghost"
+            style={{ fontSize: "0.8rem" }}
+            onClick={() => setShowSuggestions((v) => !v)}
+          >
+            {showSuggestions ? "Hide suggestions" : "Hashtag ideas"}
+          </button>
+        </div>
+
+        {showSuggestions && (
+          <div
+            style={{
+              marginTop: "0.75rem",
+              padding: "0.75rem",
+              background: "var(--bg-accent, #f0f4ff)",
+              borderRadius: "0.5rem",
+              border: "1px solid var(--border, #ddd)",
+            }}
+          >
+            <p style={{ margin: "0 0 0.5rem", fontWeight: 600, fontSize: "0.85rem" }}>
+              Popular BookTok / Romance hashtags -- click to add to the input
+            </p>
+            {Object.entries(HASHTAG_SUGGESTIONS).map(([category, tags]) => (
+              <div key={category} style={{ marginBottom: "0.5rem" }}>
+                <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--muted, #666)" }}>
+                  {category}
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.2rem" }}>
+                  {tags.map((tag) => (
+                    <button
+                      key={tag}
+                      onClick={() => addSuggestionToInput(tag)}
+                      style={{
+                        background: "var(--bg, white)",
+                        border: "1px solid var(--border, #ccc)",
+                        borderRadius: "1rem",
+                        padding: "0.15rem 0.5rem",
+                        fontSize: "0.8rem",
+                        cursor: "pointer",
+                        color: "inherit",
+                      }}
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", marginBottom: "1rem", alignItems: "center" }}>
+          <input
+            placeholder="Group name"
+            value={newGroupName}
+            onChange={(e) => setNewGroupName(e.target.value)}
+            style={{ width: "10rem" }}
+          />
+          <input
+            placeholder="Hashtags, comma-separated"
+            value={newGroupHashtags}
+            onChange={(e) => setNewGroupHashtags(e.target.value)}
+            style={{ flex: 1 }}
+          />
+          <button
+            className="button"
+            onClick={handleCreateGroup}
+            disabled={!newGroupName.trim() || !newGroupHashtags.trim()}
+          >
+            Add Group
+          </button>
+        </div>
+
+        {groups.length > 0 && (
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>Name</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>Hashtags</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>Data</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>Status</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((g) => (
+                <tr
+                  key={g.id}
+                  style={{
+                    borderBottom: "1px solid var(--border, #eee)",
+                    background: expandedGroupId === g.id ? "var(--bg-hover, #f8f9fa)" : undefined,
+                  }}
+                >
+                  {editingId === g.id ? (
+                    <td colSpan={5} style={{ padding: "0.5rem" }}>
+                      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                        <input value={editName} onChange={(e) => setEditName(e.target.value)} style={{ width: "10rem" }} />
+                        <input value={editHashtags} onChange={(e) => setEditHashtags(e.target.value)} style={{ flex: 1 }} />
+                        <button className="button" onClick={handleSaveEdit}>Save</button>
+                        <button className="button ghost" onClick={() => setEditingId(null)}>Cancel</button>
+                      </div>
+                    </td>
+                  ) : (
+                    <>
+                      <td style={{ padding: "0.5rem" }}>
+                        <button
+                          onClick={() => toggleExpand(g.id)}
+                          style={{
+                            background: "none", border: "none", padding: 0, cursor: "pointer",
+                            fontWeight: 600, fontSize: "inherit", color: "inherit", textAlign: "left",
+                          }}
+                        >
+                          {expandedGroupId === g.id ? "v " : "> "}{g.name}
+                        </button>
+                      </td>
+                      <td style={{ padding: "0.5rem" }}>
+                        <span className="muted">
+                          {(g.hashtags || []).map((h) => `#${h}`).join(", ")}
+                        </span>
+                      </td>
+                      <td style={{ padding: "0.5rem", textAlign: "right" }}>
+                        <span className="muted">{g.days_with_data ?? 0}d</span>
+                      </td>
+                      <td style={{ padding: "0.5rem", textAlign: "right" }}>
+                        <button
+                          className="button ghost"
+                          style={{ fontSize: "0.8rem", padding: "0.15rem 0.5rem", opacity: g.tracked ? 1 : 0.5 }}
+                          onClick={() => handleToggleTracked(g.id, !g.tracked)}
+                        >
+                          {g.tracked ? "Tracked" : "Paused"}
+                        </button>
+                      </td>
+                      <td style={{ padding: "0.5rem", textAlign: "right", whiteSpace: "nowrap" }}>
+                        <button className="button ghost" style={{ fontSize: "0.8rem", padding: "0.15rem 0.4rem" }} onClick={() => startEdit(g)}>Edit</button>
+                        <button className="button ghost" style={{ fontSize: "0.8rem", padding: "0.15rem 0.4rem", marginLeft: "0.25rem" }} onClick={() => handleDeleteGroup(g.id)}>Delete</button>
+                      </td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Timeline charts for expanded group */}
+      {expandedGroupId != null && hasTimelineData && (
+        <div className="card">
+          <div className="row-between">
+            <h3>{expandedGroupName} -- Timeline</h3>
+            {hashtags.length > 1 && (
+              <div style={{ display: "flex", gap: "0.25rem" }}>
+                <button
+                  className={`button ghost${chartMode === "combined" ? "" : ""}`}
+                  style={{
+                    fontSize: "0.8rem", padding: "0.2rem 0.6rem",
+                    fontWeight: chartMode === "combined" ? 700 : 400,
+                    opacity: chartMode === "combined" ? 1 : 0.6,
+                  }}
+                  onClick={() => setChartMode("combined")}
+                >
+                  Combined
+                </button>
+                <button
+                  className="button ghost"
+                  style={{
+                    fontSize: "0.8rem", padding: "0.2rem 0.6rem",
+                    fontWeight: chartMode === "per-hashtag" ? 700 : 400,
+                    opacity: chartMode === "per-hashtag" ? 1 : 0.6,
+                  }}
+                  onClick={() => setChartMode("per-hashtag")}
+                >
+                  Per Hashtag
+                </button>
+              </div>
+            )}
+          </div>
+
+          {chartMode === "combined" && (
+            <div className="grid grid-2">
+              {renderCombinedChart("Post Count", (r) => r.post_count, "#e74c3c")}
+              {renderCombinedChart("Total Views", (r) => r.total_views, "#3498db")}
+              {renderCombinedChart("Avg Views per Post", (r) => r.avg_views, "#9b59b6")}
+              {renderCombinedChart("Unique Creators", (r) => r.unique_creators, "#2ecc71")}
+            </div>
+          )}
+
+          {chartMode === "per-hashtag" && (
+            <div className="grid grid-2">
+              {renderPerHashtagChart("Post Count", (p) => p.post_count)}
+              {renderPerHashtagChart("Total Views", (p) => p.total_views)}
+              {renderPerHashtagChart("Avg Views per Post", (p) => p.avg_views)}
+              {renderPerHashtagChart("Unique Creators", (p) => p.unique_creators)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {expandedGroupId != null && topPosts.length > 0 && (
+        <div className="card">
+          <h3>Top Posts</h3>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Description</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Views</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Likes</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Date</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Hashtag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topPosts.map((p) => (
+                <tr key={p.tiktok_id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <a
+                      href={`https://www.tiktok.com/@${p.author_id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontWeight: 600 }}
+                    >
+                      @{p.author_id || p.author_name}
+                    </a>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", maxWidth: "20rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <a
+                      href={`https://www.tiktok.com/@${p.author_id}/video/${p.tiktok_id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {p.description || "(no description)"}
+                    </a>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {p.play_count?.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {p.digg_count?.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>{p.post_date}</td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted">#{p.hashtag}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {expandedGroupId != null && !hasTimelineData && (
+        <div className="card">
+          <h3>{expandedGroupName} -- Timeline</h3>
+          <p className="muted">No data yet. Warm up or scan this group first.</p>
+        </div>
+      )}
+
+      {/* Warmup */}
+      {needsWarmup.length > 0 && (
+        <div className="card accent">
+          <h3>
+            {hasGroups && totalAlerts === 0 && needsWarmup.length === trackedGroups.length
+              ? "Step 2: Warm up history"
+              : "Warm up history"}
+          </h3>
+          <p className="muted">
+            These groups have less than 14 days of data. Backfill 30 days so the spike detector has enough history to compare against.
+          </p>
+          {needsWarmup.map((g) => (
+            <div key={g.id} className="row-between" style={{ padding: "0.4rem 0" }}>
+              <span>
+                <strong>{g.name}</strong>
+                <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                  {g.days_with_data}d of data
+                </span>
+              </span>
+              <button className="button" onClick={() => handleWarmup(g.id)}>
+                Warm up
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Alert counts */}
+      {(totalAlerts > 0 || (hasTrackedGroups && needsWarmup.length === 0)) && (
+        <>
+          <div className="grid grid-4">
+            <div className="card" onClick={() => setStatusFilter("new")} style={{ cursor: "pointer" }}>
+              <h3>New</h3>
+              <p className="metric">{counts.new ?? 0}</p>
+            </div>
+            <div className="card" onClick={() => setStatusFilter("investigating")} style={{ cursor: "pointer" }}>
+              <h3>Later</h3>
+              <p className="metric">{counts.investigating ?? 0}</p>
+            </div>
+            <div className="card" onClick={() => setStatusFilter("promoted")} style={{ cursor: "pointer" }}>
+              <h3>Tracked</h3>
+              <p className="metric">{counts.promoted ?? 0}</p>
+            </div>
+            <div className="card" onClick={() => setStatusFilter("dismissed")} style={{ cursor: "pointer" }}>
+              <h3>Dismissed</h3>
+              <p className="metric">{counts.dismissed ?? 0}</p>
+            </div>
+          </div>
+
+          {/* Alert inbox */}
+          <div className="card">
+            <div className="row-between">
+              <div>
+                <h3>Spike Alerts</h3>
+                <p className="muted">Review detected engagement spikes. Track winners to promote them to topics.</p>
+              </div>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="new">New</option>
+                <option value="investigating">Later</option>
+                <option value="promoted">Tracked</option>
+                <option value="dismissed">Dismissed</option>
+              </select>
+            </div>
+
+            {alerts.length ? (
+              <div className="alert-list">
+                {alerts.map((alert) => (
+                  <TikTokAlertCard
+                    key={alert.id}
+                    alert={alert}
+                    actions={
+                      <>
+                        <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "dismissed")}>
+                          Dismiss
+                        </button>
+                        <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "investigating")}>
+                          Later
+                        </button>
+                        {alert.topic_id ? (
+                          <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
+                            Open Topic
+                          </button>
+                        ) : (
+                          <>
+                            <button className="button" onClick={() => handleTrack(alert.id, false)}>
+                              Track
+                            </button>
+                            <button className="button ghost" onClick={() => handleTrack(alert.id, true)}>
+                              Track + Auto-Setup
+                            </button>
+                          </>
+                        )}
+                      </>
+                    }
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="muted">
+                {statusFilter === "new"
+                  ? "No new alerts. Hit Scan TikTok to fetch latest data and detect spikes."
+                  : "No alerts in this queue."}
+              </p>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* How it works */}
+      {!hasGroups && (
+        <div className="card accent">
+          <h3>How this works</h3>
+          <p className="muted" style={{ lineHeight: 1.6 }}>
+            1. <strong>Create hashtag groups</strong> -- bundle related TikTok hashtags (e.g., "Romance BookTok" with romancebooks, romancebooktok). Use "Hashtag ideas" for suggestions.<br />
+            2. <strong>Warm up</strong> -- backfill 30 days of post data so the spike detector has a baseline.<br />
+            3. <strong>Scan</strong> -- fetches recent posts via EnsembleData and runs spike detection (7d avg vs 30d avg).<br />
+            4. <strong>Triage</strong> -- review alerts, dismiss noise, track winners to promote them to topics on your watchlist.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}

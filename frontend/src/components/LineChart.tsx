@@ -69,7 +69,7 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
       },
       y: {
         reverse: Boolean(yReverse),
-        type: canLog ? "logarithmic" : "linear",
+        type: canLog ? "logarithmic" as const : "linear" as const,
         grid: {
           color: "rgba(0,0,0,0.04)",
         },

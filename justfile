@@ -155,6 +155,21 @@ bsr-backtest category_id top_n="50":
     uv run python -m scripts.backtest_bsr_detection --category-id {{ category_id }} --top-n {{ top_n }}
 
 # ---------------------------------------------------------------------------
+# TikTok pipeline -- hashtag group scanning and spike detection
+# ---------------------------------------------------------------------------
+# These write to tiktok_hashtag_daily and tiktok_spike_alert.
+# Requires ENSEMBLEDATA_API_TOKEN.
+
+# Scan all tracked TikTok hashtag groups + detect spikes
+tiktok-scan:
+    uv run python -m scripts.scan_tiktok_hashtags --all
+    uv run python -m scripts.detect_tiktok_spikes --all
+
+# Warm up a TikTok hashtag group with 30 days of historical data
+tiktok-warmup group_id:
+    uv run python -m scripts.backfill_tiktok --group-id {{ group_id }}
+
+# ---------------------------------------------------------------------------
 # Topic tools
 # ---------------------------------------------------------------------------
 

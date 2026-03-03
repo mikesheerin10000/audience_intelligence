@@ -159,6 +159,75 @@ export type KindleCategoryStats = {
   last_scan: string | null;
 };
 
+export type TikTokHashtagGroup = {
+  id: number;
+  name: string;
+  hashtags: string[];
+  tracked: boolean;
+  topic_id?: number | null;
+  days_with_data?: number;
+};
+
+export type TikTokAlert = {
+  id: number;
+  group_id: number;
+  spike_metric: string;
+  current_value: number;
+  avg_7d: number | null;
+  avg_30d: number | null;
+  improvement: number | null;
+  top_posts?: Record<string, unknown>[] | null;
+  topic_id?: number | null;
+  detected_date: string;
+  status: string;
+  group_name?: string;
+  hashtags_display?: string;
+};
+
+export type TikTokPost = {
+  tiktok_id: string;
+  author_id: string;
+  author_name: string;
+  description: string;
+  play_count: number;
+  digg_count: number;
+  share_count: number;
+  comment_count: number;
+  post_date: string;
+  hashtag: string;
+};
+
+export type TikTokTimelinePoint = {
+  snapshot_date: string;
+  post_count: number;
+  avg_views: number;
+  avg_likes: number;
+  unique_creators: number;
+  total_views: number;
+  total_likes: number;
+};
+
+export type TikTokHashtagTimelinePoint = {
+  hashtag: string;
+  snapshot_date: string;
+  post_count: number;
+  avg_views: number;
+  avg_likes: number;
+  unique_creators: number;
+  total_views: number;
+  total_likes: number;
+};
+
+export type TikTokGroupStats = {
+  id: number;
+  name: string;
+  tracked: boolean;
+  hashtags: string[];
+  days_with_data: number;
+  first_scan: string | null;
+  last_scan: string | null;
+};
+
 export type DiscoveryConfig = {
   trend_categories: string[];
   meta_subreddits: string[];

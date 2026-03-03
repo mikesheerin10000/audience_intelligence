@@ -79,11 +79,3 @@ META_SUBREDDITS = sorted(
     | {s for subs in BROADER_COMMUNITY_SUBREDDITS.values() for s in subs},
     key=str.lower,
 )
-
-TIKTOK_SUBCULTURES = [
-    "booktok", "foodtok", "cleantok", "gymtok", "planttok",
-    "cottagecore", "dark academia", "cozy gaming",
-    "romancetok", "historytok", "trucrimetok", "diytok",
-    "beautytok", "fashiontok", "cookingtok", "bakingtok",
-    "witchtok", "spiritualtok", "parenttok", "teachertok",
-]
