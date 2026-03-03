@@ -14,7 +14,7 @@ const navSections = [
   {
     label: "Main",
     items: [
-      { path: "/", label: "Scan" },
+      { path: "/", label: "Kindle" },
       { path: "/tiktok", label: "TikTok" },
       { path: "/time-machine", label: "Time Machine" },
     ],

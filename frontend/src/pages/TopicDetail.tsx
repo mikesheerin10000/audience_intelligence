@@ -26,6 +26,7 @@ type MetricSeries = {
   metricName: string;
   labels: string[];
   values: Array<number | null>;
+  metadata?: Record<string, unknown> | null;
 };
 
 const REDDIT_POST_METRICS = [
@@ -61,21 +62,161 @@ function redditMetricLabel(name: string): string {
   return labels[name] ?? name.replace(/_/g, " ");
 }
 
-function RedditContext({ metadata }: { metadata: Record<string, unknown> }) {
-  const subs = (metadata.communities ?? metadata.subreddits) as string[] | undefined;
-  const isDedicated = !!metadata.dedicated;
-  const isArctic = !!metadata.arctic_shift;
+const BROADER_POST_METRICS = ["posts_per_day_avg"];
+const BROADER_COMMENT_METRICS = ["comments_per_post_avg", "broader_comments_per_day"];
+const DEDICATED_POST_METRICS = ["dedicated_posts_per_day"];
+const DEDICATED_COMMENT_METRICS = ["dedicated_comments_per_post", "dedicated_comments_per_day"];
 
-  let sourceLabel = "live API";
-  if (isArctic) sourceLabel = "Arctic Shift";
-  else if (isDedicated || metadata.backfilled) sourceLabel = "backfill";
+function getSubsForMetrics(
+  latestRows: MetricPoint[],
+  metricNames: string[],
+): string[] {
+  for (const name of metricNames) {
+    const row = latestRows.find((r) => r.metric_name === name);
+    if (!row?.metadata) continue;
+    const meta = row.metadata as Record<string, unknown>;
+    const subs = (meta.subreddits ?? meta.communities) as string[] | undefined;
+    if (subs && subs.length > 0) return subs;
+  }
+  return [];
+}
+
+const METRIC_SHORT_LABELS: Record<string, string> = {
+  posts_per_day_avg: "posts/day",
+  dedicated_posts_per_day: "posts/day",
+  comments_per_post_avg: "comments/post",
+  dedicated_comments_per_post: "comments/post",
+  dedicated_comments_per_day: "comments/day",
+  broader_comments_per_day: "comments/day",
+  subscriber_count: "subscribers",
+};
+
+function RedditPanel({
+  title,
+  byMetric,
+  postMetrics,
+  commentMetrics,
+}: {
+  title: string;
+  byMetric: Record<string, MetricSeries>;
+  postMetrics: string[];
+  commentMetrics: string[];
+}) {
+  const posts = postMetrics
+    .filter((m) => byMetric[m] && byMetric[m].labels.length >= 2)
+    .map((m) => byMetric[m]);
+  const comments = commentMetrics
+    .filter((m) => byMetric[m] && byMetric[m].labels.length >= 2)
+    .map((m) => byMetric[m]);
+
+  if (posts.length === 0 && comments.length === 0) return null;
+
+  const allSeries = [...posts, ...comments];
+  const longestLabels = allSeries.reduce(
+    (best, s) => (s.labels.length > best.length ? s.labels : best),
+    [] as string[],
+  );
 
   return (
-    <p className="muted" style={{ fontSize: "0.75rem", margin: "0.25rem 0" }}>
-      {subs && subs.length > 0 && <>r/{subs.join(", r/")}</>}
-      {subs && subs.length > 0 && <> -- </>}
-      {sourceLabel}
-    </p>
+    <div className="card inner">
+      <strong>{title}</strong>
+      <ChartBoundary>
+        <LineChart
+          labels={longestLabels}
+          series={[
+            ...posts.map((s) => ({
+              label: METRIC_SHORT_LABELS[s.metricName] ?? s.metricName.replace(/_/g, " "),
+              data: s.values,
+              borderColor: "#FF4500",
+            })),
+            ...comments.map((s, i) => ({
+              label: METRIC_SHORT_LABELS[s.metricName] ?? s.metricName.replace(/_/g, " "),
+              data: s.values,
+              borderColor: i === 0 ? "#1E90FF" : "#2ECC71",
+              borderDash: i === 0 ? [5, 3] : [2, 2],
+            })),
+          ]}
+          height={220}
+        />
+      </ChartBoundary>
+    </div>
+  );
+}
+
+function kindleBsrLabel(series: MetricSeries): string {
+  const meta = series.metadata as Record<string, unknown> | null | undefined;
+  if (meta?.category_name) return String(meta.category_name);
+  if (series.metricName === "bsr") return "Overall BSR";
+  return series.metricName.replace(/^bsr_/, "BSR ");
+}
+
+function KindleCharts({
+  metricsBySource,
+}: {
+  metricsBySource: Record<string, Record<string, MetricSeries>>;
+}) {
+  const byMetric = metricsBySource["kindle"];
+  if (!byMetric) {
+    return (
+      <div className="card inner">
+        <strong>Kindle</strong>
+        <p className="muted">No trend data yet.</p>
+      </div>
+    );
+  }
+
+  const bsrSeries = Object.entries(byMetric)
+    .filter(([name, s]) => name.startsWith("bsr") && s.labels.length >= 2)
+    .sort(([a], [b]) => a.localeCompare(b));
+
+  const otherSeries = Object.entries(byMetric)
+    .filter(([name, s]) => !name.startsWith("bsr") && !name.startsWith("review_count_") && s.labels.length >= 2);
+
+  if (bsrSeries.length === 0 && otherSeries.length === 0) {
+    return (
+      <div className="card inner">
+        <strong>Kindle</strong>
+        <p className="muted">No trend data yet.</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {bsrSeries.map(([, s]) => (
+        <div key={s.metricName} className="card inner">
+          <strong>Kindle BSR -- {kindleBsrLabel(s)}</strong>
+          <ChartBoundary>
+            <LineChart
+              labels={s.labels}
+              series={[{
+                label: "BSR",
+                data: s.values,
+                borderColor: "#FF9900",
+              }]}
+              height={220}
+              yReverse
+            />
+          </ChartBoundary>
+        </div>
+      ))}
+      {otherSeries.map(([, s]) => (
+        <div key={s.metricName} className="card inner">
+          <strong>Kindle -- {s.metricName.replace(/_/g, " ")}</strong>
+          <ChartBoundary>
+            <LineChart
+              labels={s.labels}
+              series={[{
+                label: s.metricName.replace(/_/g, " "),
+                data: s.values,
+                borderColor: "#FF9900",
+              }]}
+              height={220}
+            />
+          </ChartBoundary>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -96,19 +237,24 @@ function RedditCharts({
     );
   }
 
-  const postSeries = REDDIT_POST_METRICS
-    .filter((m) => byMetric[m] && byMetric[m].labels.length >= 2)
-    .map((m) => byMetric[m]);
-  const commentSeries = REDDIT_COMMENT_METRICS
-    .filter((m) => byMetric[m] && byMetric[m].labels.length >= 2)
-    .map((m) => byMetric[m]);
-
   const latestRows = latestBySource["reddit"] ?? [];
-  const latestMeta = latestRows.length > 0
-    ? (latestRows[0].metadata as Record<string, unknown> | null)
-    : null;
 
-  if (postSeries.length === 0 && commentSeries.length === 0) {
+  const hasBroader = [...BROADER_POST_METRICS, ...BROADER_COMMENT_METRICS]
+    .some((m) => byMetric[m] && byMetric[m].labels.length >= 2);
+  const hasDedicated = [...DEDICATED_POST_METRICS, ...DEDICATED_COMMENT_METRICS]
+    .some((m) => byMetric[m] && byMetric[m].labels.length >= 2);
+
+  const broaderSubs = getSubsForMetrics(latestRows, [...BROADER_POST_METRICS, ...BROADER_COMMENT_METRICS]);
+  const dedicatedSubs = getSubsForMetrics(latestRows, [...DEDICATED_POST_METRICS, ...DEDICATED_COMMENT_METRICS]);
+
+  const broaderTitle = broaderSubs.length > 0
+    ? `Reddit: Broader mentions -- ${broaderSubs.map((s) => `r/${s}`).join(", ")}`
+    : "Reddit: Broader mentions";
+  const dedicatedTitle = dedicatedSubs.length > 0
+    ? `Reddit: Dedicated -- ${dedicatedSubs.map((s) => `r/${s}`).join(", ")}`
+    : "Reddit: Dedicated sub";
+
+  if (!hasBroader && !hasDedicated) {
     const fallback = Object.values(byMetric).find((s) => s.labels.length >= 2);
     if (!fallback) {
       return (
@@ -121,14 +267,13 @@ function RedditCharts({
     return (
       <div className="card inner">
         <strong>Reddit</strong>
-        {latestMeta && <RedditContext metadata={latestMeta} />}
         <ChartBoundary>
           <LineChart
             labels={fallback.labels}
             series={[{
-              label: redditMetricLabel(fallback.metricName),
+              label: METRIC_SHORT_LABELS[fallback.metricName] ?? fallback.metricName,
               data: fallback.values,
-              borderColor: REDDIT_CHART_COLORS.posts,
+              borderColor: "#FF4500",
             }]}
             height={240}
           />
@@ -137,35 +282,39 @@ function RedditCharts({
     );
   }
 
-  const allSeries = [...postSeries, ...commentSeries];
-  const longestLabels = allSeries.reduce(
-    (best, s) => (s.labels.length > best.length ? s.labels : best),
-    [] as string[],
-  );
-
-  return (
-    <div className="card inner">
-      <strong>Reddit -- Posts vs Comments</strong>
-      {latestMeta && <RedditContext metadata={latestMeta} />}
-      <ChartBoundary>
-        <LineChart
-          labels={longestLabels}
-          series={[
-            ...postSeries.map((s) => ({
-              label: redditMetricLabel(s.metricName),
-              data: s.values,
-              borderColor: REDDIT_CHART_COLORS.posts,
-            })),
-            ...commentSeries.map((s) => ({
-              label: redditMetricLabel(s.metricName),
-              data: s.values,
-              borderColor: REDDIT_CHART_COLORS.comments,
-            })),
-          ]}
-          height={240}
+  if (hasBroader && hasDedicated) {
+    return (
+      <>
+        <RedditPanel
+          title={dedicatedTitle}
+          byMetric={byMetric}
+          postMetrics={DEDICATED_POST_METRICS}
+          commentMetrics={DEDICATED_COMMENT_METRICS}
         />
-      </ChartBoundary>
-    </div>
+        <RedditPanel
+          title={broaderTitle}
+          byMetric={byMetric}
+          postMetrics={BROADER_POST_METRICS}
+          commentMetrics={BROADER_COMMENT_METRICS}
+        />
+      </>
+    );
+  }
+
+  return hasDedicated ? (
+    <RedditPanel
+      title={dedicatedTitle}
+      byMetric={byMetric}
+      postMetrics={DEDICATED_POST_METRICS}
+      commentMetrics={DEDICATED_COMMENT_METRICS}
+    />
+  ) : (
+    <RedditPanel
+      title={broaderTitle}
+      byMetric={byMetric}
+      postMetrics={BROADER_POST_METRICS}
+      commentMetrics={BROADER_COMMENT_METRICS}
+    />
   );
 }
 
@@ -227,6 +376,7 @@ export default function TopicDetailPage() {
           metricName: row.metric_name,
           labels: [],
           values: [],
+          metadata: row.metadata,
         };
       }
       grouped[row.source][row.metric_name].labels.push(row.snapshot_date);
@@ -430,6 +580,9 @@ export default function TopicDetailPage() {
         <h3>Signals over time</h3>
         <div className="grid grid-2">
           {SOURCES.map((source) => {
+            if (source.id === "kindle") {
+              return <KindleCharts key="kindle" metricsBySource={metricsBySource} />;
+            }
             if (source.id === "reddit") {
               return <RedditCharts key="reddit" metricsBySource={metricsBySource} latestBySource={latestBySource} />;
             }
