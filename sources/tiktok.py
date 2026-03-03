@@ -122,7 +122,9 @@ def _upsert_creator(profile):
     return rows[0]["id"] if rows else None
 
 
-def _upsert_creator_topic(creator_id, group_id, post_count, total_views, first_seen, last_seen):
+def _upsert_creator_topic(
+    creator_id, group_id, post_count, total_views, first_seen, last_seen
+):
     execute_write(
         """
         INSERT INTO tiktok_creator_topic
@@ -571,9 +573,7 @@ class TikTokSource(BaseSource):
                             len(kw_daily),
                         )
                     except Exception as e:
-                        logger.error(
-                            "Keyword search failed for '%s': %s", keyword, e
-                        )
+                        logger.error("Keyword search failed for '%s': %s", keyword, e)
                     time.sleep(1)
 
         return results
