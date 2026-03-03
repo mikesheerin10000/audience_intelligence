@@ -251,6 +251,29 @@ def tiktok_timeline_by_hashtag(group_id: int = Query(...)):
     return {"by_hashtag": by_hashtag}
 
 
+# --- Books ---
+
+
+@router.get("/api/tiktok/books")
+def tiktok_books(
+    group_id: int = Query(...),
+    limit: int = Query(20),
+):
+    limit = min(max(limit, 1), 100)
+    rows = _safe_query(
+        """
+        SELECT book_title, book_author, post_count, total_views,
+               first_seen, last_seen, topic_id
+        FROM tiktok_book_mention
+        WHERE group_id = %s
+        ORDER BY total_views DESC
+        LIMIT %s
+        """,
+        [group_id, limit],
+    )
+    return {"items": rows}
+
+
 # --- Posts ---
 
 
@@ -274,7 +297,8 @@ def tiktok_posts(
     rows = _safe_query(
         f"""
         SELECT tiktok_id, hashtag, author_id, author_name, description,
-               play_count, digg_count, share_count, comment_count, post_date
+               play_count, digg_count, share_count, comment_count, post_date,
+               book_title, book_author
         FROM tiktok_post
         WHERE {" AND ".join(clauses)}
         ORDER BY play_count DESC

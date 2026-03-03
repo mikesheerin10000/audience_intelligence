@@ -195,6 +195,18 @@ export type TikTokPost = {
   comment_count: number;
   post_date: string;
   hashtag: string;
+  book_title?: string | null;
+  book_author?: string | null;
+};
+
+export type TikTokBookMention = {
+  book_title: string;
+  book_author: string | null;
+  post_count: number;
+  total_views: number;
+  first_seen: string;
+  last_seen: string;
+  topic_id: number | null;
 };
 
 export type TikTokTimelinePoint = {
