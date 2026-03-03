@@ -173,10 +173,10 @@ if __name__ == "__main__":
             scan_keywords(g)
             time.sleep(1)
 
-        print("\n--- Creator discovery pass ---")
-        for g in groups:
-            scan_creators(g)
-            time.sleep(2)
+        # print("\n--- Creator discovery pass ---")
+        # for g in groups:
+        #     scan_creators(g)
+        #     time.sleep(2)
 
         print(f"\nDone. {grand_total} total daily rows across {len(groups)} groups.")
     else:
@@ -191,5 +191,5 @@ if __name__ == "__main__":
         print(f"Scanning group: {g['name']}")
         total = scan_group(g, skip_fetched=False)
         scan_keywords(g)
-        scan_creators(g)
+        # scan_creators(g)
         print(f"\nDone. {total} daily rows stored.")
