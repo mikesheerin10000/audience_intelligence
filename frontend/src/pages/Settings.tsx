@@ -134,7 +134,7 @@ export default function Settings() {
             <ul>
               {Object.entries(categories).map(([name, catId]) => (
                 <li key={name}>
-                  {name}: {catId}
+                  {name}: {String(catId)}
                 </li>
               ))}
             </ul>
