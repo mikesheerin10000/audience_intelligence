@@ -410,7 +410,7 @@ export default function TikTokDiscovery() {
       )}
 
       {/* Spiking Books (7d vs 30d spike detection) */}
-      {spikingBooks.length > 0 && (
+      {trendingBooks.length > 0 && (
         <div className="card accent">
           <h3>Spiking Books</h3>
           <p className="muted">
@@ -418,47 +418,54 @@ export default function TikTokDiscovery() {
             baseline (same method as hashtag group spike alerts). A book appears here only when its recent post count or
             view count is 50%+ above the 30-day average -- meaning something changed, not just that it's popular.
           </p>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem", marginTop: "0.5rem" }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
-                <th style={{ padding: "0.4rem 0.5rem" }}>Book</th>
-                <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
-                <th style={{ padding: "0.4rem 0.5rem" }}>Spike In</th>
-                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>7d Avg</th>
-                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>30d Avg</th>
-                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Change</th>
-                <th style={{ padding: "0.4rem 0.5rem" }}>Groups</th>
-              </tr>
-            </thead>
-            <tbody>
-              {spikingBooks.map((b) => (
-                <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
-                  <td style={{ padding: "0.4rem 0.5rem" }}>
-                    <span style={{ fontWeight: 600 }}>{b.book_title}</span>
-                    {renderBookLinks(b.book_title, b.book_author)}
-                  </td>
-                  <td style={{ padding: "0.4rem 0.5rem" }}>
-                    <span className="muted">{b.book_author || "--"}</span>
-                  </td>
-                  <td style={{ padding: "0.4rem 0.5rem" }}>
-                    <span className="muted">{b.spike_metric === "post_count" ? "Posts" : "Views"}</span>
-                  </td>
-                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
-                    {Math.round(b.avg_7d).toLocaleString()}
-                  </td>
-                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
-                    {Math.round(b.avg_30d).toLocaleString()}
-                  </td>
-                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right", fontWeight: 700, color: "var(--success, #16a34a)" }}>
-                    +{Math.round(b.improvement * 100)}%
-                  </td>
-                  <td style={{ padding: "0.4rem 0.5rem" }}>
-                    <span className="muted" title={b.group_names.join(", ")}>{b.group_names.join(", ")}</span>
-                  </td>
+          {spikingBooks.length > 0 ? (
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem", marginTop: "0.5rem" }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                  <th style={{ padding: "0.4rem 0.5rem" }}>Book</th>
+                  <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
+                  <th style={{ padding: "0.4rem 0.5rem" }}>Spike In</th>
+                  <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>7d Avg</th>
+                  <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>30d Avg</th>
+                  <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Change</th>
+                  <th style={{ padding: "0.4rem 0.5rem" }}>Groups</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {spikingBooks.map((b) => (
+                  <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                      <span style={{ fontWeight: 600 }}>{b.book_title}</span>
+                      {renderBookLinks(b.book_title, b.book_author)}
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                      <span className="muted">{b.book_author || "--"}</span>
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                      <span className="muted">{b.spike_metric === "post_count" ? "Posts" : "Views"}</span>
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                      {Math.round(b.avg_7d).toLocaleString()}
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                      {Math.round(b.avg_30d).toLocaleString()}
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem", textAlign: "right", fontWeight: 700, color: "var(--success, #16a34a)" }}>
+                      +{Math.round(b.improvement * 100)}%
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                      <span className="muted" title={b.group_names.join(", ")}>{b.group_names.join(", ")}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted" style={{ marginTop: "0.5rem" }}>
+              No spikes detected yet. This requires 2-3 weeks of daily scans to build a 30-day baseline.
+              Keep scanning regularly -- spikes will appear here when a book's recent activity jumps above its historical average.
+            </p>
+          )}
         </div>
       )}
 
