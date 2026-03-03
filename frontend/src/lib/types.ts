@@ -230,6 +230,33 @@ export type TikTokHashtagTimelinePoint = {
   total_likes: number;
 };
 
+export type TikTokCreator = {
+  username: string;
+  nickname: string | null;
+  follower_count: number;
+  following_count: number;
+  like_count: number;
+  video_count: number;
+  bio: string | null;
+  post_count: number;
+  total_views: number;
+  first_seen: string | null;
+  last_seen: string | null;
+};
+
+export type TikTokKeywordTimelinePoint = {
+  keyword: string;
+  snapshot_date: string;
+  post_count: number;
+  total_views: number;
+  total_likes: number;
+  total_shares: number;
+  total_comments: number;
+  unique_creators: number;
+  avg_views: number;
+  avg_likes: number;
+};
+
 export type TikTokGroupStats = {
   id: number;
   name: string;

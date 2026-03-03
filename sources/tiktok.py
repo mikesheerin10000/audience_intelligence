@@ -62,6 +62,171 @@ def _upsert_daily(group_id, hashtag, stats, snapshot_date):
     )
 
 
+def fetch_keyword_posts(keyword, period="7"):
+    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    result = client.tiktok.keyword_search(keyword=keyword, period=period)
+    data = result.data
+    if not data:
+        return []
+    raw_posts = (
+        data if isinstance(data, list) else data.get("posts", data.get("data", []))
+    )
+    return [_normalize_post(p) for p in raw_posts]
+
+
+def fetch_creator_info(username):
+    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    result = client.tiktok.user_info_from_username(username=username)
+    data = result.data
+    if not data:
+        return None
+    user = data.get("userInfo", {}).get("user", data)
+    stats = data.get("userInfo", {}).get("stats", {})
+    return {
+        "username": user.get("uniqueId", username),
+        "nickname": user.get("nickname", ""),
+        "follower_count": stats.get("followerCount", 0),
+        "following_count": stats.get("followingCount", 0),
+        "like_count": stats.get("heartCount", stats.get("heart", 0)),
+        "video_count": stats.get("videoCount", 0),
+        "bio": user.get("signature", ""),
+    }
+
+
+def _upsert_creator(profile):
+    rows = execute_write(
+        """
+        INSERT INTO tiktok_creator
+            (username, nickname, follower_count, following_count, like_count, video_count, bio, last_fetched)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+        ON CONFLICT (username) DO UPDATE SET
+            nickname        = EXCLUDED.nickname,
+            follower_count  = EXCLUDED.follower_count,
+            following_count = EXCLUDED.following_count,
+            like_count      = EXCLUDED.like_count,
+            video_count     = EXCLUDED.video_count,
+            bio             = EXCLUDED.bio,
+            last_fetched    = NOW()
+        RETURNING id
+        """,
+        (
+            profile["username"],
+            profile["nickname"],
+            profile["follower_count"],
+            profile["following_count"],
+            profile["like_count"],
+            profile["video_count"],
+            profile["bio"],
+        ),
+    )
+    return rows[0]["id"] if rows else None
+
+
+def _upsert_creator_topic(
+    creator_id, group_id, post_count, total_views, first_seen, last_seen
+):
+    execute_write(
+        """
+        INSERT INTO tiktok_creator_topic
+            (creator_id, group_id, post_count, total_views, first_seen, last_seen)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (creator_id, group_id) DO UPDATE SET
+            post_count  = EXCLUDED.post_count,
+            total_views = EXCLUDED.total_views,
+            first_seen  = LEAST(tiktok_creator_topic.first_seen, EXCLUDED.first_seen),
+            last_seen   = GREATEST(tiktok_creator_topic.last_seen, EXCLUDED.last_seen)
+        """,
+        (creator_id, group_id, post_count, total_views, first_seen, last_seen),
+    )
+
+
+def discover_top_creators(group_id, limit=10):
+    rows = execute_query(
+        """
+        SELECT author_id,
+               COUNT(*) as post_count,
+               SUM(play_count) as total_views,
+               MIN(post_date) as first_seen,
+               MAX(post_date) as last_seen
+        FROM tiktok_post
+        WHERE group_id = %s AND author_id != ''
+        GROUP BY author_id
+        ORDER BY total_views DESC
+        LIMIT %s
+        """,
+        (group_id, limit),
+    )
+    results = []
+    for row in rows:
+        username = row["author_id"]
+        try:
+            profile = fetch_creator_info(username)
+        except Exception as e:
+            logger.warning("Failed to fetch creator info for @%s: %s", username, e)
+            continue
+        if not profile:
+            continue
+        creator_id = _upsert_creator(profile)
+        if creator_id:
+            _upsert_creator_topic(
+                creator_id,
+                group_id,
+                row["post_count"],
+                row["total_views"] or 0,
+                row["first_seen"],
+                row["last_seen"],
+            )
+            profile["creator_id"] = creator_id
+            profile["post_count"] = row["post_count"]
+            profile["total_views"] = row["total_views"] or 0
+            results.append(profile)
+        time.sleep(0.5)
+    return results
+
+
+def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date):
+    execute_write(
+        """
+        INSERT INTO tiktok_keyword_daily
+            (topic_id, keyword, post_count, total_views, total_likes,
+             total_shares, total_comments, unique_creators, avg_views, avg_likes,
+             snapshot_date)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (topic_id, keyword, snapshot_date) DO UPDATE SET
+            post_count      = EXCLUDED.post_count,
+            total_views     = EXCLUDED.total_views,
+            total_likes     = EXCLUDED.total_likes,
+            total_shares    = EXCLUDED.total_shares,
+            total_comments  = EXCLUDED.total_comments,
+            unique_creators = EXCLUDED.unique_creators,
+            avg_views       = EXCLUDED.avg_views,
+            avg_likes       = EXCLUDED.avg_likes,
+            captured_at     = NOW()
+        """,
+        (
+            topic_id,
+            keyword,
+            stats["post_count"],
+            stats["total_views"],
+            stats["total_likes"],
+            stats["total_shares"],
+            stats["total_comments"],
+            stats["unique_creators"],
+            stats["avg_views"],
+            stats["avg_likes"],
+            snapshot_date,
+        ),
+    )
+
+
+def _keyword_already_fetched_today(topic_id, snapshot_date):
+    rows = execute_query(
+        "SELECT 1 FROM tiktok_keyword_daily WHERE topic_id = %s AND snapshot_date = %s LIMIT 1",
+        (topic_id, snapshot_date),
+    )
+    return bool(rows)
+
+
 DEFAULT_MAX_CURSOR = 50  # ~1000 posts, costs 5 units per hashtag
 
 
@@ -384,6 +549,32 @@ class TikTokSource(BaseSource):
                         metadata={"group_id": group["id"], "post_count": total_posts},
                     )
                 )
+
+            # Keyword search for groups linked to a topic
+            topic_id = group.get("topic_id")
+            if topic_id and not _keyword_already_fetched_today(topic_id, today):
+                topic_rows = execute_query(
+                    "SELECT display_name FROM topic WHERE id = %s", [topic_id]
+                )
+                if topic_rows:
+                    keyword = topic_rows[0]["display_name"]
+                    logger.info(
+                        "Keyword search '%s' for topic_id=%d", keyword, topic_id
+                    )
+                    try:
+                        kw_posts = fetch_keyword_posts(keyword, period="7")
+                        kw_daily = aggregate_posts_by_date(kw_posts)
+                        for dt, stats in kw_daily.items():
+                            _upsert_keyword_daily(topic_id, keyword, stats, dt)
+                        logger.info(
+                            "  keyword '%s': %d posts, %d daily buckets",
+                            keyword,
+                            len(kw_posts),
+                            len(kw_daily),
+                        )
+                    except Exception as e:
+                        logger.error("Keyword search failed for '%s': %s", keyword, e)
+                    time.sleep(1)
 
         return results
 

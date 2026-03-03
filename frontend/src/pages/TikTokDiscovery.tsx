@@ -5,13 +5,16 @@ import { getJson, postJson, putJson, deleteJson } from "../lib/api";
 import type {
   TikTokAlert,
   TikTokBookMention,
+  TikTokCreator,
   TikTokHashtagGroup,
   TikTokGroupStats,
+  TikTokKeywordTimelinePoint,
   TikTokPost,
   TikTokTimelinePoint,
   TikTokHashtagTimelinePoint,
 } from "../lib/types";
 import TikTokAlertCard from "../components/TikTokAlertCard";
+import TikTokCreators from "../components/TikTokCreators";
 import JobConsole from "../components/JobConsole";
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
@@ -67,6 +70,8 @@ export default function TikTokDiscovery() {
   const [hashtagTimeline, setHashtagTimeline] = useState<Record<string, TikTokHashtagTimelinePoint[]>>({});
   const [topPosts, setTopPosts] = useState<TikTokPost[]>([]);
   const [bookMentions, setBookMentions] = useState<TikTokBookMention[]>([]);
+  const [creators, setCreators] = useState<TikTokCreator[]>([]);
+  const [keywordTimeline, setKeywordTimeline] = useState<TikTokKeywordTimelinePoint[]>([]);
   const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
 
   const [showPresets, setShowPresets] = useState(false);
@@ -102,25 +107,37 @@ export default function TikTokDiscovery() {
       setHashtagTimeline({});
       setTopPosts([]);
       setBookMentions([]);
+      setCreators([]);
+      setKeywordTimeline([]);
       return;
     }
+    const expandedGroup = groups.find((g) => g.id === expandedGroupId);
+    const topicId = expandedGroup?.topic_id;
     Promise.all([
       getJson<{ items: TikTokTimelinePoint[] }>(`/api/tiktok/timeline?group_id=${expandedGroupId}`),
       getJson<{ by_hashtag: Record<string, TikTokHashtagTimelinePoint[]> }>(`/api/tiktok/timeline/by-hashtag?group_id=${expandedGroupId}`),
       getJson<{ items: TikTokPost[] }>(`/api/tiktok/posts?group_id=${expandedGroupId}&limit=20`),
       getJson<{ items: TikTokBookMention[] }>(`/api/tiktok/books?group_id=${expandedGroupId}`).catch(() => ({ items: [] })),
-    ]).then(([aggResp, htResp, postsResp, booksResp]) => {
+      getJson<{ items: TikTokCreator[] }>(`/api/tiktok/creators?group_id=${expandedGroupId}`).catch(() => ({ items: [] })),
+      topicId
+        ? getJson<{ items: TikTokKeywordTimelinePoint[] }>(`/api/tiktok/keyword-timeline?topic_id=${topicId}`).catch(() => ({ items: [] }))
+        : Promise.resolve({ items: [] as TikTokKeywordTimelinePoint[] }),
+    ]).then(([aggResp, htResp, postsResp, booksResp, creatorsResp, kwResp]) => {
       setTimeline(aggResp.items);
       setHashtagTimeline(htResp.by_hashtag);
       setTopPosts(postsResp.items);
       setBookMentions(booksResp.items);
+      setCreators(creatorsResp.items);
+      setKeywordTimeline(kwResp.items);
     }).catch(() => {
       setTimeline([]);
       setHashtagTimeline({});
       setTopPosts([]);
       setBookMentions([]);
+      setCreators([]);
+      setKeywordTimeline([]);
     });
-  }, [expandedGroupId, refreshKey]);
+  }, [expandedGroupId, refreshKey, groups]);
 
   const trackedGroups = useMemo(() => groups.filter((g) => g.tracked), [groups]);
 
@@ -524,6 +541,42 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
+      {expandedGroupId != null && keywordTimeline.length > 1 && (
+        <div className="card">
+          <h3>{expandedGroupName} -- Keyword Mentions</h3>
+          <div className="grid grid-2">
+            <div className="card inner">
+              <strong>Post Count (keyword)</strong>
+              <ChartBoundary>
+                <LineChart
+                  labels={keywordTimeline.map((r) => r.snapshot_date)}
+                  series={[{
+                    label: "Posts",
+                    data: keywordTimeline.map((r) => r.post_count),
+                    borderColor: "#e67e22",
+                  }]}
+                  height={200}
+                />
+              </ChartBoundary>
+            </div>
+            <div className="card inner">
+              <strong>Total Views (keyword)</strong>
+              <ChartBoundary>
+                <LineChart
+                  labels={keywordTimeline.map((r) => r.snapshot_date)}
+                  series={[{
+                    label: "Views",
+                    data: keywordTimeline.map((r) => r.total_views),
+                    borderColor: "#2980b9",
+                  }]}
+                  height={200}
+                />
+              </ChartBoundary>
+            </div>
+          </div>
+        </div>
+      )}
+
       {expandedGroupId != null && bookMentions.length > 0 && (
         <div className="card">
           <h3>Trending Books</h3>
@@ -567,6 +620,8 @@ export default function TikTokDiscovery() {
           </table>
         </div>
       )}
+
+      {expandedGroupId != null && <TikTokCreators creators={creators} />}
 
       {expandedGroupId != null && topPosts.length > 0 && (
         <div className="card">
