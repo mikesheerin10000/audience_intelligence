@@ -184,3 +184,7 @@ investigate topic_id:
 # Run tests
 test:
     uv run pytest tests/ -v
+
+# Run pylint on all tracked Python files
+lint:
+    uv run pylint --rcfile=.pylintrc $(git ls-files '*.py')
