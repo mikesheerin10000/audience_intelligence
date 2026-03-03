@@ -20,14 +20,29 @@ const HASHTAG_COLORS = [
   "#1abc9c", "#e67e22", "#34495e", "#d35400", "#8e44ad",
 ];
 
-const HASHTAG_SUGGESTIONS: Record<string, string[]> = {
-  "Romance": ["romancebooks", "romancebooktok", "romancereads", "bookboyfriend", "enemiestolovers"],
-  "Spicy / Erotica": ["spicybooktok", "spicybooks", "smutbooks", "spicyromance", "steamyromance"],
-  "Dark Romance": ["darkromance", "darkromancebooks", "mafiaromance", "bullyromance", "antihero"],
-  "Romantasy": ["romantasy", "romantasybooktok", "fantasyromance"],
-  "General BookTok": ["booktok", "bookrecommendations", "bookrecs", "readersoftiktok"],
-  "KU / Indie": ["kindleunlimited", "indiebooks", "indieauthor", "selfpublished"],
-  "Tropes": ["forcedproximity", "grumpysunshine", "foundfamily", "slowburn", "secondchance"],
+const GROUP_PRESETS: Record<string, { name: string; hashtags: string[] }[]> = {
+  "Food": [
+    { name: "Barbecue", hashtags: ["bbq", "barbecue", "pitmaster", "smokedmeat", "brisket", "grilling"] },
+    { name: "Home Baking", hashtags: ["homebaking", "baking", "bakingfromscratch", "homebaker", "sourdough", "bakingtok"] },
+    { name: "Pro Baking", hashtags: ["pastry", "pastrychef", "bakerylife", "cakedecorating", "customcakes"] },
+  ],
+  "Home": [
+    { name: "US Real Estate", hashtags: ["realestate", "realestatetiktok", "househunting", "firsttimehomebuyer", "dreamhome"] },
+    { name: "Family Reno", hashtags: ["homerenovation", "fixerupper", "houseflip", "familybusiness", "beforeandafter", "diyrenovation"] },
+  ],
+  "Romance": [
+    { name: "Romance BookTok", hashtags: ["romancebooks", "romancebooktok", "romancereads", "bookboyfriend"] },
+    { name: "Spicy / Erotica", hashtags: ["spicybooktok", "spicybooks", "smutbooks", "spicyromance", "steamyromance"] },
+    { name: "Women in Peril", hashtags: ["romanticsuspense", "darkromance", "darkromancebooks", "thrillerbooks", "mafiaromance"] },
+    { name: "Black Romance", hashtags: ["blackromance", "blackromancebooks", "blackbooktok", "blackafbooktok", "urbanromance"] },
+    { name: "Hallmark Romance", hashtags: ["cleanromance", "smalltownromance", "cozyromance", "hallmarkromance", "romcom", "grumpysunshine"] },
+    { name: "Romantasy", hashtags: ["romantasy", "romantasybooktok", "fantasyromance"] },
+  ],
+  "BookTok General": [
+    { name: "General BookTok", hashtags: ["booktok", "bookrecommendations", "bookrecs", "readersoftiktok"] },
+    { name: "KU / Indie", hashtags: ["kindleunlimited", "indiebooks", "indieauthor", "selfpublished"] },
+    { name: "Tropes", hashtags: ["forcedproximity", "grumpysunshine", "foundfamily", "slowburn", "secondchance", "enemiestolovers"] },
+  ],
 };
 
 export default function TikTokDiscovery() {
@@ -52,7 +67,7 @@ export default function TikTokDiscovery() {
   const [topPosts, setTopPosts] = useState<TikTokPost[]>([]);
   const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
 
-  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showPresets, setShowPresets] = useState(false);
 
   const refreshKey = jobId;
 
@@ -184,14 +199,22 @@ export default function TikTokDiscovery() {
     ? groups.find((g) => g.id === expandedGroupId)?.name ?? ""
     : "";
 
-  const addSuggestionToInput = (tag: string) => {
-    const current = newGroupHashtags
-      .split(",")
-      .map((h) => h.trim())
-      .filter(Boolean);
-    if (!current.includes(tag)) {
-      setNewGroupHashtags([...current, tag].join(", "));
+  const handleAddPreset = async (preset: { name: string; hashtags: string[] }) => {
+    const exists = groups.some((g) => g.name === preset.name);
+    if (exists) return;
+    await postJson("/api/tiktok/groups", { name: preset.name, hashtags: preset.hashtags });
+    await refreshGroups();
+  };
+
+  const handleAddAllPresets = async () => {
+    const existingNames = new Set(groups.map((g) => g.name));
+    for (const presets of Object.values(GROUP_PRESETS)) {
+      for (const preset of presets) {
+        if (existingNames.has(preset.name)) continue;
+        await postJson("/api/tiktok/groups", { name: preset.name, hashtags: preset.hashtags });
+      }
     }
+    await refreshGroups();
   };
 
   const renderPerHashtagChart = (
@@ -283,13 +306,13 @@ export default function TikTokDiscovery() {
           <button
             className="button ghost"
             style={{ fontSize: "0.8rem" }}
-            onClick={() => setShowSuggestions((v) => !v)}
+            onClick={() => setShowPresets((v) => !v)}
           >
-            {showSuggestions ? "Hide suggestions" : "Hashtag ideas"}
+            {showPresets ? "Hide presets" : "Quick-add groups"}
           </button>
         </div>
 
-        {showSuggestions && (
+        {showPresets && (
           <div
             style={{
               marginTop: "0.75rem",
@@ -299,32 +322,49 @@ export default function TikTokDiscovery() {
               border: "1px solid var(--border, #ddd)",
             }}
           >
-            <p style={{ margin: "0 0 0.5rem", fontWeight: 600, fontSize: "0.85rem" }}>
-              Popular BookTok / Romance hashtags -- click to add to the input
-            </p>
-            {Object.entries(HASHTAG_SUGGESTIONS).map(([category, tags]) => (
+            <div className="row-between" style={{ marginBottom: "0.5rem" }}>
+              <p style={{ margin: 0, fontWeight: 600, fontSize: "0.85rem" }}>
+                Pre-built groups -- click to add
+              </p>
+              <button
+                className="button ghost"
+                style={{ fontSize: "0.8rem", padding: "0.15rem 0.5rem" }}
+                onClick={handleAddAllPresets}
+              >
+                Add all
+              </button>
+            </div>
+            {Object.entries(GROUP_PRESETS).map(([category, presets]) => (
               <div key={category} style={{ marginBottom: "0.5rem" }}>
                 <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--muted, #666)" }}>
                   {category}
                 </span>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.2rem" }}>
-                  {tags.map((tag) => (
-                    <button
-                      key={tag}
-                      onClick={() => addSuggestionToInput(tag)}
-                      style={{
-                        background: "var(--bg, white)",
-                        border: "1px solid var(--border, #ccc)",
-                        borderRadius: "1rem",
-                        padding: "0.15rem 0.5rem",
-                        fontSize: "0.8rem",
-                        cursor: "pointer",
-                        color: "inherit",
-                      }}
-                    >
-                      #{tag}
-                    </button>
-                  ))}
+                  {presets.map((preset) => {
+                    const exists = groups.some((g) => g.name === preset.name);
+                    return (
+                      <button
+                        key={preset.name}
+                        onClick={() => handleAddPreset(preset)}
+                        disabled={exists}
+                        style={{
+                          background: exists ? "var(--bg-muted, #e8e8e8)" : "var(--bg, white)",
+                          border: "1px solid var(--border, #ccc)",
+                          borderRadius: "1rem",
+                          padding: "0.15rem 0.5rem",
+                          fontSize: "0.8rem",
+                          cursor: exists ? "default" : "pointer",
+                          color: exists ? "var(--muted, #999)" : "inherit",
+                          opacity: exists ? 0.6 : 1,
+                        }}
+                      >
+                        {preset.name}
+                        <span className="muted" style={{ marginLeft: "0.3rem", fontSize: "0.7rem" }}>
+                          {exists ? "added" : `${preset.hashtags.length} tags`}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ))}
