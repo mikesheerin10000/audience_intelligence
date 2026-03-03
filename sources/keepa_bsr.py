@@ -69,7 +69,9 @@ class KeepaBsrSource(BaseSource):
             return []
 
         if already_measured_today(topic_id, "kindle"):
-            logger.debug("Keepa: already measured today for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "Keepa: already measured today for topic=%s, skipping", topic_slug
+            )
             return []
 
         cfg = get_source_config(topic_id, "keepa")

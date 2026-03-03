@@ -10,7 +10,17 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from api.routes import backtests, config, daily_brief, kindle, operations, tiktok, topics, watchlist
+from api.routes import (
+    backtests,
+    config,
+    daily_brief,
+    kindle,
+    operations,
+    tiktok,
+    topics,
+    watchlist,
+)
+
 
 def _parse_auth_users() -> dict[str, str]:
     raw = os.getenv("AUTH_USERS", "")
@@ -75,7 +85,11 @@ app.include_router(backtests.router)
 _frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 
 if _frontend_dist.is_dir():
-    app.mount("/assets", StaticFiles(directory=_frontend_dist / "assets"), name="static-assets")
+    app.mount(
+        "/assets",
+        StaticFiles(directory=_frontend_dist / "assets"),
+        name="static-assets",
+    )
 
     @app.get("/{path:path}")
     async def _spa_catch_all(path: str):

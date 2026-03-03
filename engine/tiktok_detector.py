@@ -45,18 +45,24 @@ def detect_spikes_for_group(group_id, group_name, as_of_date=None):
 
     history = get_group_daily_aggregates(group_id, as_of_date)
     if len(history) < 3:
-        logger.info("Group '%s': only %d data points, skipping", group_name, len(history))
+        logger.info(
+            "Group '%s': only %d data points, skipping", group_name, len(history)
+        )
         return []
 
     alerts = []
     for metric in SPIKE_METRICS:
         values_7d = [
-            float(r[metric]) for r in history
-            if r["snapshot_date"] >= as_of_date - timedelta(days=7) and r[metric] is not None
+            float(r[metric])
+            for r in history
+            if r["snapshot_date"] >= as_of_date - timedelta(days=7)
+            and r[metric] is not None
         ]
         values_30d = [
-            float(r[metric]) for r in history
-            if r["snapshot_date"] >= as_of_date - timedelta(days=30) and r[metric] is not None
+            float(r[metric])
+            for r in history
+            if r["snapshot_date"] >= as_of_date - timedelta(days=30)
+            and r[metric] is not None
         ]
 
         if not values_7d or not values_30d:
@@ -81,19 +87,25 @@ def detect_spikes_for_group(group_id, group_name, as_of_date=None):
 
         logger.info(
             "TikTok spike: group '%s' metric=%s | 7d=%.1f 30d=%.1f (%.0f%% improvement)",
-            group_name, metric, avg_7d, avg_30d, improvement * 100,
+            group_name,
+            metric,
+            avg_7d,
+            avg_30d,
+            improvement * 100,
         )
 
-        alerts.append({
-            "group_id": group_id,
-            "group_name": group_name,
-            "spike_metric": metric,
-            "current_value": round(current_value, 2),
-            "avg_7d": round(avg_7d, 2),
-            "avg_30d": round(avg_30d, 2),
-            "improvement": round(improvement, 4),
-            "detected_date": as_of_date,
-        })
+        alerts.append(
+            {
+                "group_id": group_id,
+                "group_name": group_name,
+                "spike_metric": metric,
+                "current_value": round(current_value, 2),
+                "avg_7d": round(avg_7d, 2),
+                "avg_30d": round(avg_30d, 2),
+                "improvement": round(improvement, 4),
+                "detected_date": as_of_date,
+            }
+        )
 
     return alerts
 
@@ -134,8 +146,11 @@ def store_alert(alert, top_posts=None):
         ON CONFLICT DO NOTHING
         """,
         (
-            alert["group_id"], alert["spike_metric"],
-            alert["current_value"], alert["avg_7d"], alert["avg_30d"],
+            alert["group_id"],
+            alert["spike_metric"],
+            alert["current_value"],
+            alert["avg_7d"],
+            alert["avg_30d"],
             alert["improvement"],
             json.dumps(top_posts or []),
             alert["detected_date"],
@@ -177,11 +192,16 @@ def run_detection(group_id=None, as_of_date=None):
     all_alerts = []
     for group in groups:
         alerts = detect_spikes_for_group(group["id"], group["name"], as_of_date)
-        top_posts = _fetch_top_posts_for_group(group["id"], as_of_date) if alerts else []
+        top_posts = (
+            _fetch_top_posts_for_group(group["id"], as_of_date) if alerts else []
+        )
         for alert in alerts:
             store_alert(alert, top_posts=top_posts)
         all_alerts.extend(alerts)
 
-    logger.info("TikTok spike detection complete: %d alerts across %d groups",
-                len(all_alerts), len(groups))
+    logger.info(
+        "TikTok spike detection complete: %d alerts across %d groups",
+        len(all_alerts),
+        len(groups),
+    )
     return all_alerts

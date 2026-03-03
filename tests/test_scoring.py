@@ -1,13 +1,20 @@
 import unittest
-from unittest.mock import patch
 from datetime import date
-from config.scoring_weights import SOURCE_WEIGHTS, BREADTH_MULTIPLIERS, SIGNAL_THRESHOLD
+from unittest.mock import patch
+
+from config.scoring_weights import BREADTH_MULTIPLIERS, SIGNAL_THRESHOLD, SOURCE_WEIGHTS
 
 
 class TestScoringWeights(unittest.TestCase):
-
     def test_all_sources_have_weights(self):
-        expected = {"google_trends", "youtube", "reddit", "kindle", "tiktok", "trade_press"}
+        expected = {
+            "google_trends",
+            "youtube",
+            "reddit",
+            "kindle",
+            "tiktok",
+            "trade_press",
+        }
         assert set(SOURCE_WEIGHTS.keys()) == expected
 
     def test_weights_positive(self):
@@ -27,16 +34,21 @@ class TestScoringWeights(unittest.TestCase):
 
 
 class TestCompositeScoring(unittest.TestCase):
-
     @patch("engine.cross_platform.compute_all_velocities")
     @patch("engine.cross_platform.has_existing_adaptation")
     def test_single_platform(self, mock_adapt, mock_velocities):
         mock_adapt.return_value = False
         mock_velocities.return_value = {
-            "google_trends": {"interest_over_time": 80.0, "_max": 80.0, "_avg": 80.0, "_count": 1}
+            "google_trends": {
+                "interest_over_time": 80.0,
+                "_max": 80.0,
+                "_avg": 80.0,
+                "_count": 1,
+            }
         }
 
         from engine.cross_platform import compute_composite_score
+
         result = compute_composite_score(1, date(2026, 1, 15))
 
         assert result["platform_count"] == 1
@@ -48,12 +60,28 @@ class TestCompositeScoring(unittest.TestCase):
     def test_multi_platform_higher_score(self, mock_adapt, mock_velocities):
         mock_adapt.return_value = False
         mock_velocities.return_value = {
-            "google_trends": {"interest_over_time": 70.0, "_max": 70.0, "_avg": 70.0, "_count": 1},
-            "youtube": {"video_count_7d": 60.0, "_max": 60.0, "_avg": 60.0, "_count": 1},
-            "reddit": {"subscriber_count": 50.0, "_max": 50.0, "_avg": 50.0, "_count": 1},
+            "google_trends": {
+                "interest_over_time": 70.0,
+                "_max": 70.0,
+                "_avg": 70.0,
+                "_count": 1,
+            },
+            "youtube": {
+                "video_count_7d": 60.0,
+                "_max": 60.0,
+                "_avg": 60.0,
+                "_count": 1,
+            },
+            "reddit": {
+                "subscriber_count": 50.0,
+                "_max": 50.0,
+                "_avg": 50.0,
+                "_count": 1,
+            },
         }
 
         from engine.cross_platform import compute_composite_score
+
         result = compute_composite_score(1, date(2026, 1, 15))
 
         assert result["platform_count"] == 3
@@ -63,11 +91,17 @@ class TestCompositeScoring(unittest.TestCase):
     @patch("engine.cross_platform.has_existing_adaptation")
     def test_adaptation_penalty(self, mock_adapt, mock_velocities):
         mock_velocities.return_value = {
-            "google_trends": {"interest_over_time": 70.0, "_max": 70.0, "_avg": 70.0, "_count": 1},
+            "google_trends": {
+                "interest_over_time": 70.0,
+                "_max": 70.0,
+                "_avg": 70.0,
+                "_count": 1,
+            },
         }
 
         mock_adapt.return_value = False
         from engine.cross_platform import compute_composite_score
+
         result_no_adapt = compute_composite_score(1, date(2026, 1, 15))
 
         mock_adapt.return_value = True

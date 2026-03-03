@@ -58,7 +58,9 @@ class TumblrSource(BaseSource):
         yesterday = date.today() - timedelta(days=1)
 
         if already_measured_today(topic_id, "tumblr", yesterday):
-            logger.debug("Tumblr: already measured yesterday for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "Tumblr: already measured yesterday for topic=%s, skipping", topic_slug
+            )
             return []
 
         cfg = get_source_config(topic_id, "tumblr")

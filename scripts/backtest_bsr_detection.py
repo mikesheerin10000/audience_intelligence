@@ -6,12 +6,12 @@ from datetime import date, timedelta
 from db.connection import execute_query
 from engine.bsr_detector import detect_bsr_spikes_all_subcategories
 from scripts.scan_kindle_categories import (
+    extract_current_price,
     fetch_best_sellers,
     fetch_products_batch,
-    extract_current_price,
-    upsert_book,
-    store_bsr_history,
     insert_ranking,
+    store_bsr_history,
+    upsert_book,
 )
 
 logger = logging.getLogger(__name__)
@@ -42,7 +42,7 @@ def ingest_category_books(category_db_id, node_id, top_n=50):
 
     batch_size = 20
     for i in range(0, len(asins), batch_size):
-        batch = asins[i:i + batch_size]
+        batch = asins[i : i + batch_size]
         logger.info("Fetching product batch %d-%d", i + 1, i + len(batch))
         try:
             products = fetch_products_batch(batch)
@@ -58,7 +58,8 @@ def ingest_category_books(category_db_id, node_id, top_n=50):
             if book_id is None:
                 continue
 
-            from scripts.backfill_keepa import parse_interleaved, CSV_SALES_RANK
+            from scripts.backfill_keepa import CSV_SALES_RANK, parse_interleaved
+
             csv_data = product.get("csv", [])
             bsr = None
             if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
@@ -69,15 +70,21 @@ def ingest_category_books(category_db_id, node_id, top_n=50):
             insert_ranking(book_id, category_db_id, rank_pos, bsr, price, today)
             history_rows = store_bsr_history(product, book_id, category_db_id)
 
-            ingested.append({
-                "asin": asin,
-                "book_id": book_id,
-                "title": product.get("title", "Unknown"),
-                "author": product.get("author", ""),
-                "history_rows": history_rows,
-            })
-            logger.info("  #%d %s: %d history rows",
-                        rank_pos, product.get("title", "?")[:50], history_rows)
+            ingested.append(
+                {
+                    "asin": asin,
+                    "book_id": book_id,
+                    "title": product.get("title", "Unknown"),
+                    "author": product.get("author", ""),
+                    "history_rows": history_rows,
+                }
+            )
+            logger.info(
+                "  #%d %s: %d history rows",
+                rank_pos,
+                product.get("title", "?")[:50],
+                history_rows,
+            )
 
         time.sleep(1)
 
@@ -90,8 +97,13 @@ def run_backtest(category_id, start_date=None, end_date=None, step_days=7):
     if start_date is None:
         start_date = end_date - timedelta(days=365 * 3)
 
-    logger.info("Running backtest for category %s from %s to %s (step=%dd)",
-                category_id, start_date, end_date, step_days)
+    logger.info(
+        "Running backtest for category %s from %s to %s (step=%dd)",
+        category_id,
+        start_date,
+        end_date,
+        step_days,
+    )
 
     all_detections = {}
     current = start_date
@@ -106,16 +118,18 @@ def run_backtest(category_id, start_date=None, end_date=None, step_days=7):
                     "first_detected": current,
                     "detections": [],
                 }
-            all_detections[asin]["detections"].append({
-                "date": current,
-                "category": alert.get("category_name", "?"),
-                "bsr_current": alert["bsr_current"],
-                "bsr_improvement": alert["bsr_improvement"],
-                "spike_type": alert["spike_type"],
-                "spiking_categories": [
-                    c["category"] for c in alert.get("spiking_categories", [])
-                ],
-            })
+            all_detections[asin]["detections"].append(
+                {
+                    "date": current,
+                    "category": alert.get("category_name", "?"),
+                    "bsr_current": alert["bsr_current"],
+                    "bsr_improvement": alert["bsr_improvement"],
+                    "spike_type": alert["spike_type"],
+                    "spiking_categories": [
+                        c["category"] for c in alert.get("spiking_categories", [])
+                    ],
+                }
+            )
         current += timedelta(days=step_days)
 
     return all_detections
@@ -126,9 +140,9 @@ def print_results(detections):
         print("\nNo BSR spikes detected in backtest period.")
         return
 
-    print(f"\n{'='*80}")
+    print(f"\n{'=' * 80}")
     print(f"BACKTEST RESULTS: {len(detections)} books with detected BSR spikes")
-    print(f"{'='*80}")
+    print(f"{'=' * 80}")
 
     for asin, info in sorted(detections.items(), key=lambda x: x[1]["first_detected"]):
         title = info["title"]
@@ -146,17 +160,23 @@ def print_results(detections):
             else:
                 adaptation_note = f" (adaptation was {abs(days_before)}d earlier)"
 
-        organic_count = sum(1 for d in info["detections"] if d["spike_type"] == "organic")
+        organic_count = sum(
+            1 for d in info["detections"] if d["spike_type"] == "organic"
+        )
         promo_count = count - organic_count
 
         print(f"\n  {title} by {author} [{asin}]")
-        print(f"    First detected: {first} ({count} detections: {organic_count} organic, {promo_count} promo)")
+        print(
+            f"    First detected: {first} ({count} detections: {organic_count} organic, {promo_count} promo)"
+        )
         if adaptation_note:
             print(f"    {adaptation_note}")
 
         best = min(info["detections"], key=lambda d: d["bsr_current"])
-        print(f"    Best BSR seen: #{best['bsr_current']:,} on {best['date']} "
-              f"(improvement: {best['bsr_improvement']:.0%})")
+        print(
+            f"    Best BSR seen: #{best['bsr_current']:,} on {best['date']} "
+            f"(improvement: {best['bsr_improvement']:.0%})"
+        )
 
         all_cats = set()
         for d in info["detections"]:
@@ -166,16 +186,22 @@ def print_results(detections):
             print(f"    Spiking in: {', '.join(sorted(all_cats))}")
 
     # Summary for known adaptations
-    print(f"\n{'='*80}")
+    print(f"\n{'=' * 80}")
     print("KNOWN ADAPTATION COMPARISON")
-    print(f"{'='*80}")
+    print(f"{'=' * 80}")
     for asin, known in KNOWN_ADAPTATIONS.items():
         detected = detections.get(asin)
         if detected:
             adapt_date = date.fromisoformat(known["adaptation_date"])
             days_before = (adapt_date - detected["first_detected"]).days
-            status = f"DETECTED {days_before}d before" if days_before > 0 else f"detected {abs(days_before)}d after"
-            print(f"  {known['title']}: {status} (first spike: {detected['first_detected']})")
+            status = (
+                f"DETECTED {days_before}d before"
+                if days_before > 0
+                else f"detected {abs(days_before)}d after"
+            )
+            print(
+                f"  {known['title']}: {status} (first spike: {detected['first_detected']})"
+            )
         else:
             print(f"  {known['title']}: NOT DETECTED in category scan")
 
@@ -187,21 +213,36 @@ if __name__ == "__main__":
     )
 
     parser = argparse.ArgumentParser(description="Backtest BSR spike detection")
-    parser.add_argument("--category-id", type=int, required=True,
-                        help="kindle_category.id to backtest")
-    parser.add_argument("--top-n", type=int, default=50,
-                        help="Number of top books to ingest (default 50)")
-    parser.add_argument("--start-date", type=str,
-                        help="Start date for backtest (YYYY-MM-DD)")
-    parser.add_argument("--end-date", type=str,
-                        help="End date for backtest (YYYY-MM-DD)")
-    parser.add_argument("--step-days", type=int, default=7,
-                        help="Days between detection runs (default 7)")
-    parser.add_argument("--skip-ingest", action="store_true",
-                        help="Skip ingesting books (use existing data)")
+    parser.add_argument(
+        "--category-id", type=int, required=True, help="kindle_category.id to backtest"
+    )
+    parser.add_argument(
+        "--top-n",
+        type=int,
+        default=50,
+        help="Number of top books to ingest (default 50)",
+    )
+    parser.add_argument(
+        "--start-date", type=str, help="Start date for backtest (YYYY-MM-DD)"
+    )
+    parser.add_argument(
+        "--end-date", type=str, help="End date for backtest (YYYY-MM-DD)"
+    )
+    parser.add_argument(
+        "--step-days",
+        type=int,
+        default=7,
+        help="Days between detection runs (default 7)",
+    )
+    parser.add_argument(
+        "--skip-ingest",
+        action="store_true",
+        help="Skip ingesting books (use existing data)",
+    )
     args = parser.parse_args()
 
     from config.settings import KEEPA_API_KEY
+
     if not KEEPA_API_KEY and not args.skip_ingest:
         print("KEEPA_API_KEY not set in environment")
         raise SystemExit(1)
@@ -214,7 +255,9 @@ if __name__ == "__main__":
         print(f"Category ID {args.category_id} not found")
         raise SystemExit(1)
     cat = cat[0]
-    print(f"Backtesting category: {cat['category_name']} (node {cat['amazon_node_id']})")
+    print(
+        f"Backtesting category: {cat['category_name']} (node {cat['amazon_node_id']})"
+    )
 
     if not args.skip_ingest:
         print(f"\nStep 1: Ingesting top {args.top_n} books with full BSR history...")

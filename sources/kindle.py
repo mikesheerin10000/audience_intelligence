@@ -1,22 +1,22 @@
-import logging
 import json
+import logging
 import time
 from datetime import date
 
 import requests
 
-from sources.base import BaseSource, DiscoveryResult, MetricResult
 from config.settings import KEEPA_API_KEY
 from db.connection import execute_query, execute_write
-from scripts.common import UPSERT_SQL
 from scripts.backfill_keepa import (
     CSV_AMAZON_PRICE,
     CSV_NEW_PRICE,
-    CSV_SALES_RANK,
     CSV_RATING,
     CSV_REVIEW_COUNT,
+    CSV_SALES_RANK,
     parse_interleaved,
 )
+from scripts.common import UPSERT_SQL
+from sources.base import BaseSource, DiscoveryResult, MetricResult
 
 logger = logging.getLogger(__name__)
 
@@ -26,13 +26,13 @@ def _cat_filter(cat_ids_tuple):
         return "= %s", cat_ids_tuple[0]
     return "IN %s", cat_ids_tuple
 
+
 KEEPA_API = "https://api.keepa.com"
 PRODUCT_BATCH_SIZE = 20
 BESTSELLER_LIMIT = 100
 
 
 class KindleSource(BaseSource):
-
     def __init__(self):
         self._api_key = KEEPA_API_KEY
         self._request_count = 0
@@ -42,34 +42,48 @@ class KindleSource(BaseSource):
     def _fetch_bestseller_asins(self, node_id):
         self._request_count += 1
         try:
-            resp = requests.get(f"{KEEPA_API}/bestsellers", params={
-                "key": self._api_key,
-                "domain": 1,
-                "category": node_id,
-            }, timeout=30)
+            resp = requests.get(
+                f"{KEEPA_API}/bestsellers",
+                params={
+                    "key": self._api_key,
+                    "domain": 1,
+                    "category": node_id,
+                },
+                timeout=30,
+            )
             resp.raise_for_status()
             data = resp.json()
             self._tokens_left = data.get("tokensLeft")
             best_sellers = data.get("bestSellersList", {})
             asins = best_sellers.get("asinList", [])
-            logger.info("Keepa bestsellers for node %s: %d ASINs (tokens left: %s)",
-                        node_id, len(asins), self._tokens_left)
+            logger.info(
+                "Keepa bestsellers for node %s: %d ASINs (tokens left: %s)",
+                node_id,
+                len(asins),
+                self._tokens_left,
+            )
             return asins
         except requests.RequestException as exc:
             self._errors.append({"node_id": node_id, "error": str(exc)})
-            logger.error("Keepa bestsellers request failed for node_id=%s: %s", node_id, exc)
+            logger.error(
+                "Keepa bestsellers request failed for node_id=%s: %s", node_id, exc
+            )
             return None
 
     def _fetch_products(self, asins):
         self._request_count += 1
         try:
-            resp = requests.get(f"{KEEPA_API}/product", params={
-                "key": self._api_key,
-                "domain": 1,
-                "asin": ",".join(asins),
-                "history": 1,
-                "rating": 1,
-            }, timeout=60)
+            resp = requests.get(
+                f"{KEEPA_API}/product",
+                params={
+                    "key": self._api_key,
+                    "domain": 1,
+                    "asin": ",".join(asins),
+                    "history": 1,
+                    "rating": 1,
+                },
+                timeout=60,
+            )
             resp.raise_for_status()
             data = resp.json()
             self._tokens_left = data.get("tokensLeft")
@@ -191,14 +205,21 @@ class KindleSource(BaseSource):
                 (cat_id, today),
             )
             if existing and existing[0]["cnt"] > 0:
-                logger.info("Category '%s' already fetched today (%d rankings), skipping",
-                            cat_name, existing[0]["cnt"])
+                logger.info(
+                    "Category '%s' already fetched today (%d rankings), skipping",
+                    cat_name,
+                    existing[0]["cnt"],
+                )
                 continue
 
-            logger.info("Fetching bestsellers for category '%s' (node_id=%s)", cat_name, node_id)
+            logger.info(
+                "Fetching bestsellers for category '%s' (node_id=%s)", cat_name, node_id
+            )
             asins = self._fetch_bestseller_asins(node_id)
             if asins is None:
-                logger.warning("Failed to fetch bestsellers for category '%s'", cat_name)
+                logger.warning(
+                    "Failed to fetch bestsellers for category '%s'", cat_name
+                )
                 continue
             if not asins:
                 logger.info("No bestsellers returned for category '%s'", cat_name)
@@ -210,7 +231,7 @@ class KindleSource(BaseSource):
             ku_count = 0
 
             for i in range(0, len(asins), PRODUCT_BATCH_SIZE):
-                batch = asins[i:i + PRODUCT_BATCH_SIZE]
+                batch = asins[i : i + PRODUCT_BATCH_SIZE]
                 products = self._fetch_products(batch)
 
                 for rank_pos, product in enumerate(products, start=i + 1):
@@ -268,7 +289,9 @@ class KindleSource(BaseSource):
             else:
                 growth_indicator = None
 
-            confidence = min(1.0, 0.4 + churn_rate + (ku_count / max(books_processed, 1)) * 0.2)
+            confidence = min(
+                1.0, 0.4 + churn_rate + (ku_count / max(books_processed, 1)) * 0.2
+            )
 
             result = DiscoveryResult(
                 source="kindle",
@@ -289,17 +312,27 @@ class KindleSource(BaseSource):
             all_results.append(result)
             logger.info(
                 "Category '%s': %d books processed, %d new entrants, churn=%.2f%%",
-                cat_name, books_processed, new_books, churn_rate * 100,
+                cat_name,
+                books_processed,
+                new_books,
+                churn_rate * 100,
             )
 
         logger.info(
             "Kindle discovery complete: %d categories scanned, %d results, %d API requests (tokens left: %s)",
-            len(categories), len(all_results), self._request_count, self._tokens_left,
+            len(categories),
+            len(all_results),
+            self._request_count,
+            self._tokens_left,
         )
         return all_results
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
-        logger.info("Measuring Kindle metrics for topic=%s (id=%d)", topic_slug, topic_id)
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
+        logger.info(
+            "Measuring Kindle metrics for topic=%s (id=%d)", topic_slug, topic_id
+        )
         today = date.today()
         categories = self._get_categories_for_topic(topic_id)
 
@@ -367,23 +400,29 @@ class KindleSource(BaseSource):
 
         for mr in metrics:
             try:
-                execute_write(UPSERT_SQL, (
-                    mr.topic_id,
-                    mr.source,
-                    mr.metric_name,
-                    mr.metric_value,
-                    json.dumps(mr.metadata),
-                    mr.snapshot_date,
-                ))
+                execute_write(
+                    UPSERT_SQL,
+                    (
+                        mr.topic_id,
+                        mr.source,
+                        mr.metric_name,
+                        mr.metric_value,
+                        json.dumps(mr.metadata),
+                        mr.snapshot_date,
+                    ),
+                )
             except Exception as exc:
                 logger.error(
                     "Failed to persist metric '%s' for topic_id=%d: %s",
-                    mr.metric_name, mr.topic_id, exc,
+                    mr.metric_name,
+                    mr.topic_id,
+                    exc,
                 )
 
         logger.info(
             "Kindle measurement complete for topic=%s: %d metrics captured",
-            topic_slug, len(metrics),
+            topic_slug,
+            len(metrics),
         )
         return metrics
 
@@ -566,11 +605,15 @@ class KindleSource(BaseSource):
             return status
 
         try:
-            resp = requests.get(f"{KEEPA_API}/bestsellers", params={
-                "key": self._api_key,
-                "domain": 1,
-                "category": "283155",
-            }, timeout=15)
+            resp = requests.get(
+                f"{KEEPA_API}/bestsellers",
+                params={
+                    "key": self._api_key,
+                    "domain": 1,
+                    "category": "283155",
+                },
+                timeout=15,
+            )
             if resp.status_code == 200:
                 data = resp.json()
                 asins = data.get("bestSellersList", {}).get("asinList", [])
@@ -578,11 +621,16 @@ class KindleSource(BaseSource):
                 status["healthy"] = True
                 status["probe_results"] = len(asins)
                 status["tokens_left"] = self._tokens_left
-                logger.info("Kindle health check passed: %d ASINs, tokens left: %s",
-                            len(asins), self._tokens_left)
+                logger.info(
+                    "Kindle health check passed: %d ASINs, tokens left: %s",
+                    len(asins),
+                    self._tokens_left,
+                )
             else:
                 status["reason"] = f"Keepa API returned status {resp.status_code}"
-                logger.warning("Kindle health check failed: status %d", resp.status_code)
+                logger.warning(
+                    "Kindle health check failed: status %d", resp.status_code
+                )
         except requests.RequestException as exc:
             status["reason"] = f"Request failed: {exc}"
             logger.error("Kindle health check request error: %s", exc)

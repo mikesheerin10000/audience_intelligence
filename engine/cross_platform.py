@@ -1,7 +1,7 @@
 import logging
 from datetime import date, timedelta
 
-from config.scoring_weights import SOURCE_WEIGHTS, BREADTH_MULTIPLIERS, SIGNAL_THRESHOLD
+from config.scoring_weights import BREADTH_MULTIPLIERS, SIGNAL_THRESHOLD, SOURCE_WEIGHTS
 from db.connection import execute_query, execute_write
 from engine.spike_detector import compute_all_velocities
 

@@ -37,7 +37,9 @@ def source_health():
         "SELECT COUNT(*) as cnt FROM youtube_discovery WHERE discovery_date = %s",
         [target_date],
     )
-    topic_counts = _safe_query("SELECT status, COUNT(*) as cnt FROM topic GROUP BY status")
+    topic_counts = _safe_query(
+        "SELECT status, COUNT(*) as cnt FROM topic GROUP BY status"
+    )
     coverage = {
         "gt_categories": _safe_query(
             "SELECT COUNT(DISTINCT query_category) as cnt FROM google_trends_discovery"
@@ -58,7 +60,9 @@ def source_health():
             "google_trends": gt[0]["cnt"] if gt else 0,
             "youtube": yt[0]["cnt"] if yt else 0,
         },
-        "topic_counts": {r["status"]: r["cnt"] for r in topic_counts} if topic_counts else {},
+        "topic_counts": {r["status"]: r["cnt"] for r in topic_counts}
+        if topic_counts
+        else {},
         "coverage": coverage,
     }
 
@@ -70,7 +74,7 @@ def source_health_compat():
 
 @router.get("/api/config/discovery")
 def discovery_config():
-    from config.categories import TREND_CATEGORIES, META_SUBREDDITS
+    from config.categories import META_SUBREDDITS, TREND_CATEGORIES
 
     return {
         "trend_categories": TREND_CATEGORIES,
@@ -93,7 +97,7 @@ def system_api_keys():
 
 @router.get("/api/config/scoring")
 def scoring_config():
-    from config.scoring_weights import SOURCE_WEIGHTS, BREADTH_MULTIPLIERS
+    from config.scoring_weights import BREADTH_MULTIPLIERS, SOURCE_WEIGHTS
 
     return {
         "source_weights": SOURCE_WEIGHTS,
@@ -103,7 +107,7 @@ def scoring_config():
 
 @router.get("/api/config/search-queries")
 def search_queries():
-    from config.categories import TREND_CATEGORIES, GENRE_SEARCH_QUERIES
+    from config.categories import GENRE_SEARCH_QUERIES, TREND_CATEGORIES
 
     return {
         "trend_categories": TREND_CATEGORIES,
@@ -219,6 +223,7 @@ def source_config_topics():
 @router.get("/api/source-config/topic/{slug}")
 def source_config_topic(slug: str):
     import yaml
+
     from scripts.sync_topic_config import load_yaml
 
     try:
@@ -244,11 +249,14 @@ class SourceConfigUpdateRequest(BaseModel):
 @router.post("/api/source-config/topic")
 def source_config_update(payload: SourceConfigUpdateRequest):
     import yaml
+
     from scripts.sync_topic_config import load_yaml, save_yaml, sync_single_topic
 
     parsed = yaml.safe_load(payload.yaml_text)
     if not isinstance(parsed, dict) or len(parsed) != 1:
-        raise HTTPException(status_code=400, detail="YAML must contain exactly one top-level key")
+        raise HTTPException(
+            status_code=400, detail="YAML must contain exactly one top-level key"
+        )
 
     try:
         data = load_yaml()
@@ -257,7 +265,9 @@ def source_config_update(payload: SourceConfigUpdateRequest):
     new_slug = list(parsed.keys())[0]
     new_entry = parsed[new_slug]
     if "topic_id" not in new_entry or "display_name" not in new_entry:
-        raise HTTPException(status_code=400, detail="Missing required fields: topic_id, display_name")
+        raise HTTPException(
+            status_code=400, detail="Missing required fields: topic_id, display_name"
+        )
 
     data[new_slug] = new_entry
     save_yaml(data)
@@ -267,7 +277,7 @@ def source_config_update(payload: SourceConfigUpdateRequest):
 
 @router.post("/api/source-config/export")
 def source_config_export():
-    from scripts.sync_topic_config import export_from_db, YAML_PATH
+    from scripts.sync_topic_config import YAML_PATH, export_from_db
 
     export_from_db()
     return {"ok": True, "path": str(YAML_PATH)}

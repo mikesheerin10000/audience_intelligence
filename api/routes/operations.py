@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from api.helpers import PYTHON, start_job, get_job, job_to_response
+from api.helpers import PYTHON, get_job, job_to_response, start_job
 
 router = APIRouter()
 
@@ -205,7 +205,15 @@ class TikTokWarmupRequest(BaseModel):
 
 @router.post("/api/operations/tiktok/warmup")
 def operations_tiktok_warmup(payload: TikTokWarmupRequest):
-    cmd = [PYTHON, "-m", "scripts.backfill_tiktok", "--group-id", str(payload.group_id), "--max-cursor", "200"]
+    cmd = [
+        PYTHON,
+        "-m",
+        "scripts.backfill_tiktok",
+        "--group-id",
+        str(payload.group_id),
+        "--max-cursor",
+        "200",
+    ]
     job = start_job([cmd], label=f"TikTok Warmup group {payload.group_id}")
     return {"job_id": job.id}
 
@@ -249,7 +257,7 @@ def operations_migrate():
         "-c",
         "set -euo pipefail; for f in db/migrations/*.sql; do echo Applying $f ...;"
         " psql postgresql://fandom:fandom@localhost:5432/fandom_radar"
-        " < \"$f\"; done; echo All migrations applied.",
+        ' < "$f"; done; echo All migrations applied.',
     ]
     job = start_job([cmd], label="Migrations")
     return {"job_id": job.id}
@@ -257,7 +265,9 @@ def operations_migrate():
 
 @router.post("/api/operations/seed-categories")
 def operations_seed_categories():
-    job = start_job([[PYTHON, "-m", "scripts.seed_categories"]], label="Seed Categories")
+    job = start_job(
+        [[PYTHON, "-m", "scripts.seed_categories"]], label="Seed Categories"
+    )
     return {"job_id": job.id}
 
 

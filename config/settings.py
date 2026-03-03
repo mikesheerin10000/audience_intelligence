@@ -1,9 +1,12 @@
 import os
+
 from dotenv import load_dotenv
 
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/fandom_radar")
+DATABASE_URL = os.getenv(
+    "DATABASE_URL", "postgresql://user:pass@localhost:5432/fandom_radar"
+)
 
 YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "")
 

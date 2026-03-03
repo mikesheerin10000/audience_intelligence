@@ -23,12 +23,16 @@ def run_hourly_check():
         if breakouts:
             logger.info("Found %d breakout topics in hourly check", len(breakouts))
             for b in breakouts:
-                logger.info("BREAKOUT: %s (category=%s)", b.raw_title, b.category_context)
+                logger.info(
+                    "BREAKOUT: %s (category=%s)", b.raw_title, b.category_context
+                )
 
         elapsed = time.time() - start
         logger.info(
             "Hourly check complete in %.1fs: %d discoveries, %d breakouts",
-            elapsed, len(discoveries), len(breakouts),
+            elapsed,
+            len(discoveries),
+            len(breakouts),
         )
     except Exception:
         logger.exception("Hourly trends check failed")

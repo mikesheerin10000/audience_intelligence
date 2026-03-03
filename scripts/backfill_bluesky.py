@@ -140,32 +140,58 @@ def backfill_topic(topic_id, cfg, args=None):
         logger.info("  '%s': %d pages fetched", keyword, pages)
 
     if not daily_posts:
-        logger.warning("No Bluesky data for topic %d (%s)", topic_id, cfg.get("label", ""))
+        logger.warning(
+            "No Bluesky data for topic %d (%s)", topic_id, cfg.get("label", "")
+        )
         return 0
 
-    meta = json.dumps({
-        "keywords": keywords,
-        "source_api": "bluesky_public_search",
-    })
+    meta = json.dumps(
+        {
+            "keywords": keywords,
+            "source_api": "bluesky_public_search",
+        }
+    )
 
     rows = 0
     for d in sorted(daily_posts):
-        execute_write(UPSERT_SQL, (
-            topic_id, "bluesky", "posts_per_day",
-            float(daily_posts[d]), meta, d,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "bluesky",
+                "posts_per_day",
+                float(daily_posts[d]),
+                meta,
+                d,
+            ),
+        )
         count = daily_posts[d]
         avg_eng = daily_engagement[d] / count if count > 0 else 0
-        execute_write(UPSERT_SQL, (
-            topic_id, "bluesky", "engagement_avg",
-            round(avg_eng, 2), meta, d,
-        ))
+        execute_write(
+            UPSERT_SQL,
+            (
+                topic_id,
+                "bluesky",
+                "engagement_avg",
+                round(avg_eng, 2),
+                meta,
+                d,
+            ),
+        )
         rows += 1
 
-    logger.info("Stored %d days of Bluesky data for topic %d (%s)",
-                rows, topic_id, cfg.get("label", ""))
+    logger.info(
+        "Stored %d days of Bluesky data for topic %d (%s)",
+        rows,
+        topic_id,
+        cfg.get("label", ""),
+    )
     return rows
 
 
 if __name__ == "__main__":
-    run_backfill_main(TOPIC_QUERIES, backfill_topic, "Backfill Bluesky post activity via public search API")
+    run_backfill_main(
+        TOPIC_QUERIES,
+        backfill_topic,
+        "Backfill Bluesky post activity via public search API",
+    )

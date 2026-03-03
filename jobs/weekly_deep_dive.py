@@ -16,7 +16,8 @@ def run_weekly_deep_dive(min_score=60):
         elapsed = time.time() - start
         logger.info(
             "Weekly deep dive complete in %.1fs: %d profiles generated",
-            elapsed, profiles_generated,
+            elapsed,
+            profiles_generated,
         )
     except Exception:
         logger.exception("Weekly deep dive failed")
@@ -30,7 +31,9 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description="Run weekly fandom profile deep dive")
     parser.add_argument(
-        "--min-score", type=int, default=60,
+        "--min-score",
+        type=int,
+        default=60,
         help="Minimum composite score to trigger profile generation",
     )
     args = parser.parse_args()

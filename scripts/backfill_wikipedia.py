@@ -16,7 +16,9 @@ WIKI_API = (
     "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article"
     "/en.wikipedia/all-access/all-agents/{article}/daily/{start}/{end}"
 )
-HEADERS = {"User-Agent": "audience-intelligence/1.0 (research project; github.com/audience-intelligence)"}
+HEADERS = {
+    "User-Agent": "audience-intelligence/1.0 (research project; github.com/audience-intelligence)"
+}
 DATA_START = date(2015, 7, 1)
 
 TOPIC_ARTICLES = {
@@ -45,7 +47,11 @@ TOPIC_ARTICLES = {
         "label": "Queen's Gambit",
     },
     642: {
-        "articles": ["The Witcher", "The Witcher (video game series)", "The Witcher (TV series)"],
+        "articles": [
+            "The Witcher",
+            "The Witcher (video game series)",
+            "The Witcher (TV series)",
+        ],
         "label": "The Witcher",
     },
     643: {
@@ -120,33 +126,61 @@ def backfill_topic(topic_id, cfg, _args=None):
     if daily_views:
         meta = json.dumps({"articles": articles_found, "source_api": "wikimedia"})
         for d in sorted(daily_views):
-            execute_write(UPSERT_SQL, (
-                topic_id, "wikipedia", "page_views",
-                float(daily_views[d]), meta, d,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "wikipedia",
+                    "page_views",
+                    float(daily_views[d]),
+                    meta,
+                    d,
+                ),
+            )
             count += 1
-        logger.info("Stored %d days of work pageview data for topic %d", count, topic_id)
+        logger.info(
+            "Stored %d days of work pageview data for topic %d", count, topic_id
+        )
 
     # Author articles (secondary, noisier signal)
     author_articles = cfg.get("author_articles", [])
     if author_articles:
         author_views, author_found = _fetch_and_aggregate(author_articles, "author")
         if author_views:
-            meta = json.dumps({"articles": author_found, "source_api": "wikimedia", "type": "author"})
+            meta = json.dumps(
+                {"articles": author_found, "source_api": "wikimedia", "type": "author"}
+            )
             author_count = 0
             for d in sorted(author_views):
-                execute_write(UPSERT_SQL, (
-                    topic_id, "wikipedia", "author_page_views",
-                    float(author_views[d]), meta, d,
-                ))
+                execute_write(
+                    UPSERT_SQL,
+                    (
+                        topic_id,
+                        "wikipedia",
+                        "author_page_views",
+                        float(author_views[d]),
+                        meta,
+                        d,
+                    ),
+                )
                 author_count += 1
             count += author_count
-            logger.info("Stored %d days of author pageview data for topic %d", author_count, topic_id)
+            logger.info(
+                "Stored %d days of author pageview data for topic %d",
+                author_count,
+                topic_id,
+            )
 
     if count == 0:
-        logger.warning("No pageview data for topic %d (%s)", topic_id, cfg.get("label", "?"))
+        logger.warning(
+            "No pageview data for topic %d (%s)", topic_id, cfg.get("label", "?")
+        )
     return count
 
 
 if __name__ == "__main__":
-    run_backfill_main(TOPIC_ARTICLES, backfill_topic, "Backfill Wikipedia page views via Wikimedia REST API")
+    run_backfill_main(
+        TOPIC_ARTICLES,
+        backfill_topic,
+        "Backfill Wikipedia page views via Wikimedia REST API",
+    )

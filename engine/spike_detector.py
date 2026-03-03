@@ -2,8 +2,8 @@ import logging
 from datetime import date
 from typing import Optional
 
-from db.connection import execute_query
 from config.scoring_weights import ABSOLUTE_THRESHOLDS
+from db.connection import execute_query
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,11 @@ METRIC_SOURCE_MAP = {
 
 
 def get_metric_history(
-    topic_id: int, source: str, metric_name: str, days: int = 90, as_of_date: date = None
+    topic_id: int,
+    source: str,
+    metric_name: str,
+    days: int = 90,
+    as_of_date: date = None,
 ) -> list[float]:
     if as_of_date is None:
         as_of_date = date.today()
@@ -60,7 +64,9 @@ def get_metric_history(
           AND snapshot_date >= %s - %s
         ORDER BY snapshot_date ASC
     """
-    rows = execute_query(query, (topic_id, source, metric_name, as_of_date, as_of_date, days))
+    rows = execute_query(
+        query, (topic_id, source, metric_name, as_of_date, as_of_date, days)
+    )
     return [float(r["metric_value"]) for r in rows if r["metric_value"] is not None]
 
 
@@ -100,11 +106,15 @@ def compute_velocity(
             topic_id,
             metric_name,
         )
-        history = get_metric_history(topic_id, source, metric_name, days=90, as_of_date=as_of_date)
+        history = get_metric_history(
+            topic_id, source, metric_name, days=90, as_of_date=as_of_date
+        )
         bonus = min(5.0, len(history) * 0.5)
         return min(100.0, 95.0 + bonus)
 
-    history = get_metric_history(topic_id, source, metric_name, days=90, as_of_date=as_of_date)
+    history = get_metric_history(
+        topic_id, source, metric_name, days=90, as_of_date=as_of_date
+    )
 
     if len(history) < 7:
         if not history:
@@ -118,7 +128,13 @@ def compute_velocity(
         score = round(max(0.0, score), 1)
         logger.debug(
             "Bootstrap scoring for topic_id=%s %s/%s: current=%.2f threshold=%.2f score=%.1f (%d points)",
-            topic_id, source, metric_name, current, threshold, score, len(history),
+            topic_id,
+            source,
+            metric_name,
+            current,
+            threshold,
+            score,
+            len(history),
         )
         return score
 

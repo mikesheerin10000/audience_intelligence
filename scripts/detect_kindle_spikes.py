@@ -22,7 +22,9 @@ def main():
     parser = argparse.ArgumentParser(
         description="Detect Kindle BSR spikes from existing kindle_ranking history and store kindle_bsr_alert rows."
     )
-    parser.add_argument("--all", action="store_true", help="Run for all tracked categories")
+    parser.add_argument(
+        "--all", action="store_true", help="Run for all tracked categories"
+    )
     parser.add_argument(
         "--category-id",
         type=int,
@@ -57,8 +59,10 @@ def main():
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    print(f"Running spike detection for {len(category_ids)} category(ies) "
-          f"| corroborate={corroborate} | as_of={as_of or 'today'}")
+    print(
+        f"Running spike detection for {len(category_ids)} category(ies) "
+        f"| corroborate={corroborate} | as_of={as_of or 'today'}"
+    )
     for cid in category_ids:
         name_rows = execute_query(
             "SELECT category_name FROM kindle_category WHERE id = %s", [cid]

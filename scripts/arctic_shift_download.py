@@ -53,7 +53,14 @@ def parse_curl_command(curl_text: str):
                 headers[name.strip()] = value.lstrip()
             i += 2
             continue
-        if token in ("-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--data-ascii"):
+        if token in (
+            "-d",
+            "--data",
+            "--data-raw",
+            "--data-binary",
+            "--data-urlencode",
+            "--data-ascii",
+        ):
             if i + 1 >= len(tokens):
                 raise ValueError("Missing value for --data.")
             data = tokens[i + 1]
@@ -102,7 +109,9 @@ def guess_extension(resp: requests.Response) -> str:
     return ".bin"
 
 
-def resolve_output_path(out: str | None, resp: requests.Response, name: str | None) -> Path:
+def resolve_output_path(
+    out: str | None, resp: requests.Response, name: str | None
+) -> Path:
     if out:
         out_path = Path(out)
         if not out_path.is_absolute():
@@ -132,13 +141,30 @@ def stream_to_file(resp: requests.Response, out_path: Path) -> int:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Download Arctic Shift data using a copied cURL command.")
+    parser = argparse.ArgumentParser(
+        description="Download Arctic Shift data using a copied cURL command."
+    )
     parser.add_argument("--curl", help="Raw cURL command (paste directly).")
-    parser.add_argument("--curl-file", help="Path to a file containing the cURL command.")
-    parser.add_argument("--out", help="Output filename (relative to data/arctic_shift).")
-    parser.add_argument("--name", help="Fallback filename if the response does not provide one.")
-    parser.add_argument("--timeout", type=int, default=600, help="Request timeout in seconds (0 disables).")
-    parser.add_argument("--dry-run", action="store_true", help="Print parsed request info without downloading.")
+    parser.add_argument(
+        "--curl-file", help="Path to a file containing the cURL command."
+    )
+    parser.add_argument(
+        "--out", help="Output filename (relative to data/arctic_shift)."
+    )
+    parser.add_argument(
+        "--name", help="Fallback filename if the response does not provide one."
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=600,
+        help="Request timeout in seconds (0 disables).",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Print parsed request info without downloading.",
+    )
     args = parser.parse_args()
 
     curl_text = read_curl_text(args)
@@ -153,7 +179,9 @@ def main():
         return
 
     timeout = None if args.timeout == 0 else args.timeout
-    resp = requests.request(method, url, headers=headers, data=data, stream=True, timeout=timeout)
+    resp = requests.request(
+        method, url, headers=headers, data=data, stream=True, timeout=timeout
+    )
     resp.raise_for_status()
 
     out_path = resolve_output_path(args.out, resp, args.name)

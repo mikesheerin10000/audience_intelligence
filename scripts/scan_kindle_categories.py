@@ -8,14 +8,14 @@ import requests
 from config.settings import KEEPA_API_KEY
 from db.connection import execute_query, execute_write
 from scripts.backfill_keepa import (
-    KEEPA_EPOCH_OFFSET,
     CSV_AMAZON_PRICE,
     CSV_NEW_PRICE,
-    CSV_SALES_RANK,
     CSV_RATING,
     CSV_REVIEW_COUNT,
-    parse_interleaved,
+    CSV_SALES_RANK,
+    KEEPA_EPOCH_OFFSET,
     aggregate_daily,
+    parse_interleaved,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,11 +30,15 @@ def get_tracked_categories():
 
 
 def fetch_best_sellers(node_id):
-    resp = requests.get(f"{KEEPA_API}/bestsellers", params={
-        "key": KEEPA_API_KEY,
-        "domain": 1,
-        "category": node_id,
-    }, timeout=30)
+    resp = requests.get(
+        f"{KEEPA_API}/bestsellers",
+        params={
+            "key": KEEPA_API_KEY,
+            "domain": 1,
+            "category": node_id,
+        },
+        timeout=30,
+    )
     resp.raise_for_status()
     data = resp.json()
     logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
@@ -44,13 +48,17 @@ def fetch_best_sellers(node_id):
 
 
 def fetch_products_batch(asins):
-    resp = requests.get(f"{KEEPA_API}/product", params={
-        "key": KEEPA_API_KEY,
-        "domain": 1,
-        "asin": ",".join(asins),
-        "history": 1,
-        "rating": 1,
-    }, timeout=60)
+    resp = requests.get(
+        f"{KEEPA_API}/product",
+        params={
+            "key": KEEPA_API_KEY,
+            "domain": 1,
+            "asin": ",".join(asins),
+            "history": 1,
+            "rating": 1,
+        },
+        timeout=60,
+    )
     resp.raise_for_status()
     data = resp.json()
     logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
@@ -152,11 +160,15 @@ def _resolve_category_names(cat_ids):
     names = {}
     for cid in cat_ids:
         try:
-            resp = requests.get("https://api.keepa.com/category", params={
-                "key": KEEPA_API_KEY,
-                "domain": 1,
-                "category": cid,
-            }, timeout=15)
+            resp = requests.get(
+                "https://api.keepa.com/category",
+                params={
+                    "key": KEEPA_API_KEY,
+                    "domain": 1,
+                    "category": cid,
+                },
+                timeout=15,
+            )
             if resp.status_code == 200:
                 data = resp.json()
                 cat = data.get("categories", {}).get(str(cid), {})
@@ -233,7 +245,9 @@ def store_bsr_history(product, book_id, category_db_id):
 
 
 def scan_category(category_db_id, node_id, category_name, top_n=50):
-    logger.info("Scanning category: %s (node %s, top %d)", category_name, node_id, top_n)
+    logger.info(
+        "Scanning category: %s (node %s, top %d)", category_name, node_id, top_n
+    )
 
     today = date.today()
     existing = execute_query(
@@ -241,8 +255,11 @@ def scan_category(category_db_id, node_id, category_name, top_n=50):
         (category_db_id, today),
     )
     if existing and existing[0]["cnt"] > 0:
-        logger.info("  Category '%s' already has %d rankings for today, skipping Keepa API calls",
-                     category_name, existing[0]["cnt"])
+        logger.info(
+            "  Category '%s' already has %d rankings for today, skipping Keepa API calls",
+            category_name,
+            existing[0]["cnt"],
+        )
         return 0
 
     asins = fetch_best_sellers(node_id)
@@ -257,8 +274,10 @@ def scan_category(category_db_id, node_id, category_name, top_n=50):
 
     batch_size = 20
     for i in range(0, len(asins), batch_size):
-        batch = asins[i:i + batch_size]
-        logger.info("  Fetching product batch %d-%d of %d", i + 1, i + len(batch), len(asins))
+        batch = asins[i : i + batch_size]
+        logger.info(
+            "  Fetching product batch %d-%d of %d", i + 1, i + len(batch), len(asins)
+        )
 
         try:
             products = fetch_products_batch(batch)
@@ -289,13 +308,21 @@ def scan_category(category_db_id, node_id, category_name, top_n=50):
             history_rows = store_bsr_history(product, book_id, category_db_id)
             total_rows += history_rows + 1
 
-            logger.info("    #%d %s by %s | BSR=%s price=$%s | %d history rows",
-                        rank_pos, title[:50], product.get("author", "?")[:30],
-                        bsr, price, history_rows)
+            logger.info(
+                "    #%d %s by %s | BSR=%s price=$%s | %d history rows",
+                rank_pos,
+                title[:50],
+                product.get("author", "?")[:30],
+                bsr,
+                price,
+                history_rows,
+            )
 
         time.sleep(1)
 
-    logger.info("  Category %s complete: %d total rows stored", category_name, total_rows)
+    logger.info(
+        "  Category %s complete: %d total rows stored", category_name, total_rows
+    )
     return total_rows
 
 
@@ -309,11 +336,24 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
         print("KEEPA_API_KEY not set in environment")
         raise SystemExit(1)
 
-    parser = argparse.ArgumentParser(description="Scan Kindle bestseller categories via Keepa")
-    parser.add_argument("--category-id", type=int, help="Single kindle_category.id to scan")
-    parser.add_argument("--node-id", type=str, help="Amazon node ID (alternative to --category-id)")
-    parser.add_argument("--all", action="store_true", help="Scan all tracked categories")
-    parser.add_argument("--top-n", type=int, default=50, help="Number of top books per category (default 50)")
+    parser = argparse.ArgumentParser(
+        description="Scan Kindle bestseller categories via Keepa"
+    )
+    parser.add_argument(
+        "--category-id", type=int, help="Single kindle_category.id to scan"
+    )
+    parser.add_argument(
+        "--node-id", type=str, help="Amazon node ID (alternative to --category-id)"
+    )
+    parser.add_argument(
+        "--all", action="store_true", help="Scan all tracked categories"
+    )
+    parser.add_argument(
+        "--top-n",
+        type=int,
+        default=50,
+        help="Number of top books per category (default 50)",
+    )
     args = parser.parse_args()
 
     if not args.category_id and not args.node_id and not args.all:
@@ -327,7 +367,9 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
         print(f"Scanning {len(categories)} tracked categories...")
         grand_total = 0
         for cat in categories:
-            rows_stored = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+            rows_stored = scan_category(
+                cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n
+            )
             print(f"  {cat['category_name']}: {rows_stored} rows")
             grand_total += rows_stored
             time.sleep(2)
@@ -341,7 +383,9 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             print(f"Category ID {args.category_id} not found")
             raise SystemExit(1)
         cat = cats[0]
-        rows_stored = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+        rows_stored = scan_category(
+            cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n
+        )
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
     else:
         cats = execute_query(
@@ -352,5 +396,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             print(f"Node ID {args.node_id} not found in kindle_category table")
             raise SystemExit(1)
         cat = cats[0]
-        rows_stored = scan_category(cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n)
+        rows_stored = scan_category(
+            cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n
+        )
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")

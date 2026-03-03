@@ -2,7 +2,6 @@ import argparse
 import json
 import logging
 
-
 UPSERT_SQL = """
     INSERT INTO signal_snapshot
         (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
@@ -27,7 +26,9 @@ def build_backfill_argparser(description):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--topic-id", type=int, help="Single topic ID")
     parser.add_argument("--all", action="store_true", help="All backtest topics")
-    parser.add_argument("--config-json", type=str, help="JSON config override (e.g. from source_config)")
+    parser.add_argument(
+        "--config-json", type=str, help="JSON config override (e.g. from source_config)"
+    )
     return parser
 
 
@@ -42,7 +43,9 @@ def resolve_targets(args, default_topics):
     return {args.topic_id: default_topics[args.topic_id]}
 
 
-def run_backfill_main(default_topics, backfill_fn, description, pre_check=None, extra_args=None):
+def run_backfill_main(
+    default_topics, backfill_fn, description, pre_check=None, extra_args=None
+):
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",

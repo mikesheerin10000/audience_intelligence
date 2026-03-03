@@ -51,9 +51,13 @@ def tiktok_alert_counts(max_age_days: int = Query(None)):
         """,
         params or None,
     )
-    last_scan_rows = _safe_query("SELECT MAX(detected_date) as last_scan FROM tiktok_spike_alert")
+    last_scan_rows = _safe_query(
+        "SELECT MAX(detected_date) as last_scan FROM tiktok_spike_alert"
+    )
     result = {r["status"]: r["count"] for r in rows}
-    result["_last_scan_date"] = last_scan_rows[0]["last_scan"] if last_scan_rows else None
+    result["_last_scan_date"] = (
+        last_scan_rows[0]["last_scan"] if last_scan_rows else None
+    )
     return result
 
 

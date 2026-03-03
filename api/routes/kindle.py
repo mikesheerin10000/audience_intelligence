@@ -21,7 +21,11 @@ def kindle_alerts(
     if max_age_days is not None:
         clauses.append("a.detected_date >= CURRENT_DATE - %s * interval '1 day'")
         params.append(max_age_days)
-    order = "a.bsr_improvement DESC" if sort == "bsr_improvement_desc" else "a.detected_date DESC"
+    order = (
+        "a.bsr_improvement DESC"
+        if sort == "bsr_improvement_desc"
+        else "a.detected_date DESC"
+    )
     rows = _safe_query(
         f"""
         SELECT a.*, kb.title, kb.author, kb.kindle_unlimited,
@@ -53,9 +57,13 @@ def kindle_alert_counts(max_age_days: int = Query(None)):
         """,
         params or None,
     )
-    last_scan_rows = _safe_query("SELECT MAX(detected_date) as last_scan FROM kindle_bsr_alert")
+    last_scan_rows = _safe_query(
+        "SELECT MAX(detected_date) as last_scan FROM kindle_bsr_alert"
+    )
     result = {r["status"]: r["count"] for r in rows}
-    result["_last_scan_date"] = last_scan_rows[0]["last_scan"] if last_scan_rows else None
+    result["_last_scan_date"] = (
+        last_scan_rows[0]["last_scan"] if last_scan_rows else None
+    )
     return result
 
 
@@ -186,9 +194,15 @@ class SetTrackedRequest(BaseModel):
 @router.post("/api/kindle/categories/set-tracked")
 def kindle_set_tracked(payload: SetTrackedRequest):
     if payload.track_ids:
-        _safe_write("UPDATE kindle_category SET tracked = TRUE WHERE id = ANY(%s)", [payload.track_ids])
+        _safe_write(
+            "UPDATE kindle_category SET tracked = TRUE WHERE id = ANY(%s)",
+            [payload.track_ids],
+        )
     if payload.untrack_ids:
-        _safe_write("UPDATE kindle_category SET tracked = FALSE WHERE id = ANY(%s)", [payload.untrack_ids])
+        _safe_write(
+            "UPDATE kindle_category SET tracked = FALSE WHERE id = ANY(%s)",
+            [payload.untrack_ids],
+        )
     return {"ok": True}
 
 

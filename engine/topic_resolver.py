@@ -1,6 +1,6 @@
+import logging
 import re
 import string
-import logging
 from collections import defaultdict
 from typing import Optional
 
@@ -61,7 +61,9 @@ def find_matching_topic(raw_title: str) -> Optional[int]:
     surface_map = _build_surface_forms(topics)
 
     if normalized in surface_map:
-        logger.debug("Exact match for '%s' -> topic_id=%d", raw_title, surface_map[normalized])
+        logger.debug(
+            "Exact match for '%s' -> topic_id=%d", raw_title, surface_map[normalized]
+        )
         return surface_map[normalized]
 
     slug_form = generate_slug(raw_title)
@@ -82,7 +84,10 @@ def find_matching_topic(raw_title: str) -> Optional[int]:
         topic_id = surface_map[match_text]
         logger.info(
             "Fuzzy match for '%s' -> '%s' (score=%.1f) -> topic_id=%d",
-            raw_title, match_text, score, topic_id,
+            raw_title,
+            match_text,
+            score,
+            topic_id,
         )
         return topic_id
 
@@ -90,7 +95,9 @@ def find_matching_topic(raw_title: str) -> Optional[int]:
     return None
 
 
-def create_topic(title: str, category: Optional[str] = None, source: Optional[str] = None) -> int:
+def create_topic(
+    title: str, category: Optional[str] = None, source: Optional[str] = None
+) -> int:
     slug = generate_slug(title)
     display_name = title.strip()
     normalized = normalize_text(title)
@@ -101,7 +108,11 @@ def create_topic(title: str, category: Optional[str] = None, source: Optional[st
 
     existing = execute_query("SELECT id FROM topic WHERE slug = %s", (slug,))
     if existing:
-        logger.info("Topic already exists with slug '%s', returning id=%d", slug, existing[0]["id"])
+        logger.info(
+            "Topic already exists with slug '%s', returning id=%d",
+            slug,
+            existing[0]["id"],
+        )
         return existing[0]["id"]
 
     rows = execute_write(
@@ -115,7 +126,11 @@ def create_topic(title: str, category: Optional[str] = None, source: Optional[st
     topic_id = rows[0]["id"]
     logger.info(
         "Created new topic id=%d slug='%s' display='%s' category=%s source=%s",
-        topic_id, slug, display_name, category, source,
+        topic_id,
+        slug,
+        display_name,
+        category,
+        source,
     )
     return topic_id
 
@@ -143,7 +158,9 @@ def _add_alias_if_new(topic_id: int, alias: str):
 def resolve_discovery(discovery_result: DiscoveryResult) -> Optional[int]:
     raw_title = discovery_result.raw_title
     if not raw_title or not raw_title.strip():
-        logger.warning("Empty raw_title in discovery from source=%s", discovery_result.source)
+        logger.warning(
+            "Empty raw_title in discovery from source=%s", discovery_result.source
+        )
         return None
 
     topic_id = find_matching_topic(raw_title)
@@ -152,13 +169,16 @@ def resolve_discovery(discovery_result: DiscoveryResult) -> Optional[int]:
         _add_alias_if_new(topic_id, raw_title)
         logger.info(
             "Resolved '%s' (source=%s) -> topic_id=%d",
-            raw_title, discovery_result.source, topic_id,
+            raw_title,
+            discovery_result.source,
+            topic_id,
         )
         return topic_id
 
     logger.info(
         "No existing topic for '%s' (source=%s), deferring creation",
-        raw_title, discovery_result.source,
+        raw_title,
+        discovery_result.source,
     )
     return None
 
@@ -213,7 +233,11 @@ def batch_resolve(discoveries: list[DiscoveryResult]) -> dict[str, int]:
                 "UPDATE topic SET status = %s, updated_at = NOW() WHERE id = %s",
                 (status, topic_id),
             )
-            logger.info("Promoted topic_id=%d to status='active' (seen on %d sources)", topic_id, source_count)
+            logger.info(
+                "Promoted topic_id=%d to status='active' (seen on %d sources)",
+                topic_id,
+                source_count,
+            )
 
         for disc in group:
             _add_alias_if_new(topic_id, disc.raw_title)
@@ -236,13 +260,15 @@ def _load_google_trends_unresolved() -> list[DiscoveryResult]:
     )
     discoveries = []
     for r in rows:
-        discoveries.append(DiscoveryResult(
-            source="google_trends",
-            raw_title=r["topic_title"],
-            confidence=0.7,
-            growth_indicator=r.get("growth_label"),
-            category_context=r.get("query_category"),
-        ))
+        discoveries.append(
+            DiscoveryResult(
+                source="google_trends",
+                raw_title=r["topic_title"],
+                confidence=0.7,
+                growth_indicator=r.get("growth_label"),
+                category_context=r.get("query_category"),
+            )
+        )
     return discoveries
 
 
@@ -256,13 +282,15 @@ def _load_kindle_unresolved() -> list[DiscoveryResult]:
     )
     discoveries = []
     for r in rows:
-        discoveries.append(DiscoveryResult(
-            source="kindle",
-            raw_title=r["category_name"],
-            confidence=0.7,
-            category_context=r.get("category_path"),
-            metadata={"category_id": r["id"]},
-        ))
+        discoveries.append(
+            DiscoveryResult(
+                source="kindle",
+                raw_title=r["category_name"],
+                confidence=0.7,
+                category_context=r.get("category_path"),
+                metadata={"category_id": r["id"]},
+            )
+        )
     return discoveries
 
 
@@ -276,13 +304,15 @@ def _load_reddit_unresolved() -> list[DiscoveryResult]:
     )
     discoveries = []
     for r in rows:
-        discoveries.append(DiscoveryResult(
-            source="reddit",
-            raw_title=r["display_name"] or r["subreddit"],
-            confidence=0.7,
-            category_context="reddit_community",
-            metadata={"community_id": r["id"], "subreddit": r["subreddit"]},
-        ))
+        discoveries.append(
+            DiscoveryResult(
+                source="reddit",
+                raw_title=r["display_name"] or r["subreddit"],
+                confidence=0.7,
+                category_context="reddit_community",
+                metadata={"community_id": r["id"], "subreddit": r["subreddit"]},
+            )
+        )
     return discoveries
 
 
@@ -298,7 +328,9 @@ def _backfill_google_trends(title_to_topic: dict[str, int]):
         )
 
 
-def _backfill_kindle(title_to_topic: dict[str, int], discoveries: list[DiscoveryResult]):
+def _backfill_kindle(
+    title_to_topic: dict[str, int], discoveries: list[DiscoveryResult]
+):
     for disc in discoveries:
         topic_id = title_to_topic.get(disc.raw_title)
         if topic_id is None:
@@ -311,7 +343,9 @@ def _backfill_kindle(title_to_topic: dict[str, int], discoveries: list[Discovery
             )
 
 
-def _backfill_reddit(title_to_topic: dict[str, int], discoveries: list[DiscoveryResult]):
+def _backfill_reddit(
+    title_to_topic: dict[str, int], discoveries: list[DiscoveryResult]
+):
     for disc in discoveries:
         topic_id = title_to_topic.get(disc.raw_title)
         if topic_id is None:
@@ -332,7 +366,9 @@ def resolve_all_pending():
     reddit_discoveries = _load_reddit_unresolved()
     logger.info(
         "Loaded %d Google Trends, %d Kindle, %d Reddit unresolved discoveries",
-        len(gt_discoveries), len(kindle_discoveries), len(reddit_discoveries),
+        len(gt_discoveries),
+        len(kindle_discoveries),
+        len(reddit_discoveries),
     )
 
     all_discoveries = gt_discoveries + kindle_discoveries + reddit_discoveries
@@ -344,8 +380,11 @@ def resolve_all_pending():
     title_to_topic = batch_resolve(all_discoveries)
 
     gt_mapping = {
-        title: tid for title, tid in title_to_topic.items()
-        if any(d.source == "google_trends" and d.raw_title == title for d in gt_discoveries)
+        title: tid
+        for title, tid in title_to_topic.items()
+        if any(
+            d.source == "google_trends" and d.raw_title == title for d in gt_discoveries
+        )
     }
     _backfill_google_trends(gt_mapping)
     _backfill_kindle(title_to_topic, kindle_discoveries)

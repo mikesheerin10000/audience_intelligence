@@ -37,15 +37,18 @@ def search_posts(query, since=None, until=None, cursor=None):
 
 
 class BlueskySource(BaseSource):
-
     def discover(self) -> list[DiscoveryResult]:
         return []
 
-    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+    def measure(
+        self, topic_id: int, topic_slug: str, aliases: list[str]
+    ) -> list[MetricResult]:
         yesterday = date.today() - timedelta(days=1)
 
         if already_measured_today(topic_id, "bluesky", yesterday):
-            logger.debug("Bluesky: already measured yesterday for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "Bluesky: already measured yesterday for topic=%s, skipping", topic_slug
+            )
             return []
 
         cfg = get_source_config(topic_id, "bluesky")

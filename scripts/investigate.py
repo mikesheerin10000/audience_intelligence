@@ -35,6 +35,7 @@ def get_source_config(topic_id):
 def has_api_key(name):
     try:
         from config import settings
+
         val = getattr(settings, name, None)
         return bool(val)
     except Exception:
@@ -46,19 +47,34 @@ def run_script(label, cmd):
     start = time.time()
     try:
         result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=300, check=False,
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
         )
         elapsed = time.time() - start
         if result.returncode == 0:
             lines = result.stdout.strip().split("\n") if result.stdout.strip() else []
             count_lines = [
-                line for line in lines
-                if "upsert" in line.lower() or "stored" in line.lower() or "wrote" in line.lower()
+                line
+                for line in lines
+                if "upsert" in line.lower()
+                or "stored" in line.lower()
+                or "wrote" in line.lower()
             ]
-            summary = count_lines[-1] if count_lines else f"completed ({len(lines)} output lines)"
+            summary = (
+                count_lines[-1]
+                if count_lines
+                else f"completed ({len(lines)} output lines)"
+            )
             logger.info("  OK (%.1fs): %s", elapsed, summary)
             return True
-        stderr_last = result.stderr.strip().split("\n")[-1] if result.stderr.strip() else "unknown error"
+        stderr_last = (
+            result.stderr.strip().split("\n")[-1]
+            if result.stderr.strip()
+            else "unknown error"
+        )
         logger.warning("  FAILED (%.1fs): %s", elapsed, stderr_last)
         return False
     except subprocess.TimeoutExpired:
@@ -97,7 +113,14 @@ def investigate(topic_id, skip_sources=None):
             keywords.extend(aliases[:4])
         results["Google Trends"] = run_script(
             "Google Trends",
-            [*uv, "scripts.backfill_google_trends", "--topic-id", tid, "--keywords", *keywords[:5]],
+            [
+                *uv,
+                "scripts.backfill_google_trends",
+                "--topic-id",
+                tid,
+                "--keywords",
+                *keywords[:5],
+            ],
         )
 
     # 2. Reddit (dedicated subs via daily pipeline, broader subs via mention search)
@@ -122,15 +145,22 @@ def investigate(topic_id, skip_sources=None):
                 reddit_keywords.extend(aliases[:2])
         if broader_subs:
             cmd = [
-                *uv, "scripts.backfill_reddit_mentions",
-                "--topic-id", tid,
-                "--keywords", *reddit_keywords,
-                "--subreddits", *broader_subs,
+                *uv,
+                "scripts.backfill_reddit_mentions",
+                "--topic-id",
+                tid,
+                "--keywords",
+                *reddit_keywords,
+                "--subreddits",
+                *broader_subs,
             ]
             results["Reddit (broader)"] = run_script("Reddit (broader mentions)", cmd)
         elif not has_communities:
             logger.info("--- Reddit ---")
-            logger.info("  SKIPPED: no reddit_community rows and no broader subs configured for topic %d", topic_id)
+            logger.info(
+                "  SKIPPED: no reddit_community rows and no broader subs configured for topic %d",
+                topic_id,
+            )
             results["Reddit"] = None
 
     # 3. Wikipedia
@@ -139,12 +169,20 @@ def investigate(topic_id, skip_sources=None):
         if wiki_cfg:
             results["Wikipedia"] = run_script(
                 "Wikipedia",
-                [*uv, "scripts.backfill_wikipedia", "--topic-id", tid,
-                 "--config-json", json.dumps(wiki_cfg)],
+                [
+                    *uv,
+                    "scripts.backfill_wikipedia",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(wiki_cfg),
+                ],
             )
         else:
             logger.info("--- Wikipedia ---")
-            logger.info("  SKIPPED: no wikipedia config (run: just resolve %d)", topic_id)
+            logger.info(
+                "  SKIPPED: no wikipedia config (run: just resolve %d)", topic_id
+            )
             results["Wikipedia"] = None
 
     # 4. AO3
@@ -153,8 +191,14 @@ def investigate(topic_id, skip_sources=None):
         if ao3_cfg:
             results["AO3"] = run_script(
                 "AO3",
-                [*uv, "scripts.backfill_ao3", "--topic-id", tid,
-                 "--config-json", json.dumps(ao3_cfg)],
+                [
+                    *uv,
+                    "scripts.backfill_ao3",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(ao3_cfg),
+                ],
             )
         else:
             logger.info("--- AO3 ---")
@@ -167,12 +211,20 @@ def investigate(topic_id, skip_sources=None):
         if gr_cfg:
             results["Goodreads"] = run_script(
                 "Goodreads",
-                [*uv, "scripts.backfill_goodreads", "--topic-id", tid,
-                 "--config-json", json.dumps(gr_cfg)],
+                [
+                    *uv,
+                    "scripts.backfill_goodreads",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(gr_cfg),
+                ],
             )
         else:
             logger.info("--- Goodreads ---")
-            logger.info("  SKIPPED: no goodreads config (run: just resolve %d)", topic_id)
+            logger.info(
+                "  SKIPPED: no goodreads config (run: just resolve %d)", topic_id
+            )
             results["Goodreads"] = None
 
     # 6. Tumblr
@@ -182,12 +234,20 @@ def investigate(topic_id, skip_sources=None):
             if tumblr_cfg:
                 results["Tumblr"] = run_script(
                     "Tumblr",
-                    [*uv, "scripts.backfill_tumblr", "--topic-id", tid,
-                     "--config-json", json.dumps(tumblr_cfg)],
+                    [
+                        *uv,
+                        "scripts.backfill_tumblr",
+                        "--topic-id",
+                        tid,
+                        "--config-json",
+                        json.dumps(tumblr_cfg),
+                    ],
                 )
             else:
                 logger.info("--- Tumblr ---")
-                logger.info("  SKIPPED: no tumblr config (run: just resolve %d)", topic_id)
+                logger.info(
+                    "  SKIPPED: no tumblr config (run: just resolve %d)", topic_id
+                )
                 results["Tumblr"] = None
         else:
             logger.info("--- Tumblr ---")
@@ -201,12 +261,20 @@ def investigate(topic_id, skip_sources=None):
             if yt_cfg:
                 results["YouTube"] = run_script(
                     "YouTube",
-                    [*uv, "scripts.backfill_youtube", "--topic-id", tid,
-                     "--config-json", json.dumps(yt_cfg)],
+                    [
+                        *uv,
+                        "scripts.backfill_youtube",
+                        "--topic-id",
+                        tid,
+                        "--config-json",
+                        json.dumps(yt_cfg),
+                    ],
                 )
             else:
                 logger.info("--- YouTube ---")
-                logger.info("  SKIPPED: no youtube config (run: just resolve %d)", topic_id)
+                logger.info(
+                    "  SKIPPED: no youtube config (run: just resolve %d)", topic_id
+                )
                 results["YouTube"] = None
         else:
             logger.info("--- YouTube ---")
@@ -219,8 +287,14 @@ def investigate(topic_id, skip_sources=None):
         if bluesky_cfg:
             results["Bluesky"] = run_script(
                 "Bluesky",
-                [*uv, "scripts.backfill_bluesky", "--topic-id", tid,
-                 "--config-json", json.dumps(bluesky_cfg)],
+                [
+                    *uv,
+                    "scripts.backfill_bluesky",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(bluesky_cfg),
+                ],
             )
         else:
             fallback_kw = [topic["slug"].replace("-", " ")]
@@ -230,8 +304,14 @@ def investigate(topic_id, skip_sources=None):
             fallback_cfg = {"keywords": fallback_kw, "label": topic["display_name"]}
             results["Bluesky"] = run_script(
                 "Bluesky (fallback keywords)",
-                [*uv, "scripts.backfill_bluesky", "--topic-id", tid,
-                 "--config-json", json.dumps(fallback_cfg)],
+                [
+                    *uv,
+                    "scripts.backfill_bluesky",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(fallback_cfg),
+                ],
             )
 
     # 9. Open Library
@@ -240,12 +320,20 @@ def investigate(topic_id, skip_sources=None):
         if ol_cfg:
             results["Open Library"] = run_script(
                 "Open Library",
-                [*uv, "scripts.backfill_openlibrary", "--topic-id", tid,
-                 "--config-json", json.dumps(ol_cfg)],
+                [
+                    *uv,
+                    "scripts.backfill_openlibrary",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(ol_cfg),
+                ],
             )
         else:
             logger.info("--- Open Library ---")
-            logger.info("  SKIPPED: no openlibrary config (run: just resolve %d)", topic_id)
+            logger.info(
+                "  SKIPPED: no openlibrary config (run: just resolve %d)", topic_id
+            )
             results["Open Library"] = None
 
     # 10. Keepa (Kindle BSR)
@@ -255,12 +343,20 @@ def investigate(topic_id, skip_sources=None):
             if keepa_cfg:
                 results["Keepa"] = run_script(
                     "Keepa (Kindle BSR)",
-                    [*uv, "scripts.backfill_keepa", "--topic-id", tid,
-                     "--config-json", json.dumps(keepa_cfg)],
+                    [
+                        *uv,
+                        "scripts.backfill_keepa",
+                        "--topic-id",
+                        tid,
+                        "--config-json",
+                        json.dumps(keepa_cfg),
+                    ],
                 )
             else:
                 logger.info("--- Keepa ---")
-                logger.info("  SKIPPED: no keepa config (run: just resolve %d)", topic_id)
+                logger.info(
+                    "  SKIPPED: no keepa config (run: just resolve %d)", topic_id
+                )
                 results["Keepa"] = None
         else:
             logger.info("--- Keepa ---")
@@ -272,7 +368,11 @@ def investigate(topic_id, skip_sources=None):
     try:
         score = compute_composite_score(topic_id, date.today())
         save_scores([score], date.today())
-        logger.info("  Composite score: %.1f (platforms: %d)", score["composite_score"], score["platform_count"])
+        logger.info(
+            "  Composite score: %.1f (platforms: %d)",
+            score["composite_score"],
+            score["platform_count"],
+        )
         results["Scoring"] = True
     except Exception as e:
         logger.warning("  Scoring failed: %s", e)
@@ -291,8 +391,9 @@ def investigate(topic_id, skip_sources=None):
 
 
 def _measure_reddit(topic_id):
-    from sources.reddit import RedditSource
     from jobs.daily_discovery import store_metrics
+    from sources.reddit import RedditSource
+
     source = RedditSource()
     topic = get_topic(topic_id)
     if not topic:
@@ -309,13 +410,20 @@ def main():
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Investigate a topic across all data sources")
+    parser = argparse.ArgumentParser(
+        description="Investigate a topic across all data sources"
+    )
     parser.add_argument("topic_id", type=int, nargs="?", help="Topic ID to investigate")
-    parser.add_argument("--skip", nargs="*", default=[],
-                        help="Sources to skip (google_trends, reddit, wikipedia, "
-                             "ao3, goodreads, tumblr, youtube, keepa)")
-    parser.add_argument("--_measure-reddit", type=int, metavar="TOPIC_ID",
-                        help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--skip",
+        nargs="*",
+        default=[],
+        help="Sources to skip (google_trends, reddit, wikipedia, "
+        "ao3, goodreads, tumblr, youtube, keepa)",
+    )
+    parser.add_argument(
+        "--_measure-reddit", type=int, metavar="TOPIC_ID", help=argparse.SUPPRESS
+    )
     args = parser.parse_args()
 
     if args._measure_reddit:

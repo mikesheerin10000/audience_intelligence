@@ -5,19 +5,19 @@ import time
 from datetime import date, datetime
 
 from db.connection import execute_query, execute_write
-from sources.base import DiscoveryResult, MetricResult
-from sources.google_trends import GoogleTrendsSource
-from sources.youtube import YouTubeSource
-from sources.kindle import KindleSource
-from sources.reddit import RedditSource
-from sources.wikipedia import WikipediaSource
+from engine import cross_platform, topic_resolver
 from sources.ao3 import AO3Source
+from sources.base import DiscoveryResult, MetricResult
 from sources.bluesky import BlueskySource
-from sources.tumblr import TumblrSource
 from sources.goodreads import GoodreadsSource
-from sources.openlibrary import OpenLibrarySource
+from sources.google_trends import GoogleTrendsSource
 from sources.keepa_bsr import KeepaBsrSource
-from engine import topic_resolver, cross_platform
+from sources.kindle import KindleSource
+from sources.openlibrary import OpenLibrarySource
+from sources.reddit import RedditSource
+from sources.tumblr import TumblrSource
+from sources.wikipedia import WikipediaSource
+from sources.youtube import YouTubeSource
 
 logger = logging.getLogger(__name__)
 

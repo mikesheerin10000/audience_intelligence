@@ -131,8 +131,10 @@ def find_file(subreddit: str, file_type: str = "posts") -> Path | None:
 
 def open_jsonl(path: Path):
     if path.suffix == ".zst":
-        import zstandard as zstd
         import io
+
+        import zstandard as zstd
+
         with open(path, "rb") as fh:
             dctx = zstd.ZstdDecompressor()
             with dctx.stream_reader(fh) as reader:
@@ -165,7 +167,9 @@ def comment_matches(comment: dict, pattern: re.Pattern) -> bool:
 
 
 def aggregate_daily_posts(posts_iter, keyword_pattern=None):
-    daily = defaultdict(lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()})
+    daily = defaultdict(
+        lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()}
+    )
     total = 0
     matched = 0
 
@@ -235,8 +239,12 @@ def store_metrics(topic_id: int, daily: dict, metric_prefix: str, meta_dict: dic
                 window_subs.update(daily[check_date].get("subs", set()))
 
         posts_per_day = round(window_posts / 7.0, 4)
-        comments_per_post = round(window_comments / window_posts, 4) if window_posts > 0 else 0.0
-        score_per_post = round(window_score / window_posts, 4) if window_posts > 0 else 0.0
+        comments_per_post = (
+            round(window_comments / window_posts, 4) if window_posts > 0 else 0.0
+        )
+        score_per_post = (
+            round(window_score / window_posts, 4) if window_posts > 0 else 0.0
+        )
 
         if metric_prefix == "dedicated_":
             metrics = [
@@ -253,10 +261,17 @@ def store_metrics(topic_id: int, daily: dict, metric_prefix: str, meta_dict: dic
                 metrics.append(("community_count", float(len(window_subs))))
 
         for metric_name, metric_value in metrics:
-            execute_write(UPSERT_SQL, (
-                topic_id, "reddit", metric_name,
-                metric_value, meta_json, current,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "reddit",
+                    metric_name,
+                    metric_value,
+                    meta_json,
+                    current,
+                ),
+            )
 
         rows_stored += len(metrics)
         current += timedelta(days=1)
@@ -264,7 +279,9 @@ def store_metrics(topic_id: int, daily: dict, metric_prefix: str, meta_dict: dic
     return rows_stored
 
 
-def store_comment_metrics(topic_id: int, daily: dict, metric_prefix: str, meta_dict: dict):
+def store_comment_metrics(
+    topic_id: int, daily: dict, metric_prefix: str, meta_dict: dict
+):
     if not daily:
         return 0
 
@@ -286,16 +303,25 @@ def store_comment_metrics(topic_id: int, daily: dict, metric_prefix: str, meta_d
                 window_score += daily[check_date]["score_sum"]
 
         comments_per_day = round(window_comments / 7.0, 4)
-        score_per_comment = round(window_score / window_comments, 4) if window_comments > 0 else 0.0
+        score_per_comment = (
+            round(window_score / window_comments, 4) if window_comments > 0 else 0.0
+        )
 
         for metric_name, metric_value in [
             (f"{metric_prefix}comments_per_day", comments_per_day),
             (f"{metric_prefix}comment_score_avg", score_per_comment),
         ]:
-            execute_write(UPSERT_SQL, (
-                topic_id, "reddit", metric_name,
-                metric_value, meta_json, current,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "reddit",
+                    metric_name,
+                    metric_value,
+                    meta_json,
+                    current,
+                ),
+            )
 
         rows_stored += 2
         current += timedelta(days=1)
@@ -321,7 +347,9 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
 
     # Posts
     if post_files:
-        daily = defaultdict(lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()})
+        daily = defaultdict(
+            lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()}
+        )
         total_posts = 0
         for fpath in post_files:
             logger.info("  [dedicated] Reading %s ...", fpath.name)
@@ -336,7 +364,12 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
 
         if daily:
             sorted_dates = sorted(daily.keys())
-            logger.info("  [dedicated] %d posts, %s to %s", total_posts, sorted_dates[0], sorted_dates[-1])
+            logger.info(
+                "  [dedicated] %d posts, %s to %s",
+                total_posts,
+                sorted_dates[0],
+                sorted_dates[-1],
+            )
             meta = {
                 "subreddits": subs,
                 "source_files": [f.name for f in post_files],
@@ -347,7 +380,9 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
 
     # Comments
     if comment_files:
-        daily_c = defaultdict(lambda: {"comment_count": 0, "score_sum": 0, "subs": set()})
+        daily_c = defaultdict(
+            lambda: {"comment_count": 0, "score_sum": 0, "subs": set()}
+        )
         total_comments = 0
         for fpath in comment_files:
             logger.info("  [dedicated comments] Reading %s ...", fpath.name)
@@ -361,8 +396,12 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
 
         if daily_c:
             sorted_dates = sorted(daily_c.keys())
-            logger.info("  [dedicated comments] %d comments, %s to %s",
-                        total_comments, sorted_dates[0], sorted_dates[-1])
+            logger.info(
+                "  [dedicated comments] %d comments, %s to %s",
+                total_comments,
+                sorted_dates[0],
+                sorted_dates[-1],
+            )
             meta = {
                 "subreddits": subs,
                 "source_files": [f.name for f in comment_files],
@@ -371,7 +410,9 @@ def ingest_dedicated(topic_id: int, subs: list[str]):
             }
             rows += store_comment_metrics(topic_id, daily_c, "dedicated_", meta)
 
-    missing = [s for s in subs if not find_file(s, "posts") and not find_file(s, "comments")]
+    missing = [
+        s for s in subs if not find_file(s, "posts") and not find_file(s, "comments")
+    ]
     return rows, missing
 
 
@@ -394,12 +435,18 @@ def ingest_broader(topic_id: int, keywords: list[str], subs: list[str]):
 
     # Posts (keyword-filtered)
     if post_files:
-        daily = defaultdict(lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()})
+        daily = defaultdict(
+            lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()}
+        )
         total_scanned = 0
         total_matched = 0
         for _sub_name, fpath in post_files:
-            logger.info("  [broader posts] Scanning %s for %s ...", fpath.name, keywords)
-            file_daily, scanned, matched = aggregate_daily_posts(open_jsonl(fpath), pattern)
+            logger.info(
+                "  [broader posts] Scanning %s for %s ...", fpath.name, keywords
+            )
+            file_daily, scanned, matched = aggregate_daily_posts(
+                open_jsonl(fpath), pattern
+            )
             total_scanned += scanned
             total_matched += matched
             for dt, vals in file_daily.items():
@@ -411,8 +458,13 @@ def ingest_broader(topic_id: int, keywords: list[str], subs: list[str]):
 
         if daily:
             sorted_dates = sorted(daily.keys())
-            logger.info("  [broader posts] %d matches out of %d scanned, %s to %s",
-                        total_matched, total_scanned, sorted_dates[0], sorted_dates[-1])
+            logger.info(
+                "  [broader posts] %d matches out of %d scanned, %s to %s",
+                total_matched,
+                total_scanned,
+                sorted_dates[0],
+                sorted_dates[-1],
+            )
             meta = {
                 "subreddits": [s for s, _ in post_files],
                 "keywords": keywords,
@@ -425,12 +477,18 @@ def ingest_broader(topic_id: int, keywords: list[str], subs: list[str]):
 
     # Comments (keyword-filtered) -- this is where most recommendation mentions live
     if comment_files:
-        daily_c = defaultdict(lambda: {"comment_count": 0, "score_sum": 0, "subs": set()})
+        daily_c = defaultdict(
+            lambda: {"comment_count": 0, "score_sum": 0, "subs": set()}
+        )
         total_scanned = 0
         total_matched = 0
         for _sub_name, fpath in comment_files:
-            logger.info("  [broader comments] Scanning %s for %s ...", fpath.name, keywords)
-            file_daily, scanned, matched = aggregate_daily_comments(open_jsonl(fpath), pattern)
+            logger.info(
+                "  [broader comments] Scanning %s for %s ...", fpath.name, keywords
+            )
+            file_daily, scanned, matched = aggregate_daily_comments(
+                open_jsonl(fpath), pattern
+            )
             total_scanned += scanned
             total_matched += matched
             for dt, vals in file_daily.items():
@@ -441,8 +499,13 @@ def ingest_broader(topic_id: int, keywords: list[str], subs: list[str]):
 
         if daily_c:
             sorted_dates = sorted(daily_c.keys())
-            logger.info("  [broader comments] %d matches out of %d scanned, %s to %s",
-                        total_matched, total_scanned, sorted_dates[0], sorted_dates[-1])
+            logger.info(
+                "  [broader comments] %d matches out of %d scanned, %s to %s",
+                total_matched,
+                total_scanned,
+                sorted_dates[0],
+                sorted_dates[-1],
+            )
             meta = {
                 "subreddits": [s for s, _ in comment_files],
                 "keywords": keywords,
@@ -453,7 +516,9 @@ def ingest_broader(topic_id: int, keywords: list[str], subs: list[str]):
             }
             rows += store_comment_metrics(topic_id, daily_c, "broader_", meta)
 
-    missing = [s for s in subs if not find_file(s, "posts") and not find_file(s, "comments")]
+    missing = [
+        s for s in subs if not find_file(s, "posts") and not find_file(s, "comments")
+    ]
     return rows, missing
 
 
@@ -463,11 +528,17 @@ if __name__ == "__main__":
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Ingest Arctic Shift Reddit JSONL dumps into signal_snapshot")
+    parser = argparse.ArgumentParser(
+        description="Ingest Arctic Shift Reddit JSONL dumps into signal_snapshot"
+    )
     parser.add_argument("--topic-id", type=int, help="Single topic ID")
     parser.add_argument("--all", action="store_true", help="All 5 backtest topics")
-    parser.add_argument("--dedicated-only", action="store_true", help="Only ingest dedicated subs")
-    parser.add_argument("--broader-only", action="store_true", help="Only ingest broader mention subs")
+    parser.add_argument(
+        "--dedicated-only", action="store_true", help="Only ingest dedicated subs"
+    )
+    parser.add_argument(
+        "--broader-only", action="store_true", help="Only ingest broader mention subs"
+    )
     args = parser.parse_args()
 
     if not args.topic_id and not args.all:
@@ -480,9 +551,9 @@ if __name__ == "__main__":
 
     for tid in topic_ids:
         name = TOPIC_NAMES.get(tid, str(tid))
-        print(f"\n{'='*50}")
+        print(f"\n{'=' * 50}")
         print(f"{name} (topic {tid})")
-        print(f"{'='*50}")
+        print(f"{'=' * 50}")
 
         if do_dedicated and tid in TOPIC_DEDICATED_SUBS:
             subs = TOPIC_DEDICATED_SUBS[tid]

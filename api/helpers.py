@@ -12,7 +12,6 @@ from pydantic import BaseModel, Field
 
 from db.connection import execute_query, execute_write
 
-
 PYTHON = sys.executable
 
 

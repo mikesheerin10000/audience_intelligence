@@ -21,7 +21,9 @@ TOPIC_SUBS = {
 }
 
 
-def fetch_all_posts(reddit: RedditSource, subreddit: str, max_pages: int = 10) -> list[dict]:
+def fetch_all_posts(
+    reddit: RedditSource, subreddit: str, max_pages: int = 10
+) -> list[dict]:
     posts = []
     after = None
     for page in range(max_pages):
@@ -40,7 +42,13 @@ def fetch_all_posts(reddit: RedditSource, subreddit: str, max_pages: int = 10) -
         after = data["data"].get("after")
         if not after:
             break
-        logger.info("  r/%s page %d: %d posts (after=%s)", subreddit, page + 1, len(posts), after[:20] if after else "")
+        logger.info(
+            "  r/%s page %d: %d posts (after=%s)",
+            subreddit,
+            page + 1,
+            len(posts),
+            after[:20] if after else "",
+        )
     logger.info("Fetched %d posts from r/%s", len(posts), subreddit)
     return posts
 
@@ -77,7 +85,12 @@ def backfill_dedicated(topic_id: int, subreddits: list[str]):
     sorted_dates = sorted(daily.keys())
     min_date = sorted_dates[0]
     max_date = sorted_dates[-1]
-    logger.info("Date range: %s to %s (%d days with posts)", min_date, max_date, len(sorted_dates))
+    logger.info(
+        "Date range: %s to %s (%d days with posts)",
+        min_date,
+        max_date,
+        len(sorted_dates),
+    )
 
     rows_stored = 0
     current = min_date
@@ -94,25 +107,38 @@ def backfill_dedicated(topic_id: int, subreddits: list[str]):
                 window_score += daily[check_date]["score_sum"]
 
         posts_per_day = round(window_posts / 7.0, 4)
-        comments_per_post = round(window_comments / window_posts, 4) if window_posts > 0 else 0.0
-        score_per_post = round(window_score / window_posts, 4) if window_posts > 0 else 0.0
+        comments_per_post = (
+            round(window_comments / window_posts, 4) if window_posts > 0 else 0.0
+        )
+        score_per_post = (
+            round(window_score / window_posts, 4) if window_posts > 0 else 0.0
+        )
 
-        meta = json.dumps({
-            "subreddits": subreddits,
-            "backfilled": True,
-            "dedicated": True,
-            "window_posts": window_posts,
-        })
+        meta = json.dumps(
+            {
+                "subreddits": subreddits,
+                "backfilled": True,
+                "dedicated": True,
+                "window_posts": window_posts,
+            }
+        )
 
         for metric_name, metric_value in [
             ("dedicated_posts_per_day", posts_per_day),
             ("dedicated_comments_per_post", comments_per_post),
             ("dedicated_score_per_post", score_per_post),
         ]:
-            execute_write(UPSERT_SQL, (
-                topic_id, "reddit", metric_name,
-                metric_value, meta, current,
-            ))
+            execute_write(
+                UPSERT_SQL,
+                (
+                    topic_id,
+                    "reddit",
+                    metric_name,
+                    metric_value,
+                    meta,
+                    current,
+                ),
+            )
 
         rows_stored += 3
         current += timedelta(days=1)
@@ -127,9 +153,13 @@ if __name__ == "__main__":
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
 
-    parser = argparse.ArgumentParser(description="Backfill dedicated subreddit post history")
+    parser = argparse.ArgumentParser(
+        description="Backfill dedicated subreddit post history"
+    )
     parser.add_argument("--topic-id", type=int, help="Single topic ID to backfill")
-    parser.add_argument("--all", action="store_true", help="Backfill all 5 backtest topics")
+    parser.add_argument(
+        "--all", action="store_true", help="Backfill all 5 backtest topics"
+    )
     args = parser.parse_args()
 
     if not args.topic_id and not args.all:
@@ -139,7 +169,9 @@ if __name__ == "__main__":
         targets = TOPIC_SUBS
     else:
         if args.topic_id not in TOPIC_SUBS:
-            parser.error(f"Topic {args.topic_id} not in TOPIC_SUBS mapping. Known: {list(TOPIC_SUBS.keys())}")
+            parser.error(
+                f"Topic {args.topic_id} not in TOPIC_SUBS mapping. Known: {list(TOPIC_SUBS.keys())}"
+            )
         targets = {args.topic_id: TOPIC_SUBS[args.topic_id]}
 
     total_rows = 0
