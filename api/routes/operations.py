@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from api.helpers import PYTHON, get_job, job_to_response, start_job
+from api.helpers import PYTHON, _safe_query, get_job, job_to_response, start_job
 
 router = APIRouter()
 
@@ -179,10 +179,44 @@ def operations_kindle_detect(payload: KindleDetectRequest):
 
 class TikTokScanRequest(BaseModel):
     group_id: Optional[int] = None
+    force: bool = False
+
+
+def _tiktok_already_scanned_today(group_id: int | None) -> dict | None:
+    if group_id:
+        rows = _safe_query(
+            """
+            SELECT MAX(snapshot_date) as last_scan
+            FROM tiktok_hashtag_daily
+            WHERE group_id = %s AND snapshot_date = CURRENT_DATE
+            """,
+            [group_id],
+        )
+    else:
+        rows = _safe_query(
+            """
+            SELECT COUNT(DISTINCT g.id) as scanned,
+                   (SELECT COUNT(*) FROM tiktok_hashtag_group WHERE tracked = TRUE) as total
+            FROM tiktok_hashtag_group g
+            JOIN tiktok_hashtag_daily d ON d.group_id = g.id AND d.snapshot_date = CURRENT_DATE
+            WHERE g.tracked = TRUE
+            """,
+        )
+        if rows and rows[0]["scanned"] > 0 and rows[0]["scanned"] >= rows[0]["total"]:
+            return {"already_scanned": True, "scanned": rows[0]["scanned"], "total": rows[0]["total"]}
+        return None
+    if rows and rows[0]["last_scan"] is not None:
+        return {"already_scanned": True, "last_scan": str(rows[0]["last_scan"])}
+    return None
 
 
 @router.post("/api/operations/tiktok/scan")
 def operations_tiktok_scan(payload: TikTokScanRequest):
+    if not payload.force:
+        cached = _tiktok_already_scanned_today(payload.group_id)
+        if cached:
+            return {"skipped": True, "reason": "Already scanned today", **cached}
+
     scan_cmd = [PYTHON, "-m", "scripts.scan_tiktok_hashtags"]
     if payload.group_id:
         scan_cmd += ["--group-id", str(payload.group_id)]

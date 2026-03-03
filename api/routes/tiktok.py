@@ -286,22 +286,22 @@ def tiktok_books_trending(
     limit = min(max(limit, 1), 100)
     rows = _safe_query(
         """
-        SELECT book_title,
-               MAX(book_author) as book_author,
-               SUM(post_count) as post_count,
-               SUM(total_views) as total_views,
-               MIN(first_seen) as first_seen,
-               MAX(last_seen) as last_seen,
+        SELECT bm.book_title,
+               MAX(bm.book_author) as book_author,
+               SUM(bm.post_count) as post_count,
+               SUM(bm.total_views) as total_views,
+               MIN(bm.first_seen) as first_seen,
+               MAX(bm.last_seen) as last_seen,
                COUNT(DISTINCT bm.group_id) as group_count,
                ARRAY_AGG(DISTINCT g.name) as group_names,
-               MAX(topic_id) as topic_id,
+               MAX(bm.topic_id) as topic_id,
                MIN(bm.group_id) as first_group_id,
-               CASE WHEN GREATEST(CURRENT_DATE - MIN(first_seen), 1) > 0
-                    THEN SUM(total_views)::real / GREATEST(CURRENT_DATE - MIN(first_seen), 1)
+               CASE WHEN GREATEST(CURRENT_DATE - MIN(bm.first_seen), 1) > 0
+                    THEN SUM(bm.total_views)::real / GREATEST(CURRENT_DATE - MIN(bm.first_seen), 1)
                     ELSE 0 END as velocity
         FROM tiktok_book_mention bm
         JOIN tiktok_hashtag_group g ON g.id = bm.group_id
-        GROUP BY book_title
+        GROUP BY bm.book_title
         ORDER BY {} DESC
         LIMIT %s
         """.format("velocity" if sort == "velocity" else "last_seen"),

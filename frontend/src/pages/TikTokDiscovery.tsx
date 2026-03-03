@@ -166,11 +166,19 @@ export default function TikTokDiscovery() {
 
   const hashtags = useMemo(() => Object.keys(hashtagTimeline).sort(), [hashtagTimeline]);
 
-  const handleScan = async () => {
-    const resp = await postJson<{ job_id: string }>("/api/operations/tiktok/scan", {
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+
+  const handleScan = async (force = false) => {
+    setScanMessage(null);
+    const resp = await postJson<{ job_id?: string; skipped?: boolean; reason?: string }>("/api/operations/tiktok/scan", {
       group_id: scanMode === "single" ? scanGroupId : null,
+      force,
     });
-    setJobId(resp.job_id);
+    if (resp.skipped) {
+      setScanMessage(resp.reason || "Already scanned today");
+    } else if (resp.job_id) {
+      setJobId(resp.job_id);
+    }
   };
 
   const handleCreateGroup = async () => {
@@ -372,12 +380,24 @@ export default function TikTokDiscovery() {
             )}
             <button
               className="button"
-              onClick={handleScan}
+              onClick={() => handleScan(false)}
               disabled={scanMode === "single" && !scanGroupId}
             >
               Scan TikTok
             </button>
+            {scanMessage && (
+              <button
+                className="button ghost"
+                onClick={() => handleScan(true)}
+                style={{ fontSize: "0.8rem" }}
+              >
+                Force Re-scan
+              </button>
+            )}
           </div>
+          {scanMessage && (
+            <p className="muted" style={{ marginTop: "0.5rem" }}>{scanMessage}. Use "Force Re-scan" to override.</p>
+          )}
         </div>
       )}
 
