@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import type { KindleAlert, KindleCategory, KindleCategoryHistory } from "../lib/types";
 import AlertCard from "../components/AlertCard";
+import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
 
 const CATEGORY_OPTIONS = [
@@ -377,6 +378,8 @@ export default function KindleDiscovery() {
           <p className="muted">All tracked categories already have 30+ days of history.</p>
         )}
       </div>
+
+      <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
 
       <div className="card">
         <div className="row-between">

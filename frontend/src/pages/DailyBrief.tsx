@@ -5,6 +5,7 @@ import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
 import type { KindleAlert, KindleCategory, Topic } from "../lib/types";
 import AlertCard from "../components/AlertCard";
+import BookSearchBar from "../components/BookSearchBar";
 import ChartBoundary from "../components/ChartBoundary";
 import JobConsole from "../components/JobConsole";
 import LineChart from "../components/LineChart";
@@ -288,6 +289,8 @@ export default function DailyBrief() {
       )}
 
       <JobConsole jobId={jobId} onDone={handleScanDone} />
+
+      <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
 
       <div className="tabs">
         {TABS.map((tab) => (

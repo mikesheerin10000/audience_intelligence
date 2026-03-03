@@ -240,6 +240,24 @@ export type TikTokGroupStats = {
   last_scan: string | null;
 };
 
+export type KindleSearchResult = {
+  book_id: number | null;
+  asin: string | null;
+  title: string;
+  author: string | null;
+  kindle_unlimited: boolean | null;
+  alert_id: number | null;
+  alert_status: string | null;
+  detected_date: string | null;
+  bsr_current: number | null;
+  bsr_improvement: number | null;
+  topic_id: number | null;
+  watchlist_active: boolean | null;
+  source: "kindle" | "tiktok";
+  total_views: number | null;
+  post_count: number | null;
+};
+
 export type DiscoveryConfig = {
   trend_categories: string[];
   meta_subreddits: string[];
