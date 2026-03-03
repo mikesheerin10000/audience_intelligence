@@ -310,6 +310,14 @@ def tiktok_books_trending(
     return {"items": rows}
 
 
+@router.get("/api/tiktok/books/spiking")
+def tiktok_books_spiking():
+    from engine.tiktok_book_detector import detect_spiking_books
+
+    results = detect_spiking_books()
+    return {"items": results}
+
+
 def _fuzzy_kindle_matches(title: str, limit: int = 5) -> list[dict]:
     books = _safe_query("SELECT id, asin, title, author FROM kindle_book ORDER BY id")
     if not books:

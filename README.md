@@ -71,14 +71,17 @@ Sources (11 active)   -->  Engine (scoring + detection)  -->  Frontend (React + 
   google_trends              topic_resolver                   Scan (DailyBrief):
   reddit                     spike_detector                     Kindle BSR spike alerts
   kindle                     cross_platform                   TikTok Discovery:
-  tiktok                     bsr_detector                       Hashtag engagement spikes
-  wikipedia                  tiktok_detector                  Time Machine:
-  youtube                    fandom_profiler                    Historical discovery replay
-  ao3                        pitch_evidence                   Investigate:
-  goodreads                                                     TopicDetail (multi-source)
-  tumblr                                                     Admin:
-  bluesky                                                       Operations, SourceHealth,
-  openlibrary                                                   Backtests
+  tiktok                     bsr_detector                       Spiking Books (7d vs 30d)
+  wikipedia                  tiktok_detector                    Trending Books (leaderboard)
+  youtube                    tiktok_book_detector               Hashtag engagement spikes
+  ao3                        comment_analyzer                   Adaptation buzz analysis
+  goodreads                  fandom_profiler                  Time Machine:
+  tumblr                     pitch_evidence                     Historical discovery replay
+  bluesky                                                    Investigate:
+  openlibrary                                                   TopicDetail (multi-source)
+                                                              Admin:
+                                                                Operations, SourceHealth,
+                                                                Backtests
 ```
 
 ## Frontend Pages
@@ -86,7 +89,7 @@ Sources (11 active)   -->  Engine (scoring + detection)  -->  Frontend (React + 
 | Page | Path | Purpose |
 |------|------|---------|
 | **Scan** | `/` | Live Kindle BSR spike alerts. Select tracked categories, run scans, triage spikes. |
-| **TikTok** | `/tiktok` | TikTok hashtag discovery. Define hashtag groups, monitor engagement spikes, promote winners to topics. |
+| **TikTok** | `/tiktok` | TikTok hashtag discovery. Spiking Books (7d vs 30d spike detection), Trending Books (all-time leaderboard), hashtag group management, engagement spike alerts, comment adaptation buzz analysis. |
 | **Time Machine** | `/time-machine` | Pick a Kindle category + historical date. Replays spike detection as if it were that day, then investigate corroborating signals. |
 | **Topic Detail** | `/topics/:id` | Deep dive into a single topic across all sources with charts and velocity scores. |
 | **Backtests** | `/backtests` | Research view of 12 backtested topics with full signal history. |
@@ -146,16 +149,37 @@ Monitors TikTok hashtag groups for engagement spikes using the EnsembleData API:
 
 ```
 tiktok-scan  -->  tiktok_hashtag_daily  -->  tiktok_spike_alert
+             -->  tiktok_post           -->  tiktok_book_mention  -->  spiking books detection
+             -->  tiktok_comment_signal (optional --comments flag)
 ```
 
 1. Define hashtag groups from the TikTok Discovery page (e.g., "BookTok" = booktok, booktokrecommendations, romancebooktok).
 2. `just tiktok-scan` fetches recent posts per hashtag via EnsembleData's `full_hashtag_search`, aggregates daily metrics (post count, views, likes, shares, comments, unique creators), and deduplicates posts across hashtags in the same group.
 3. Spike detection compares the 7-day avg against the 30-day avg for post_count, avg_views, and avg_likes. A spike requires 50%+ improvement and a 1.5x velocity ratio (same thresholds as Kindle, but higher = better instead of lower = better).
 4. `just tiktok-warmup <group_id>` backfills 30 days of history for a new group (EnsembleData caps at 30 days max).
+5. Scan protection: hitting "Scan TikTok" when all groups have already been scanned today returns immediately without spawning a new job. A "Force Re-scan" button overrides this.
+
+**Book discovery features:**
+
+The TikTok Discovery page surfaces books mentioned in TikTok posts via two complementary views:
+
+- **Spiking Books**: Uses the same 7d-vs-30d spike detection as hashtag group alerts (`engine/tiktok_book_detector.py`). A book appears here only when its recent post count or view count is 50%+ above its 30-day baseline -- this detects *change*, not popularity. Empty until enough daily post history accumulates.
+- **Trending Books (All Groups)**: A cumulative leaderboard aggregating `tiktok_book_mention` across all groups, ranked by velocity (total views / days since first seen) or recency. This shows which books have the most TikTok traction overall, regardless of whether activity is accelerating.
+
+Both views include quick-investigation links (Google, Amazon, Goodreads) on every book row. The book detail panel also shows these links plus adaptation buzz scores when comment analysis data is available.
+
+**Comment analysis / adaptation buzz:**
+
+The `--comments` flag on the scan script fetches TikTok comments for the top 5 book-mentioning posts per group (via EnsembleData's `post_comments` endpoint) and runs keyword-based analysis (`engine/comment_analyzer.py`) to detect adaptation-related chatter ("movie", "Netflix", "who would play", "HBO", etc.). Results are stored in `tiktok_comment_signal` and displayed as a buzz percentage in the book detail panel.
+
+```bash
+uv run python -m scripts.scan_tiktok_hashtags --all --comments
+```
 
 **EnsembleData costs:**
 - $100/month for 1,500 units/day
 - Groups already fetched today are skipped to avoid duplicate API calls
+- Comment fetching is opt-in (`--comments`) and limited to 5 posts per group to control costs
 
 ### BSR spike detection
 
@@ -236,6 +260,7 @@ Core tables:
 - `tiktok_hashtag_group` -- named groups of related TikTok hashtags
 - `tiktok_hashtag_daily` -- daily aggregate metrics per hashtag per group
 - `tiktok_spike_alert` -- detected TikTok engagement spikes
+- `tiktok_comment_signal` -- per-post comment analysis (adaptation buzz score, keywords, samples)
 - `reddit_community`, `reddit_snapshot` -- Reddit community tracking
 - `adaptation_signal` -- known adaptation announcements (for backtest validation)
 

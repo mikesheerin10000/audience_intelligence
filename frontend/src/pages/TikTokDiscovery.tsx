@@ -13,6 +13,7 @@ import type {
   TikTokTimelinePoint,
   TikTokHashtagTimelinePoint,
   TikTokTrendingBook,
+  TikTokSpikingBook,
 } from "../lib/types";
 import TikTokAlertCard from "../components/TikTokAlertCard";
 import TikTokCreators from "../components/TikTokCreators";
@@ -83,6 +84,7 @@ export default function TikTokDiscovery() {
   const [selectedBookGroupId, setSelectedBookGroupId] = useState<number | null>(null);
   const [trendingBooks, setTrendingBooks] = useState<TikTokTrendingBook[]>([]);
   const [trendingSort, setTrendingSort] = useState<"velocity" | "recency">("velocity");
+  const [spikingBooks, setSpikingBooks] = useState<TikTokSpikingBook[]>([]);
 
   const refreshKey = jobId;
 
@@ -114,6 +116,12 @@ export default function TikTokDiscovery() {
       .then((resp) => setTrendingBooks(resp.items))
       .catch(() => setTrendingBooks([]));
   }, [refreshKey, trendingSort]);
+
+  useEffect(() => {
+    getJson<{ items: TikTokSpikingBook[] }>("/api/tiktok/books/spiking")
+      .then((resp) => setSpikingBooks(resp.items))
+      .catch(() => setSpikingBooks([]));
+  }, [refreshKey]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
@@ -401,13 +409,70 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
+      {/* Spiking Books (7d vs 30d spike detection) */}
+      {spikingBooks.length > 0 && (
+        <div className="card accent">
+          <h3>Spiking Books</h3>
+          <p className="muted">
+            Books with a recent surge in TikTok activity. Detected by comparing the last 7 days against the prior 30-day
+            baseline (same method as hashtag group spike alerts). A book appears here only when its recent post count or
+            view count is 50%+ above the 30-day average -- meaning something changed, not just that it's popular.
+          </p>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem", marginTop: "0.5rem" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Book</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Spike In</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>7d Avg</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>30d Avg</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Change</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Groups</th>
+              </tr>
+            </thead>
+            <tbody>
+              {spikingBooks.map((b) => (
+                <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span style={{ fontWeight: 600 }}>{b.book_title}</span>
+                    {renderBookLinks(b.book_title, b.book_author)}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted">{b.book_author || "--"}</span>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted">{b.spike_metric === "post_count" ? "Posts" : "Views"}</span>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {Math.round(b.avg_7d).toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {Math.round(b.avg_30d).toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right", fontWeight: 700, color: "var(--success, #16a34a)" }}>
+                    +{Math.round(b.improvement * 100)}%
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted" title={b.group_names.join(", ")}>{b.group_names.join(", ")}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {/* Trending Books (cross-group) */}
       {trendingBooks.length > 0 && (
         <div className="card">
           <div className="row-between">
             <div>
               <h3>Trending Books (All Groups)</h3>
-              <p className="muted">Books mentioned across all hashtag groups, ranked by velocity or recency.</p>
+              <p className="muted">
+                All-time leaderboard of books mentioned across hashtag groups. Unlike Spiking Books above, this is a
+                cumulative ranking (total views / days since first seen) -- it shows which books have the most TikTok
+                traction overall, not which ones are newly surging.
+              </p>
             </div>
             <select
               value={trendingSort}

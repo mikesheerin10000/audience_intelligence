@@ -241,6 +241,19 @@ export type TikTokTrendingBook = {
   velocity: number;
 };
 
+export type TikTokSpikingBook = {
+  book_title: string;
+  book_author: string | null;
+  spike_metric: string;
+  current_value: number;
+  avg_7d: number;
+  avg_30d: number;
+  improvement: number;
+  velocity_ratio: number;
+  group_names: string[];
+  detected_date: string;
+};
+
 export type TikTokTimelinePoint = {
   snapshot_date: string;
   post_count: number;
