@@ -59,6 +59,28 @@ def _upsert_daily(group_id, hashtag, stats, snapshot_date):
 DEFAULT_MAX_CURSOR = 50  # ~1000 posts, costs 5 units per hashtag
 
 
+def _normalize_post(raw):
+    item = raw.get("itemInfos") or {}
+    author = raw.get("authorInfos") or {}
+    if not item:
+        return raw
+    return {
+        "id": item.get("id", ""),
+        "createTime": item.get("createTime"),
+        "desc": item.get("text", ""),
+        "stats": {
+            "playCount": item.get("playCount", 0),
+            "diggCount": item.get("diggCount", 0),
+            "shareCount": item.get("shareCount", 0),
+            "commentCount": item.get("commentCount", 0),
+        },
+        "author": {
+            "uniqueId": author.get("uniqueId", ""),
+            "nickname": author.get("nickname", ""),
+        },
+    }
+
+
 def fetch_hashtag_posts(hashtag, days=7, max_cursor=None):
     if max_cursor is None:
         max_cursor = DEFAULT_MAX_CURSOR
@@ -69,7 +91,8 @@ def fetch_hashtag_posts(hashtag, days=7, max_cursor=None):
     data = result.data
     if not data:
         return [], []
-    posts = data if isinstance(data, list) else data.get("posts", data.get("data", []))
+    raw_posts = data if isinstance(data, list) else data.get("posts", data.get("data", []))
+    posts = [_normalize_post(p) for p in raw_posts]
     return posts, posts
 
 
@@ -79,10 +102,14 @@ def aggregate_posts_by_date(posts):
         create_time = post.get("createTime") or post.get("create_time")
         if not create_time:
             continue
-        if isinstance(create_time, (int, float)):
-            dt = datetime.fromtimestamp(create_time, tz=timezone.utc).date()
-        else:
-            dt = datetime.fromisoformat(str(create_time)).date()
+        try:
+            ts = int(create_time)
+            dt = datetime.fromtimestamp(ts, tz=timezone.utc).date()
+        except (ValueError, TypeError, OSError):
+            try:
+                dt = datetime.fromisoformat(str(create_time)).date()
+            except ValueError:
+                continue
         by_date[dt].append(post)
 
     daily_stats = {}
