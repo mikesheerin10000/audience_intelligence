@@ -85,7 +85,6 @@ def scan_group(group, skip_fetched=True):
 
 def scan_keywords(group):
     today = date.today()
-    group_id = group["id"]
     topic_id = group.get("topic_id")
     if not topic_id:
         return
