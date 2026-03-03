@@ -103,18 +103,20 @@ def detect_spiking_books(as_of_date=None):
             )
             group_names = [g["name"] for g in groups]
 
-            spiking.append({
-                "book_title": title,
-                "book_author": book["book_author"],
-                "spike_metric": metric,
-                "current_value": round(values_7d[-1] if values_7d else avg_7d, 2),
-                "avg_7d": round(avg_7d, 2),
-                "avg_30d": round(avg_30d, 2),
-                "improvement": round(improvement, 4),
-                "velocity_ratio": round(velocity_ratio, 2),
-                "group_names": group_names,
-                "detected_date": as_of_date.isoformat(),
-            })
+            spiking.append(
+                {
+                    "book_title": title,
+                    "book_author": book["book_author"],
+                    "spike_metric": metric,
+                    "current_value": round(values_7d[-1] if values_7d else avg_7d, 2),
+                    "avg_7d": round(avg_7d, 2),
+                    "avg_30d": round(avg_30d, 2),
+                    "improvement": round(improvement, 4),
+                    "velocity_ratio": round(velocity_ratio, 2),
+                    "group_names": group_names,
+                    "detected_date": as_of_date.isoformat(),
+                }
+            )
 
             break
 
