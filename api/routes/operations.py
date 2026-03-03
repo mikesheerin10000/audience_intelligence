@@ -203,7 +203,11 @@ def _tiktok_already_scanned_today(group_id: int | None) -> dict | None:
             """,
         )
         if rows and rows[0]["scanned"] > 0 and rows[0]["scanned"] >= rows[0]["total"]:
-            return {"already_scanned": True, "scanned": rows[0]["scanned"], "total": rows[0]["total"]}
+            return {
+                "already_scanned": True,
+                "scanned": rows[0]["scanned"],
+                "total": rows[0]["total"],
+            }
         return None
     if rows and rows[0]["last_scan"] is not None:
         return {"already_scanned": True, "last_scan": str(rows[0]["last_scan"])}
