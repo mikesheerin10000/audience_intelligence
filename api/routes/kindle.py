@@ -54,23 +54,25 @@ def kindle_search(
     seen_titles: set[str] = set()
     for r in kindle_rows:
         topic_id = r.get("alert_topic_id")
-        results.append({
-            "book_id": r["book_id"],
-            "asin": r["asin"],
-            "title": r["title"],
-            "author": r["author"],
-            "kindle_unlimited": r["kindle_unlimited"],
-            "alert_id": r["alert_id"],
-            "alert_status": r["alert_status"],
-            "detected_date": r.get("detected_date"),
-            "bsr_current": r.get("bsr_current"),
-            "bsr_improvement": r.get("bsr_improvement"),
-            "topic_id": topic_id,
-            "watchlist_active": r.get("watchlist_active"),
-            "source": "kindle",
-            "total_views": None,
-            "post_count": None,
-        })
+        results.append(
+            {
+                "book_id": r["book_id"],
+                "asin": r["asin"],
+                "title": r["title"],
+                "author": r["author"],
+                "kindle_unlimited": r["kindle_unlimited"],
+                "alert_id": r["alert_id"],
+                "alert_status": r["alert_status"],
+                "detected_date": r.get("detected_date"),
+                "bsr_current": r.get("bsr_current"),
+                "bsr_improvement": r.get("bsr_improvement"),
+                "topic_id": topic_id,
+                "watchlist_active": r.get("watchlist_active"),
+                "source": "kindle",
+                "total_views": None,
+                "post_count": None,
+            }
+        )
         seen_titles.add(r["title"].lower())
 
     remaining = limit - len(results)
@@ -97,23 +99,25 @@ def kindle_search(
                     [tt_topic],
                 )
                 tw_active = tw_rows[0]["is_active"] if tw_rows else None
-            results.append({
-                "book_id": None,
-                "asin": None,
-                "title": r["book_title"],
-                "author": r.get("book_author"),
-                "kindle_unlimited": None,
-                "alert_id": None,
-                "alert_status": None,
-                "detected_date": None,
-                "bsr_current": None,
-                "bsr_improvement": None,
-                "topic_id": tt_topic,
-                "watchlist_active": tw_active,
-                "source": "tiktok",
-                "total_views": r.get("total_views"),
-                "post_count": r.get("post_count"),
-            })
+            results.append(
+                {
+                    "book_id": None,
+                    "asin": None,
+                    "title": r["book_title"],
+                    "author": r.get("book_author"),
+                    "kindle_unlimited": None,
+                    "alert_id": None,
+                    "alert_status": None,
+                    "detected_date": None,
+                    "bsr_current": None,
+                    "bsr_improvement": None,
+                    "topic_id": tt_topic,
+                    "watchlist_active": tw_active,
+                    "source": "tiktok",
+                    "total_views": r.get("total_views"),
+                    "post_count": r.get("post_count"),
+                }
+            )
 
     return {"items": results}
 
