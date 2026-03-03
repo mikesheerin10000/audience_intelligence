@@ -1,0 +1,273 @@
+import json
+import logging
+import time
+from collections import defaultdict
+from datetime import date, datetime, timezone
+
+from ensembledata import EDClient
+
+from config.settings import ENSEMBLEDATA_API_TOKEN
+from db.connection import execute_query, execute_write
+from sources.base import BaseSource, DiscoveryResult, MetricResult
+
+logger = logging.getLogger(__name__)
+
+
+def _get_tracked_groups():
+    return execute_query(
+        "SELECT id, name, hashtags FROM tiktok_hashtag_group WHERE tracked = TRUE"
+    )
+
+
+def _already_fetched_today(group_id, snapshot_date):
+    rows = execute_query(
+        "SELECT 1 FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = %s LIMIT 1",
+        (group_id, snapshot_date),
+    )
+    return bool(rows)
+
+
+def _upsert_daily(group_id, hashtag, stats, snapshot_date):
+    execute_write(
+        """
+        INSERT INTO tiktok_hashtag_daily
+            (group_id, hashtag, post_count, total_views, total_likes,
+             total_shares, total_comments, unique_creators, avg_views, avg_likes,
+             snapshot_date)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (group_id, hashtag, snapshot_date) DO UPDATE SET
+            post_count      = EXCLUDED.post_count,
+            total_views     = EXCLUDED.total_views,
+            total_likes     = EXCLUDED.total_likes,
+            total_shares    = EXCLUDED.total_shares,
+            total_comments  = EXCLUDED.total_comments,
+            unique_creators = EXCLUDED.unique_creators,
+            avg_views       = EXCLUDED.avg_views,
+            avg_likes       = EXCLUDED.avg_likes,
+            captured_at     = NOW()
+        """,
+        (
+            group_id, hashtag,
+            stats["post_count"], stats["total_views"], stats["total_likes"],
+            stats["total_shares"], stats["total_comments"], stats["unique_creators"],
+            stats["avg_views"], stats["avg_likes"],
+            snapshot_date,
+        ),
+    )
+
+
+def fetch_hashtag_posts(hashtag, days=7):
+    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    result = client.tiktok.full_hashtag_search(hashtag=hashtag, days=days)
+    data = result.data
+    if not data:
+        return [], []
+    posts = data if isinstance(data, list) else data.get("posts", data.get("data", []))
+    return posts, posts
+
+
+def aggregate_posts_by_date(posts):
+    by_date = defaultdict(list)
+    for post in posts:
+        create_time = post.get("createTime") or post.get("create_time")
+        if not create_time:
+            continue
+        if isinstance(create_time, (int, float)):
+            dt = datetime.fromtimestamp(create_time, tz=timezone.utc).date()
+        else:
+            dt = datetime.fromisoformat(str(create_time)).date()
+        by_date[dt].append(post)
+
+    daily_stats = {}
+    for dt, day_posts in sorted(by_date.items()):
+        creators = set()
+        total_views = 0
+        total_likes = 0
+        total_shares = 0
+        total_comments = 0
+        for p in day_posts:
+            stats = p.get("stats") or p.get("statistics") or {}
+            views = stats.get("playCount") or stats.get("play_count") or stats.get("views", 0)
+            likes = stats.get("diggCount") or stats.get("digg_count") or stats.get("likes", 0)
+            shares = stats.get("shareCount") or stats.get("share_count") or stats.get("shares", 0)
+            comments = stats.get("commentCount") or stats.get("comment_count") or stats.get("comments", 0)
+            total_views += int(views or 0)
+            total_likes += int(likes or 0)
+            total_shares += int(shares or 0)
+            total_comments += int(comments or 0)
+
+            author = p.get("author") or {}
+            author_id = author.get("uniqueId") or author.get("unique_id") or p.get("author_id", "")
+            if author_id:
+                creators.add(author_id)
+
+        count = len(day_posts)
+        daily_stats[dt] = {
+            "post_count": count,
+            "total_views": total_views,
+            "total_likes": total_likes,
+            "total_shares": total_shares,
+            "total_comments": total_comments,
+            "unique_creators": len(creators),
+            "avg_views": total_views / count if count else 0,
+            "avg_likes": total_likes / count if count else 0,
+        }
+    return daily_stats
+
+
+def get_top_posts(posts, n=5):
+    scored = []
+    for p in posts:
+        stats = p.get("stats") or p.get("statistics") or {}
+        views = int(stats.get("playCount") or stats.get("play_count") or stats.get("views", 0) or 0)
+        likes = int(stats.get("diggCount") or stats.get("digg_count") or stats.get("likes", 0) or 0)
+        author = p.get("author") or {}
+        author_name = author.get("uniqueId") or author.get("unique_id") or ""
+        desc = p.get("desc") or p.get("description") or ""
+        post_id = p.get("id") or p.get("video_id") or ""
+        scored.append({
+            "id": str(post_id),
+            "author": author_name,
+            "desc": desc[:200],
+            "views": views,
+            "likes": likes,
+        })
+    scored.sort(key=lambda x: x["views"], reverse=True)
+    return scored[:n]
+
+
+class TikTokSource(BaseSource):
+
+    def discover(self) -> list[DiscoveryResult]:
+        groups = _get_tracked_groups()
+        today = date.today()
+        results = []
+
+        for group in groups:
+            if _already_fetched_today(group["id"], today):
+                logger.info("Group '%s' already fetched today, skipping", group["name"])
+                continue
+
+            all_posts = []
+            seen_keys = set()
+            for hashtag in group["hashtags"]:
+                logger.info("Fetching hashtag #%s for group '%s'", hashtag, group["name"])
+                try:
+                    posts, _ = fetch_hashtag_posts(hashtag, days=7)
+                except Exception as e:
+                    logger.error("Failed to fetch #%s: %s", hashtag, e)
+                    continue
+
+                deduped = []
+                for p in posts:
+                    author = p.get("author") or {}
+                    author_id = author.get("uniqueId") or author.get("unique_id") or ""
+                    create_time = p.get("createTime") or p.get("create_time") or ""
+                    key = f"{author_id}:{create_time}"
+                    if key not in seen_keys:
+                        seen_keys.add(key)
+                        deduped.append(p)
+
+                daily = aggregate_posts_by_date(deduped)
+                for dt, stats in daily.items():
+                    _upsert_daily(group["id"], hashtag, stats, dt)
+
+                all_posts.extend(deduped)
+                logger.info("  #%s: %d posts, %d daily buckets", hashtag, len(deduped), len(daily))
+                time.sleep(1)
+
+            total_posts = len(all_posts)
+            if total_posts > 0:
+                results.append(DiscoveryResult(
+                    source="tiktok",
+                    raw_title=group["name"],
+                    confidence=0.5,
+                    growth_indicator=None,
+                    category_context="tiktok_hashtag_group",
+                    metadata={"group_id": group["id"], "post_count": total_posts},
+                ))
+
+        return results
+
+    def measure(self, topic_id: int, topic_slug: str, aliases: list[str]) -> list[MetricResult]:
+        rows = execute_query(
+            """
+            SELECT thg.id, thg.name, thg.hashtags
+            FROM tiktok_hashtag_group thg
+            WHERE thg.topic_id = %s AND thg.tracked = TRUE
+            """,
+            [topic_id],
+        )
+        if not rows:
+            return []
+
+        today = date.today()
+        results = []
+
+        for group in rows:
+            agg = execute_query(
+                """
+                SELECT SUM(post_count) as posts,
+                       AVG(avg_views) as avg_views,
+                       AVG(avg_likes) as avg_likes,
+                       SUM(unique_creators) as creators
+                FROM tiktok_hashtag_daily
+                WHERE group_id = %s AND snapshot_date = %s
+                """,
+                (group["id"], today),
+            )
+            if not agg or not agg[0]["posts"]:
+                continue
+
+            row = agg[0]
+            metrics = [
+                ("posts_per_day", float(row["posts"] or 0)),
+                ("avg_views", float(row["avg_views"] or 0)),
+                ("avg_likes", float(row["avg_likes"] or 0)),
+                ("unique_creators", float(row["creators"] or 0)),
+            ]
+            for metric_name, value in metrics:
+                mr = MetricResult(
+                    source="tiktok",
+                    topic_id=topic_id,
+                    metric_name=metric_name,
+                    metric_value=value,
+                    metadata={"group_id": group["id"], "group_name": group["name"]},
+                    snapshot_date=today,
+                )
+                results.append(mr)
+                execute_write(
+                    """
+                    INSERT INTO signal_snapshot
+                        (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
+                    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
+                    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
+                    DO UPDATE SET
+                        metric_value = EXCLUDED.metric_value,
+                        metadata     = EXCLUDED.metadata,
+                        captured_at  = NOW()
+                    """,
+                    (topic_id, "tiktok", metric_name, value, json.dumps(mr.metadata), today),
+                )
+
+        return results
+
+    def health_check(self) -> dict:
+        status = {
+            "source": "tiktok",
+            "healthy": False,
+            "checked_at": date.today().isoformat(),
+        }
+        if not ENSEMBLEDATA_API_TOKEN:
+            status["error"] = "ENSEMBLEDATA_API_TOKEN not set"
+            return status
+        try:
+            client = EDClient(ENSEMBLEDATA_API_TOKEN)
+            result = client.tiktok.full_hashtag_search(hashtag="booktok", days=1)
+            if result.data:
+                status["healthy"] = True
+            else:
+                status["error"] = "Empty response"
+        except Exception as e:
+            status["error"] = str(e)
+        return status

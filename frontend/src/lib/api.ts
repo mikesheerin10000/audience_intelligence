@@ -41,3 +41,36 @@ export async function postJson<T>(path: string, body?: unknown): Promise<T> {
 
   return resp.json() as Promise<T>;
 }
+
+export async function putJson<T>(path: string, body?: unknown): Promise<T> {
+  const resp = await fetch(withBase(path), {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  if (!resp.ok) {
+    const text = await resp.text();
+    throw new Error(text || `Request failed (${resp.status})`);
+  }
+
+  return resp.json() as Promise<T>;
+}
+
+export async function deleteJson<T>(path: string): Promise<T> {
+  const resp = await fetch(withBase(path), {
+    method: "DELETE",
+    headers: {
+      "Content-Type": "application/json",
+    },
+  });
+
+  if (!resp.ok) {
+    const text = await resp.text();
+    throw new Error(text || `Request failed (${resp.status})`);
+  }
+
+  return resp.json() as Promise<T>;
+}

@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from api.routes import backtests, config, daily_brief, kindle, operations, topics, watchlist
+from api.routes import backtests, config, daily_brief, kindle, operations, tiktok, topics, watchlist
 
 def _parse_auth_users() -> dict[str, str]:
     raw = os.getenv("AUTH_USERS", "")
@@ -69,6 +69,7 @@ app.include_router(daily_brief.router)
 app.include_router(kindle.router)
 app.include_router(operations.router)
 app.include_router(config.router)
+app.include_router(tiktok.router)
 app.include_router(backtests.router)
 
 _frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"

@@ -1,6 +1,6 @@
 # Audience Intelligence
 
-Cross-platform attention radar that detects content topics experiencing unusual growth across Google Trends, Reddit, and Kindle bestsellers. Built for TV development producers to identify pitchable fandom opportunities before they become mainstream.
+Cross-platform attention radar that detects content topics experiencing unusual growth across Google Trends, Reddit, Kindle bestsellers, and TikTok hashtags. Built for TV development producers to identify pitchable fandom opportunities before they become mainstream.
 
 ## Quick Start
 
@@ -28,6 +28,8 @@ just pipeline            # run daily discovery pipeline
 just pipeline 2026-02-08 # run pipeline for a specific date
 just kindle-scan         # re-scan tracked Kindle categories via Keepa
 just kindle-detect       # re-run spike detection on existing ranking data
+just tiktok-scan         # scan tracked TikTok hashtag groups + detect spikes
+just tiktok-warmup 1     # backfill 30 days of TikTok data for a hashtag group
 just test                # run tests
 ```
 
@@ -36,13 +38,16 @@ just test                # run tests
 | Source | How it works | Cost |
 |--------|-------------|------|
 | **Google Trends** | `pytrends` scrapes trending searches + rising queries across 15 categories | Free |
-| **Reddit** | Arctic Shift data dumps for historical data; public JSON API for daily discovery. No API key needed. | Free |
+| **Reddit** | Arctic Shift data dumps for historical data; public JSON API for daily discovery | Free |
 | **Kindle / Amazon** | Keepa API fetches bestseller ASINs + product details (BSR history, ratings, KU status) | ~$66/month |
+| **TikTok** | EnsembleData API fetches posts by hashtag, aggregates daily engagement metrics | ~$100/month |
 | **Wikipedia** | Wikimedia REST API for daily page views (data from Jul 2015) | Free |
 | **YouTube** | Data API v3 search.list for video counts | Free (10K units/day quota) |
 | **AO3** | Works search endpoint with fandom tag + date filter | Free |
 | **Goodreads** | Session-based scraping for review timelines | Free |
 | **Tumblr** | API v2 for fandom tag post counts | Free |
+| **Bluesky** | Public API for post activity | Free |
+| **Open Library** | Reading stats API | Free |
 
 ## API Keys
 
@@ -51,25 +56,29 @@ Copy `.env.example` to `.env` and fill in what you have. Only `DATABASE_URL` is 
 | Key | Source | Required |
 |-----|--------|----------|
 | `KEEPA_API_KEY` | Kindle bestseller + BSR history | No |
+| `ENSEMBLEDATA_API_TOKEN` | TikTok hashtag discovery | No |
 | `YOUTUBE_API_KEY` | YouTube video discovery | No |
-| `ANTHROPIC_API_KEY` | Claude for fandom profiling | No |
+| `OPENROUTER_API_KEY` | LLM for source resolution | No |
 | `SERPAPI_KEY` | Google Trends via SerpApi (reliable fallback) | No |
 | `TUMBLR_API_KEY` | Tumblr fandom tag activity | No |
 
-Google Trends (via pytrends), Reddit, Wikipedia, AO3, and Goodreads require no API keys.
+Google Trends (via pytrends), Reddit, Wikipedia, AO3, Goodreads, Bluesky, and Open Library require no API keys.
 
 ## Architecture
 
 ```
-Sources (8 active)    -->  Engine (scoring + detection)  -->  Frontend (React + Vite)
-  google_trends              topic_resolver                   Scan:
-  reddit                     spike_detector                     DailyBrief (alerts, categories)
-  kindle                     cross_platform                   Time Machine:
-  wikipedia                  bsr_detector                       Historical discovery replay
-  youtube                    fandom_profiler                  Investigate:
-  ao3                        pitch_evidence                     TopicDetail (8 sources)
-  goodreads                                                   Admin:
-  tumblr                                                        Operations, SourceHealth, Backtests
+Sources (11 active)   -->  Engine (scoring + detection)  -->  Frontend (React + Vite)
+  google_trends              topic_resolver                   Scan (DailyBrief):
+  reddit                     spike_detector                     Kindle BSR spike alerts
+  kindle                     cross_platform                   TikTok Discovery:
+  tiktok                     bsr_detector                       Hashtag engagement spikes
+  wikipedia                  tiktok_detector                  Time Machine:
+  youtube                    fandom_profiler                    Historical discovery replay
+  ao3                        pitch_evidence                   Investigate:
+  goodreads                                                     TopicDetail (multi-source)
+  tumblr                                                     Admin:
+  bluesky                                                       Operations, SourceHealth,
+  openlibrary                                                   Backtests
 ```
 
 ## Frontend Pages
@@ -77,8 +86,9 @@ Sources (8 active)    -->  Engine (scoring + detection)  -->  Frontend (React + 
 | Page | Path | Purpose |
 |------|------|---------|
 | **Scan** | `/` | Live Kindle BSR spike alerts. Select tracked categories, run scans, triage spikes. |
+| **TikTok** | `/tiktok` | TikTok hashtag discovery. Define hashtag groups, monitor engagement spikes, promote winners to topics. |
 | **Time Machine** | `/time-machine` | Pick a Kindle category + historical date. Replays spike detection as if it were that day, then investigate corroborating signals. |
-| **Topic Detail** | `/topics/:id` | Deep dive into a single topic across all 8 sources with charts and velocity scores. |
+| **Topic Detail** | `/topics/:id` | Deep dive into a single topic across all sources with charts and velocity scores. |
 | **Backtests** | `/backtests` | Research view of 12 backtested topics with full signal history. |
 | **Operations** | `/operations` | Job runner for backfills and pipeline tasks. |
 | **Source Health** | `/source-health` | Data freshness and coverage across all sources. |
@@ -87,7 +97,7 @@ Sources (8 active)    -->  Engine (scoring + detection)  -->  Frontend (React + 
 
 Audience Intelligence uses a two-phase pipeline:
 
-1. **Discovery**: each source surfaces raw candidates (trending searches, subreddits, bestseller categories).
+1. **Discovery**: each source surfaces raw candidates (trending searches, subreddits, bestseller categories, trending hashtags).
 2. **Measurement + scoring**: the system measures metrics for resolved topics and computes a cross-platform velocity score.
 
 ### The daily pipeline (`just pipeline`)
@@ -130,6 +140,23 @@ keepa-backfill  -->  signal_snapshot (source='kindle', metric='bsr_{asin}')
 - `just keepa-backfill` fetches Keepa data for specific ASINs and stores it in `signal_snapshot` alongside other source metrics.
 - Used for cross-platform scoring where Kindle BSR is one signal among many.
 
+### TikTok data pipeline
+
+Monitors TikTok hashtag groups for engagement spikes using the EnsembleData API:
+
+```
+tiktok-scan  -->  tiktok_hashtag_daily  -->  tiktok_spike_alert
+```
+
+1. Define hashtag groups from the TikTok Discovery page (e.g., "BookTok" = booktok, booktokrecommendations, romancebooktok).
+2. `just tiktok-scan` fetches recent posts per hashtag via EnsembleData's `full_hashtag_search`, aggregates daily metrics (post count, views, likes, shares, comments, unique creators), and deduplicates posts across hashtags in the same group.
+3. Spike detection compares the 7-day avg against the 30-day avg for post_count, avg_views, and avg_likes. A spike requires 50%+ improvement and a 1.5x velocity ratio (same thresholds as Kindle, but higher = better instead of lower = better).
+4. `just tiktok-warmup <group_id>` backfills 30 days of history for a new group (EnsembleData caps at 30 days max).
+
+**EnsembleData costs:**
+- $100/month for 1,500 units/day
+- Groups already fetched today are skipped to avoid duplicate API calls
+
 ### BSR spike detection
 
 The `engine/bsr_detector.py` module detects organic BSR spikes in Kindle subcategories. For each book with ranking history, it compares the 7-day avg BSR against the 30-day avg. A spike requires 50%+ improvement (lower BSR = better sales) and a 1.5x velocity ratio. Price history is checked to classify spikes as "organic" (genuine interest) vs "promo" (price drop or deal).
@@ -164,13 +191,19 @@ just setup
 just bootstrap-demo        # scans top 50 books per tracked category
 just bootstrap-demo 100    # or top 100 for more coverage
 
-# 3. (Optional) Backfill other sources for existing topics
+# 3. (Optional) Set up TikTok monitoring (requires ENSEMBLEDATA_API_TOKEN)
+#    Create hashtag groups via the TikTok Discovery page, then:
+just tiktok-warmup 1       # backfill 30 days for group ID 1
+
+# 4. (Optional) Backfill other sources for existing topics
 just wiki-backfill         # free, no API key
 just ao3-backfill          # free, slow (~5s per request)
 just goodreads-backfill    # free, slow (~2.5s per page)
 just keepa-backfill        # per-topic BSR into signal_snapshot
 just youtube-backfill      # requires YOUTUBE_API_KEY
 just tumblr-backfill       # requires TUMBLR_API_KEY
+just bluesky-backfill      # free, no API key
+just openlibrary-backfill  # free, no API key
 ```
 
 **What `bootstrap-demo` does:**
@@ -194,11 +227,15 @@ Core tables:
 - `topic` -- canonical entities with slug, display name, aliases, status
 - `signal_snapshot` -- normalized metrics from all sources (per topic)
 - `topic_score` -- daily composite scores with per-source velocities
+- `topic_watchlist` -- which topics are actively monitored
 - `google_trends_discovery` -- raw Google Trends findings
 - `kindle_category` -- Amazon bestseller categories with node IDs
 - `kindle_book` -- books discovered via Keepa
 - `kindle_ranking` -- daily BSR + price per book per category (years of history from Keepa)
 - `kindle_bsr_alert` -- detected BSR spikes with improvement metrics
+- `tiktok_hashtag_group` -- named groups of related TikTok hashtags
+- `tiktok_hashtag_daily` -- daily aggregate metrics per hashtag per group
+- `tiktok_spike_alert` -- detected TikTok engagement spikes
 - `reddit_community`, `reddit_snapshot` -- Reddit community tracking
 - `adaptation_signal` -- known adaptation announcements (for backtest validation)
 

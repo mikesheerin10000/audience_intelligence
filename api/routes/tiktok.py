@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from api.helpers import PYTHON, _safe_query, _safe_write, start_job
+
+router = APIRouter()
+
+
+# --- Alerts ---
+
+
+@router.get("/api/tiktok/alerts")
+def tiktok_alerts(
+    status: str = Query("new"),
+    max_age_days: int = Query(None),
+):
+    clauses = ["a.status = %s"]
+    params: list = [status]
+    if max_age_days is not None:
+        clauses.append("a.detected_date >= CURRENT_DATE - %s * interval '1 day'")
+        params.append(max_age_days)
+    rows = _safe_query(
+        f"""
+        SELECT a.*, g.name as group_name,
+               array_to_string(g.hashtags, ', ') as hashtags_display
+        FROM tiktok_spike_alert a
+        JOIN tiktok_hashtag_group g ON g.id = a.group_id
+        WHERE {" AND ".join(clauses)}
+        ORDER BY a.detected_date DESC, a.improvement DESC
+        """,
+        params,
+    )
+    return {"items": rows}
+
+
+@router.get("/api/tiktok/alerts/counts")
+def tiktok_alert_counts(max_age_days: int = Query(None)):
+    age_filter = ""
+    params: list = []
+    if max_age_days is not None:
+        age_filter = "WHERE detected_date >= CURRENT_DATE - %s * interval '1 day'"
+        params.append(max_age_days)
+    rows = _safe_query(
+        f"""
+        SELECT status, COUNT(*) as count
+        FROM tiktok_spike_alert
+        {age_filter}
+        GROUP BY status
+        """,
+        params or None,
+    )
+    last_scan_rows = _safe_query("SELECT MAX(detected_date) as last_scan FROM tiktok_spike_alert")
+    result = {r["status"]: r["count"] for r in rows}
+    result["_last_scan_date"] = last_scan_rows[0]["last_scan"] if last_scan_rows else None
+    return result
+
+
+class AlertStatusRequest(BaseModel):
+    status: str
+
+
+@router.post("/api/tiktok/alerts/{alert_id}/status")
+def tiktok_alert_update(alert_id: int, payload: AlertStatusRequest):
+    _safe_write(
+        "UPDATE tiktok_spike_alert SET status = %s, updated_at = NOW() WHERE id = %s",
+        [payload.status, alert_id],
+    )
+    return {"ok": True}
+
+
+class TrackAlertRequest(BaseModel):
+    auto_setup: bool = False
+
+
+@router.post("/api/tiktok/alerts/{alert_id}/track")
+def tiktok_alert_track(alert_id: int, payload: TrackAlertRequest):
+    from engine.topic_resolver import create_topic as create_topic_impl
+
+    rows = _safe_query(
+        """
+        SELECT a.*, g.name as group_name
+        FROM tiktok_spike_alert a
+        JOIN tiktok_hashtag_group g ON g.id = a.group_id
+        WHERE a.id = %s
+        """,
+        [alert_id],
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    alert = rows[0]
+
+    topic_id = create_topic_impl(alert["group_name"])
+
+    _safe_write(
+        "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s",
+        [topic_id, alert["group_id"]],
+    )
+
+    try:
+        _safe_write(
+            """
+            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+            VALUES (%s, TRUE, NOW())
+            ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE
+            """,
+            [topic_id],
+        )
+    except Exception:
+        pass
+
+    _safe_write(
+        "UPDATE tiktok_spike_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",
+        [topic_id, alert_id],
+    )
+
+    job_id = None
+    if payload.auto_setup:
+        commands = [
+            [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
+            [PYTHON, "-m", "scripts.investigate", str(topic_id)],
+        ]
+        job = start_job(commands, label=f"Auto-setup topic {topic_id}")
+        job_id = job.id
+
+    return {"topic_id": topic_id, "job_id": job_id}
+
+
+# --- Groups ---
+
+
+@router.get("/api/tiktok/groups")
+def tiktok_groups():
+    rows = _safe_query(
+        """
+        SELECT g.*,
+               (SELECT COUNT(DISTINCT snapshot_date) FROM tiktok_hashtag_daily WHERE group_id = g.id) as days_with_data
+        FROM tiktok_hashtag_group g
+        ORDER BY g.name
+        """
+    )
+    return {"items": rows}
+
+
+class CreateGroupRequest(BaseModel):
+    name: str
+    hashtags: list[str] = Field(default_factory=list)
+
+
+@router.post("/api/tiktok/groups")
+def tiktok_create_group(payload: CreateGroupRequest):
+    if not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Name is required")
+    cleaned = [h.strip().lstrip("#").lower() for h in payload.hashtags if h.strip()]
+    if not cleaned:
+        raise HTTPException(status_code=400, detail="At least one hashtag is required")
+    rows = _safe_write(
+        """
+        INSERT INTO tiktok_hashtag_group (name, hashtags, tracked)
+        VALUES (%s, %s, TRUE)
+        RETURNING id
+        """,
+        (payload.name.strip(), cleaned),
+    )
+    group_id = rows[0]["id"] if rows else None
+    return {"id": group_id, "ok": True}
+
+
+class UpdateGroupRequest(BaseModel):
+    name: str = None
+    hashtags: list[str] = None
+    tracked: bool = None
+
+
+@router.put("/api/tiktok/groups/{group_id}")
+def tiktok_update_group(group_id: int, payload: UpdateGroupRequest):
+    updates = []
+    params = []
+    if payload.name is not None:
+        updates.append("name = %s")
+        params.append(payload.name.strip())
+    if payload.hashtags is not None:
+        cleaned = [h.strip().lstrip("#").lower() for h in payload.hashtags if h.strip()]
+        updates.append("hashtags = %s")
+        params.append(cleaned)
+    if payload.tracked is not None:
+        updates.append("tracked = %s")
+        params.append(payload.tracked)
+    if not updates:
+        return {"ok": True}
+    params.append(group_id)
+    _safe_write(
+        f"UPDATE tiktok_hashtag_group SET {', '.join(updates)} WHERE id = %s",
+        params,
+    )
+    return {"ok": True}
+
+
+@router.delete("/api/tiktok/groups/{group_id}")
+def tiktok_delete_group(group_id: int):
+    _safe_write("DELETE FROM tiktok_hashtag_group WHERE id = %s", [group_id])
+    return {"ok": True}
+
+
+# --- Timeline ---
+
+
+@router.get("/api/tiktok/timeline")
+def tiktok_timeline(group_id: int = Query(...)):
+    rows = _safe_query(
+        """
+        SELECT snapshot_date,
+               SUM(post_count) as post_count,
+               AVG(avg_views)::real as avg_views,
+               AVG(avg_likes)::real as avg_likes,
+               SUM(unique_creators) as unique_creators,
+               SUM(total_views) as total_views,
+               SUM(total_likes) as total_likes
+        FROM tiktok_hashtag_daily
+        WHERE group_id = %s
+        GROUP BY snapshot_date
+        ORDER BY snapshot_date ASC
+        """,
+        [group_id],
+    )
+    return {"items": rows}
+
+
+# --- Stats ---
+
+
+@router.get("/api/tiktok/groups/stats")
+def tiktok_group_stats():
+    rows = _safe_query(
+        """
+        SELECT g.id, g.name, g.tracked, g.hashtags,
+               COUNT(DISTINCT d.snapshot_date) as days_with_data,
+               MIN(d.snapshot_date) as first_scan,
+               MAX(d.snapshot_date) as last_scan
+        FROM tiktok_hashtag_group g
+        LEFT JOIN tiktok_hashtag_daily d ON d.group_id = g.id
+        GROUP BY g.id, g.name, g.tracked, g.hashtags
+        ORDER BY g.name
+        """
+    )
+    return {"items": rows}

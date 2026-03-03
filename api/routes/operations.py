@@ -177,6 +177,39 @@ def operations_kindle_detect(payload: KindleDetectRequest):
     return {"job_id": job.id}
 
 
+class TikTokScanRequest(BaseModel):
+    group_id: Optional[int] = None
+
+
+@router.post("/api/operations/tiktok/scan")
+def operations_tiktok_scan(payload: TikTokScanRequest):
+    scan_cmd = [PYTHON, "-m", "scripts.scan_tiktok_hashtags"]
+    if payload.group_id:
+        scan_cmd += ["--group-id", str(payload.group_id)]
+    else:
+        scan_cmd.append("--all")
+
+    detect_cmd = [PYTHON, "-m", "scripts.detect_tiktok_spikes"]
+    if payload.group_id:
+        detect_cmd += ["--group-id", str(payload.group_id)]
+    else:
+        detect_cmd.append("--all")
+
+    job = start_job([scan_cmd, detect_cmd], label="TikTok Scan + Detect")
+    return {"job_id": job.id}
+
+
+class TikTokWarmupRequest(BaseModel):
+    group_id: int
+
+
+@router.post("/api/operations/tiktok/warmup")
+def operations_tiktok_warmup(payload: TikTokWarmupRequest):
+    cmd = [PYTHON, "-m", "scripts.backfill_tiktok", "--group-id", str(payload.group_id)]
+    job = start_job([cmd], label=f"TikTok Warmup group {payload.group_id}")
+    return {"job_id": job.id}
+
+
 class BsrBacktestRequest(BaseModel):
     category_id: int
     top_n: int = 50
