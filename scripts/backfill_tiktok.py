@@ -57,11 +57,22 @@ if __name__ == "__main__":
         print("ENSEMBLEDATA_API_TOKEN not set in environment")
         raise SystemExit(1)
 
-    parser = argparse.ArgumentParser(description="Backfill TikTok hashtag data (30 days)")
-    parser.add_argument("--group-id", type=int, required=True,
-                        help="tiktok_hashtag_group.id to backfill")
-    parser.add_argument("--max-cursor", type=int, default=200,
-                        help="Max cursor depth (controls cost: depth/10 = units per hashtag). Default 200 = 20 units/hashtag.")
+    parser = argparse.ArgumentParser(
+        description="Backfill TikTok hashtag data (30 days)"
+    )
+    parser.add_argument(
+        "--group-id",
+        type=int,
+        required=True,
+        help="tiktok_hashtag_group.id to backfill",
+    )
+    parser.add_argument(
+        "--max-cursor",
+        type=int,
+        default=200,
+        help="Max cursor depth (controls cost: \
+            depth/10 = units per hashtag). Default 200 = 20 units/hashtag.",
+    )
     args = parser.parse_args()
 
     rows = execute_query(
