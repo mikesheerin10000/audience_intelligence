@@ -51,7 +51,10 @@ def run_script(label, cmd):
         elapsed = time.time() - start
         if result.returncode == 0:
             lines = result.stdout.strip().split("\n") if result.stdout.strip() else []
-            count_lines = [line for line in lines if "upsert" in line.lower() or "stored" in line.lower() or "wrote" in line.lower()]
+            count_lines = [
+                line for line in lines
+                if "upsert" in line.lower() or "stored" in line.lower() or "wrote" in line.lower()
+            ]
             summary = count_lines[-1] if count_lines else f"completed ({len(lines)} output lines)"
             logger.info("  OK (%.1fs): %s", elapsed, summary)
             return True
