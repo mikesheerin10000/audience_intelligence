@@ -205,7 +205,7 @@ class TikTokWarmupRequest(BaseModel):
 
 @router.post("/api/operations/tiktok/warmup")
 def operations_tiktok_warmup(payload: TikTokWarmupRequest):
-    cmd = [PYTHON, "-m", "scripts.backfill_tiktok", "--group-id", str(payload.group_id)]
+    cmd = [PYTHON, "-m", "scripts.backfill_tiktok", "--group-id", str(payload.group_id), "--max-cursor", "200"]
     job = start_job([cmd], label=f"TikTok Warmup group {payload.group_id}")
     return {"job_id": job.id}
 

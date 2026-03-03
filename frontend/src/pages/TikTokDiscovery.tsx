@@ -2,9 +2,32 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
-import type { TikTokAlert, TikTokHashtagGroup, TikTokGroupStats } from "../lib/types";
+import type {
+  TikTokAlert,
+  TikTokHashtagGroup,
+  TikTokGroupStats,
+  TikTokTimelinePoint,
+  TikTokHashtagTimelinePoint,
+} from "../lib/types";
 import TikTokAlertCard from "../components/TikTokAlertCard";
 import JobConsole from "../components/JobConsole";
+import ChartBoundary from "../components/ChartBoundary";
+import LineChart from "../components/LineChart";
+
+const HASHTAG_COLORS = [
+  "#e74c3c", "#3498db", "#2ecc71", "#9b59b6", "#f39c12",
+  "#1abc9c", "#e67e22", "#34495e", "#d35400", "#8e44ad",
+];
+
+const HASHTAG_SUGGESTIONS: Record<string, string[]> = {
+  "Romance": ["romancebooks", "romancebooktok", "romancereads", "bookboyfriend", "enemiestolovers"],
+  "Spicy / Erotica": ["spicybooktok", "spicybooks", "smutbooks", "spicyromance", "steamyromance"],
+  "Dark Romance": ["darkromance", "darkromancebooks", "mafiaromance", "bullyromance", "antihero"],
+  "Romantasy": ["romantasy", "romantasybooktok", "fantasyromance"],
+  "General BookTok": ["booktok", "bookrecommendations", "bookrecs", "readersoftiktok"],
+  "KU / Indie": ["kindleunlimited", "indiebooks", "indieauthor", "selfpublished"],
+  "Tropes": ["forcedproximity", "grumpysunshine", "foundfamily", "slowburn", "secondchance"],
+};
 
 export default function TikTokDiscovery() {
   const navigate = useNavigate();
@@ -21,6 +44,13 @@ export default function TikTokDiscovery() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editHashtags, setEditHashtags] = useState("");
+
+  const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null);
+  const [timeline, setTimeline] = useState<TikTokTimelinePoint[]>([]);
+  const [hashtagTimeline, setHashtagTimeline] = useState<Record<string, TikTokHashtagTimelinePoint[]>>({});
+  const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
+
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   const refreshKey = jobId;
 
@@ -47,6 +77,24 @@ export default function TikTokDiscovery() {
     refreshGroups();
   }, [refreshKey]);
 
+  useEffect(() => {
+    if (expandedGroupId == null) {
+      setTimeline([]);
+      setHashtagTimeline({});
+      return;
+    }
+    Promise.all([
+      getJson<{ items: TikTokTimelinePoint[] }>(`/api/tiktok/timeline?group_id=${expandedGroupId}`),
+      getJson<{ by_hashtag: Record<string, TikTokHashtagTimelinePoint[]> }>(`/api/tiktok/timeline/by-hashtag?group_id=${expandedGroupId}`),
+    ]).then(([aggResp, htResp]) => {
+      setTimeline(aggResp.items);
+      setHashtagTimeline(htResp.by_hashtag);
+    }).catch(() => {
+      setTimeline([]);
+      setHashtagTimeline({});
+    });
+  }, [expandedGroupId, refreshKey]);
+
   const trackedGroups = useMemo(() => groups.filter((g) => g.tracked), [groups]);
 
   const needsWarmup = useMemo(
@@ -58,6 +106,8 @@ export default function TikTokDiscovery() {
   const hasTrackedGroups = trackedGroups.length > 0;
   const totalAlerts = (counts.new ?? 0) + (counts.investigating ?? 0) + (counts.promoted ?? 0) + (counts.dismissed ?? 0);
 
+  const hashtags = useMemo(() => Object.keys(hashtagTimeline).sort(), [hashtagTimeline]);
+
   const handleScan = async () => {
     const resp = await postJson<{ job_id: string }>("/api/operations/tiktok/scan", {});
     setJobId(resp.job_id);
@@ -65,8 +115,8 @@ export default function TikTokDiscovery() {
 
   const handleCreateGroup = async () => {
     if (!newGroupName.trim() || !newGroupHashtags.trim()) return;
-    const hashtags = newGroupHashtags.split(",").map((h) => h.trim()).filter(Boolean);
-    await postJson("/api/tiktok/groups", { name: newGroupName.trim(), hashtags });
+    const tags = newGroupHashtags.split(",").map((h) => h.trim()).filter(Boolean);
+    await postJson("/api/tiktok/groups", { name: newGroupName.trim(), hashtags: tags });
     setNewGroupName("");
     setNewGroupHashtags("");
     await refreshGroups();
@@ -74,6 +124,7 @@ export default function TikTokDiscovery() {
 
   const handleDeleteGroup = async (groupId: number) => {
     await deleteJson(`/api/tiktok/groups/${groupId}`);
+    if (expandedGroupId === groupId) setExpandedGroupId(null);
     await refreshGroups();
   };
 
@@ -90,8 +141,8 @@ export default function TikTokDiscovery() {
 
   const handleSaveEdit = async () => {
     if (editingId == null) return;
-    const hashtags = editHashtags.split(",").map((h) => h.trim()).filter(Boolean);
-    await putJson(`/api/tiktok/groups/${editingId}`, { name: editName.trim(), hashtags });
+    const tags = editHashtags.split(",").map((h) => h.trim()).filter(Boolean);
+    await putJson(`/api/tiktok/groups/${editingId}`, { name: editName.trim(), hashtags: tags });
     setEditingId(null);
     await refreshGroups();
   };
@@ -119,6 +170,76 @@ export default function TikTokDiscovery() {
     navigate(`/topics/${resp.topic_id}`);
   };
 
+  const toggleExpand = (groupId: number) => {
+    setExpandedGroupId((prev) => (prev === groupId ? null : groupId));
+  };
+
+  const expandedGroupName = expandedGroupId != null
+    ? groups.find((g) => g.id === expandedGroupId)?.name ?? ""
+    : "";
+
+  const addSuggestionToInput = (tag: string) => {
+    const current = newGroupHashtags
+      .split(",")
+      .map((h) => h.trim())
+      .filter(Boolean);
+    if (!current.includes(tag)) {
+      setNewGroupHashtags([...current, tag].join(", "));
+    }
+  };
+
+  const renderPerHashtagChart = (
+    metric: string,
+    accessor: (p: TikTokHashtagTimelinePoint) => number,
+    height = 220,
+  ) => {
+    const allDates = Array.from(
+      new Set(Object.values(hashtagTimeline).flat().map((p) => p.snapshot_date))
+    ).sort();
+    if (allDates.length < 2) return null;
+    const series = hashtags.map((ht, i) => {
+      const points = hashtagTimeline[ht] || [];
+      const byDate: Record<string, number> = {};
+      for (const p of points) byDate[p.snapshot_date] = accessor(p);
+      return {
+        label: `#${ht}`,
+        data: allDates.map((d) => byDate[d] ?? null),
+        borderColor: HASHTAG_COLORS[i % HASHTAG_COLORS.length],
+      };
+    });
+    return (
+      <div className="card inner">
+        <strong>{metric}</strong>
+        <ChartBoundary>
+          <LineChart labels={allDates} series={series} height={height} />
+        </ChartBoundary>
+      </div>
+    );
+  };
+
+  const renderCombinedChart = (
+    metric: string,
+    accessor: (p: TikTokTimelinePoint) => number,
+    color: string,
+    height = 200,
+  ) => {
+    if (timeline.length < 2) return null;
+    return (
+      <div className="card inner">
+        <strong>{metric}</strong>
+        <ChartBoundary>
+          <LineChart
+            labels={timeline.map((r) => r.snapshot_date)}
+            series={[{ label: metric, data: timeline.map(accessor), borderColor: color }]}
+            height={height}
+          />
+        </ChartBoundary>
+      </div>
+    );
+  };
+
+  const hasTimelineData = timeline.length > 1 || Object.keys(hashtagTimeline).length > 0;
+
   return (
     <section className="page">
       <header className="page-header">
@@ -140,7 +261,7 @@ export default function TikTokDiscovery() {
 
       {jobId && <JobConsole jobId={jobId} />}
 
-      {/* Step 1: Groups -- always visible, primary action when empty */}
+      {/* Groups */}
       <div className="card">
         <div className="row-between">
           <div>
@@ -149,11 +270,60 @@ export default function TikTokDiscovery() {
             </h3>
             <p className="muted">
               {hasGroups
-                ? "Each group bundles related hashtags. Tracked groups are scanned daily."
-                : "A group bundles related TikTok hashtags (e.g., \"BookTok\" = booktok, booktokrecommendations). Add one to get started."}
+                ? "Each group bundles related hashtags. Click a group name to see its timeline."
+                : "A group bundles related TikTok hashtags (e.g., \"Romance BookTok\" = romancebooks, romancebooktok). Add one to get started."}
             </p>
           </div>
+          <button
+            className="button ghost"
+            style={{ fontSize: "0.8rem" }}
+            onClick={() => setShowSuggestions((v) => !v)}
+          >
+            {showSuggestions ? "Hide suggestions" : "Hashtag ideas"}
+          </button>
         </div>
+
+        {showSuggestions && (
+          <div
+            style={{
+              marginTop: "0.75rem",
+              padding: "0.75rem",
+              background: "var(--bg-accent, #f0f4ff)",
+              borderRadius: "0.5rem",
+              border: "1px solid var(--border, #ddd)",
+            }}
+          >
+            <p style={{ margin: "0 0 0.5rem", fontWeight: 600, fontSize: "0.85rem" }}>
+              Popular BookTok / Romance hashtags -- click to add to the input
+            </p>
+            {Object.entries(HASHTAG_SUGGESTIONS).map(([category, tags]) => (
+              <div key={category} style={{ marginBottom: "0.5rem" }}>
+                <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "var(--muted, #666)" }}>
+                  {category}
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.3rem", marginTop: "0.2rem" }}>
+                  {tags.map((tag) => (
+                    <button
+                      key={tag}
+                      onClick={() => addSuggestionToInput(tag)}
+                      style={{
+                        background: "var(--bg, white)",
+                        border: "1px solid var(--border, #ccc)",
+                        borderRadius: "1rem",
+                        padding: "0.15rem 0.5rem",
+                        fontSize: "0.8rem",
+                        cursor: "pointer",
+                        color: "inherit",
+                      }}
+                    >
+                      #{tag}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.75rem", marginBottom: "1rem", alignItems: "center" }}>
           <input
@@ -190,7 +360,13 @@ export default function TikTokDiscovery() {
             </thead>
             <tbody>
               {groups.map((g) => (
-                <tr key={g.id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                <tr
+                  key={g.id}
+                  style={{
+                    borderBottom: "1px solid var(--border, #eee)",
+                    background: expandedGroupId === g.id ? "var(--bg-hover, #f8f9fa)" : undefined,
+                  }}
+                >
                   {editingId === g.id ? (
                     <td colSpan={5} style={{ padding: "0.5rem" }}>
                       <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
@@ -203,7 +379,15 @@ export default function TikTokDiscovery() {
                   ) : (
                     <>
                       <td style={{ padding: "0.5rem" }}>
-                        <strong>{g.name}</strong>
+                        <button
+                          onClick={() => toggleExpand(g.id)}
+                          style={{
+                            background: "none", border: "none", padding: 0, cursor: "pointer",
+                            fontWeight: 600, fontSize: "inherit", color: "inherit", textAlign: "left",
+                          }}
+                        >
+                          {expandedGroupId === g.id ? "v " : "> "}{g.name}
+                        </button>
                       </td>
                       <td style={{ padding: "0.5rem" }}>
                         <span className="muted">
@@ -235,7 +419,67 @@ export default function TikTokDiscovery() {
         )}
       </div>
 
-      {/* Warmup -- only shows when relevant */}
+      {/* Timeline charts for expanded group */}
+      {expandedGroupId != null && hasTimelineData && (
+        <div className="card">
+          <div className="row-between">
+            <h3>{expandedGroupName} -- Timeline</h3>
+            {hashtags.length > 1 && (
+              <div style={{ display: "flex", gap: "0.25rem" }}>
+                <button
+                  className={`button ghost${chartMode === "combined" ? "" : ""}`}
+                  style={{
+                    fontSize: "0.8rem", padding: "0.2rem 0.6rem",
+                    fontWeight: chartMode === "combined" ? 700 : 400,
+                    opacity: chartMode === "combined" ? 1 : 0.6,
+                  }}
+                  onClick={() => setChartMode("combined")}
+                >
+                  Combined
+                </button>
+                <button
+                  className="button ghost"
+                  style={{
+                    fontSize: "0.8rem", padding: "0.2rem 0.6rem",
+                    fontWeight: chartMode === "per-hashtag" ? 700 : 400,
+                    opacity: chartMode === "per-hashtag" ? 1 : 0.6,
+                  }}
+                  onClick={() => setChartMode("per-hashtag")}
+                >
+                  Per Hashtag
+                </button>
+              </div>
+            )}
+          </div>
+
+          {chartMode === "combined" && (
+            <div className="grid grid-2">
+              {renderCombinedChart("Post Count", (r) => r.post_count, "#e74c3c")}
+              {renderCombinedChart("Total Views", (r) => r.total_views, "#3498db")}
+              {renderCombinedChart("Avg Views per Post", (r) => r.avg_views, "#9b59b6")}
+              {renderCombinedChart("Unique Creators", (r) => r.unique_creators, "#2ecc71")}
+            </div>
+          )}
+
+          {chartMode === "per-hashtag" && (
+            <div className="grid grid-2">
+              {renderPerHashtagChart("Post Count", (p) => p.post_count)}
+              {renderPerHashtagChart("Total Views", (p) => p.total_views)}
+              {renderPerHashtagChart("Avg Views per Post", (p) => p.avg_views)}
+              {renderPerHashtagChart("Unique Creators", (p) => p.unique_creators)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {expandedGroupId != null && !hasTimelineData && (
+        <div className="card">
+          <h3>{expandedGroupName} -- Timeline</h3>
+          <p className="muted">No data yet. Warm up or scan this group first.</p>
+        </div>
+      )}
+
+      {/* Warmup */}
       {needsWarmup.length > 0 && (
         <div className="card accent">
           <h3>
@@ -262,7 +506,7 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
-      {/* Alert counts -- only show once we have data */}
+      {/* Alert counts */}
       {(totalAlerts > 0 || (hasTrackedGroups && needsWarmup.length === 0)) && (
         <>
           <div className="grid grid-4">
@@ -343,12 +587,12 @@ export default function TikTokDiscovery() {
         </>
       )}
 
-      {/* How it works -- show for empty state */}
+      {/* How it works */}
       {!hasGroups && (
         <div className="card accent">
           <h3>How this works</h3>
           <p className="muted" style={{ lineHeight: 1.6 }}>
-            1. <strong>Create hashtag groups</strong> -- bundle related TikTok hashtags (e.g., "BookTok" with booktok, romancebooktok).<br />
+            1. <strong>Create hashtag groups</strong> -- bundle related TikTok hashtags (e.g., "Romance BookTok" with romancebooks, romancebooktok). Use "Hashtag ideas" for suggestions.<br />
             2. <strong>Warm up</strong> -- backfill 30 days of post data so the spike detector has a baseline.<br />
             3. <strong>Scan</strong> -- fetches recent posts via EnsembleData and runs spike detection (7d avg vs 30d avg).<br />
             4. <strong>Triage</strong> -- review alerts, dismiss noise, track winners to promote them to topics on your watchlist.

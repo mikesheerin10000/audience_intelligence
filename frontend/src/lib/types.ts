@@ -194,6 +194,17 @@ export type TikTokTimelinePoint = {
   total_likes: number;
 };
 
+export type TikTokHashtagTimelinePoint = {
+  hashtag: string;
+  snapshot_date: string;
+  post_count: number;
+  avg_views: number;
+  avg_likes: number;
+  unique_creators: number;
+  total_views: number;
+  total_likes: number;
+};
+
 export type TikTokGroupStats = {
   id: number;
   name: string;
