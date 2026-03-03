@@ -75,6 +75,8 @@ export default function TikTokDiscovery() {
   const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
 
   const [showPresets, setShowPresets] = useState(false);
+  const [scanMode, setScanMode] = useState<"all" | "single">("all");
+  const [scanGroupId, setScanGroupId] = useState<number | null>(null);
 
   const refreshKey = jobId;
 
@@ -153,7 +155,9 @@ export default function TikTokDiscovery() {
   const hashtags = useMemo(() => Object.keys(hashtagTimeline).sort(), [hashtagTimeline]);
 
   const handleScan = async () => {
-    const resp = await postJson<{ job_id: string }>("/api/operations/tiktok/scan", {});
+    const resp = await postJson<{ job_id: string }>("/api/operations/tiktok/scan", {
+      group_id: scanMode === "single" ? scanGroupId : null,
+    });
     setJobId(resp.job_id);
   };
 
@@ -306,12 +310,44 @@ export default function TikTokDiscovery() {
               : `Tracking ${trackedGroups.length} group${trackedGroups.length !== 1 ? "s" : ""}. Scan to fetch latest data and detect spikes.`}
           </p>
         </div>
-        <button className="button" onClick={handleScan} disabled={!hasTrackedGroups}>
-          Scan TikTok
-        </button>
       </header>
 
       {jobId && <JobConsole jobId={jobId} />}
+
+      {hasTrackedGroups && (
+        <div className="card">
+          <h3>Scan Settings</h3>
+          <div className="form-grid">
+            <label>
+              Scope
+              <select value={scanMode} onChange={(e) => setScanMode(e.target.value as any)}>
+                <option value="all">All tracked groups</option>
+                <option value="single">Single group</option>
+              </select>
+            </label>
+            {scanMode === "single" && (
+              <label>
+                Group
+                <select value={scanGroupId ?? ""} onChange={(e) => setScanGroupId(Number(e.target.value) || null)}>
+                  <option value="">Select group</option>
+                  {trackedGroups.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              className="button"
+              onClick={handleScan}
+              disabled={scanMode === "single" && !scanGroupId}
+            >
+              Scan TikTok
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Groups */}
       <div className="card">
