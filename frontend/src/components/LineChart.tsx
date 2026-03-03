@@ -20,6 +20,7 @@ export type LineSeries = {
   backgroundColor?: string;
   tension?: number;
   pointRadius?: number;
+  borderDash?: number[];
 };
 
 type LineChartProps = {
