@@ -7,10 +7,26 @@ from db.connection import execute_write
 logger = logging.getLogger(__name__)
 
 ADAPTATION_KEYWORDS = [
-    "movie", "tv show", "tv series", "netflix", "series", "cast",
-    "adaptation", "who would play", "hbo", "hulu", "amazon prime",
-    "disney", "streaming", "film", "casting", "screen", "episode",
-    "season", "premiere", "trailer",
+    "movie",
+    "tv show",
+    "tv series",
+    "netflix",
+    "series",
+    "cast",
+    "adaptation",
+    "who would play",
+    "hbo",
+    "hulu",
+    "amazon prime",
+    "disney",
+    "streaming",
+    "film",
+    "casting",
+    "screen",
+    "episode",
+    "season",
+    "premiere",
+    "trailer",
 ]
 
 _KEYWORD_PATTERN = re.compile(

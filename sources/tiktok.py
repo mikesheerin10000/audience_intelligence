@@ -77,7 +77,9 @@ def fetch_post_comments(post_id, max_comments=30):
     for c in raw_comments:
         text = c.get("text") or c.get("comment") or ""
         if text.strip():
-            comments.append({"text": text, "user": c.get("user", {}).get("unique_id", "")})
+            comments.append(
+                {"text": text, "user": c.get("user", {}).get("unique_id", "")}
+            )
     return comments[:max_comments]
 
 

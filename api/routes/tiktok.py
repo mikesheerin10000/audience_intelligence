@@ -417,11 +417,19 @@ def tiktok_book_detail(
     avg_buzz = None
     all_sample_comments: list[str] = []
     if comment_signals:
-        scores = [r["adaptation_buzz_score"] for r in comment_signals if r["adaptation_buzz_score"] is not None]
+        scores = [
+            r["adaptation_buzz_score"]
+            for r in comment_signals
+            if r["adaptation_buzz_score"] is not None
+        ]
         avg_buzz = round(sum(scores) / len(scores), 1) if scores else None
         for r in comment_signals:
             if r.get("sample_comments"):
-                samples = r["sample_comments"] if isinstance(r["sample_comments"], list) else []
+                samples = (
+                    r["sample_comments"]
+                    if isinstance(r["sample_comments"], list)
+                    else []
+                )
                 all_sample_comments.extend(samples)
         all_sample_comments = all_sample_comments[:10]
 

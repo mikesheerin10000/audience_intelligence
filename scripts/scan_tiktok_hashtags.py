@@ -157,7 +157,9 @@ def scan_comments_for_group(group, posts_per_group=5):
         if row["id"] in already_done:
             print(f"    Post {row['tiktok_id']} already analyzed, skipping")
             continue
-        print(f"    Fetching comments for post {row['tiktok_id']} ({row['book_title']})...")
+        print(
+            f"    Fetching comments for post {row['tiktok_id']} ({row['book_title']})..."
+        )
         comments = fetch_post_comments(row["tiktok_id"], max_comments=30)
         if not comments:
             print("      No comments returned")
@@ -196,8 +198,9 @@ if __name__ == "__main__":
         "--group-id", type=int, help="Single tiktok_hashtag_group.id to scan"
     )
     parser.add_argument(
-        "--comments", action="store_true",
-        help="Fetch comments for top book posts and analyze adaptation buzz"
+        "--comments",
+        action="store_true",
+        help="Fetch comments for top book posts and analyze adaptation buzz",
     )
     args = parser.parse_args()
 
