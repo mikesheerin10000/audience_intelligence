@@ -170,6 +170,62 @@ def get_top_posts(posts, n=5):
     return scored[:n]
 
 
+def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=50):
+    scored = []
+    for p in posts:
+        stats = p.get("stats") or p.get("statistics") or {}
+        views = int(stats.get("playCount") or stats.get("play_count") or stats.get("views", 0) or 0)
+        scored.append((views, p))
+    scored.sort(key=lambda x: x[0], reverse=True)
+
+    for _, p in scored[:limit]:
+        post_id = p.get("id") or p.get("video_id") or ""
+        if not post_id:
+            continue
+        stats = p.get("stats") or p.get("statistics") or {}
+        author = p.get("author") or {}
+        author_id = author.get("uniqueId") or author.get("unique_id") or ""
+        author_name = author.get("nickname") or author.get("uniqueId") or author.get("unique_id") or ""
+        desc = p.get("desc") or p.get("description") or ""
+        play = int(stats.get("playCount") or stats.get("play_count") or stats.get("views", 0) or 0)
+        digg = int(stats.get("diggCount") or stats.get("digg_count") or stats.get("likes", 0) or 0)
+        share = int(stats.get("shareCount") or stats.get("share_count") or stats.get("shares", 0) or 0)
+        comment = int(stats.get("commentCount") or stats.get("comment_count") or stats.get("comments", 0) or 0)
+
+        create_time = p.get("createTime") or p.get("create_time")
+        created_ts = None
+        post_date = None
+        if create_time:
+            try:
+                ts = int(create_time)
+                created_ts = ts
+                post_date = datetime.fromtimestamp(ts, tz=timezone.utc).date()
+            except (ValueError, TypeError, OSError):
+                pass
+
+        execute_write(
+            """
+            INSERT INTO tiktok_post
+                (tiktok_id, group_id, hashtag, author_id, author_name, description,
+                 play_count, digg_count, share_count, comment_count,
+                 created_at_ts, post_date, snapshot_date)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (tiktok_id, group_id) DO UPDATE SET
+                play_count    = GREATEST(tiktok_post.play_count, EXCLUDED.play_count),
+                digg_count    = GREATEST(tiktok_post.digg_count, EXCLUDED.digg_count),
+                share_count   = GREATEST(tiktok_post.share_count, EXCLUDED.share_count),
+                comment_count = GREATEST(tiktok_post.comment_count, EXCLUDED.comment_count),
+                snapshot_date = EXCLUDED.snapshot_date,
+                captured_at   = NOW()
+            """,
+            (
+                str(post_id), group_id, hashtag, author_id, author_name, desc[:500],
+                play, digg, share, comment,
+                created_ts, post_date, snapshot_date,
+            ),
+        )
+
+
 class TikTokSource(BaseSource):
 
     def discover(self) -> list[DiscoveryResult]:
@@ -206,6 +262,7 @@ class TikTokSource(BaseSource):
                 for dt, stats in daily.items():
                     _upsert_daily(group["id"], hashtag, stats, dt)
 
+                _upsert_posts(group["id"], hashtag, deduped, today)
                 all_posts.extend(deduped)
                 logger.info("  #%s: %d posts, %d daily buckets", hashtag, len(deduped), len(daily))
                 time.sleep(1)

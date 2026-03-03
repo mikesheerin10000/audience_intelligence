@@ -4,10 +4,13 @@ import time
 
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query
+from datetime import date
+
 from sources.tiktok import (
     fetch_hashtag_posts,
     aggregate_posts_by_date,
     _upsert_daily,
+    _upsert_posts,
 )
 
 logger = logging.getLogger(__name__)
@@ -41,6 +44,7 @@ def backfill_group(group, max_cursor=None):
             _upsert_daily(group_id, hashtag, stats, dt)
             total_rows += 1
 
+        _upsert_posts(group_id, hashtag, deduped, date.today())
         print(f"    {len(deduped)} posts -> {len(daily)} daily rows")
         time.sleep(2)
 

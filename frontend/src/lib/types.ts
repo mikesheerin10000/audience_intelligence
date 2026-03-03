@@ -184,6 +184,19 @@ export type TikTokAlert = {
   hashtags_display?: string;
 };
 
+export type TikTokPost = {
+  tiktok_id: string;
+  author_id: string;
+  author_name: string;
+  description: string;
+  play_count: number;
+  digg_count: number;
+  share_count: number;
+  comment_count: number;
+  post_date: string;
+  hashtag: string;
+};
+
 export type TikTokTimelinePoint = {
   snapshot_date: string;
   post_count: number;

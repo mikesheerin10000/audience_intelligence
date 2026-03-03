@@ -99,15 +99,29 @@ def detect_spikes_for_group(group_id, group_name, as_of_date=None):
 
 
 def _fetch_top_posts_for_group(group_id, as_of_date):
+    start = as_of_date - timedelta(days=7)
     rows = execute_query(
         """
-        SELECT hashtag FROM tiktok_hashtag_daily
-        WHERE group_id = %s AND snapshot_date = %s
+        SELECT tiktok_id, author_id, author_name, description,
+               play_count, digg_count, hashtag, post_date
+        FROM tiktok_post
+        WHERE group_id = %s AND post_date >= %s AND post_date <= %s
+        ORDER BY play_count DESC
+        LIMIT 5
         """,
-        (group_id, as_of_date),
+        (group_id, start, as_of_date),
     )
-    hashtags = list(set(r["hashtag"] for r in rows))
-    return hashtags
+    return [
+        {
+            "id": r["tiktok_id"],
+            "author": r["author_id"] or r["author_name"] or "",
+            "desc": (r["description"] or "")[:200],
+            "views": r["play_count"],
+            "likes": r["digg_count"],
+            "hashtag": r["hashtag"],
+        }
+        for r in rows
+    ]
 
 
 def store_alert(alert, top_posts=None):
@@ -163,8 +177,9 @@ def run_detection(group_id=None, as_of_date=None):
     all_alerts = []
     for group in groups:
         alerts = detect_spikes_for_group(group["id"], group["name"], as_of_date)
+        top_posts = _fetch_top_posts_for_group(group["id"], as_of_date) if alerts else []
         for alert in alerts:
-            store_alert(alert)
+            store_alert(alert, top_posts=top_posts)
         all_alerts.extend(alerts)
 
     logger.info("TikTok spike detection complete: %d alerts across %d groups",

@@ -106,7 +106,25 @@ export default function TikTokAlertCard({
           {alert.top_posts && alert.top_posts.length > 0 && (
             <div className="card inner">
               <strong>Top Posts</strong>
-              <pre>{JSON.stringify(alert.top_posts, null, 2)}</pre>
+              <div style={{ marginTop: "0.5rem" }}>
+                {(alert.top_posts as Array<{ id?: string; author?: string; desc?: string; views?: number; likes?: number; hashtag?: string }>).map((p, i) => (
+                  <div key={p.id || i} style={{ padding: "0.3rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.9rem" }}>
+                    <a
+                      href={`https://www.tiktok.com/@${p.author}/video/${p.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontWeight: 600 }}
+                    >
+                      @{p.author}
+                    </a>
+                    <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                      {p.views != null ? `${Number(p.views).toLocaleString()} views` : ""}
+                    </span>
+                    {p.hashtag && <span className="muted" style={{ marginLeft: "0.5rem" }}>#{p.hashtag}</span>}
+                    <p style={{ margin: "0.15rem 0 0", opacity: 0.8 }}>{p.desc || ""}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

@@ -6,6 +6,7 @@ import type {
   TikTokAlert,
   TikTokHashtagGroup,
   TikTokGroupStats,
+  TikTokPost,
   TikTokTimelinePoint,
   TikTokHashtagTimelinePoint,
 } from "../lib/types";
@@ -48,6 +49,7 @@ export default function TikTokDiscovery() {
   const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null);
   const [timeline, setTimeline] = useState<TikTokTimelinePoint[]>([]);
   const [hashtagTimeline, setHashtagTimeline] = useState<Record<string, TikTokHashtagTimelinePoint[]>>({});
+  const [topPosts, setTopPosts] = useState<TikTokPost[]>([]);
   const [chartMode, setChartMode] = useState<"combined" | "per-hashtag">("combined");
 
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -81,17 +83,21 @@ export default function TikTokDiscovery() {
     if (expandedGroupId == null) {
       setTimeline([]);
       setHashtagTimeline({});
+      setTopPosts([]);
       return;
     }
     Promise.all([
       getJson<{ items: TikTokTimelinePoint[] }>(`/api/tiktok/timeline?group_id=${expandedGroupId}`),
       getJson<{ by_hashtag: Record<string, TikTokHashtagTimelinePoint[]> }>(`/api/tiktok/timeline/by-hashtag?group_id=${expandedGroupId}`),
-    ]).then(([aggResp, htResp]) => {
+      getJson<{ items: TikTokPost[] }>(`/api/tiktok/posts?group_id=${expandedGroupId}&limit=20`),
+    ]).then(([aggResp, htResp, postsResp]) => {
       setTimeline(aggResp.items);
       setHashtagTimeline(htResp.by_hashtag);
+      setTopPosts(postsResp.items);
     }).catch(() => {
       setTimeline([]);
       setHashtagTimeline({});
+      setTopPosts([]);
     });
   }, [expandedGroupId, refreshKey]);
 
@@ -469,6 +475,59 @@ export default function TikTokDiscovery() {
               {renderPerHashtagChart("Unique Creators", (p) => p.unique_creators)}
             </div>
           )}
+        </div>
+      )}
+
+      {expandedGroupId != null && topPosts.length > 0 && (
+        <div className="card">
+          <h3>Top Posts</h3>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Description</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Views</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Likes</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Date</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Hashtag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {topPosts.map((p) => (
+                <tr key={p.tiktok_id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <a
+                      href={`https://www.tiktok.com/@${p.author_id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ fontWeight: 600 }}
+                    >
+                      @{p.author_id || p.author_name}
+                    </a>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", maxWidth: "20rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    <a
+                      href={`https://www.tiktok.com/@${p.author_id}/video/${p.tiktok_id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {p.description || "(no description)"}
+                    </a>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {p.play_count?.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {p.digg_count?.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>{p.post_date}</td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted">#{p.hashtag}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 

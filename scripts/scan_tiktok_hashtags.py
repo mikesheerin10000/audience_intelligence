@@ -9,6 +9,7 @@ from sources.tiktok import (
     fetch_hashtag_posts,
     aggregate_posts_by_date,
     _upsert_daily,
+    _upsert_posts,
     _already_fetched_today,
 )
 
@@ -56,6 +57,7 @@ def scan_group(group, skip_fetched=True):
             _upsert_daily(group_id, hashtag, stats, dt)
             total_rows += 1
 
+        _upsert_posts(group_id, hashtag, deduped, today)
         print(f"    {len(deduped)} posts -> {len(daily)} daily rows")
         time.sleep(1)
 
