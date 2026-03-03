@@ -2,10 +2,10 @@ import argparse
 import logging
 import time
 
-from config.settings import ENSEMBLEDATA_API_TOKEN
-from db.connection import execute_query
 from datetime import date
 
+from config.settings import ENSEMBLEDATA_API_TOKEN
+from db.connection import execute_query
 from sources.tiktok import (
     fetch_hashtag_posts,
     aggregate_posts_by_date,
