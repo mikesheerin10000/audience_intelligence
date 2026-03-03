@@ -12,6 +12,7 @@ import type {
   TikTokPost,
   TikTokTimelinePoint,
   TikTokHashtagTimelinePoint,
+  TikTokTrendingBook,
 } from "../lib/types";
 import TikTokAlertCard from "../components/TikTokAlertCard";
 import TikTokCreators from "../components/TikTokCreators";
@@ -79,6 +80,9 @@ export default function TikTokDiscovery() {
   const [scanMode, setScanMode] = useState<"all" | "single">("all");
   const [scanGroupId, setScanGroupId] = useState<number | null>(null);
   const [selectedBook, setSelectedBook] = useState<string | null>(null);
+  const [selectedBookGroupId, setSelectedBookGroupId] = useState<number | null>(null);
+  const [trendingBooks, setTrendingBooks] = useState<TikTokTrendingBook[]>([]);
+  const [trendingSort, setTrendingSort] = useState<"velocity" | "recency">("velocity");
 
   const refreshKey = jobId;
 
@@ -104,6 +108,12 @@ export default function TikTokDiscovery() {
   useEffect(() => {
     refreshGroups();
   }, [refreshKey]);
+
+  useEffect(() => {
+    getJson<{ items: TikTokTrendingBook[] }>(`/api/tiktok/books/trending?sort=${trendingSort}`)
+      .then((resp) => setTrendingBooks(resp.items))
+      .catch(() => setTrendingBooks([]));
+  }, [refreshKey, trendingSort]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
@@ -298,6 +308,26 @@ export default function TikTokDiscovery() {
 
   const hasTimelineData = timeline.length > 1 || Object.keys(hashtagTimeline).length > 0;
 
+  const bookSearchUrl = (title: string, author?: string | null) => {
+    const q = encodeURIComponent(`${title}${author ? ` ${author}` : ""} book`);
+    return `https://www.google.com/search?q=${q}`;
+  };
+  const amazonSearchUrl = (title: string) =>
+    `https://www.amazon.com/s?k=${encodeURIComponent(title)}&i=digital-text`;
+  const goodreadsSearchUrl = (title: string) =>
+    `https://www.goodreads.com/search?q=${encodeURIComponent(title)}`;
+
+  const renderBookLinks = (title: string, author?: string | null) => (
+    <span style={{ display: "inline-flex", gap: "0.3rem", marginLeft: "0.4rem" }}>
+      <a href={bookSearchUrl(title, author)} target="_blank" rel="noopener noreferrer"
+        style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Google</a>
+      <a href={amazonSearchUrl(title)} target="_blank" rel="noopener noreferrer"
+        style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Amazon</a>
+      <a href={goodreadsSearchUrl(title)} target="_blank" rel="noopener noreferrer"
+        style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>GR</a>
+    </span>
+  );
+
   return (
     <section className="page">
       <header className="page-header">
@@ -348,6 +378,81 @@ export default function TikTokDiscovery() {
               Scan TikTok
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Trending Books (cross-group) */}
+      {trendingBooks.length > 0 && (
+        <div className="card">
+          <div className="row-between">
+            <div>
+              <h3>Trending Books (All Groups)</h3>
+              <p className="muted">Books mentioned across all hashtag groups, ranked by velocity or recency.</p>
+            </div>
+            <select
+              value={trendingSort}
+              onChange={(e) => setTrendingSort(e.target.value as "velocity" | "recency")}
+              style={{ fontSize: "0.85rem" }}
+            >
+              <option value="velocity">By Velocity</option>
+              <option value="recency">By Recency</option>
+            </select>
+          </div>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem", marginTop: "0.5rem" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Book</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Author</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Posts</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Total Views</th>
+                <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Velocity</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Groups</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>First Seen</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Last Seen</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trendingBooks.map((b) => (
+                <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <button
+                      onClick={() => {
+                        setSelectedBook(b.book_title);
+                        setSelectedBookGroupId(b.first_group_id);
+                      }}
+                      style={{
+                        background: "none", border: "none", padding: 0, cursor: "pointer",
+                        fontWeight: 600, fontSize: "inherit", color: "var(--link, #2563eb)",
+                        textAlign: "left", textDecoration: "underline",
+                      }}
+                    >
+                      {b.book_title}
+                    </button>
+                    {renderBookLinks(b.book_title, b.book_author)}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted">{b.book_author || "--"}</span>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {b.post_count.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {b.total_views.toLocaleString()}
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>
+                    {Math.round(b.velocity).toLocaleString()}/d
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    <span className="muted" title={b.group_names.join(", ")}>
+                      {b.group_count}
+                    </span>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>{b.first_seen}</td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>{b.last_seen}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -634,7 +739,10 @@ export default function TikTokDiscovery() {
                 <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
                   <td style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>
                     <button
-                      onClick={() => setSelectedBook(b.book_title)}
+                      onClick={() => {
+                        setSelectedBook(b.book_title);
+                        setSelectedBookGroupId(expandedGroupId);
+                      }}
                       style={{
                         background: "none",
                         border: "none",
@@ -649,6 +757,7 @@ export default function TikTokDiscovery() {
                     >
                       {b.book_title}
                     </button>
+                    {renderBookLinks(b.book_title, b.book_author)}
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
                     <span className="muted">{b.book_author || "--"}</span>
@@ -859,15 +968,21 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
-      {selectedBook && expandedGroupId != null && (
+      {selectedBook && (selectedBookGroupId != null || expandedGroupId != null) && (
         <TikTokBookDetail
           bookTitle={selectedBook}
-          groupId={expandedGroupId}
-          onClose={() => setSelectedBook(null)}
+          groupId={selectedBookGroupId ?? expandedGroupId!}
+          onClose={() => { setSelectedBook(null); setSelectedBookGroupId(null); }}
           onTracked={() => {
             setSelectedBook(null);
-            getJson<{ items: TikTokBookMention[] }>(`/api/tiktok/books?group_id=${expandedGroupId}`)
-              .then((resp) => setBookMentions(resp.items))
+            setSelectedBookGroupId(null);
+            if (expandedGroupId != null) {
+              getJson<{ items: TikTokBookMention[] }>(`/api/tiktok/books?group_id=${expandedGroupId}`)
+                .then((resp) => setBookMentions(resp.items))
+                .catch(() => {});
+            }
+            getJson<{ items: TikTokTrendingBook[] }>(`/api/tiktok/books/trending?sort=${trendingSort}`)
+              .then((resp) => setTrendingBooks(resp.items))
               .catch(() => {});
           }}
         />

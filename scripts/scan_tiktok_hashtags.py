@@ -16,6 +16,7 @@ from sources.tiktok import (
     discover_top_creators,
     fetch_hashtag_posts,
     fetch_keyword_posts,
+    fetch_post_comments,
 )
 
 logger = logging.getLogger(__name__)
@@ -126,6 +127,51 @@ def scan_creators(group, limit=10):
         print(f"    Creator discovery error: {e}")
 
 
+def scan_comments_for_group(group, posts_per_group=5):
+    from engine.comment_analyzer import analyze_comments, save_comment_signal
+
+    group_id = group["id"]
+    rows = execute_query(
+        """
+        SELECT id, tiktok_id, book_title
+        FROM tiktok_post
+        WHERE group_id = %s AND book_title IS NOT NULL
+        ORDER BY play_count DESC
+        LIMIT %s
+        """,
+        [group_id, posts_per_group],
+    )
+    if not rows:
+        print(f"  No book posts found for group '{group['name']}'")
+        return
+
+    already_done = set()
+    existing = execute_query(
+        "SELECT post_id FROM tiktok_comment_signal WHERE post_id = ANY(%s)",
+        [[r["id"] for r in rows]],
+    )
+    if existing:
+        already_done = {r["post_id"] for r in existing}
+
+    for row in rows:
+        if row["id"] in already_done:
+            print(f"    Post {row['tiktok_id']} already analyzed, skipping")
+            continue
+        print(f"    Fetching comments for post {row['tiktok_id']} ({row['book_title']})...")
+        comments = fetch_post_comments(row["tiktok_id"], max_comments=30)
+        if not comments:
+            print("      No comments returned")
+            continue
+        analysis = analyze_comments(comments)
+        save_comment_signal(row["id"], analysis)
+        print(
+            f"      {analysis['total_comments_analyzed']} comments, "
+            f"buzz={analysis['adaptation_buzz_score']}%, "
+            f"keywords={analysis['top_keywords'][:3]}"
+        )
+        time.sleep(1)
+
+
 def get_tracked_groups_full():
     return execute_query(
         "SELECT id, name, hashtags, topic_id FROM tiktok_hashtag_group WHERE tracked = TRUE"
@@ -148,6 +194,10 @@ if __name__ == "__main__":
     parser.add_argument("--all", action="store_true", help="Scan all tracked groups")
     parser.add_argument(
         "--group-id", type=int, help="Single tiktok_hashtag_group.id to scan"
+    )
+    parser.add_argument(
+        "--comments", action="store_true",
+        help="Fetch comments for top book posts and analyze adaptation buzz"
     )
     args = parser.parse_args()
 
@@ -178,6 +228,13 @@ if __name__ == "__main__":
         #     scan_creators(g)
         #     time.sleep(2)
 
+        if args.comments:
+            print("\n--- Comment analysis pass ---")
+            for g in groups:
+                print(f"\n  == {g['name']} ==")
+                scan_comments_for_group(g)
+                time.sleep(1)
+
         print(f"\nDone. {grand_total} total daily rows across {len(groups)} groups.")
     else:
         rows = execute_query(
@@ -192,4 +249,7 @@ if __name__ == "__main__":
         total = scan_group(g, skip_fetched=False)
         scan_keywords(g)
         # scan_creators(g)
+        if args.comments:
+            print("\n--- Comment analysis ---")
+            scan_comments_for_group(g)
         print(f"\nDone. {total} daily rows stored.")

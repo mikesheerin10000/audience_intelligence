@@ -278,6 +278,38 @@ def tiktok_books(
     return {"items": rows}
 
 
+@router.get("/api/tiktok/books/trending")
+def tiktok_books_trending(
+    limit: int = Query(20),
+    sort: str = Query("velocity"),
+):
+    limit = min(max(limit, 1), 100)
+    rows = _safe_query(
+        """
+        SELECT book_title,
+               MAX(book_author) as book_author,
+               SUM(post_count) as post_count,
+               SUM(total_views) as total_views,
+               MIN(first_seen) as first_seen,
+               MAX(last_seen) as last_seen,
+               COUNT(DISTINCT bm.group_id) as group_count,
+               ARRAY_AGG(DISTINCT g.name) as group_names,
+               MAX(topic_id) as topic_id,
+               MIN(bm.group_id) as first_group_id,
+               CASE WHEN GREATEST(CURRENT_DATE - MIN(first_seen), 1) > 0
+                    THEN SUM(total_views)::real / GREATEST(CURRENT_DATE - MIN(first_seen), 1)
+                    ELSE 0 END as velocity
+        FROM tiktok_book_mention bm
+        JOIN tiktok_hashtag_group g ON g.id = bm.group_id
+        GROUP BY book_title
+        ORDER BY {} DESC
+        LIMIT %s
+        """.format("velocity" if sort == "velocity" else "last_seen"),
+        [limit],
+    )
+    return {"items": rows}
+
+
 def _fuzzy_kindle_matches(title: str, limit: int = 5) -> list[dict]:
     books = _safe_query("SELECT id, asin, title, author FROM kindle_book ORDER BY id")
     if not books:
@@ -370,12 +402,37 @@ def tiktok_book_detail(
 
     kindle_matches = _fuzzy_kindle_matches(book_title)
 
+    comment_signals = _safe_query(
+        """
+        SELECT cs.adaptation_buzz_score, cs.top_keywords, cs.sample_comments,
+               cs.total_comments_analyzed, cs.analyzed_at
+        FROM tiktok_comment_signal cs
+        JOIN tiktok_post p ON p.id = cs.post_id
+        WHERE p.book_title = %s AND p.group_id = %s
+        ORDER BY cs.adaptation_buzz_score DESC
+        LIMIT 10
+        """,
+        [book_title, group_id],
+    )
+    avg_buzz = None
+    all_sample_comments: list[str] = []
+    if comment_signals:
+        scores = [r["adaptation_buzz_score"] for r in comment_signals if r["adaptation_buzz_score"] is not None]
+        avg_buzz = round(sum(scores) / len(scores), 1) if scores else None
+        for r in comment_signals:
+            if r.get("sample_comments"):
+                samples = r["sample_comments"] if isinstance(r["sample_comments"], list) else []
+                all_sample_comments.extend(samples)
+        all_sample_comments = all_sample_comments[:10]
+
     return {
         "mention": mention,
         "posts": posts,
         "kindle_signals": kindle_signals,
         "kindle_matches": kindle_matches,
         "corroboration": corroboration,
+        "adaptation_buzz_score": avg_buzz,
+        "adaptation_sample_comments": all_sample_comments,
     }
 
 
