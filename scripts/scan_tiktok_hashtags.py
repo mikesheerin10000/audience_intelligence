@@ -8,10 +8,14 @@ from db.connection import execute_query
 from engine.book_extractor import extract_books_from_posts, upsert_book_mentions
 from sources.tiktok import (
     _already_fetched_today,
+    _keyword_already_fetched_today,
     _upsert_daily,
+    _upsert_keyword_daily,
     _upsert_posts,
     aggregate_posts_by_date,
+    discover_top_creators,
     fetch_hashtag_posts,
+    fetch_keyword_posts,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,6 +83,56 @@ def scan_group(group, skip_fetched=True):
     return total_rows
 
 
+def scan_keywords(group):
+    today = date.today()
+    group_id = group["id"]
+    topic_id = group.get("topic_id")
+    if not topic_id:
+        return
+
+    if _keyword_already_fetched_today(topic_id, today):
+        print(f"  Keywords for topic_id={topic_id} already fetched today, skipping")
+        return
+
+    topic_rows = execute_query(
+        "SELECT display_name FROM topic WHERE id = %s", [topic_id]
+    )
+    if not topic_rows:
+        return
+
+    keyword = topic_rows[0]["display_name"]
+    print(f"  Keyword search: '{keyword}' for topic_id={topic_id}")
+    try:
+        posts = fetch_keyword_posts(keyword, period="7")
+        daily = aggregate_posts_by_date(posts)
+        for dt, stats in daily.items():
+            _upsert_keyword_daily(topic_id, keyword, stats, dt)
+        print(f"    {len(posts)} posts -> {len(daily)} daily rows")
+    except Exception as e:
+        print(f"    Keyword search error: {e}")
+
+
+def scan_creators(group, limit=10):
+    group_id = group["id"]
+    print(f"  Discovering top creators for group '{group['name']}'...")
+    try:
+        creators = discover_top_creators(group_id, limit=limit)
+        print(f"    {len(creators)} creator profiles fetched")
+        for c in creators:
+            print(
+                f"      @{c['username']}: {c['follower_count']} followers, "
+                f"{c['post_count']} posts, {c['total_views']} views"
+            )
+    except Exception as e:
+        print(f"    Creator discovery error: {e}")
+
+
+def get_tracked_groups_full():
+    return execute_query(
+        "SELECT id, name, hashtags, topic_id FROM tiktok_hashtag_group WHERE tracked = TRUE"
+    )
+
+
 if __name__ == "__main__":
     logging.basicConfig(
         level=logging.INFO,
@@ -102,7 +156,7 @@ if __name__ == "__main__":
         parser.error("Provide --all or --group-id")
 
     if args.all:
-        groups = get_tracked_groups()
+        groups = get_tracked_groups_full()
         if not groups:
             print("No tracked hashtag groups found.")
             raise SystemExit(1)
@@ -113,10 +167,22 @@ if __name__ == "__main__":
             rows = scan_group(g)
             grand_total += rows
             time.sleep(2)
+
+        # Keyword search + creator profiling after hashtag scan
+        print("\n--- Keyword search pass ---")
+        for g in groups:
+            scan_keywords(g)
+            time.sleep(1)
+
+        print("\n--- Creator discovery pass ---")
+        for g in groups:
+            scan_creators(g)
+            time.sleep(2)
+
         print(f"\nDone. {grand_total} total daily rows across {len(groups)} groups.")
     else:
         rows = execute_query(
-            "SELECT id, name, hashtags FROM tiktok_hashtag_group WHERE id = %s",
+            "SELECT id, name, hashtags, topic_id FROM tiktok_hashtag_group WHERE id = %s",
             [args.group_id],
         )
         if not rows:
@@ -125,4 +191,6 @@ if __name__ == "__main__":
         g = rows[0]
         print(f"Scanning group: {g['name']}")
         total = scan_group(g, skip_fetched=False)
+        scan_keywords(g)
+        scan_creators(g)
         print(f"\nDone. {total} daily rows stored.")
