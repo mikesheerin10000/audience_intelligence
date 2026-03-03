@@ -4,7 +4,8 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
-from rapidfuzz import fuzz, process as fuzz_process
+from rapidfuzz import fuzz
+from rapidfuzz import process as fuzz_process
 
 from api.helpers import PYTHON, _safe_query, _safe_write, start_job
 
@@ -278,9 +279,7 @@ def tiktok_books(
 
 
 def _fuzzy_kindle_matches(title: str, limit: int = 5) -> list[dict]:
-    books = _safe_query(
-        "SELECT id, asin, title, author FROM kindle_book ORDER BY id"
-    )
+    books = _safe_query("SELECT id, asin, title, author FROM kindle_book ORDER BY id")
     if not books:
         return []
     choices = {i: b["title"] for i, b in enumerate(books)}
@@ -290,13 +289,15 @@ def _fuzzy_kindle_matches(title: str, limit: int = 5) -> list[dict]:
     matches = []
     for match_title, score, idx in results:
         b = books[idx]
-        matches.append({
-            "id": b["id"],
-            "asin": b["asin"],
-            "title": b["title"],
-            "author": b["author"],
-            "score": round(score, 1),
-        })
+        matches.append(
+            {
+                "id": b["id"],
+                "asin": b["asin"],
+                "title": b["title"],
+                "author": b["author"],
+                "score": round(score, 1),
+            }
+        )
     return matches
 
 
@@ -393,6 +394,7 @@ def tiktok_book_track(payload: TrackBookRequest):
 
     if payload.asin:
         import json
+
         existing = _safe_query(
             "SELECT source_config FROM topic WHERE id = %s",
             [topic_id],
