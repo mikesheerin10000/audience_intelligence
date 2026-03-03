@@ -5,7 +5,7 @@ from datetime import date
 from openai import APIError, OpenAI
 
 from config.settings import OPENROUTER_API_KEY
-from db.connection import execute_query, execute_write
+from db.connection import execute_write
 from engine.topic_resolver import find_matching_topic
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,7 @@ def _extract_batch(client: OpenAI, posts: list[dict]) -> dict[str, dict]:
         if not post_id or not desc.strip():
             continue
         post_ids.append(post_id)
-        numbered.append(f'{idx}. [post_id={post_id}] {desc[:300]}')
+        numbered.append(f"{idx}. [post_id={post_id}] {desc[:300]}")
 
     if not numbered:
         return {}
@@ -68,7 +68,9 @@ Return ONLY the JSON array, no other text."""
             max_tokens=4096,
         )
         raw = response.choices[0].message.content.strip()
-        raw = raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        raw = (
+            raw.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        )
         extractions = json.loads(raw)
     except (APIError, json.JSONDecodeError, Exception) as e:
         logger.error("Book extraction failed: %s", e)
@@ -88,7 +90,9 @@ Return ONLY the JSON array, no other text."""
     return results
 
 
-def upsert_book_mentions(group_id: int, extractions: dict[str, dict], posts: list[dict]):
+def upsert_book_mentions(
+    group_id: int, extractions: dict[str, dict], posts: list[dict]
+):
     if not extractions:
         return
 
@@ -129,7 +133,9 @@ def upsert_book_mentions(group_id: int, extractions: dict[str, dict], posts: lis
         post_date = None
         if create_time:
             try:
-                post_date = datetime.fromtimestamp(int(create_time), tz=timezone.utc).date()
+                post_date = datetime.fromtimestamp(
+                    int(create_time), tz=timezone.utc
+                ).date()
             except (ValueError, TypeError, OSError):
                 pass
         if not post_date:
@@ -184,6 +190,4 @@ def upsert_book_mentions(group_id: int, extractions: dict[str, dict], posts: lis
             ),
         )
 
-    logger.info(
-        "Upserted %d book mentions for group_id=%d", len(book_agg), group_id
-    )
+    logger.info("Upserted %d book mentions for group_id=%d", len(book_agg), group_id)
