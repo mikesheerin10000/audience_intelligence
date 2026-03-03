@@ -185,6 +185,7 @@ investigate topic_id:
 test:
     uv run pytest tests/ -v
 
-# Run pylint on all tracked Python files
+# Run ruff linter and formatter check
 lint:
-    uv run pylint --rcfile=.pylintrc $(git ls-files '*.py')
+    uv run ruff check $(git ls-files '*.py')
+    uv run ruff format --check $(git ls-files '*.py')
