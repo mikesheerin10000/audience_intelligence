@@ -33,6 +33,394 @@ just tiktok-warmup 1     # backfill 30 days of TikTok data for a hashtag group
 just test                # run tests
 ```
 
+## Data Flow Diagrams
+
+### System overview
+
+```
+Frontend (React + Vite)          FastAPI Backend              Background Jobs
+========================         ==============              ===============
+DailyBrief (Kindle scan)  ---->  /api/operations/kindle/scan ---> scan_kindle_categories
+                                                                     |
+                                                              detect_kindle_spikes
+                                                                     |
+                           <----  /api/alerts (unified)  <--- discovery_alert table
+
+TikTokDiscovery (TikTok)  ---->  /api/operations/tiktok/scan ---> scan_tiktok_hashtags
+                                                                     |
+                                                              detect_tiktok_spikes
+                                                                     |
+                           <----  /api/alerts (unified)  <--- discovery_alert table
+
+TopicDetail (per-topic)    ---->  /api/topics/{id}/metrics   <--- signal_snapshot table
+                           ---->  /api/topics/{id}/setup     ---> resolve_sources + investigate
+```
+
+### Kindle: category selection through alert display
+
+```
+USER: Selects categories to track (Scan settings panel)
+  |
+  v
+POST /api/kindle/categories/set-tracked { track_ids: [42], untrack_ids: [] }
+  |
+  WRITE: kindle_category SET tracked = TRUE WHERE id = 42
+  |
+  v
+USER: Clicks "Run Kindle scan" (top_n=50, category=all)
+  |
+  v
+POST /api/operations/kindle/scan { top_n: 50 }
+  |
+  Creates background job with TWO sequential commands:
+  |
+  |  STEP 1: scripts.scan_kindle_categories --all --top-n 50
+  |  =========================================================
+  |   READ:  kindle_category WHERE tracked = TRUE
+  |   |
+  |   For each tracked category:
+  |     |
+  |     CHECK: kindle_ranking -- any rows for today? Skip if yes.
+  |     |
+  |     CALL:  Keepa /bestsellers API --> list of ASINs
+  |     |
+  |     For each ASIN (batches of 20):
+  |       |
+  |       CALL:  Keepa /product API --> product data + full BSR history
+  |       |
+  |       WRITE: kindle_book (upsert by ASIN -- title, author, price, rating)
+  |       |
+  |       WRITE: kindle_ranking (today's rank + historical BSR from Keepa CSV)
+  |       |
+  |       For each subcategory in product.salesRanks:
+  |         |
+  |         CALL:  Keepa /category API --> resolve subcategory name
+  |         |
+  |         WRITE: kindle_category (auto-create if new)
+  |         |
+  |         WRITE: kindle_ranking (historical subcategory BSR)
+  |
+  |  STEP 2: scripts.detect_kindle_spikes --all --no-corroborate
+  |  =============================================================
+  |   READ:  kindle_category WHERE tracked = TRUE
+  |   |
+  |   For each category:
+  |     |
+  |     READ:  kindle_ranking (all books in this category, last 90 days)
+  |     |
+  |     For each book found:
+  |       |
+  |       READ:  kindle_ranking (ALL categories this book ranks in, 90 days)
+  |       |
+  |       For each (book, subcategory) pair:
+  |         |
+  |         COMPUTE: avg_7d = mean(BSR, last 7 days)
+  |                  avg_30d = mean(BSR, last 30 days)
+  |                  improvement = (avg_30d - avg_7d) / avg_30d
+  |                  velocity_ratio = avg_30d / avg_7d
+  |         |
+  |         SPIKE if: improvement >= 0.50 AND velocity_ratio >= 1.5
+  |                   (BSR is inverted: lower = better, so improvement
+  |                    means the 7d avg is lower/better than 30d avg)
+  |         |
+  |         PROMO CHECK: price drop > 30% or price < $1.00
+  |                      --> flag as is_likely_promo
+  |       |
+  |       DEDUPE: Keep best alert per book (highest improvement),
+  |              attach list of all spiking_categories
+  |       |
+  |       WRITE: discovery_alert
+  |              source="kindle", alert_type="bsr_spike",
+  |              subject_type="book",
+  |              source_ref={"book_id", "category_id", "asin"},
+  |              details={"spike_type", "category_name", "price", ...}
+  |
+  v
+Frontend polls GET /api/jobs/{job_id} until complete, then:
+  |
+  GET /api/alerts/counts --> badge numbers per status tab
+  GET /api/alerts?status=new&sort=newest --> alert list
+  |
+  v
+USER sees alert cards with BSR current vs 30d avg, improvement %
+  |
+  Expand card --> GET /api/kindle/bsr-timeline?book_id=X&category_id=Y
+                  (renders inline BSR chart from kindle_ranking)
+```
+
+### TikTok: group setup through alert display
+
+```
+USER: Creates hashtag group (e.g. "Romance BookTok" with hashtags: romancebooks, romancebooktok)
+  |
+  v
+POST /api/tiktok/groups { name: "Romance BookTok", hashtags: ["romancebooks", "romancebooktok"] }
+  |
+  WRITE: tiktok_hashtag_group
+  |
+  v
+USER: Toggles group to "tracked"
+  |
+  PUT /api/tiktok/groups/{id} { tracked: true }
+  |
+  v
+USER: Clicks "Scan TikTok" (or warmup first if < 14 days data)
+  |
+  v
+POST /api/operations/tiktok/scan { group_id: null (all) }
+  |
+  CHECK: tiktok_hashtag_daily -- all tracked groups scanned today? Skip if yes.
+  |
+  Creates background job with TWO sequential commands:
+  |
+  |  STEP 1: scripts.scan_tiktok_hashtags --all
+  |  ============================================
+  |   READ:  tiktok_hashtag_group WHERE tracked = TRUE
+  |   |
+  |   For each group:
+  |     |
+  |     CHECK: tiktok_hashtag_daily -- any rows for today? Skip if yes.
+  |     |
+  |     For each hashtag in group:
+  |       |
+  |       CALL:  EnsembleData tiktok.full_hashtag_search(hashtag, days=7)
+  |       |
+  |       Deduplicate posts by {author_id}:{create_time}
+  |       |
+  |       aggregate_posts_by_date() --> per-day: post_count, avg_views,
+  |                                     avg_likes, total_views, unique_creators
+  |       |
+  |       WRITE: tiktok_hashtag_daily (upsert per group/hashtag/date)
+  |       |
+  |       WRITE: tiktok_post (top 50 posts by views, upsert)
+  |       |
+  |       Sleep 1 second between hashtags
+  |     |
+  |     CALL:  OpenRouter claude-sonnet-4 (book extraction from post descriptions)
+  |            Sends batches of 50 post descriptions, receives:
+  |            [{"post_id": "...", "book_title": "...", "book_author": "..."}]
+  |     |
+  |     WRITE: tiktok_post (UPDATE book_title, book_author)
+  |     |
+  |     READ:  topic (fuzzy match book titles to existing topics)
+  |     |
+  |     WRITE: tiktok_book_mention (upsert, accumulates post_count + total_views)
+  |     |
+  |     If group has topic_id linked:
+  |       |
+  |       CALL:  EnsembleData tiktok.keyword_search(topic_name, period=7)
+  |       |
+  |       WRITE: tiktok_keyword_daily (upsert per topic/keyword/date)
+  |
+  |  STEP 2: scripts.detect_tiktok_spikes --all
+  |  ============================================
+  |   READ:  tiktok_hashtag_group WHERE tracked = TRUE
+  |   |
+  |   For each group:
+  |     |
+  |     READ:  tiktok_hashtag_daily (90 days, aggregated across all hashtags
+  |            in the group: SUM(post_count), AVG(avg_views), AVG(avg_likes))
+  |     |
+  |     Skip if < 3 data points
+  |     |
+  |     For each metric in [post_count, avg_views, avg_likes]:
+  |       |
+  |       COMPUTE: avg_7d, avg_30d
+  |                improvement = (avg_7d - avg_30d) / avg_30d
+  |                velocity_ratio = avg_7d / avg_30d
+  |       |
+  |       SPIKE if: improvement >= 0.50 AND velocity_ratio >= 1.5
+  |     |
+  |     READ:  tiktok_post (top 5 by play_count in last 7 days)
+  |     |
+  |     WRITE: discovery_alert
+  |            source="tiktok_group", alert_type="hashtag_spike",
+  |            subject_type="hashtag_group",
+  |            source_ref={"group_id": N},
+  |            details={"top_posts": [...]}
+  |
+  v
+Frontend polls job, then fetches unified alerts (same as Kindle)
+```
+
+### TikTok book spike detection (on-demand, not part of scan)
+
+```
+USER: Views "Spiking Books" section on TikTok page
+  |
+  v
+GET /api/tiktok/books/spiking
+  |
+  Calls engine/tiktok_book_detector.detect_spiking_books():
+  |
+  READ:  tiktok_book_mention (all distinct book_title + book_author)
+  |
+  For each book:
+    |
+    READ:  tiktok_post WHERE book_title = X (last 90 days, grouped by post_date)
+    |
+    COMPUTE: same 7d vs 30d spike logic on post_count and total_views
+             Also requires MIN_POSTS_7D >= 2 for post_count metric
+    |
+    If spiking:
+      |
+      READ:  tiktok_hashtag_group (which groups contain this book)
+      |
+      WRITE: discovery_alert
+             source="tiktok_book", alert_type="book_mention_spike",
+             subject_type="book",
+             source_ref={"book_title": "...", "group_ids": [1, 3]}
+  |
+  v
+Returns list of spiking books for display
+```
+
+### Promoting an alert to a topic
+
+```
+USER: Clicks "Promote" on an alert card (Kindle or TikTok)
+  |
+  v
+POST /api/alerts/{id}/promote { auto_setup: true }
+  |
+  READ:  discovery_alert (get source, source_ref, subject_title)
+  |
+  STEP 1: Create topic
+  |  engine/topic_resolver.create_topic(title, category="Books")
+  |  --> generates slug, checks for existing topic by slug
+  |  --> WRITE: topic (INSERT or return existing id)
+  |
+  STEP 2: Source-specific linking
+  |
+  |  If source = "kindle":
+  |    WRITE: topic.source_config = {"keepa": {"asins": {"B00X": "Book Title"}}}
+  |
+  |  If source = "tiktok_group":
+  |    WRITE: tiktok_hashtag_group SET topic_id = {new_topic_id}
+  |    WRITE: topic.source_config = {"tiktok": {"group_ids": [N]}}
+  |    WRITE: signal_snapshot (backfill from tiktok_hashtag_daily:
+  |           posts_per_day, avg_views, unique_creators per day)
+  |
+  |  If source = "tiktok_book":
+  |    WRITE: tiktok_book_mention SET topic_id = {new_topic_id}
+  |    WRITE: tiktok_hashtag_group SET topic_id (for linked groups)
+  |    WRITE: topic.source_config = {"tiktok": {"group_ids": [...]}}
+  |    WRITE: signal_snapshot (backfill from tiktok_hashtag_daily)
+  |
+  STEP 3: Watchlist
+  |  WRITE: topic_watchlist (is_active = TRUE)
+  |
+  STEP 4: Mark alert
+  |  WRITE: discovery_alert SET status='promoted', topic_id = X
+  |
+  STEP 5: Auto-setup (if auto_setup=true)
+  |  start_job([
+  |    scripts.resolve_sources {topic_id},   <-- AI finds source identifiers
+  |    scripts.investigate {topic_id}        <-- backfills all sources
+  |  ])
+  |
+  v
+Returns { topic_id, job_id }
+  |
+  v
+Frontend navigates to /topics/{topic_id}?job_id={job_id}
+```
+
+### Resolve sources (AI-powered identifier discovery)
+
+```
+scripts.resolve_sources {topic_id}
+  |
+  READ:  topic (display_name, aliases, category, source_config)
+  |
+  CALL:  OpenRouter claude-sonnet-4
+         System prompt: "Given this book title, suggest identifiers for each platform"
+         Returns JSON: { reddit: ["r/sub1"], wikipedia: "Page_Title",
+                        ao3: "Fandom Tag", goodreads: "12345", ... }
+  |
+  For each proposed identifier, VALIDATE against live API:
+    |
+    reddit:      GET reddit.com/r/{sub}/about.json --> if 200, accept
+    wikipedia:   GET wikimedia summary endpoint --> if 200, accept
+    ao3:         GET AO3 search with fandom tag --> if "N Found", accept
+    goodreads:   GET goodreads book page --> if 200, accept
+    tumblr:      GET tumblr tagged API --> if posts found, accept
+    bluesky:     GET bsky feed search --> if results, accept
+    openlibrary: GET openlibrary search --> if results, accept
+    youtube:     Accepted without validation
+    keepa:       Accepted without validation
+  |
+  WRITE: topic.source_config (merge validated identifiers)
+  WRITE: reddit_community (link dedicated subreddits to topic_id)
+```
+
+### Investigate (backfill historical data from all sources)
+
+```
+scripts.investigate {topic_id}
+  |
+  READ:  topic.source_config (knows which identifiers to use per source)
+  |
+  Spawns backfill scripts as subprocesses:
+  |
+  |  backfill_google_trends   --> WRITE signal_snapshot (source="google_trends")
+  |  backfill_reddit_mentions --> WRITE signal_snapshot (source="reddit")
+  |  backfill_wikipedia       --> WRITE signal_snapshot (source="wikipedia")
+  |  backfill_ao3             --> WRITE signal_snapshot (source="ao3")
+  |  backfill_goodreads       --> WRITE signal_snapshot (source="goodreads")
+  |  backfill_tumblr          --> WRITE signal_snapshot (source="tumblr")
+  |  backfill_youtube         --> WRITE signal_snapshot (source="youtube")
+  |  backfill_bluesky         --> WRITE signal_snapshot (source="bluesky")
+  |  backfill_openlibrary     --> WRITE signal_snapshot (source="openlibrary")
+  |  backfill_keepa           --> WRITE signal_snapshot (source="kindle")
+  |
+  Each writes rows: (topic_id, source, metric_name, snapshot_date, metric_value)
+  |
+  After all complete:
+    compute_composite_score() --> WRITE topic_score
+  |
+  v
+TopicDetail page fetches:
+  GET /api/topics/{id}/metrics?days=90       --> signal_snapshot rows
+  GET /api/topics/{id}/latest-signals        --> most recent per (source, metric)
+  |
+  Renders: 12 source metric cards + per-source time-series charts
+           (Kindle, TikTok, Reddit, Google Trends, YouTube, Wikipedia,
+            AO3, Goodreads, Tumblr, Amazon Reviews, Bluesky, Open Library)
+```
+
+### Spike detection math (shared across Kindle and TikTok)
+
+Both detectors use the same thresholds:
+
+```
+Given a time series of daily values over 90 days:
+
+  values_7d  = last 7 days of data
+  values_30d = last 30 days of data
+
+  avg_7d  = mean(values_7d)
+  avg_30d = mean(values_30d)
+
+  For BSR (lower is better):
+    improvement = (avg_30d - avg_7d) / avg_30d     # how much better 7d is vs 30d
+    velocity_ratio = avg_30d / avg_7d               # how much faster it's moving
+
+  For TikTok metrics (higher is better):
+    improvement = (avg_7d - avg_30d) / avg_30d      # how much higher 7d is vs 30d
+    velocity_ratio = avg_7d / avg_30d
+
+  SPIKE fires when:
+    improvement    >= 0.50   (50% better/higher than baseline)
+    velocity_ratio >= 1.50   (1.5x acceleration)
+
+  Minimum data: 7 points (Kindle), 3 points (TikTok)
+
+  Kindle promo filter:
+    price_drop = (avg_old_price - current_price) / avg_old_price
+    is_likely_promo = price_drop > 0.30 OR current_price < $1.00
+```
+
 ## Data Sources
 
 | Source | How it works | Cost |
@@ -64,142 +452,56 @@ Copy `.env.example` to `.env` and fill in what you have. Only `DATABASE_URL` is 
 
 Google Trends (via pytrends), Reddit, Wikipedia, AO3, Goodreads, Bluesky, and Open Library require no API keys.
 
-## Architecture
-
-```
-Sources (11 active)   -->  Engine (scoring + detection)  -->  Frontend (React + Vite)
-  google_trends              topic_resolver                   Scan (DailyBrief):
-  reddit                     spike_detector                     Kindle BSR spike alerts
-  kindle                     cross_platform                   TikTok Discovery:
-  tiktok                     bsr_detector                       Spiking Books (7d vs 30d)
-  wikipedia                  tiktok_detector                    Trending Books (leaderboard)
-  youtube                    tiktok_book_detector               Hashtag engagement spikes
-  ao3                        comment_analyzer                   Adaptation buzz analysis
-  goodreads                  fandom_profiler                  Time Machine:
-  tumblr                     pitch_evidence                     Historical discovery replay
-  bluesky                                                    Investigate:
-  openlibrary                                                   TopicDetail (multi-source)
-                                                              Admin:
-                                                                Operations, SourceHealth,
-                                                                Backtests
-```
-
 ## Frontend Pages
 
 | Page | Path | Purpose |
 |------|------|---------|
-| **Scan** | `/` | Live Kindle BSR spike alerts. Select tracked categories, run scans, triage spikes. |
-| **TikTok** | `/tiktok` | TikTok hashtag discovery. Spiking Books (7d vs 30d spike detection), Trending Books (all-time leaderboard), hashtag group management, engagement spike alerts, comment adaptation buzz analysis. |
+| **Kindle** | `/` | Live Kindle BSR spike alerts. Select tracked categories, run scans, triage spikes. |
+| **TikTok** | `/tiktok` | TikTok hashtag discovery. Spiking Books, Trending Books, hashtag group management, comment adaptation buzz analysis. |
 | **Time Machine** | `/time-machine` | Pick a Kindle category + historical date. Replays spike detection as if it were that day, then investigate corroborating signals. |
 | **Topic Detail** | `/topics/:id` | Deep dive into a single topic across all sources with charts and velocity scores. |
 | **Backtests** | `/backtests` | Research view of 12 backtested topics with full signal history. |
 | **Operations** | `/operations` | Job runner for backfills and pipeline tasks. |
 | **Source Health** | `/source-health` | Data freshness and coverage across all sources. |
 
-## How It Works
+## Database tables
 
-Audience Intelligence uses a two-phase pipeline:
+### Core tables
 
-1. **Discovery**: each source surfaces raw candidates (trending searches, subreddits, bestseller categories, trending hashtags).
-2. **Measurement + scoring**: the system measures metrics for resolved topics and computes a cross-platform velocity score.
+| Table | Purpose |
+|-------|---------|
+| `topic` | Central entity -- books, concepts, cultural properties |
+| `signal_snapshot` | Time-series metrics: (topic_id, source, metric_name, date, value) |
+| `topic_score` | Composite velocity scores per topic |
+| `topic_watchlist` | User's tracked topics |
+| `discovery_alert` | Unified alert inbox across all sources |
 
-### The daily pipeline (`just pipeline`)
+### Kindle tables
 
-Entry point: `jobs/daily_discovery.py`.
+| Table | Purpose |
+|-------|---------|
+| `kindle_category` | Kindle Store categories (tracked flag for scan) |
+| `kindle_book` | Book metadata by ASIN |
+| `kindle_ranking` | BSR snapshots: (book_id, category_id, date, bsr, price) |
 
-1. **Discover**
-   - Google Trends: pulls daily trending searches (US) + rising queries across categories defined in `config/categories.py`.
-   - Kindle: fetches bestseller ASINs via Keepa `/bestsellers`, then batch-fetches product details (title, author, BSR, ratings, KU status) via Keepa `/product`. Category node IDs are Amazon Kindle Store Best Sellers IDs seeded by `scripts/seed_categories.py`.
-   - Reddit: scans 20 meta-subreddits for hot posts, extracts mentioned subreddits, and searches Reddit for active topics from the DB (including Kindle-discovered topics).
+### TikTok tables
 
-2. **Resolve discoveries into topics**
-   - `engine/topic_resolver.py` maps raw discoveries into canonical `topic` rows via exact, slug, and fuzzy matching (RapidFuzz).
-   - New candidates become topics with `status='watching'`. Topics seen on 2+ sources get promoted to `status='active'`.
+| Table | Purpose |
+|-------|---------|
+| `tiktok_hashtag_group` | User-defined hashtag bundles (name, hashtags[], tracked) |
+| `tiktok_hashtag_daily` | Daily aggregates per (group, hashtag, date) |
+| `tiktok_post` | Individual posts with book extraction results |
+| `tiktok_book_mention` | Per-group book aggregates (post_count, total_views) |
+| `tiktok_keyword_daily` | Keyword search metrics for linked topics |
+| `tiktok_comment_signal` | Sentiment/intent signals from post comments |
+| `tiktok_creator` | Top creator profiles |
 
-3. **Measure**
-   - Each source's `measure()` method emits `MetricResult`s stored in `signal_snapshot` (one row per metric per day).
+### Legacy tables (archived, still readable)
 
-4. **Score**
-   - `engine/spike_detector.py` converts metric history into velocity scores (7d vs 30d/90d growth, acceleration, breakout detection).
-   - `engine/cross_platform.py` combines per-source velocities into a composite score weighted by `config/scoring_weights.py`.
-
-### Kindle data pipeline
-
-The Kindle data lives in two separate systems that serve different purposes:
-
-**Category-level data** (powers Scan + Time Machine):
-```
-kindle-scan  -->  kindle_book + kindle_ranking  -->  kindle-detect  -->  kindle_bsr_alert
-```
-- `just kindle-scan` calls Keepa's bestseller + product APIs for tracked categories.
-- Each product response includes **years of daily BSR history**, so a single scan backfills the full timeline automatically.
-- `just kindle-detect` analyzes `kindle_ranking` to find BSR spikes and writes `kindle_bsr_alert` rows.
-- The Time Machine reads `kindle_ranking` directly and runs spike detection on-the-fly for any historical date.
-
-**Topic-level data** (powers Backtests page + scoring):
-```
-keepa-backfill  -->  signal_snapshot (source='kindle', metric='bsr_{asin}')
-```
-- `just keepa-backfill` fetches Keepa data for specific ASINs and stores it in `signal_snapshot` alongside other source metrics.
-- Used for cross-platform scoring where Kindle BSR is one signal among many.
-
-### TikTok data pipeline
-
-Monitors TikTok hashtag groups for engagement spikes using the EnsembleData API:
-
-```
-tiktok-scan  -->  tiktok_hashtag_daily  -->  tiktok_spike_alert
-             -->  tiktok_post           -->  tiktok_book_mention  -->  spiking books detection
-             -->  tiktok_comment_signal (optional --comments flag)
-```
-
-1. Define hashtag groups from the TikTok Discovery page (e.g., "BookTok" = booktok, booktokrecommendations, romancebooktok).
-2. `just tiktok-scan` fetches recent posts per hashtag via EnsembleData's `full_hashtag_search`, aggregates daily metrics (post count, views, likes, shares, comments, unique creators), and deduplicates posts across hashtags in the same group.
-3. Spike detection compares the 7-day avg against the 30-day avg for post_count, avg_views, and avg_likes. A spike requires 50%+ improvement and a 1.5x velocity ratio (same thresholds as Kindle, but higher = better instead of lower = better).
-4. `just tiktok-warmup <group_id>` backfills 30 days of history for a new group (EnsembleData caps at 30 days max).
-5. Scan protection: hitting "Scan TikTok" when all groups have already been scanned today returns immediately without spawning a new job. A "Force Re-scan" button overrides this.
-
-**Book discovery features:**
-
-The TikTok Discovery page surfaces books mentioned in TikTok posts via two complementary views:
-
-- **Spiking Books**: Uses the same 7d-vs-30d spike detection as hashtag group alerts (`engine/tiktok_book_detector.py`). A book appears here only when its recent post count or view count is 50%+ above its 30-day baseline -- this detects *change*, not popularity. Empty until enough daily post history accumulates.
-- **Trending Books (All Groups)**: A cumulative leaderboard aggregating `tiktok_book_mention` across all groups, ranked by velocity (total views / days since first seen) or recency. This shows which books have the most TikTok traction overall, regardless of whether activity is accelerating.
-
-Both views include quick-investigation links (Google, Amazon, Goodreads) on every book row. The book detail panel also shows these links plus adaptation buzz scores when comment analysis data is available.
-
-**Comment analysis / adaptation buzz:**
-
-The `--comments` flag on the scan script fetches TikTok comments for the top 5 book-mentioning posts per group (via EnsembleData's `post_comments` endpoint) and runs keyword-based analysis (`engine/comment_analyzer.py`) to detect adaptation-related chatter ("movie", "Netflix", "who would play", "HBO", etc.). Results are stored in `tiktok_comment_signal` and displayed as a buzz percentage in the book detail panel.
-
-```bash
-uv run python -m scripts.scan_tiktok_hashtags --all --comments
-```
-
-**EnsembleData costs:**
-- $100/month for 1,500 units/day
-- Groups already fetched today are skipped to avoid duplicate API calls
-- Comment fetching is opt-in (`--comments`) and limited to 5 posts per group to control costs
-
-### BSR spike detection
-
-The `engine/bsr_detector.py` module detects organic BSR spikes in Kindle subcategories. For each book with ranking history, it compares the 7-day avg BSR against the 30-day avg. A spike requires 50%+ improvement (lower BSR = better sales) and a 1.5x velocity ratio. Price history is checked to classify spikes as "organic" (genuine interest) vs "promo" (price drop or deal).
-
-The backtest script (`scripts/backtest_bsr_detection.py`) ingests a category's top books via Keepa (which returns full BSR history going back years), then walks through time in weekly steps running the detector retroactively. Results are compared against known adaptation dates to validate detection lead time.
-
-### Kindle category setup
-
-The Kindle source tracks Amazon Kindle Store Best Sellers categories. Node IDs come from Amazon's bestseller pages (e.g. `amazon.com/best-sellers-kindle-store/zgbs/digital-text/{node_id}`). The seed script (`scripts/seed_categories.py`) populates 30 categories across romance, mystery/thriller, cooking, home/lifestyle, self-help, humor, science, and sports.
-
-Categories can be tracked/untracked from the Scan page settings panel in the UI, or via SQL:
-```sql
-UPDATE kindle_category SET tracked = FALSE;
-UPDATE kindle_category SET tracked = TRUE WHERE category_name IN ('Cozy Mystery', 'Baking');
-```
-
-### Reddit
-
-Historical Reddit data comes from [Arctic Shift](https://arctic-shift.photon-reddit.com/) data dumps, which provide complete post/comment archives with no API caps. The daily pipeline uses public JSON endpoints (`/r/{sub}/about.json`, `/search.json`) for incremental discovery. No API key needed for either approach.
+| Table | Purpose |
+|-------|---------|
+| `kindle_bsr_alert` | Old Kindle alert table (replaced by discovery_alert) |
+| `tiktok_spike_alert` | Old TikTok alert table (replaced by discovery_alert) |
 
 ## Deploying to a Fresh Environment (Railway, Render, etc.)
 
@@ -230,40 +532,6 @@ just bluesky-backfill      # free, no API key
 just openlibrary-backfill  # free, no API key
 ```
 
-**What `bootstrap-demo` does:**
-1. Scans all tracked Kindle categories via Keepa (`kindle-scan --all`). Each book's product response includes its full BSR + price history, stored in `kindle_ranking`. Cost: ~1 Keepa token per book.
-2. Runs spike detection on the ranking data (`kindle-detect --all --no-corroborate`), populating `kindle_bsr_alert`.
-
-After this, the Scan page shows detected spikes and the Time Machine can replay spike detection at any date covered by the ranking history (typically back to 2018+ for popular categories).
-
-**Keepa token costs:**
-- Bestseller list lookup: 0 tokens
-- Product detail (with history): 1 token per ASIN
-- Default scan (2 categories * 50 books): ~100 tokens
-- Full scan (30 categories * 100 books): ~3,000 tokens
-- Monthly plan ($15): 150,000 tokens
-
-## Database
-
-PostgreSQL, run via Docker Compose with a persistent volume (`pgdata`). Schema lives in `db/schema.sql` and auto-loads on first container start via `docker-entrypoint-initdb.d`.
-
-Core tables:
-- `topic` -- canonical entities with slug, display name, aliases, status
-- `signal_snapshot` -- normalized metrics from all sources (per topic)
-- `topic_score` -- daily composite scores with per-source velocities
-- `topic_watchlist` -- which topics are actively monitored
-- `google_trends_discovery` -- raw Google Trends findings
-- `kindle_category` -- Amazon bestseller categories with node IDs
-- `kindle_book` -- books discovered via Keepa
-- `kindle_ranking` -- daily BSR + price per book per category (years of history from Keepa)
-- `kindle_bsr_alert` -- detected BSR spikes with improvement metrics
-- `tiktok_hashtag_group` -- named groups of related TikTok hashtags
-- `tiktok_hashtag_daily` -- daily aggregate metrics per hashtag per group
-- `tiktok_spike_alert` -- detected TikTok engagement spikes
-- `tiktok_comment_signal` -- per-post comment analysis (adaptation buzz score, keywords, samples)
-- `reddit_community`, `reddit_snapshot` -- Reddit community tracking
-- `adaptation_signal` -- known adaptation announcements (for backtest validation)
-
 ## Docker
 
 ```bash
@@ -271,4 +539,11 @@ docker compose up -d db    # start Postgres only
 docker compose up          # start Postgres + API server
 docker compose down        # stop (keeps data)
 docker compose down -v     # stop and wipe database volume
+```
+
+## Verification
+
+```bash
+uv run ruff check .                        # Python linting
+cd frontend && npx tsc --noEmit            # TypeScript type checking
 ```
