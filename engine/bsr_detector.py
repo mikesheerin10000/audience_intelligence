@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import requests
 
 from config.settings import SERPAPI_KEY
-from db.connection import execute_query, execute_write
+from db.connection import execute_query
 
 logger = logging.getLogger(__name__)
 
@@ -359,38 +359,39 @@ def corroborate_spike(asin, title, author):
 
 
 def store_alert(alert, corroboration=None):
-    import json
+    from engine.base_detector import DetectedAlert, store_unified_alert
 
     corr_data = dict(corroboration or {})
     if alert.get("spiking_categories"):
         corr_data["spiking_categories"] = alert["spiking_categories"]
-    execute_write(
-        """
-        INSERT INTO kindle_bsr_alert
-            (book_id, category_id, asin, alert_type, spike_type,
-             bsr_current, bsr_7d_avg, bsr_30d_avg, bsr_improvement,
-             price_current, price_30d_avg, is_likely_promo,
-             corroboration, detected_date, status)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, 'new')
-        ON CONFLICT DO NOTHING
-        """,
-        (
-            alert["book_id"],
-            alert["category_id"],
-            alert["asin"],
-            alert["alert_type"],
-            alert["spike_type"],
-            alert["bsr_current"],
-            alert["bsr_7d_avg"],
-            alert["bsr_30d_avg"],
-            alert["bsr_improvement"],
-            alert["price_current"],
-            alert["price_30d_avg"],
-            alert["is_likely_promo"],
-            json.dumps(corr_data),
-            alert["detected_date"],
-        ),
-    )
+
+    store_unified_alert(DetectedAlert(
+        source="kindle",
+        alert_type="bsr_spike",
+        subject_type="book",
+        subject_title=alert["title"],
+        subject_author=alert.get("author"),
+        source_ref={
+            "book_id": alert["book_id"],
+            "category_id": alert["category_id"],
+            "asin": alert["asin"],
+        },
+        spike_metric="bsr",
+        current_value=alert["bsr_current"],
+        avg_7d=alert["bsr_7d_avg"],
+        avg_30d=alert["bsr_30d_avg"],
+        improvement=alert["bsr_improvement"],
+        details={
+            "spike_type": alert["spike_type"],
+            "category_name": alert.get("category_name"),
+            "price_current": alert.get("price_current"),
+            "price_30d_avg": alert.get("price_30d_avg"),
+            "is_likely_promo": alert.get("is_likely_promo", False),
+            "spiking_categories": alert.get("spiking_categories", []),
+        },
+        corroboration=corr_data,
+        detected_date=alert["detected_date"],
+    ))
 
 
 def run_detection(category_id, as_of_date=None, corroborate=True):

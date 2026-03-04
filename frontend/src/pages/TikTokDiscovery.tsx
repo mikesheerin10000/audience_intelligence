@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
 import type {
-  TikTokAlert,
   TikTokBookMention,
   TikTokCreator,
   TikTokHashtagGroup,
@@ -15,7 +14,6 @@ import type {
   TikTokTrendingBook,
   TikTokSpikingBook,
 } from "../lib/types";
-import TikTokAlertCard from "../components/TikTokAlertCard";
 import TikTokCreators from "../components/TikTokCreators";
 import TikTokBookDetail from "../components/TikTokBookDetail";
 import JobConsole from "../components/JobConsole";
@@ -54,9 +52,6 @@ const GROUP_PRESETS: Record<string, { name: string; hashtags: string[] }[]> = {
 
 export default function TikTokDiscovery() {
   const navigate = useNavigate();
-  const [statusFilter, setStatusFilter] = useState("new");
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [alerts, setAlerts] = useState<TikTokAlert[]>([]);
   const [groups, setGroups] = useState<TikTokHashtagGroup[]>([]);
   const [groupStats, setGroupStats] = useState<TikTokGroupStats[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -96,16 +91,6 @@ export default function TikTokDiscovery() {
     setGroups(gResp.items);
     setGroupStats(sResp.items);
   };
-
-  useEffect(() => {
-    getJson<Record<string, number>>("/api/tiktok/alerts/counts").then(setCounts).catch(() => null);
-  }, [refreshKey]);
-
-  useEffect(() => {
-    getJson<{ items: TikTokAlert[] }>(`/api/tiktok/alerts?status=${statusFilter}`)
-      .then((resp) => setAlerts(resp.items))
-      .catch(() => setAlerts([]));
-  }, [statusFilter, refreshKey]);
 
   useEffect(() => {
     refreshGroups();
@@ -170,7 +155,6 @@ export default function TikTokDiscovery() {
 
   const hasGroups = groups.length > 0;
   const hasTrackedGroups = trackedGroups.length > 0;
-  const totalAlerts = (counts.new ?? 0) + (counts.investigating ?? 0) + (counts.promoted ?? 0) + (counts.dismissed ?? 0);
 
   const hashtags = useMemo(() => Object.keys(hashtagTimeline).sort(), [hashtagTimeline]);
 
@@ -228,22 +212,6 @@ export default function TikTokDiscovery() {
       group_id: groupId,
     });
     setJobId(resp.job_id);
-  };
-
-  const handleUpdateStatus = async (alertId: number, status: string) => {
-    await postJson(`/api/tiktok/alerts/${alertId}/status`, { status });
-    setAlerts((prev) => prev.filter((a) => a.id !== alertId));
-    const newCounts = await getJson<Record<string, number>>("/api/tiktok/alerts/counts");
-    setCounts(newCounts);
-  };
-
-  const handleTrack = async (alertId: number, autoSetup: boolean) => {
-    const resp = await postJson<{ topic_id: number; job_id?: string | null }>(
-      `/api/tiktok/alerts/${alertId}/track`,
-      { auto_setup: autoSetup }
-    );
-    if (resp.job_id) setJobId(resp.job_id);
-    navigate(`/topics/${resp.topic_id}`);
   };
 
   const toggleExpand = (groupId: number) => {
@@ -943,7 +911,7 @@ export default function TikTokDiscovery() {
       {needsWarmup.length > 0 && (
         <div className="card accent">
           <h3>
-            {hasGroups && totalAlerts === 0 && needsWarmup.length === trackedGroups.length
+            {hasGroups && needsWarmup.length === trackedGroups.length
               ? "Step 2: Warm up history"
               : "Warm up history"}
           </h3>
@@ -964,87 +932,6 @@ export default function TikTokDiscovery() {
             </div>
           ))}
         </div>
-      )}
-
-      {/* Alert counts */}
-      {(totalAlerts > 0 || (hasTrackedGroups && needsWarmup.length === 0)) && (
-        <>
-          <div className="grid grid-4">
-            <div className="card" onClick={() => setStatusFilter("new")} style={{ cursor: "pointer" }}>
-              <h3>New</h3>
-              <p className="metric">{counts.new ?? 0}</p>
-            </div>
-            <div className="card" onClick={() => setStatusFilter("investigating")} style={{ cursor: "pointer" }}>
-              <h3>Later</h3>
-              <p className="metric">{counts.investigating ?? 0}</p>
-            </div>
-            <div className="card" onClick={() => setStatusFilter("promoted")} style={{ cursor: "pointer" }}>
-              <h3>Tracked</h3>
-              <p className="metric">{counts.promoted ?? 0}</p>
-            </div>
-            <div className="card" onClick={() => setStatusFilter("dismissed")} style={{ cursor: "pointer" }}>
-              <h3>Dismissed</h3>
-              <p className="metric">{counts.dismissed ?? 0}</p>
-            </div>
-          </div>
-
-          {/* Alert inbox */}
-          <div className="card">
-            <div className="row-between">
-              <div>
-                <h3>Spike Alerts</h3>
-                <p className="muted">Review detected engagement spikes. Track winners to promote them to topics.</p>
-              </div>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                <option value="new">New</option>
-                <option value="investigating">Later</option>
-                <option value="promoted">Tracked</option>
-                <option value="dismissed">Dismissed</option>
-              </select>
-            </div>
-
-            {alerts.length ? (
-              <div className="alert-list">
-                {alerts.map((alert) => (
-                  <TikTokAlertCard
-                    key={alert.id}
-                    alert={alert}
-                    actions={
-                      <>
-                        <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "dismissed")}>
-                          Dismiss
-                        </button>
-                        <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "investigating")}>
-                          Later
-                        </button>
-                        {alert.topic_id ? (
-                          <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
-                            Open Topic
-                          </button>
-                        ) : (
-                          <>
-                            <button className="button" onClick={() => handleTrack(alert.id, false)}>
-                              Track
-                            </button>
-                            <button className="button ghost" onClick={() => handleTrack(alert.id, true)}>
-                              Track + Auto-Setup
-                            </button>
-                          </>
-                        )}
-                      </>
-                    }
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="muted">
-                {statusFilter === "new"
-                  ? "No new alerts. Hit Scan TikTok to fetch latest data and detect spikes."
-                  : "No alerts in this queue."}
-              </p>
-            )}
-          </div>
-        </>
       )}
 
       {/* How it works */}

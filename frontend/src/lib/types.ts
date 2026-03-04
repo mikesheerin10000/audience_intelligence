@@ -330,6 +330,26 @@ export type KindleSearchResult = {
   post_count: number | null;
 };
 
+export type UnifiedAlert = {
+  id: number;
+  source: string;
+  alert_type: string;
+  subject_type: string;
+  subject_title: string;
+  subject_author: string | null;
+  source_ref: Record<string, unknown>;
+  spike_metric: string | null;
+  current_value: number | null;
+  avg_7d: number | null;
+  avg_30d: number | null;
+  improvement: number | null;
+  details: Record<string, unknown>;
+  corroboration: Record<string, unknown> | null;
+  topic_id: number | null;
+  detected_date: string;
+  status: string;
+};
+
 export type DiscoveryConfig = {
   trend_categories: string[];
   meta_subreddits: string[];

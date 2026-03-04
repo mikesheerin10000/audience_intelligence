@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+import json
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel
+
+from api.helpers import PYTHON, _safe_query, _safe_write, start_job
+
+router = APIRouter()
+
+
+@router.get("/api/alerts")
+def list_alerts(
+    source: str = Query(None),
+    status: str = Query("new"),
+    subject_type: str = Query(None),
+    max_age_days: int = Query(None),
+    sort: str = Query("newest"),
+    limit: int = Query(100, ge=1, le=500),
+):
+    clauses = ["status = %s"]
+    params: list = [status]
+    if source:
+        clauses.append("source = %s")
+        params.append(source)
+    if subject_type:
+        clauses.append("subject_type = %s")
+        params.append(subject_type)
+    if max_age_days is not None:
+        clauses.append("detected_date >= CURRENT_DATE - %s * interval '1 day'")
+        params.append(max_age_days)
+
+    order = "improvement DESC" if sort == "biggest" else "detected_date DESC"
+    params.append(limit)
+
+    rows = _safe_query(
+        f"""
+        SELECT *
+        FROM discovery_alert
+        WHERE {" AND ".join(clauses)}
+        ORDER BY {order}
+        LIMIT %s
+        """,
+        params,
+    )
+    return {"items": rows}
+
+
+@router.get("/api/alerts/counts")
+def alert_counts(
+    source: str = Query(None),
+    max_age_days: int = Query(None),
+):
+    clauses: list[str] = []
+    params: list = []
+    if source:
+        clauses.append("source = %s")
+        params.append(source)
+    if max_age_days is not None:
+        clauses.append("detected_date >= CURRENT_DATE - %s * interval '1 day'")
+        params.append(max_age_days)
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = _safe_query(
+        f"""
+        SELECT status, COUNT(*) as count
+        FROM discovery_alert
+        {where}
+        GROUP BY status
+        """,
+        params or None,
+    )
+    last_row = _safe_query(
+        "SELECT MAX(detected_date) as last_scan FROM discovery_alert"
+    )
+    result = {r["status"]: r["count"] for r in rows}
+    result["_last_scan_date"] = last_row[0]["last_scan"] if last_row else None
+    return result
+
+
+@router.get("/api/alerts/{alert_id}")
+def get_alert(alert_id: int):
+    rows = _safe_query(
+        "SELECT * FROM discovery_alert WHERE id = %s",
+        [alert_id],
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    return rows[0]
+
+
+class AlertStatusUpdate(BaseModel):
+    status: str
+
+
+@router.post("/api/alerts/{alert_id}/status")
+def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
+    _safe_write(
+        "UPDATE discovery_alert SET status = %s, updated_at = NOW() WHERE id = %s",
+        [payload.status, alert_id],
+    )
+    return {"ok": True}
+
+
+def _backfill_tiktok_signals(topic_id: int, group_ids: list):
+    try:
+        for gid in group_ids:
+            rows = _safe_query(
+                """
+                SELECT snapshot_date,
+                       SUM(post_count) as post_count,
+                       AVG(avg_views)::real as avg_views,
+                       SUM(unique_creators) as unique_creators
+                FROM tiktok_hashtag_daily
+                WHERE group_id = %s
+                GROUP BY snapshot_date
+                ORDER BY snapshot_date ASC
+                """,
+                [gid],
+            )
+            for row in rows:
+                for metric, col in [
+                    ("posts_per_day", "post_count"),
+                    ("avg_views", "avg_views"),
+                    ("unique_creators", "unique_creators"),
+                ]:
+                    val = row.get(col)
+                    if val is None:
+                        continue
+                    _safe_write(
+                        """
+                        INSERT INTO signal_snapshot (topic_id, source, metric_name, snapshot_date, metric_value)
+                        VALUES (%s, 'tiktok', %s, %s, %s)
+                        ON CONFLICT DO NOTHING
+                        """,
+                        [topic_id, metric, row["snapshot_date"], float(val)],
+                    )
+    except Exception:
+        pass
+
+
+class PromoteRequest(BaseModel):
+    auto_setup: bool = False
+
+
+@router.post("/api/alerts/{alert_id}/promote")
+def promote_alert(alert_id: int, payload: PromoteRequest):
+    from engine.topic_resolver import create_topic as create_topic_impl
+
+    rows = _safe_query(
+        "SELECT * FROM discovery_alert WHERE id = %s",
+        [alert_id],
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Alert not found")
+    alert = rows[0]
+
+    source = alert["source"]
+    ref = alert["source_ref"] if isinstance(alert["source_ref"], dict) else json.loads(alert["source_ref"])
+
+    category = "Books" if alert["subject_type"] == "book" else None
+    topic_id = create_topic_impl(alert["subject_title"], category=category)
+
+    if source == "kindle":
+        asin = ref.get("asin")
+        if asin:
+            asin_config = {asin: alert["subject_title"]}
+            _safe_write(
+                """
+                UPDATE topic
+                SET source_config = COALESCE(source_config, '{}'::jsonb)
+                    || jsonb_build_object('keepa', jsonb_build_object('asins', %s::jsonb))
+                WHERE id = %s
+                """,
+                [json.dumps(asin_config), topic_id],
+            )
+
+    elif source == "tiktok_group":
+        group_id = ref.get("group_id")
+        if group_id:
+            _safe_write(
+                "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s",
+                [topic_id, group_id],
+            )
+            existing = _safe_query(
+                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
+            )
+            config = {}
+            if existing and existing[0].get("source_config"):
+                raw = existing[0]["source_config"]
+                config = raw if isinstance(raw, dict) else json.loads(raw)
+            tiktok_cfg = config.get("tiktok", {})
+            group_ids = tiktok_cfg.get("group_ids", [])
+            if group_id not in group_ids:
+                group_ids.append(group_id)
+            tiktok_cfg["group_ids"] = group_ids
+            config["tiktok"] = tiktok_cfg
+            _safe_write(
+                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                [json.dumps(config), topic_id],
+            )
+
+    elif source == "tiktok_book":
+        group_ids = ref.get("group_ids", [])
+        book_title = ref.get("book_title", alert["subject_title"])
+
+        _safe_write(
+            """
+            UPDATE tiktok_book_mention SET topic_id = %s
+            WHERE book_title = %s AND topic_id IS NULL
+            """,
+            [topic_id, book_title],
+        )
+
+        if group_ids:
+            for gid in group_ids:
+                _safe_write(
+                    "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s AND topic_id IS NULL",
+                    [topic_id, gid],
+                )
+            existing = _safe_query(
+                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
+            )
+            config = {}
+            if existing and existing[0].get("source_config"):
+                raw = existing[0]["source_config"]
+                config = raw if isinstance(raw, dict) else json.loads(raw)
+            tiktok_cfg = config.get("tiktok", {})
+            current_ids = tiktok_cfg.get("group_ids", [])
+            for gid in group_ids:
+                if gid not in current_ids:
+                    current_ids.append(gid)
+            tiktok_cfg["group_ids"] = current_ids
+            config["tiktok"] = tiktok_cfg
+            _safe_write(
+                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                [json.dumps(config), topic_id],
+            )
+
+            _backfill_tiktok_signals(topic_id, group_ids)
+
+    if source in ("tiktok_group",) and ref.get("group_id"):
+        _backfill_tiktok_signals(topic_id, [ref["group_id"]])
+
+    try:
+        _safe_write(
+            """
+            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+            VALUES (%s, TRUE, NOW())
+            ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE
+            """,
+            [topic_id],
+        )
+    except Exception:
+        pass
+
+    _safe_write(
+        "UPDATE discovery_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",
+        [topic_id, alert_id],
+    )
+
+    job_id = None
+    if payload.auto_setup:
+        commands = [
+            [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
+            [PYTHON, "-m", "scripts.investigate", str(topic_id)],
+        ]
+        job = start_job(commands, label=f"Auto-setup topic {topic_id}")
+        job_id = job.id
+
+    return {"topic_id": topic_id, "job_id": job_id}
