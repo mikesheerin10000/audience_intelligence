@@ -138,20 +138,22 @@ def _fetch_top_posts_for_group(group_id, as_of_date):
 def store_alert(alert, top_posts=None):
     from engine.base_detector import DetectedAlert, store_unified_alert
 
-    store_unified_alert(DetectedAlert(
-        source="tiktok_group",
-        alert_type="hashtag_spike",
-        subject_type="hashtag_group",
-        subject_title=alert["group_name"],
-        source_ref={"group_id": alert["group_id"]},
-        spike_metric=alert["spike_metric"],
-        current_value=alert["current_value"],
-        avg_7d=alert["avg_7d"],
-        avg_30d=alert["avg_30d"],
-        improvement=alert["improvement"],
-        details={"top_posts": top_posts or []},
-        detected_date=alert["detected_date"],
-    ))
+    store_unified_alert(
+        DetectedAlert(
+            source="tiktok_group",
+            alert_type="hashtag_spike",
+            subject_type="hashtag_group",
+            subject_title=alert["group_name"],
+            source_ref={"group_id": alert["group_id"]},
+            spike_metric=alert["spike_metric"],
+            current_value=alert["current_value"],
+            avg_7d=alert["avg_7d"],
+            avg_30d=alert["avg_30d"],
+            improvement=alert["improvement"],
+            details={"top_posts": top_posts or []},
+            detected_date=alert["detected_date"],
+        )
+    )
 
 
 def detect_spikes_all(as_of_date=None):

@@ -365,33 +365,35 @@ def store_alert(alert, corroboration=None):
     if alert.get("spiking_categories"):
         corr_data["spiking_categories"] = alert["spiking_categories"]
 
-    store_unified_alert(DetectedAlert(
-        source="kindle",
-        alert_type="bsr_spike",
-        subject_type="book",
-        subject_title=alert["title"],
-        subject_author=alert.get("author"),
-        source_ref={
-            "book_id": alert["book_id"],
-            "category_id": alert["category_id"],
-            "asin": alert["asin"],
-        },
-        spike_metric="bsr",
-        current_value=alert["bsr_current"],
-        avg_7d=alert["bsr_7d_avg"],
-        avg_30d=alert["bsr_30d_avg"],
-        improvement=alert["bsr_improvement"],
-        details={
-            "spike_type": alert["spike_type"],
-            "category_name": alert.get("category_name"),
-            "price_current": alert.get("price_current"),
-            "price_30d_avg": alert.get("price_30d_avg"),
-            "is_likely_promo": alert.get("is_likely_promo", False),
-            "spiking_categories": alert.get("spiking_categories", []),
-        },
-        corroboration=corr_data,
-        detected_date=alert["detected_date"],
-    ))
+    store_unified_alert(
+        DetectedAlert(
+            source="kindle",
+            alert_type="bsr_spike",
+            subject_type="book",
+            subject_title=alert["title"],
+            subject_author=alert.get("author"),
+            source_ref={
+                "book_id": alert["book_id"],
+                "category_id": alert["category_id"],
+                "asin": alert["asin"],
+            },
+            spike_metric="bsr",
+            current_value=alert["bsr_current"],
+            avg_7d=alert["bsr_7d_avg"],
+            avg_30d=alert["bsr_30d_avg"],
+            improvement=alert["bsr_improvement"],
+            details={
+                "spike_type": alert["spike_type"],
+                "category_name": alert.get("category_name"),
+                "price_current": alert.get("price_current"),
+                "price_30d_avg": alert.get("price_30d_avg"),
+                "is_likely_promo": alert.get("is_likely_promo", False),
+                "spiking_categories": alert.get("spiking_categories", []),
+            },
+            corroboration=corr_data,
+            detected_date=alert["detected_date"],
+        )
+    )
 
 
 def run_detection(category_id, as_of_date=None, corroborate=True):

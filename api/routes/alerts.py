@@ -157,7 +157,11 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
     alert = rows[0]
 
     source = alert["source"]
-    ref = alert["source_ref"] if isinstance(alert["source_ref"], dict) else json.loads(alert["source_ref"])
+    ref = (
+        alert["source_ref"]
+        if isinstance(alert["source_ref"], dict)
+        else json.loads(alert["source_ref"])
+    )
 
     category = "Books" if alert["subject_type"] == "book" else None
     topic_id = create_topic_impl(alert["subject_title"], category=category)
