@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
-import type { Topic, UnifiedAlert } from "../lib/types";
+import type { KindleCategory, Topic, UnifiedAlert } from "../lib/types";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
@@ -11,13 +11,12 @@ import JobConsole from "../components/JobConsole";
 const TABS = [
   { id: "new", label: "New" },
   { id: "investigating", label: "Investigating" },
-  { id: "promoted", label: "Promoted" },
   { id: "dismissed", label: "Dismissed" },
   { id: "watchlist", label: "Watchlist" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
-const ALERT_TABS = new Set<TabId>(["new", "investigating", "promoted", "dismissed"]);
+const ALERT_TABS = new Set<TabId>(["new", "investigating", "dismissed"]);
 
 const SOURCE_OPTIONS = [
   { value: "", label: "All sources" },
@@ -45,6 +44,12 @@ const SORT_OPTIONS = [
   { value: "biggest", label: "Biggest spike" },
 ] as const;
 
+function catLabel(cat: KindleCategory): string {
+  const path = cat.category_path?.replace(/^Kindle Store\s*>\s*/, "");
+  if (path && path !== cat.category_name) return path;
+  return cat.category_name;
+}
+
 export default function DailyBrief() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabId>("new");
@@ -55,12 +60,30 @@ export default function DailyBrief() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // Kindle scan settings
+  const [scanOpen, setScanOpen] = useState(false);
+  const [topN, setTopN] = useState(50);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [allCategories, setAllCategories] = useState<KindleCategory[]>([]);
+  const [catRefreshKey, setCatRefreshKey] = useState(0);
+
+  // Alert filters
   const [sourceFilter, setSourceFilter] = useState("");
   const [subjectFilter, setSubjectFilter] = useState("");
   const [maxAgeDays, setMaxAgeDays] = useState(30);
   const [sortOrder, setSortOrder] = useState("newest");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
+
+  const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
+  const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
+
+  useEffect(() => {
+    getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
+      .then((resp) => setAllCategories(resp.items))
+      .catch(() => null);
+  }, [catRefreshKey]);
 
   const ageParam = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
   const sourceParam = sourceFilter ? `&source=${sourceFilter}` : "";
@@ -88,6 +111,23 @@ export default function DailyBrief() {
       .catch(() => setWatchlist([]));
   }, [refreshKey]);
 
+  const handleScan = async () => {
+    if (trackedCategories.length === 0) return;
+    try {
+      setIsScanning(true);
+      const payload: { category_id?: number; top_n: number } = { top_n: topN };
+      if (selectedCategoryId !== null) {
+        payload.category_id = selectedCategoryId;
+      }
+      const resp = await postJson<{ job_id: string }>("/api/operations/kindle/scan", payload);
+      setJobId(resp.job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start scan");
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
   const handleScanDone = useCallback(() => {
     setRefreshKey((k) => k + 1);
   }, []);
@@ -106,6 +146,16 @@ export default function DailyBrief() {
     setRefreshKey((k) => k + 1);
   };
 
+  const handleTrackCategory = async (categoryId: number) => {
+    await postJson("/api/kindle/categories/set-tracked", { track_ids: [categoryId], untrack_ids: [] });
+    setCatRefreshKey((k) => k + 1);
+  };
+
+  const handleUntrackCategory = async (categoryId: number) => {
+    await postJson("/api/kindle/categories/set-tracked", { track_ids: [], untrack_ids: [categoryId] });
+    setCatRefreshKey((k) => k + 1);
+  };
+
   useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, sourceFilter, subjectFilter, refreshKey]);
 
   const totalPages = Math.max(1, Math.ceil(alerts.length / PAGE_SIZE));
@@ -118,21 +168,123 @@ export default function DailyBrief() {
     <section className="page">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Alerts</p>
-          <h1>Discovery alerts</h1>
+          <p className="eyebrow">Scan</p>
+          <h1>Kindle signals first</h1>
           <p className="subtitle">
-            Spikes detected across Kindle BSR, TikTok, and other sources. Promote winners to topics.
+            Start with fresh Kindle spikes, then open a topic to corroborate with other sources.
           </p>
         </div>
         <div className="button-row">
           {lastScanDate && (
-            <span className="chip muted">Last alert: {relativeDate(lastScanDate)}</span>
+            <span className="chip muted">Last scan: {relativeDate(lastScanDate)}</span>
           )}
-          <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
-            Refresh
+          <button className="button ghost" onClick={() => setScanOpen((v) => !v)}>
+            {scanOpen ? "Hide settings" : "Scan settings"}
+          </button>
+          <button
+            className="button"
+            onClick={handleScan}
+            disabled={isScanning || trackedCategories.length === 0}
+          >
+            {isScanning ? "Scanning..." : "Run Kindle scan"}
           </button>
         </div>
       </header>
+
+      {scanOpen && (
+        <div className="card" style={{ marginBottom: "1rem" }}>
+          <p className="muted" style={{ marginBottom: "0.75rem" }}>
+            Fetches top N bestsellers from tracked Kindle categories via Keepa, stores BSR history, then detects organic spikes.
+          </p>
+          <div style={{ display: "flex", gap: "1rem", alignItems: "flex-end", flexWrap: "wrap" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <span className="muted">Top N</span>
+              <input
+                type="number"
+                min={1}
+                max={500}
+                value={topN}
+                onChange={(e) => setTopN(Math.max(1, Math.min(500, Number(e.target.value))))}
+                style={{ width: "5rem" }}
+              />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+              <span className="muted">Category</span>
+              <select
+                value={selectedCategoryId ?? ""}
+                onChange={(e) => setSelectedCategoryId(e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">All tracked categories</option>
+                {trackedCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {catLabel(cat)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <details style={{ marginTop: "1rem" }}>
+            <summary className="muted" style={{ cursor: "pointer" }}>
+              Manage tracked categories ({trackedCategories.length} tracked)
+            </summary>
+            <div style={{ marginTop: "0.5rem" }}>
+              {trackedCategories.length === 0 && (
+                <p className="muted">No categories tracked yet.</p>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
+                {trackedCategories.map((cat) => (
+                  <div key={cat.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <span>{catLabel(cat)}</span>
+                    <button
+                      className="button ghost"
+                      style={{ fontSize: "0.75rem", padding: "0 0.4rem" }}
+                      onClick={() => handleUntrackCategory(cat.id)}
+                    >
+                      x
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {untrackedCategories.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
+                  <select id="add-category-select" defaultValue="">
+                    <option value="" disabled>Add a category...</option>
+                    {untrackedCategories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
+                    ))}
+                  </select>
+                  <button
+                    className="button ghost"
+                    style={{ fontSize: "0.85rem" }}
+                    onClick={() => {
+                      const el = document.getElementById("add-category-select") as HTMLSelectElement;
+                      if (el?.value) {
+                        handleTrackCategory(Number(el.value));
+                        el.value = "";
+                      }
+                    }}
+                  >
+                    Track
+                  </button>
+                </div>
+              )}
+            </div>
+          </details>
+        </div>
+      )}
+
+      {trackedCategories.length === 0 && (
+        <div className="callout" style={{ marginBottom: "1rem" }}>
+          <strong>No categories tracked.</strong>
+          <span> Add at least one Kindle category to start scanning.</span>
+          {!scanOpen && (
+            <button className="button ghost" style={{ marginLeft: "0.5rem", fontSize: "0.85rem" }} onClick={() => setScanOpen(true)}>
+              Open settings
+            </button>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="callout error">
@@ -204,6 +356,9 @@ export default function DailyBrief() {
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
+              <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
+                Refresh
+              </button>
             </div>
           </div>
 

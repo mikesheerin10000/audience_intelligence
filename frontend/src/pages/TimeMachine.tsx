@@ -13,6 +13,7 @@ import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
 
 const SIGNAL_SOURCES = [
+  { id: "tiktok", label: "TikTok", color: "#010101", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
   { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "dedicated_posts_per_day", "subscriber_count", "comments_per_post_avg"] },
   { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
   { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views", "author_page_views"] },
