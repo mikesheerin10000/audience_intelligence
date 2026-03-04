@@ -62,6 +62,27 @@ def _upsert_daily(group_id, hashtag, stats, snapshot_date):
     )
 
 
+def fetch_post_comments(post_id, max_comments=30):
+    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    try:
+        result = client.tiktok.post_comments(aweme_id=str(post_id), count=max_comments)
+    except Exception as e:
+        logger.warning("Failed to fetch comments for post %s: %s", post_id, e)
+        return []
+    data = result.data
+    if not data:
+        return []
+    raw_comments = data if isinstance(data, list) else data.get("comments", [])
+    comments = []
+    for c in raw_comments:
+        text = c.get("text") or c.get("comment") or ""
+        if text.strip():
+            comments.append(
+                {"text": text, "user": c.get("user", {}).get("unique_id", "")}
+            )
+    return comments[:max_comments]
+
+
 def fetch_keyword_posts(keyword, period="7"):
     client = EDClient(ENSEMBLEDATA_API_TOKEN)
     result = client.tiktok.keyword_search(keyword=keyword, period=period)

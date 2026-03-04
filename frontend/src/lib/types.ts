@@ -223,6 +223,35 @@ export type TikTokBookDetailResponse = {
   kindle_signals: MetricPoint[];
   kindle_matches: KindleBookMatch[];
   corroboration: Record<string, unknown> | null;
+  adaptation_buzz_score: number | null;
+  adaptation_sample_comments: string[];
+};
+
+export type TikTokTrendingBook = {
+  book_title: string;
+  book_author: string | null;
+  post_count: number;
+  total_views: number;
+  first_seen: string;
+  last_seen: string;
+  group_count: number;
+  group_names: string[];
+  topic_id: number | null;
+  first_group_id: number;
+  velocity: number;
+};
+
+export type TikTokSpikingBook = {
+  book_title: string;
+  book_author: string | null;
+  spike_metric: string;
+  current_value: number;
+  avg_7d: number;
+  avg_30d: number;
+  improvement: number;
+  velocity_ratio: number;
+  group_names: string[];
+  detected_date: string;
 };
 
 export type TikTokTimelinePoint = {

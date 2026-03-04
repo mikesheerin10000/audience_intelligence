@@ -106,6 +106,29 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
               <p className="muted" style={{ margin: "0 0 0.25rem" }}>
                 {mention.book_author ? `by ${mention.book_author}` : ""}
               </p>
+              <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem" }}>
+                <a
+                  href={`https://www.google.com/search?q=${encodeURIComponent(`${bookTitle}${mention.book_author ? ` ${mention.book_author}` : ""} book`)}`}
+                  target="_blank" rel="noopener noreferrer"
+                  style={{ fontSize: "0.8rem" }}
+                >
+                  Google
+                </a>
+                <a
+                  href={`https://www.amazon.com/s?k=${encodeURIComponent(bookTitle)}&i=digital-text`}
+                  target="_blank" rel="noopener noreferrer"
+                  style={{ fontSize: "0.8rem" }}
+                >
+                  Amazon
+                </a>
+                <a
+                  href={`https://www.goodreads.com/search?q=${encodeURIComponent(bookTitle)}`}
+                  target="_blank" rel="noopener noreferrer"
+                  style={{ fontSize: "0.8rem" }}
+                >
+                  Goodreads
+                </a>
+              </div>
             </div>
           )}
 
@@ -170,6 +193,34 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
               </>
             )}
           </div>
+
+          {/* Adaptation Buzz */}
+          {data.adaptation_buzz_score != null && (
+            <div className="card" style={{ marginBottom: "1rem" }}>
+              <h3>Adaptation Buzz</h3>
+              <div style={{ marginBottom: "0.5rem" }}>
+                <span className="muted" style={{ fontSize: "0.8rem" }}>Buzz Score</span>
+                <p style={{ margin: 0, fontWeight: 700, fontSize: "1.2rem" }}>
+                  {data.adaptation_buzz_score}%
+                </p>
+                <p className="muted" style={{ fontSize: "0.8rem", margin: "0.2rem 0 0" }}>
+                  % of comments mentioning adaptation keywords (movie, TV, Netflix, series, cast, etc.)
+                </p>
+              </div>
+              {data.adaptation_sample_comments.length > 0 && (
+                <>
+                  <h4 style={{ margin: "0.75rem 0 0.25rem", fontSize: "0.85rem" }}>Sample Comments</h4>
+                  <div style={{ maxHeight: "200px", overflowY: "auto" }}>
+                    {data.adaptation_sample_comments.map((c, i) => (
+                      <p key={i} style={{ fontSize: "0.8rem", margin: "0.25rem 0", padding: "0.3rem 0.5rem", background: "var(--bg-accent, #f0f4ff)", borderRadius: "0.25rem" }}>
+                        {c}
+                      </p>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {/* Kindle BSR section */}
           {topicId && hasBsr && (
