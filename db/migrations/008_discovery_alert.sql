@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS discovery_alert (
     updated_at      TIMESTAMPTZ DEFAULT NOW()
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_discovery_alert_dedup
+    ON discovery_alert(source, subject_title, COALESCE(spike_metric, ''), detected_date);
+
 CREATE INDEX IF NOT EXISTS idx_discovery_alert_status ON discovery_alert(status);
 CREATE INDEX IF NOT EXISTS idx_discovery_alert_source ON discovery_alert(source);
 CREATE INDEX IF NOT EXISTS idx_discovery_alert_detected ON discovery_alert(detected_date DESC);

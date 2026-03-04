@@ -17,7 +17,7 @@ def list_alerts(
     subject_type: str = Query(None),
     max_age_days: int = Query(None),
     sort: str = Query("newest"),
-    limit: int = Query(100, ge=1, le=500),
+    limit: int = Query(500, ge=1, le=500),
 ):
     clauses = ["status = %s"]
     params: list = [status]
@@ -104,38 +104,40 @@ def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
 
 
 def _backfill_tiktok_signals(topic_id: int, group_ids: list):
+    if not group_ids:
+        return
     try:
-        for gid in group_ids:
-            rows = _safe_query(
-                """
-                SELECT snapshot_date,
-                       SUM(post_count) as post_count,
-                       AVG(avg_views)::real as avg_views,
-                       SUM(unique_creators) as unique_creators
-                FROM tiktok_hashtag_daily
-                WHERE group_id = %s
-                GROUP BY snapshot_date
-                ORDER BY snapshot_date ASC
-                """,
-                [gid],
-            )
-            for row in rows:
-                for metric, col in [
-                    ("posts_per_day", "post_count"),
-                    ("avg_views", "avg_views"),
-                    ("unique_creators", "unique_creators"),
-                ]:
-                    val = row.get(col)
-                    if val is None:
-                        continue
-                    _safe_write(
-                        """
-                        INSERT INTO signal_snapshot (topic_id, source, metric_name, snapshot_date, metric_value)
-                        VALUES (%s, 'tiktok', %s, %s, %s)
-                        ON CONFLICT DO NOTHING
-                        """,
-                        [topic_id, metric, row["snapshot_date"], float(val)],
-                    )
+        placeholders = ", ".join(["%s"] * len(group_ids))
+        rows = _safe_query(
+            f"""
+            SELECT snapshot_date,
+                   SUM(post_count) as post_count,
+                   AVG(avg_views)::real as avg_views,
+                   SUM(unique_creators) as unique_creators
+            FROM tiktok_hashtag_daily
+            WHERE group_id IN ({placeholders})
+            GROUP BY snapshot_date
+            ORDER BY snapshot_date ASC
+            """,
+            group_ids,
+        )
+        for row in rows:
+            for metric, col in [
+                ("posts_per_day", "post_count"),
+                ("avg_views", "avg_views"),
+                ("unique_creators", "unique_creators"),
+            ]:
+                val = row.get(col)
+                if val is None:
+                    continue
+                _safe_write(
+                    """
+                    INSERT INTO signal_snapshot (topic_id, source, metric_name, snapshot_date, metric_value)
+                    VALUES (%s, 'tiktok', %s, %s, %s)
+                    ON CONFLICT DO NOTHING
+                    """,
+                    [topic_id, metric, row["snapshot_date"], float(val)],
+                )
     except Exception:
         pass
 

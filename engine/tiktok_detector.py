@@ -1,7 +1,7 @@
 import logging
 from datetime import date, timedelta
 
-from db.connection import execute_query
+from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,29 @@ def _fetch_top_posts_for_group(group_id, as_of_date):
 
 
 def store_alert(alert, top_posts=None):
+    import json
+
     from engine.base_detector import DetectedAlert, store_unified_alert
+
+    execute_write(
+        """
+        INSERT INTO tiktok_spike_alert
+            (group_id, spike_metric, current_value, avg_7d, avg_30d,
+             improvement, top_posts, detected_date, status)
+        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, 'new')
+        ON CONFLICT DO NOTHING
+        """,
+        (
+            alert["group_id"],
+            alert["spike_metric"],
+            alert["current_value"],
+            alert["avg_7d"],
+            alert["avg_30d"],
+            alert["improvement"],
+            json.dumps(top_posts or []),
+            alert["detected_date"],
+        ),
+    )
 
     store_unified_alert(
         DetectedAlert(

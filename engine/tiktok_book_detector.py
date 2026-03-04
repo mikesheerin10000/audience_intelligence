@@ -38,7 +38,7 @@ def get_book_daily_activity(book_title, as_of_date, days=90):
     return rows
 
 
-def detect_spiking_books(as_of_date=None):
+def detect_spiking_books(as_of_date=None, store_alerts=False):
     if as_of_date is None:
         as_of_date = date.today()
 
@@ -119,31 +119,32 @@ def detect_spiking_books(as_of_date=None):
             }
             spiking.append(spike_result)
 
-            try:
-                store_unified_alert(
-                    DetectedAlert(
-                        source="tiktok_book",
-                        alert_type="book_mention_spike",
-                        subject_type="book",
-                        subject_title=title,
-                        subject_author=book["book_author"],
-                        source_ref={"book_title": title, "group_ids": group_ids},
-                        spike_metric=metric,
-                        current_value=spike_result["current_value"],
-                        avg_7d=spike_result["avg_7d"],
-                        avg_30d=spike_result["avg_30d"],
-                        improvement=spike_result["improvement"],
-                        details={
-                            "velocity_ratio": spike_result["velocity_ratio"],
-                            "group_names": group_names,
-                        },
-                        detected_date=as_of_date,
+            if store_alerts:
+                try:
+                    store_unified_alert(
+                        DetectedAlert(
+                            source="tiktok_book",
+                            alert_type="book_mention_spike",
+                            subject_type="book",
+                            subject_title=title,
+                            subject_author=book["book_author"],
+                            source_ref={"book_title": title, "group_ids": group_ids},
+                            spike_metric=metric,
+                            current_value=spike_result["current_value"],
+                            avg_7d=spike_result["avg_7d"],
+                            avg_30d=spike_result["avg_30d"],
+                            improvement=spike_result["improvement"],
+                            details={
+                                "velocity_ratio": spike_result["velocity_ratio"],
+                                "group_names": group_names,
+                            },
+                            detected_date=as_of_date,
+                        )
                     )
-                )
-            except Exception as e:
-                logger.warning(
-                    "Failed to write unified alert for book %s: %s", title, e
-                )
+                except Exception as e:
+                    logger.warning(
+                        "Failed to write unified alert for book %s: %s", title, e
+                    )
 
             break
 
