@@ -15,9 +15,9 @@ from sources.keepa_bsr import KeepaBsrSource
 from sources.kindle import KindleSource
 from sources.openlibrary import OpenLibrarySource
 from sources.reddit import RedditSource
+from sources.tiktok import TikTokSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
-from sources.tiktok import TikTokSource
 from sources.youtube import YouTubeSource
 
 logger = logging.getLogger(__name__)
