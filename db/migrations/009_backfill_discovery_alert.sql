@@ -74,10 +74,8 @@ UPDATE discovery_alert da SET
     topic_id   = COALESCE(a.topic_id, da.topic_id),
     updated_at = a.updated_at
 FROM kindle_bsr_alert a
-JOIN kindle_book kb ON kb.id = a.book_id
 WHERE da.source = 'kindle'
-  AND da.subject_title = kb.title
-  AND da.source_ref->>'asin' = a.asin
+  AND da.source_ref = jsonb_build_object('book_id', a.book_id, 'category_id', a.category_id, 'asin', a.asin)
   AND da.detected_date = a.detected_date
   AND a.updated_at > da.updated_at;
 
