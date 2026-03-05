@@ -243,7 +243,7 @@ POST /api/operations/tiktok/scan { group_id: null (all) }
 Frontend polls job, then fetches unified alerts (same as Kindle)
 ```
 
-### TikTok book spike detection (on-demand, not part of scan)
+### TikTok book spike detection (read-only endpoint + alert writer mode)
 
 ```
 USER: Views "Spiking Books" section on TikTok page
@@ -251,7 +251,7 @@ USER: Views "Spiking Books" section on TikTok page
   v
 GET /api/tiktok/books/spiking
   |
-  Calls engine/tiktok_book_detector.detect_spiking_books():
+  Calls engine/tiktok_book_detector.detect_spiking_books(store_alerts=False):
   |
   READ:  tiktok_book_mention (all distinct book_title + book_author)
   |
@@ -265,14 +265,17 @@ GET /api/tiktok/books/spiking
     If spiking:
       |
       READ:  tiktok_hashtag_group (which groups contain this book)
-      |
-      WRITE: discovery_alert
-             source="tiktok_book", alert_type="book_mention_spike",
-             subject_type="book",
-             source_ref={"book_title": "...", "group_ids": [1, 3]}
   |
   v
 Returns list of spiking books for display
+
+Daily detector path (writes alerts):
+  scripts.detect_tiktok_spikes --all
+    -> detect_spiking_books(store_alerts=True)
+    -> WRITE discovery_alert
+       source="tiktok_book", alert_type="book_mention_spike",
+       subject_type="book",
+       source_ref={"book_title": "...", "group_ids": [1, 3]}
 ```
 
 ### Promoting an alert to a topic
