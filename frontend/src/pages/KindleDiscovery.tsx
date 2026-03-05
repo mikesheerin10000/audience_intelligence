@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
-import type { KindleAlert, KindleCategory, KindleCategoryHistory } from "../lib/types";
-import AlertCard from "../components/AlertCard";
+import type { UnifiedAlert, KindleCategory, KindleCategoryHistory } from "../lib/types";
+import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
 
@@ -30,7 +30,7 @@ export default function KindleDiscovery() {
   const initialStatus = searchParams.get("status") ?? "new";
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [counts, setCounts] = useState<Record<string, number>>({});
-  const [alerts, setAlerts] = useState<KindleAlert[]>([]);
+  const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [search, setSearch] = useState("");
   const [categories, setCategories] = useState<KindleCategory[]>([]);
   const [categorySelection, setCategorySelection] = useState<number[]>([]);
@@ -46,11 +46,11 @@ export default function KindleDiscovery() {
   const [otherDiscoveries, setOtherDiscoveries] = useState<any>(null);
 
   useEffect(() => {
-    getJson<Record<string, number>>("/api/kindle/alerts/counts").then(setCounts).catch(() => null);
+    getJson<Record<string, number>>("/api/alerts/counts?source=kindle").then(setCounts).catch(() => null);
   }, [jobId]);
 
   useEffect(() => {
-    getJson<{ items: KindleAlert[] }>(`/api/kindle/alerts?status=${statusFilter}`)
+    getJson<{ items: UnifiedAlert[] }>(`/api/alerts?source=kindle&status=${statusFilter}`)
       .then((resp) => setAlerts(resp.items))
       .catch(() => setAlerts([]));
   }, [statusFilter, jobId]);
@@ -73,10 +73,11 @@ export default function KindleDiscovery() {
     if (!search.trim()) return alerts;
     const term = search.trim().toLowerCase();
     return alerts.filter((alert) => {
+      const asin = String(alert.source_ref?.asin ?? "");
       return (
-        alert.title?.toLowerCase().includes(term) ||
-        (alert.author ?? "").toLowerCase().includes(term) ||
-        (alert.asin ?? "").toLowerCase().includes(term)
+        alert.subject_title?.toLowerCase().includes(term) ||
+        (alert.subject_author ?? "").toLowerCase().includes(term) ||
+        asin.toLowerCase().includes(term)
       );
     });
   }, [alerts, search]);
@@ -175,13 +176,13 @@ export default function KindleDiscovery() {
   };
 
   const handleUpdateStatus = async (alertId: number, status: string) => {
-    await postJson(`/api/kindle/alerts/${alertId}/status`, { status });
+    await postJson(`/api/alerts/${alertId}/status`, { status });
     setJobId(null);
   };
 
   const handleTrack = async (alertId: number, autoSetup: boolean) => {
     const resp = await postJson<{ topic_id: number; job_id?: string | null }>(
-      `/api/kindle/alerts/${alertId}/track`,
+      `/api/alerts/${alertId}/promote`,
       { auto_setup: autoSetup }
     );
     if (resp.job_id) {
@@ -259,7 +260,7 @@ export default function KindleDiscovery() {
         <div className="card accent">
           <h3>How this works</h3>
           <p className="muted">
-            Keepa Kindle Scan → kindle_ranking → spike detector → kindle_bsr_alert → Track → Topic Detail → Daily Brief
+            Keepa Kindle Scan → kindle_ranking → spike detector → discovery_alert → Track → Topic Detail → Daily Brief
           </p>
         </div>
       </div>
@@ -405,10 +406,9 @@ export default function KindleDiscovery() {
         {filteredAlerts.length ? (
           <div className="alert-list">
             {filteredAlerts.map((alert) => (
-              <AlertCard
+              <UnifiedAlertCard
                 key={alert.id}
                 alert={alert}
-                showPrice
                 actions={
                   <>
                     <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "dismissed")}>

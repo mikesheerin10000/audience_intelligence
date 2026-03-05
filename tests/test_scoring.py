@@ -9,11 +9,8 @@ class TestScoringWeights(unittest.TestCase):
     def test_all_sources_have_weights(self):
         expected = {
             "google_trends",
-            "youtube",
             "reddit",
             "kindle",
-            "tiktok",
-            "trade_press",
         }
         assert set(SOURCE_WEIGHTS.keys()) == expected
 
@@ -66,16 +63,16 @@ class TestCompositeScoring(unittest.TestCase):
                 "_avg": 70.0,
                 "_count": 1,
             },
-            "youtube": {
-                "video_count_7d": 60.0,
-                "_max": 60.0,
-                "_avg": 60.0,
-                "_count": 1,
-            },
             "reddit": {
                 "subscriber_count": 50.0,
                 "_max": 50.0,
                 "_avg": 50.0,
+                "_count": 1,
+            },
+            "kindle": {
+                "bsr": 60.0,
+                "_max": 60.0,
+                "_avg": 60.0,
                 "_count": 1,
             },
         }

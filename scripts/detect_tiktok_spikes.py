@@ -3,6 +3,7 @@ import logging
 from datetime import datetime
 
 from db.connection import execute_query
+from engine.tiktok_book_detector import detect_spiking_books
 from engine.tiktok_detector import run_detection
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,10 @@ def main():
             f"Running TikTok spike detection for all tracked groups | as_of={as_of or 'today'}"
         )
         alerts = run_detection(as_of_date=as_of)
-        print(f"Detected {len(alerts)} spikes total.")
+        print(f"Detected {len(alerts)} group spikes total.")
+        print("Running book spike detection...")
+        book_spikes = detect_spiking_books(as_of_date=as_of, store_alerts=True)
+        print(f"Detected {len(book_spikes)} spiking books.")
     else:
         print(
             f"Running TikTok spike detection for {len(group_ids)} group(s) | as_of={as_of or 'today'}"

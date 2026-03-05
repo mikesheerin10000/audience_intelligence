@@ -100,11 +100,11 @@ def watchlist_topics(kindle_only: bool = Query(True)):
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
         LEFT JOIN LATERAL (
-            SELECT kc2.category_name
-            FROM kindle_bsr_alert a
-            JOIN kindle_category kc2 ON kc2.id = a.category_id
-            WHERE a.topic_id = t.id
-            ORDER BY a.detected_date DESC
+            SELECT da.details->>'category_name' AS category_name
+            FROM discovery_alert da
+            WHERE da.source = 'kindle'
+              AND da.topic_id = t.id
+            ORDER BY da.detected_date DESC
             LIMIT 1
         ) kc ON TRUE
         WHERE tw.is_active = TRUE

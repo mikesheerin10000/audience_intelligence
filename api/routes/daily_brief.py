@@ -286,15 +286,19 @@ def daily_brief_metrics(topic_ids: str, days: int = Query(7, ge=1, le=30)):
 def daily_brief_inbox(limit: int = Query(20, ge=1, le=100)):
     inbox = _safe_query(
         """
-        SELECT a.id, a.status, a.detected_date, a.bsr_current, a.bsr_30d_avg, a.bsr_improvement,
-               a.asin, a.topic_id,
-               kb.title, kb.author,
-               kc.category_name
-        FROM kindle_bsr_alert a
-        JOIN kindle_book kb ON kb.id = a.book_id
-        JOIN kindle_category kc ON kc.id = a.category_id
-        WHERE a.status IN ('new', 'investigating')
-        ORDER BY a.status ASC, a.detected_date DESC, a.bsr_improvement DESC NULLS LAST
+        SELECT da.id, da.status, da.detected_date,
+               da.current_value AS bsr_current,
+               da.avg_30d AS bsr_30d_avg,
+               da.improvement AS bsr_improvement,
+               da.source_ref->>'asin' AS asin,
+               da.topic_id,
+               da.subject_title AS title,
+               da.subject_author AS author,
+               da.details->>'category_name' AS category_name
+        FROM discovery_alert da
+        WHERE da.source = 'kindle'
+          AND da.status IN ('new', 'investigating')
+        ORDER BY da.status ASC, da.detected_date DESC, da.improvement DESC NULLS LAST
         LIMIT %s
         """,
         [limit],

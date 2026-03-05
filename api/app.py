@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from api.routes import (
+    alerts,
     backtests,
     config,
     daily_brief,
@@ -81,6 +82,7 @@ app.include_router(operations.router)
 app.include_router(config.router)
 app.include_router(tiktok.router)
 app.include_router(backtests.router)
+app.include_router(alerts.router)
 
 _frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 

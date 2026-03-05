@@ -10,6 +10,7 @@ import LineChart from "../components/LineChart";
 
 const SOURCES = [
   { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },
+  { id: "tiktok", label: "TikTok", color: "#010101", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
   { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "subscriber_count", "comments_per_post_avg"] },
   { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
   { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },

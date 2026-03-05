@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import json
-
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from api.helpers import PYTHON, _safe_query, _safe_write, start_job
+from api.helpers import _safe_query, _safe_write
 
 router = APIRouter()
 
@@ -33,10 +31,14 @@ def kindle_search(
             tw.is_active AS watchlist_active
         FROM kindle_book kb
         LEFT JOIN LATERAL (
-            SELECT a.id, a.status, a.detected_date, a.bsr_current, a.bsr_improvement, a.topic_id
-            FROM kindle_bsr_alert a
-            WHERE a.book_id = kb.id
-            ORDER BY a.detected_date DESC
+            SELECT da.id, da.status, da.detected_date,
+                   da.current_value AS bsr_current,
+                   da.improvement AS bsr_improvement,
+                   da.topic_id
+            FROM discovery_alert da
+            WHERE da.source = 'kindle'
+              AND da.source_ref->>'asin' = kb.asin
+            ORDER BY da.detected_date DESC
             LIMIT 1
         ) la ON TRUE
         LEFT JOIN topic_watchlist tw
@@ -120,139 +122,6 @@ def kindle_search(
             )
 
     return {"items": results}
-
-
-@router.get("/api/kindle/alerts")
-def kindle_alerts(
-    status: str = Query("new"),
-    max_age_days: int = Query(None),
-    sort: str = Query("detected_date_desc"),
-):
-    clauses = ["a.status = %s"]
-    params: list = [status]
-    if max_age_days is not None:
-        clauses.append("a.detected_date >= CURRENT_DATE - %s * interval '1 day'")
-        params.append(max_age_days)
-    order = (
-        "a.bsr_improvement DESC"
-        if sort == "bsr_improvement_desc"
-        else "a.detected_date DESC"
-    )
-    rows = _safe_query(
-        f"""
-        SELECT a.*, kb.title, kb.author, kb.kindle_unlimited,
-               kc.category_name, kc.amazon_node_id
-        FROM kindle_bsr_alert a
-        JOIN kindle_book kb ON kb.id = a.book_id
-        JOIN kindle_category kc ON kc.id = a.category_id
-        WHERE {" AND ".join(clauses)}
-        ORDER BY {order}
-        """,
-        params,
-    )
-    return {"items": rows}
-
-
-@router.get("/api/kindle/alerts/counts")
-def kindle_alert_counts(max_age_days: int = Query(None)):
-    age_filter = ""
-    params: list = []
-    if max_age_days is not None:
-        age_filter = "WHERE detected_date >= CURRENT_DATE - %s * interval '1 day'"
-        params.append(max_age_days)
-    rows = _safe_query(
-        f"""
-        SELECT status, COUNT(*) as count
-        FROM kindle_bsr_alert
-        {age_filter}
-        GROUP BY status
-        """,
-        params or None,
-    )
-    last_scan_rows = _safe_query(
-        "SELECT MAX(detected_date) as last_scan FROM kindle_bsr_alert"
-    )
-    result = {r["status"]: r["count"] for r in rows}
-    result["_last_scan_date"] = (
-        last_scan_rows[0]["last_scan"] if last_scan_rows else None
-    )
-    return result
-
-
-class AlertStatusRequest(BaseModel):
-    status: str
-
-
-@router.post("/api/kindle/alerts/{alert_id}/status")
-def kindle_alert_update(alert_id: int, payload: AlertStatusRequest):
-    _safe_write(
-        "UPDATE kindle_bsr_alert SET status = %s, updated_at = NOW() WHERE id = %s",
-        [payload.status, alert_id],
-    )
-    return {"ok": True}
-
-
-class TrackAlertRequest(BaseModel):
-    auto_setup: bool = False
-
-
-@router.post("/api/kindle/alerts/{alert_id}/track")
-def kindle_alert_track(alert_id: int, payload: TrackAlertRequest):
-    from engine.topic_resolver import create_topic as create_topic_impl
-
-    rows = _safe_query(
-        """
-        SELECT a.*, kb.title, kb.author, kc.category_name
-        FROM kindle_bsr_alert a
-        JOIN kindle_book kb ON kb.id = a.book_id
-        JOIN kindle_category kc ON kc.id = a.category_id
-        WHERE a.id = %s
-        """,
-        [alert_id],
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="Alert not found")
-    alert = rows[0]
-
-    topic_id = create_topic_impl(alert["title"], category="Books")
-    asin_config = {alert["asin"]: alert["title"]}
-    _safe_write(
-        """
-        UPDATE topic
-        SET source_config = COALESCE(source_config, '{}'::jsonb)
-            || jsonb_build_object('keepa', jsonb_build_object('asins', %s::jsonb))
-        WHERE id = %s
-        """,
-        [json.dumps(asin_config), topic_id],
-    )
-    try:
-        _safe_write(
-            """
-            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-            VALUES (%s, TRUE, NOW())
-            ON CONFLICT (topic_id) DO UPDATE
-            SET is_active = TRUE
-            """,
-            [topic_id],
-        )
-    except Exception:
-        pass
-
-    _safe_write(
-        "UPDATE kindle_bsr_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",
-        [topic_id, alert_id],
-    )
-
-    job_id = None
-    if payload.auto_setup:
-        commands = [
-            [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
-            [PYTHON, "-m", "scripts.investigate", str(topic_id)],
-        ]
-        job = start_job(commands, label=f"Auto-setup topic {topic_id}")
-        job_id = job.id
-
-    return {"topic_id": topic_id, "job_id": job_id}
 
 
 @router.get("/api/kindle/bsr-timeline")

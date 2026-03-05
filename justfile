@@ -5,7 +5,7 @@
 #
 # Data flow overview:
 #   1. kindle-scan    -> populates kindle_book + kindle_ranking (years of BSR history per book from Keepa)
-#   2. kindle-detect  -> analyzes kindle_ranking, writes kindle_bsr_alert rows
+#   2. kindle-detect  -> analyzes kindle_ranking, writes discovery_alert rows
 #   3. pipeline       -> discovers topics from all sources, measures metrics, scores
 #
 # For a fresh deploy, run `just bootstrap-demo` to get enough data for the
@@ -36,9 +36,10 @@ migrate:
 db:
     docker compose up -d db
 
-# Run the FastAPI backend
+# Run the FastAPI backend (applies pending migrations first)
 api:
     docker compose up -d db
+    just migrate
     uv run uvicorn api.app:app --reload --port 8000
 
 # Run the Vite frontend (assumes npm install already ran in ./frontend)
@@ -139,14 +140,14 @@ openlibrary-backfill topic_id="":
 # ---------------------------------------------------------------------------
 # Kindle pipeline -- category-level scanning and spike detection
 # ---------------------------------------------------------------------------
-# These write to kindle_book, kindle_ranking, and kindle_bsr_alert.
+# These write to kindle_book, kindle_ranking, and discovery_alert.
 # This is the data that powers the Scan page and Time Machine.
 
 # Scan Kindle categories via Keepa into kindle_ranking (years of BSR history per book)
 kindle-scan category_id="" top_n="50":
     uv run python -m scripts.scan_kindle_categories {{ if category_id != "" { "--category-id " + category_id } else { "--all" } }} --top-n {{ top_n }}
 
-# Detect BSR spikes from kindle_ranking and store kindle_bsr_alert rows (no API calls)
+# Detect BSR spikes from kindle_ranking and store discovery_alert rows (no API calls)
 kindle-detect category_id="" date="" corroborate="false":
     uv run python -m scripts.detect_kindle_spikes {{ if category_id != "" { "--category-id " + category_id } else { "--all" } }} {{ if date != "" { "--date " + date } else { "" } }} {{ if corroborate == "true" { "" } else { "--no-corroborate" } }}
 
@@ -157,7 +158,7 @@ bsr-backtest category_id top_n="50":
 # ---------------------------------------------------------------------------
 # TikTok pipeline -- hashtag group scanning and spike detection
 # ---------------------------------------------------------------------------
-# These write to tiktok_hashtag_daily and tiktok_spike_alert.
+# These write to tiktok_hashtag_daily and discovery_alert.
 # Requires ENSEMBLEDATA_API_TOKEN.
 
 # Scan all tracked TikTok hashtag groups + detect spikes

@@ -3,12 +3,10 @@ import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
-import type { KindleAlert, KindleCategory, Topic } from "../lib/types";
-import AlertCard from "../components/AlertCard";
+import type { KindleCategory, Topic, UnifiedAlert } from "../lib/types";
+import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
-import ChartBoundary from "../components/ChartBoundary";
 import JobConsole from "../components/JobConsole";
-import LineChart from "../components/LineChart";
 
 const TABS = [
   { id: "new", label: "New" },
@@ -20,6 +18,20 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 const ALERT_TABS = new Set<TabId>(["new", "investigating", "dismissed"]);
 
+const SOURCE_OPTIONS = [
+  { value: "", label: "All sources" },
+  { value: "kindle", label: "Kindle BSR" },
+  { value: "tiktok_group", label: "TikTok Group" },
+  { value: "tiktok_book", label: "TikTok Book" },
+] as const;
+
+const SUBJECT_OPTIONS = [
+  { value: "", label: "All types" },
+  { value: "book", label: "Books" },
+  { value: "hashtag_group", label: "Hashtag Groups" },
+  { value: "concept", label: "Concepts" },
+] as const;
+
 const AGE_OPTIONS = [
   { value: 7, label: "Last 7 days" },
   { value: 30, label: "Last 30 days" },
@@ -28,8 +40,8 @@ const AGE_OPTIONS = [
 ] as const;
 
 const SORT_OPTIONS = [
-  { value: "detected_date_desc", label: "Newest first" },
-  { value: "bsr_improvement_desc", label: "Biggest spike" },
+  { value: "newest", label: "Newest first" },
+  { value: "biggest", label: "Biggest spike" },
 ] as const;
 
 function catLabel(cat: KindleCategory): string {
@@ -41,27 +53,28 @@ function catLabel(cat: KindleCategory): string {
 export default function DailyBrief() {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabId>("new");
-  const [alerts, setAlerts] = useState<KindleAlert[]>([]);
+  const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [watchlist, setWatchlist] = useState<Topic[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // Kindle scan settings
   const [scanOpen, setScanOpen] = useState(false);
   const [topN, setTopN] = useState(50);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [isScanning, setIsScanning] = useState(false);
-
-  const [maxAgeDays, setMaxAgeDays] = useState(30);
-  const [sortOrder, setSortOrder] = useState("detected_date_desc");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 20;
-
   const [allCategories, setAllCategories] = useState<KindleCategory[]>([]);
   const [catRefreshKey, setCatRefreshKey] = useState(0);
 
+  // Alert filters
+  const [sourceFilter, setSourceFilter] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("");
+  const [maxAgeDays, setMaxAgeDays] = useState(30);
+  const [sortOrder, setSortOrder] = useState("newest");
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 20;
 
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
@@ -73,22 +86,24 @@ export default function DailyBrief() {
   }, [catRefreshKey]);
 
   const ageParam = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
+  const sourceParam = sourceFilter ? `&source=${sourceFilter}` : "";
+  const subjectParam = subjectFilter ? `&subject_type=${subjectFilter}` : "";
 
   useEffect(() => {
-    getJson<Record<string, number | string>>(`/api/kindle/alerts/counts?_=${refreshKey}${ageParam}`)
+    getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageParam}${sourceParam}`)
       .then((resp) => setCounts(resp))
       .catch(() => null);
-  }, [refreshKey, ageParam]);
+  }, [refreshKey, ageParam, sourceParam]);
 
   useEffect(() => {
     if (!ALERT_TABS.has(activeTab)) return;
     setError(null);
-    getJson<{ items: KindleAlert[] }>(
-      `/api/kindle/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}&_=${refreshKey}`
+    getJson<{ items: UnifiedAlert[] }>(
+      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}${sourceParam}${subjectParam}&_=${refreshKey}`
     )
       .then((resp) => setAlerts(resp.items))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load Kindle alerts"));
-  }, [activeTab, refreshKey, sortOrder, ageParam]);
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"));
+  }, [activeTab, refreshKey, sortOrder, ageParam, sourceParam, subjectParam]);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/watchlist/topics?kindle_only=false")
@@ -117,9 +132,9 @@ export default function DailyBrief() {
     setRefreshKey((k) => k + 1);
   }, []);
 
-  const handleTrack = async (alertId: number) => {
+  const handlePromote = async (alertId: number) => {
     const resp = await postJson<{ topic_id: number; job_id: string | null }>(
-      `/api/kindle/alerts/${alertId}/track`,
+      `/api/alerts/${alertId}/promote`,
       { auto_setup: true },
     );
     const params = resp.job_id ? `?job_id=${resp.job_id}` : "";
@@ -127,7 +142,7 @@ export default function DailyBrief() {
   };
 
   const handleStatus = async (alertId: number, nextStatus: string) => {
-    await postJson(`/api/kindle/alerts/${alertId}/status`, { status: nextStatus });
+    await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
     setRefreshKey((k) => k + 1);
   };
 
@@ -141,20 +156,10 @@ export default function DailyBrief() {
     setCatRefreshKey((k) => k + 1);
   };
 
-  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, categoryFilter, refreshKey]);
+  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, sourceFilter, subjectFilter, refreshKey]);
 
-  const alertCategories = useMemo(() => {
-    const names = new Set(alerts.map((a) => a.category_name).filter((n): n is string => !!n));
-    return Array.from(names).sort();
-  }, [alerts]);
-
-  const filteredAlerts = useMemo(
-    () => (categoryFilter ? alerts.filter((a) => a.category_name === categoryFilter) : alerts),
-    [alerts, categoryFilter],
-  );
-
-  const totalPages = Math.max(1, Math.ceil(filteredAlerts.length / PAGE_SIZE));
-  const paginatedAlerts = filteredAlerts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(alerts.length / PAGE_SIZE));
+  const paginatedAlerts = alerts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
   const isAlertTab = ALERT_TABS.has(activeTab);
@@ -313,16 +318,24 @@ export default function DailyBrief() {
       {isAlertTab && (
         <div className="card">
           <div className="row-between">
-            <h3>Kindle signals</h3>
+            <h3>Signals</h3>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
               <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
+                value={sourceFilter}
+                onChange={(e) => setSourceFilter(e.target.value)}
                 style={{ fontSize: "0.85rem" }}
               >
-                <option value="">All categories</option>
-                {alertCategories.map((name) => (
-                  <option key={name} value={name}>{name}</option>
+                {SOURCE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              <select
+                value={subjectFilter}
+                onChange={(e) => setSubjectFilter(e.target.value)}
+                style={{ fontSize: "0.85rem" }}
+              >
+                {SUBJECT_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
               <select
@@ -349,18 +362,17 @@ export default function DailyBrief() {
             </div>
           </div>
 
-          {!filteredAlerts.length && <div className="empty">No {activeTab} Kindle signals.</div>}
+          {!alerts.length && <div className="empty">No {activeTab} alerts.</div>}
 
-          {filteredAlerts.length > 0 && (
+          {alerts.length > 0 && (
             <p className="muted" style={{ fontSize: "0.85rem", margin: "0.25rem 0 0.5rem" }}>
-              Showing {(page - 1) * PAGE_SIZE + 1}--{Math.min(page * PAGE_SIZE, filteredAlerts.length)} of {filteredAlerts.length} alerts
-              {categoryFilter ? ` in ${categoryFilter}` : ""}
+              Showing {(page - 1) * PAGE_SIZE + 1}--{Math.min(page * PAGE_SIZE, alerts.length)} of {alerts.length} alerts
             </p>
           )}
 
           <div className="alert-list">
             {paginatedAlerts.map((alert) => (
-              <AlertCard
+              <UnifiedAlertCard
                 key={alert.id}
                 alert={alert}
                 actions={
@@ -370,7 +382,7 @@ export default function DailyBrief() {
                         Open topic
                       </button>
                     ) : (
-                      <button className="button" onClick={() => handleTrack(alert.id)}>
+                      <button className="button" onClick={() => handlePromote(alert.id)}>
                         Track
                       </button>
                     )}
@@ -440,4 +452,3 @@ export default function DailyBrief() {
     </section>
   );
 }
-

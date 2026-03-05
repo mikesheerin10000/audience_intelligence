@@ -20,7 +20,7 @@ def get_tracked_categories():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Detect Kindle BSR spikes from existing kindle_ranking history and store kindle_bsr_alert rows."
+        description="Detect Kindle BSR spikes from existing kindle_ranking history and store discovery_alert rows."
     )
     parser.add_argument(
         "--all", action="store_true", help="Run for all tracked categories"

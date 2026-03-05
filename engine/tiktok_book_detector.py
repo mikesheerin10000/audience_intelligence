@@ -2,6 +2,7 @@ import logging
 from datetime import date, timedelta
 
 from db.connection import execute_query
+from engine.base_detector import DetectedAlert, store_unified_alert
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def get_book_daily_activity(book_title, as_of_date, days=90):
     return rows
 
 
-def detect_spiking_books(as_of_date=None):
+def detect_spiking_books(as_of_date=None, store_alerts=False):
     if as_of_date is None:
         as_of_date = date.today()
 
@@ -94,7 +95,7 @@ def detect_spiking_books(as_of_date=None):
 
             groups = execute_query(
                 """
-                SELECT DISTINCT g.name
+                SELECT DISTINCT g.id, g.name
                 FROM tiktok_book_mention bm
                 JOIN tiktok_hashtag_group g ON g.id = bm.group_id
                 WHERE bm.book_title = %s
@@ -102,21 +103,48 @@ def detect_spiking_books(as_of_date=None):
                 [title],
             )
             group_names = [g["name"] for g in groups]
+            group_ids = [g["id"] for g in groups]
 
-            spiking.append(
-                {
-                    "book_title": title,
-                    "book_author": book["book_author"],
-                    "spike_metric": metric,
-                    "current_value": round(values_7d[-1] if values_7d else avg_7d, 2),
-                    "avg_7d": round(avg_7d, 2),
-                    "avg_30d": round(avg_30d, 2),
-                    "improvement": round(improvement, 4),
-                    "velocity_ratio": round(velocity_ratio, 2),
-                    "group_names": group_names,
-                    "detected_date": as_of_date.isoformat(),
-                }
-            )
+            spike_result = {
+                "book_title": title,
+                "book_author": book["book_author"],
+                "spike_metric": metric,
+                "current_value": round(values_7d[-1] if values_7d else avg_7d, 2),
+                "avg_7d": round(avg_7d, 2),
+                "avg_30d": round(avg_30d, 2),
+                "improvement": round(improvement, 4),
+                "velocity_ratio": round(velocity_ratio, 2),
+                "group_names": group_names,
+                "detected_date": as_of_date.isoformat(),
+            }
+            spiking.append(spike_result)
+
+            if store_alerts:
+                try:
+                    store_unified_alert(
+                        DetectedAlert(
+                            source="tiktok_book",
+                            alert_type="book_mention_spike",
+                            subject_type="book",
+                            subject_title=title,
+                            subject_author=book["book_author"],
+                            source_ref={"book_title": title, "group_ids": group_ids},
+                            spike_metric=metric,
+                            current_value=spike_result["current_value"],
+                            avg_7d=spike_result["avg_7d"],
+                            avg_30d=spike_result["avg_30d"],
+                            improvement=spike_result["improvement"],
+                            details={
+                                "velocity_ratio": spike_result["velocity_ratio"],
+                                "group_names": group_names,
+                            },
+                            detected_date=as_of_date,
+                        )
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "Failed to write unified alert for book %s: %s", title, e
+                    )
 
             break
 
