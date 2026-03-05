@@ -383,7 +383,7 @@ export default function DailyBrief() {
                       </button>
                     ) : (
                       <button className="button" onClick={() => handlePromote(alert.id)}>
-                        Promote
+                        Track
                       </button>
                     )}
                     {activeTab === "new" && (

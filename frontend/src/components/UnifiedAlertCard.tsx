@@ -35,15 +35,46 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
     ).then((resp) => setTimeline(resp.items));
   }, [expanded, ref.book_id, ref.category_id]);
 
+  const spikingCategories = (details.spiking_categories || []) as Array<{
+    category: string; improvement: string; bsr: number; type: string;
+  }>;
+  const hasOnlyPositive = timeline.length > 0 && timeline.every((r) => r.bsr > 0);
+
   return (
     <>
       <div className="pill-row" style={{ marginTop: "0.25rem" }}>
-        {details.category_name != null && <span className="chip muted">{String(details.category_name)}</span>}
         {details.spike_type != null && <span className="chip">{String(details.spike_type)}</span>}
         {details.price_current != null && (
           <span className="chip muted">${Number(details.price_current).toFixed(2)}</span>
         )}
       </div>
+      {spikingCategories.length > 0 && (
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", marginTop: "0.4rem" }}>
+          <thead>
+            <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+              <th style={{ padding: "0.2rem 0.4rem" }}>Category</th>
+              <th style={{ padding: "0.2rem 0.4rem", textAlign: "right" }}>BSR</th>
+              <th style={{ padding: "0.2rem 0.4rem", textAlign: "right" }}>Improvement</th>
+              <th style={{ padding: "0.2rem 0.4rem" }}>Type</th>
+            </tr>
+          </thead>
+          <tbody>
+            {spikingCategories.map((cat) => (
+              <tr key={cat.category} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                <td style={{ padding: "0.2rem 0.4rem" }}>{cat.category}</td>
+                <td style={{ padding: "0.2rem 0.4rem", textAlign: "right" }}>#{cat.bsr.toLocaleString()}</td>
+                <td style={{ padding: "0.2rem 0.4rem", textAlign: "right", fontWeight: 600, color: "var(--success, #16a34a)" }}>{cat.improvement}</td>
+                <td style={{ padding: "0.2rem 0.4rem" }}><span className="chip" style={{ fontSize: "0.7rem" }}>{cat.type}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {spikingCategories.length === 0 && details.category_name != null && (
+        <div className="pill-row" style={{ marginTop: "0.25rem" }}>
+          <span className="chip muted">{String(details.category_name)}</span>
+        </div>
+      )}
       <button className="button ghost" onClick={() => setExpanded((v) => !v)} style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
         {expanded ? "Hide chart" : "BSR chart"}
       </button>
@@ -59,6 +90,7 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
               }]}
               height={200}
               yReverse
+              yLog={hasOnlyPositive}
             />
           </ChartBoundary>
         </div>
