@@ -103,27 +103,6 @@ export type DailyBriefMetrics = {
   alerted_topics: number[];
 };
 
-export type KindleAlert = {
-  id: number;
-  status: string;
-  detected_date: string;
-  bsr_current?: number | null;
-  bsr_30d_avg?: number | null;
-  bsr_improvement?: number | null;
-  asin?: string | null;
-  topic_id?: number | null;
-  title: string;
-  author?: string | null;
-  category_name?: string | null;
-  book_id?: number;
-  category_id?: number;
-  price_current?: number | null;
-  spike_type?: string | null;
-  corroboration?: Record<string, unknown> | null;
-  kindle_unlimited?: boolean | null;
-  amazon_node_id?: string | null;
-};
-
 export type BsrTimelinePoint = {
   snapshot_date: string;
   bsr: number;
@@ -166,22 +145,6 @@ export type TikTokHashtagGroup = {
   tracked: boolean;
   topic_id?: number | null;
   days_with_data?: number;
-};
-
-export type TikTokAlert = {
-  id: number;
-  group_id: number;
-  spike_metric: string;
-  current_value: number;
-  avg_7d: number | null;
-  avg_30d: number | null;
-  improvement: number | null;
-  top_posts?: Record<string, unknown>[] | null;
-  topic_id?: number | null;
-  detected_date: string;
-  status: string;
-  group_name?: string;
-  hashtags_display?: string;
 };
 
 export type TikTokPost = {

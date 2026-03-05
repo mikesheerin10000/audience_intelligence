@@ -12,129 +12,6 @@ from api.helpers import PYTHON, _safe_query, _safe_write, start_job
 router = APIRouter()
 
 
-# --- Alerts ---
-
-
-@router.get("/api/tiktok/alerts")
-def tiktok_alerts(
-    status: str = Query("new"),
-    max_age_days: int = Query(None),
-):
-    clauses = ["a.status = %s"]
-    params: list = [status]
-    if max_age_days is not None:
-        clauses.append("a.detected_date >= CURRENT_DATE - %s * interval '1 day'")
-        params.append(max_age_days)
-    rows = _safe_query(
-        f"""
-        SELECT a.*, g.name as group_name,
-               array_to_string(g.hashtags, ', ') as hashtags_display
-        FROM tiktok_spike_alert a
-        JOIN tiktok_hashtag_group g ON g.id = a.group_id
-        WHERE {" AND ".join(clauses)}
-        ORDER BY a.detected_date DESC, a.improvement DESC
-        """,
-        params,
-    )
-    return {"items": rows}
-
-
-@router.get("/api/tiktok/alerts/counts")
-def tiktok_alert_counts(max_age_days: int = Query(None)):
-    age_filter = ""
-    params: list = []
-    if max_age_days is not None:
-        age_filter = "WHERE detected_date >= CURRENT_DATE - %s * interval '1 day'"
-        params.append(max_age_days)
-    rows = _safe_query(
-        f"""
-        SELECT status, COUNT(*) as count
-        FROM tiktok_spike_alert
-        {age_filter}
-        GROUP BY status
-        """,
-        params or None,
-    )
-    last_scan_rows = _safe_query(
-        "SELECT MAX(detected_date) as last_scan FROM tiktok_spike_alert"
-    )
-    result = {r["status"]: r["count"] for r in rows}
-    result["_last_scan_date"] = (
-        last_scan_rows[0]["last_scan"] if last_scan_rows else None
-    )
-    return result
-
-
-class AlertStatusRequest(BaseModel):
-    status: str
-
-
-@router.post("/api/tiktok/alerts/{alert_id}/status")
-def tiktok_alert_update(alert_id: int, payload: AlertStatusRequest):
-    _safe_write(
-        "UPDATE tiktok_spike_alert SET status = %s, updated_at = NOW() WHERE id = %s",
-        [payload.status, alert_id],
-    )
-    return {"ok": True}
-
-
-class TrackAlertRequest(BaseModel):
-    auto_setup: bool = False
-
-
-@router.post("/api/tiktok/alerts/{alert_id}/track")
-def tiktok_alert_track(alert_id: int, payload: TrackAlertRequest):
-    from engine.topic_resolver import create_topic as create_topic_impl
-
-    rows = _safe_query(
-        """
-        SELECT a.*, g.name as group_name
-        FROM tiktok_spike_alert a
-        JOIN tiktok_hashtag_group g ON g.id = a.group_id
-        WHERE a.id = %s
-        """,
-        [alert_id],
-    )
-    if not rows:
-        raise HTTPException(status_code=404, detail="Alert not found")
-    alert = rows[0]
-
-    topic_id = create_topic_impl(alert["group_name"])
-
-    _safe_write(
-        "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s",
-        [topic_id, alert["group_id"]],
-    )
-
-    try:
-        _safe_write(
-            """
-            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-            VALUES (%s, TRUE, NOW())
-            ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE
-            """,
-            [topic_id],
-        )
-    except Exception:
-        pass
-
-    _safe_write(
-        "UPDATE tiktok_spike_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",
-        [topic_id, alert_id],
-    )
-
-    job_id = None
-    if payload.auto_setup:
-        commands = [
-            [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
-            [PYTHON, "-m", "scripts.investigate", str(topic_id)],
-        ]
-        job = start_job(commands, label=f"Auto-setup topic {topic_id}")
-        job_id = job.id
-
-    return {"topic_id": topic_id, "job_id": job_id}
-
-
 # --- Groups ---
 
 
@@ -398,8 +275,9 @@ def tiktok_book_detail(
             corr_rows = _safe_query(
                 f"""
                 SELECT corroboration
-                FROM kindle_bsr_alert
-                WHERE asin IN ({placeholders})
+                FROM discovery_alert
+                WHERE source = 'kindle'
+                  AND source_ref->>'asin' IN ({placeholders})
                 ORDER BY detected_date DESC
                 LIMIT 1
                 """,

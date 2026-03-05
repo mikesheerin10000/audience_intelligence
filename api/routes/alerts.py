@@ -72,7 +72,8 @@ def alert_counts(
         params or None,
     )
     last_row = _safe_query(
-        "SELECT MAX(detected_date) as last_scan FROM discovery_alert"
+        f"SELECT MAX(detected_date) as last_scan FROM discovery_alert {where}",
+        params or None,
     )
     result = {r["status"]: r["count"] for r in rows}
     result["_last_scan_date"] = last_row[0]["last_scan"] if last_row else None

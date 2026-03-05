@@ -99,13 +99,14 @@ export default function BookSearchBar({
   const handleTrack = async (result: KindleSearchResult) => {
     if (result.alert_id) {
       const resp = await postJson<{ topic_id: number }>(
-        `/api/kindle/alerts/${result.alert_id}/track`,
+        `/api/alerts/${result.alert_id}/promote`,
         { auto_setup: true }
       );
       goToTopic(resp.topic_id);
     } else {
-      const resp = await postJson<{ topic_id: number }>("/api/discoveries/youtube/track", {
+      const resp = await postJson<{ topic_id: number }>("/api/topics", {
         title: result.title,
+        category: "Books",
       });
       goToTopic(resp.topic_id);
     }

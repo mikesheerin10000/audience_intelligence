@@ -459,7 +459,7 @@ Google Trends (via pytrends), Reddit, Wikipedia, AO3, Goodreads, Bluesky, and Op
 
 | Page | Path | Purpose |
 |------|------|---------|
-| **Kindle** | `/` | Live Kindle BSR spike alerts. Select tracked categories, run scans, triage spikes. |
+| **Kindle** | `/` | Kindle BSR spike alerts via unified `discovery_alert`. Select tracked categories, run scans, triage spikes. |
 | **TikTok** | `/tiktok` | TikTok hashtag discovery. Spiking Books, Trending Books, hashtag group management, comment adaptation buzz analysis. |
 | **Time Machine** | `/time-machine` | Pick a Kindle category + historical date. Replays spike detection as if it were that day, then investigate corroborating signals. |
 | **Topic Detail** | `/topics/:id` | Deep dive into a single topic across all sources with charts and velocity scores. |
@@ -499,12 +499,14 @@ Google Trends (via pytrends), Reddit, Wikipedia, AO3, Goodreads, Bluesky, and Op
 | `tiktok_comment_signal` | Sentiment/intent signals from post comments |
 | `tiktok_creator` | Top creator profiles |
 
-### Legacy tables (archived, still readable)
+### Legacy tables (deprecated, dual-written but no longer read by frontend)
 
 | Table | Purpose |
 |-------|---------|
-| `kindle_bsr_alert` | Old Kindle alert table (replaced by discovery_alert) |
-| `tiktok_spike_alert` | Old TikTok alert table (replaced by discovery_alert) |
+| `kindle_bsr_alert` | Old Kindle alert table (replaced by `discovery_alert`; still dual-written by `bsr_detector.store_alert` for rollback safety) |
+| `tiktok_spike_alert` | Old TikTok alert table (replaced by `discovery_alert`; still dual-written by tiktok detector) |
+
+All frontend consumers and API routes now read exclusively from `discovery_alert`. Legacy alert endpoints (`/api/kindle/alerts/*`, `/api/tiktok/alerts/*`) have been removed. The dual-write in the detectors and the legacy tables themselves can be removed once parity is confirmed.
 
 ## Deploying to a Fresh Environment (Railway, Render, etc.)
 

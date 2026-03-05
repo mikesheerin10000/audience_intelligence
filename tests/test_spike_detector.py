@@ -19,11 +19,24 @@ class TestMean(unittest.TestCase):
 class TestComputeVelocity(unittest.TestCase):
     @patch("engine.spike_detector.get_metric_history")
     @patch("engine.spike_detector._check_breakout")
-    def test_insufficient_data(self, mock_breakout, mock_history):
+    def test_insufficient_data_bootstrap(self, mock_breakout, mock_history):
         mock_breakout.return_value = False
         mock_history.return_value = [10, 20, 30]
         result = compute_velocity(
             1, "google_trends", "interest_over_time", date(2026, 1, 15)
+        )
+        # <7 data points triggers bootstrap scoring (capped at 50)
+        # current=30, threshold=50, ratio=0.6, score=min(50, 0.6*25)=15.0
+        assert result is not None
+        assert 0 < result <= 50
+
+    @patch("engine.spike_detector.get_metric_history")
+    @patch("engine.spike_detector._check_breakout")
+    def test_insufficient_data_no_threshold(self, mock_breakout, mock_history):
+        mock_breakout.return_value = False
+        mock_history.return_value = [10, 20, 30]
+        result = compute_velocity(
+            1, "google_trends", "unknown_metric", date(2026, 1, 15)
         )
         assert result is None
 
