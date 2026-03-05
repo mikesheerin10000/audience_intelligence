@@ -15,6 +15,7 @@ from sources.keepa_bsr import KeepaBsrSource
 from sources.kindle import KindleSource
 from sources.openlibrary import OpenLibrarySource
 from sources.reddit import RedditSource
+from sources.tiktok import TikTokSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
 from sources.youtube import YouTubeSource
@@ -49,6 +50,7 @@ def run_daily_pipeline(target_date=None, quick=False):
         "google_trends": {"status": "skipped"},
         "kindle": {"status": "skipped"},
         "reddit": {"status": "skipped"},
+        "tiktok": {"status": "skipped"},
         "topic_resolution": {"status": "skipped"},
         "measurement": {"status": "skipped"},
         "scoring": {"status": "skipped"},
@@ -121,6 +123,28 @@ def run_daily_pipeline(target_date=None, quick=False):
             logger.exception("Step 3 failed: Reddit discovery")
             results["reddit"] = {"status": "error"}
 
+        # Step 3b: TikTok hashtag discovery
+        try:
+            step_start = time.time()
+            logger.info("Step 3b: TikTok discovery")
+            tiktok_source = TikTokSource()
+            tiktok_discoveries = tiktok_source.discover()
+            store_discoveries(tiktok_discoveries)
+            elapsed = time.time() - step_start
+            results["tiktok"] = {
+                "status": "ok",
+                "count": len(tiktok_discoveries),
+                "elapsed_sec": round(elapsed, 2),
+            }
+            logger.info(
+                "Step 3b complete: %d discoveries in %.1fs",
+                len(tiktok_discoveries),
+                elapsed,
+            )
+        except Exception:
+            logger.exception("Step 3b failed: TikTok discovery")
+            results["tiktok"] = {"status": "error"}
+
         # Step 4: Topic resolution
         try:
             step_start = time.time()
@@ -165,6 +189,7 @@ def run_daily_pipeline(target_date=None, quick=False):
             GoodreadsSource(),
             OpenLibrarySource(),
             KeepaBsrSource(),
+            TikTokSource(),
         ]
         total_metrics = 0
 
