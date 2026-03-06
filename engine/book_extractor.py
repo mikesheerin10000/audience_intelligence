@@ -5,7 +5,7 @@ from datetime import date
 from openai import APIError, OpenAI
 
 from config.settings import OPENROUTER_API_KEY
-from db.connection import execute_batch, execute_write
+from db.connection import execute_batch
 from engine.topic_resolver import find_matching_topic
 
 logger = logging.getLogger(__name__)
@@ -165,16 +165,18 @@ def upsert_book_mentions(
     mention_params = []
     for agg in book_agg.values():
         topic_id = find_matching_topic(agg["book_title"])
-        mention_params.append((
-            group_id,
-            agg["book_title"],
-            agg["book_author"],
-            agg["first_seen"],
-            agg["last_seen"],
-            agg["post_count"],
-            agg["total_views"],
-            topic_id,
-        ))
+        mention_params.append(
+            (
+                group_id,
+                agg["book_title"],
+                agg["book_author"],
+                agg["first_seen"],
+                agg["last_seen"],
+                agg["post_count"],
+                agg["total_views"],
+                topic_id,
+            )
+        )
 
     if mention_params:
         execute_batch(
