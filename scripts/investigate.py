@@ -371,7 +371,11 @@ def investigate(topic_id, skip_sources=None):
                 tiktok_cfg = dict(tiktok_cfg)
                 tiktok_cfg["keywords"] = [topic["display_name"]]
                 tiktok_cfg.setdefault("label", topic["display_name"])
-            label = "TikTok" if config.get("tiktok", {}).get("keywords") else "TikTok (fallback keywords)"
+            label = (
+                "TikTok"
+                if config.get("tiktok", {}).get("keywords")
+                else "TikTok (fallback keywords)"
+            )
             results["TikTok"] = run_script(
                 label,
                 [

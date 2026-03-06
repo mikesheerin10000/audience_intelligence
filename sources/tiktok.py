@@ -93,10 +93,7 @@ def fetch_keyword_posts(keyword, period="7"):
         raw_posts = data
     else:
         raw_posts = (
-            data.get("aweme_list")
-            or data.get("posts")
-            or data.get("data")
-            or []
+            data.get("aweme_list") or data.get("posts") or data.get("data") or []
         )
     return [_normalize_post(p) for p in raw_posts]
 
@@ -294,7 +291,9 @@ def _normalize_post(raw):
             "playCount": stats.get("play_count") or stats.get("playCount") or 0,
             "diggCount": stats.get("digg_count") or stats.get("diggCount") or 0,
             "shareCount": stats.get("share_count") or stats.get("shareCount") or 0,
-            "commentCount": stats.get("comment_count") or stats.get("commentCount") or 0,
+            "commentCount": stats.get("comment_count")
+            or stats.get("commentCount")
+            or 0,
         },
         "author": {
             "uniqueId": author.get("unique_id") or author.get("uniqueId") or "",
