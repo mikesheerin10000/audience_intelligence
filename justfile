@@ -155,6 +155,10 @@ kindle-detect category_id="" date="" corroborate="false":
 bsr-backtest category_id top_n="50":
     uv run python -m scripts.backtest_bsr_detection --category-id {{ category_id }} --top-n {{ top_n }}
 
+# Backfill TikTok keyword search activity (requires ENSEMBLEDATA_API_TOKEN)
+tiktok-keyword-backfill topic_id:
+    uv run python -m scripts.backfill_tiktok_keywords --topic-id {{ topic_id }}
+
 # ---------------------------------------------------------------------------
 # TikTok pipeline -- hashtag group scanning and spike detection
 # ---------------------------------------------------------------------------

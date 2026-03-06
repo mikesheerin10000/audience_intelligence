@@ -6,7 +6,7 @@ import time
 
 import requests
 
-from config.settings import OPENROUTER_API_KEY, TUMBLR_API_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, TUMBLR_API_KEY
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
@@ -36,9 +36,10 @@ For each source, follow these rules:
 - youtube: A search query string that finds relevant YouTube videos about this topic.
 - keepa: Only include if you know specific Kindle ASINs. Usually omit this.
 - bluesky: Search keywords people use when posting about this topic on Bluesky. Include title, author, abbreviations. List 2-4 keywords.
+- tiktok: Keywords people search for on TikTok about this topic. Include title, BookTok-style terms, and abbreviations. List 1-4 keywords.
 - openlibrary: The canonical book title and author name as they appear on Open Library. Include work_key if you know it (e.g. "/works/OL...").
 
-For ao3, tumblr, youtube, and bluesky, include start_year (year the source material was first published/released).
+For ao3, tumblr, youtube, bluesky, and tiktok, include start_year (year the source material was first published/released).
 
 Return format:
 {
@@ -49,6 +50,7 @@ Return format:
   "tumblr": {"tags": ["..."], "start_year": YYYY},
   "youtube": {"q": "...", "start_year": YYYY},
   "bluesky": {"keywords": ["..."], "start_year": YYYY},
+  "tiktok": {"keywords": ["..."], "start_year": YYYY},
   "openlibrary": {"title": "...", "author": "...", "work_key": "/works/OL..."}
 }
 
@@ -318,6 +320,34 @@ def validate_bluesky(config):
     return None
 
 
+def validate_tiktok(config):
+    if not ENSEMBLEDATA_API_TOKEN:
+        logger.info("  TikTok: ENSEMBLEDATA_API_TOKEN not set, skipping validation")
+        return config
+
+    from sources.tiktok import fetch_keyword_posts
+
+    validated = []
+    for keyword in config.get("keywords", []):
+        try:
+            posts = fetch_keyword_posts(keyword, period="7")
+            if posts:
+                logger.info("  TikTok OK: '%s' (%d posts found)", keyword, len(posts))
+                validated.append(keyword)
+            else:
+                logger.warning("  TikTok EMPTY: '%s' (no posts)", keyword)
+        except Exception as e:
+            logger.warning("  TikTok ERROR: '%s' (%s)", keyword, e)
+        time.sleep(1)
+
+    if validated:
+        result = {"keywords": validated}
+        if config.get("start_year"):
+            result["start_year"] = config["start_year"]
+        return result
+    return None
+
+
 def validate_openlibrary(config):
     title = config.get("title", "")
     author = config.get("author", "")
@@ -504,6 +534,11 @@ def resolve(topic_id, skip_validation=False):
             if result:
                 final["bluesky"] = result
 
+        if "tiktok" in proposed:
+            result = validate_tiktok(proposed["tiktok"])
+            if result:
+                final["tiktok"] = result
+
         if "openlibrary" in proposed:
             result = validate_openlibrary(proposed["openlibrary"])
             if result:
@@ -513,9 +548,15 @@ def resolve(topic_id, skip_validation=False):
             final["keepa"] = proposed["keepa"]
             logger.info("  Keepa: accepted (manual verification recommended)")
 
-    # Merge with existing config
+    # Merge with existing config (deep-merge tiktok to preserve group_ids)
     merged = dict(existing) if existing else {}
-    merged.update(final)
+    for key, val in final.items():
+        if key == "tiktok" and key in merged and isinstance(merged[key], dict):
+            merged_tiktok = dict(merged[key])
+            merged_tiktok.update(val)
+            merged[key] = merged_tiktok
+        else:
+            merged[key] = val
 
     config_json = json.dumps(merged)
     execute_write(
@@ -533,6 +574,7 @@ def resolve(topic_id, skip_validation=False):
         "tumblr",
         "youtube",
         "bluesky",
+        "tiktok",
         "openlibrary",
         "keepa",
     ]:

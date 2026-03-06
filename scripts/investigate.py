@@ -363,6 +363,35 @@ def investigate(topic_id, skip_sources=None):
             logger.info("  SKIPPED: KEEPA_API_KEY not set")
             results["Keepa"] = None
 
+    # 11. TikTok
+    if "tiktok" not in skip:
+        if has_api_key("ENSEMBLEDATA_API_TOKEN"):
+            tiktok_cfg = config.get("tiktok", {})
+            if not tiktok_cfg.get("keywords"):
+                tiktok_cfg = dict(tiktok_cfg)
+                tiktok_cfg["keywords"] = [topic["display_name"]]
+                tiktok_cfg.setdefault("label", topic["display_name"])
+            label = (
+                "TikTok"
+                if config.get("tiktok", {}).get("keywords")
+                else "TikTok (fallback keywords)"
+            )
+            results["TikTok"] = run_script(
+                label,
+                [
+                    *uv,
+                    "scripts.backfill_tiktok_keywords",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(tiktok_cfg),
+                ],
+            )
+        else:
+            logger.info("--- TikTok ---")
+            logger.info("  SKIPPED: ENSEMBLEDATA_API_TOKEN not set")
+            results["TikTok"] = None
+
     # 9. Re-score
     logger.info("--- Scoring ---")
     try:
@@ -419,7 +448,7 @@ def main():
         nargs="*",
         default=[],
         help="Sources to skip (google_trends, reddit, wikipedia, "
-        "ao3, goodreads, tumblr, youtube, keepa)",
+        "ao3, goodreads, tumblr, youtube, keepa, tiktok)",
     )
     parser.add_argument(
         "--_measure-reddit", type=int, metavar="TOPIC_ID", help=argparse.SUPPRESS
