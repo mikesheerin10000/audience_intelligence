@@ -478,21 +478,23 @@ def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=50):
             except (ValueError, TypeError, OSError):
                 pass
 
-        batch_params.append((
-            str(post_id),
-            group_id,
-            hashtag,
-            author_id,
-            author_name,
-            desc[:500],
-            play,
-            digg,
-            share,
-            comment,
-            created_ts,
-            post_date,
-            snapshot_date,
-        ))
+        batch_params.append(
+            (
+                str(post_id),
+                group_id,
+                hashtag,
+                author_id,
+                author_name,
+                desc[:500],
+                play,
+                digg,
+                share,
+                comment,
+                created_ts,
+                post_date,
+                snapshot_date,
+            )
+        )
 
     if batch_params:
         execute_batch(_POST_UPSERT_SQL, batch_params)

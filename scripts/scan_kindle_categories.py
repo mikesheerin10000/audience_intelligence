@@ -322,7 +322,9 @@ def scan_category(category_db_id, node_id, category_name, top_n=50, today_only=F
 
             insert_ranking(book_id, category_db_id, rank_pos, bsr, price, today)
 
-            history_rows = store_bsr_history(product, book_id, category_db_id, today_only=today_only)
+            history_rows = store_bsr_history(
+                product, book_id, category_db_id, today_only=today_only
+            )
             total_rows += history_rows + 1
 
             logger.info(
@@ -390,7 +392,10 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
         grand_total = 0
         for cat in categories:
             rows_stored = scan_category(
-                cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n,
+                cat["id"],
+                cat["amazon_node_id"],
+                cat["category_name"],
+                args.top_n,
                 today_only=args.today_only,
             )
             print(f"  {cat['category_name']}: {rows_stored} rows")
@@ -407,7 +412,10 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             raise SystemExit(1)
         cat = cats[0]
         rows_stored = scan_category(
-            cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n,
+            cat["id"],
+            cat["amazon_node_id"],
+            cat["category_name"],
+            args.top_n,
             today_only=args.today_only,
         )
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
@@ -421,7 +429,10 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             raise SystemExit(1)
         cat = cats[0]
         rows_stored = scan_category(
-            cat["id"], cat["amazon_node_id"], cat["category_name"], args.top_n,
+            cat["id"],
+            cat["amazon_node_id"],
+            cat["category_name"],
+            args.top_n,
             today_only=args.today_only,
         )
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
