@@ -125,6 +125,7 @@ def operations_kindle_scan(payload: KindleScanRequest):
     else:
         scan_cmd.append("--all")
     scan_cmd += ["--top-n", str(payload.top_n)]
+    scan_cmd.append("--today-only")
 
     detect_cmd = [PYTHON, "-m", "scripts.detect_kindle_spikes"]
     if payload.category_id:

@@ -5,7 +5,7 @@ from datetime import date
 from openai import APIError, OpenAI
 
 from config.settings import OPENROUTER_API_KEY
-from db.connection import execute_write
+from db.connection import execute_batch
 from engine.topic_resolver import find_matching_topic
 
 logger = logging.getLogger(__name__)
@@ -104,18 +104,12 @@ def upsert_book_mentions(
 
     book_agg: dict[str, dict] = {}
 
+    post_update_params = []
     for post_id, extraction in extractions.items():
         title = extraction["book_title"]
         author = extraction.get("book_author")
 
-        execute_write(
-            """
-            UPDATE tiktok_post
-            SET book_title = %s, book_author = %s
-            WHERE tiktok_id = %s AND group_id = %s
-            """,
-            (title, author, post_id, group_id),
-        )
+        post_update_params.append((title, author, post_id, group_id))
 
         post = post_map.get(post_id, {})
         stats = post.get("stats") or post.get("statistics") or {}
@@ -162,10 +156,30 @@ def upsert_book_mentions(
             if isinstance(agg["last_seen"], date) and post_date > agg["last_seen"]:
                 agg["last_seen"] = post_date
 
+    if post_update_params:
+        execute_batch(
+            "UPDATE tiktok_post SET book_title = %s, book_author = %s WHERE tiktok_id = %s AND group_id = %s",
+            post_update_params,
+        )
+
+    mention_params = []
     for agg in book_agg.values():
         topic_id = find_matching_topic(agg["book_title"])
+        mention_params.append(
+            (
+                group_id,
+                agg["book_title"],
+                agg["book_author"],
+                agg["first_seen"],
+                agg["last_seen"],
+                agg["post_count"],
+                agg["total_views"],
+                topic_id,
+            )
+        )
 
-        execute_write(
+    if mention_params:
+        execute_batch(
             """
             INSERT INTO tiktok_book_mention
                 (group_id, book_title, book_author, first_seen, last_seen, post_count, total_views, topic_id)
@@ -178,16 +192,7 @@ def upsert_book_mentions(
                 total_views = tiktok_book_mention.total_views + EXCLUDED.total_views,
                 topic_id    = COALESCE(EXCLUDED.topic_id, tiktok_book_mention.topic_id)
             """,
-            (
-                group_id,
-                agg["book_title"],
-                agg["book_author"],
-                agg["first_seen"],
-                agg["last_seen"],
-                agg["post_count"],
-                agg["total_views"],
-                topic_id,
-            ),
+            mention_params,
         )
 
     logger.info("Upserted %d book mentions for group_id=%d", len(book_agg), group_id)
