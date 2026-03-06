@@ -238,6 +238,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
                   ]}
                   height={200}
                   yReverse
+                  yLog
                 />
               </ChartBoundary>
             </div>

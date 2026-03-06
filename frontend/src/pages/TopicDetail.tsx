@@ -197,6 +197,7 @@ function KindleCharts({
               }]}
               height={220}
               yReverse
+              yLog
             />
           </ChartBoundary>
         </div>
@@ -613,6 +614,7 @@ export default function TopicDetailPage() {
                     ]}
                     height={240}
                     yReverse={series.metricName.startsWith("bsr")}
+                    yLog={series.metricName.startsWith("bsr")}
                   />
                 </ChartBoundary>
               </div>
