@@ -268,7 +268,9 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
     if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
         bsr_pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
         daily_bsr = aggregate_daily(bsr_pairs)
-        skip_cat = today_only and history_counts.get(category_db_id, 0) >= MIN_HISTORY_POINTS
+        skip_cat = (
+            today_only and history_counts.get(category_db_id, 0) >= MIN_HISTORY_POINTS
+        )
         for d in sorted(daily_bsr):
             if skip_cat and d != today:
                 continue
@@ -277,7 +279,9 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
             )
 
     for sub_cat_db_id, daily in sub_categories.items():
-        skip_sub = today_only and history_counts.get(sub_cat_db_id, 0) >= MIN_HISTORY_POINTS
+        skip_sub = (
+            today_only and history_counts.get(sub_cat_db_id, 0) >= MIN_HISTORY_POINTS
+        )
         for d in sorted(daily):
             if skip_sub and d != today:
                 continue
