@@ -29,11 +29,15 @@ def backfill_topic(topic_id, cfg, args=None):
         time.sleep(1)
 
     if not all_posts:
-        logger.warning("No TikTok data for topic %d (%s)", topic_id, cfg.get("label", ""))
+        logger.warning(
+            "No TikTok data for topic %d (%s)", topic_id, cfg.get("label", "")
+        )
         return 0
 
     daily = aggregate_posts_by_date(all_posts)
-    meta = json.dumps({"keywords": keywords, "source_api": "ensembledata_keyword_search"})
+    meta = json.dumps(
+        {"keywords": keywords, "source_api": "ensembledata_keyword_search"}
+    )
 
     rows = 0
     for dt, stats in sorted(daily.items()):
