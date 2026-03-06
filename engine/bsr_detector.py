@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 import requests
 
-from config.settings import SERPAPI_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, SERPAPI_KEY
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
@@ -354,6 +354,37 @@ def corroborate_spike(asin, title, author):
                 }
     except Exception as e:
         logger.warning("Reddit corroboration failed for %s: %s", title, e)
+
+    if ENSEMBLEDATA_API_TOKEN:
+        try:
+            from sources.tiktok import fetch_keyword_posts, get_top_posts
+
+            posts = fetch_keyword_posts(title, period="7")
+            if posts:
+                creators = set()
+                total_views = 0
+                total_likes = 0
+                for p in posts:
+                    stats = p.get("stats") or {}
+                    total_views += int(
+                        stats.get("playCount") or stats.get("play_count") or 0
+                    )
+                    total_likes += int(
+                        stats.get("diggCount") or stats.get("digg_count") or 0
+                    )
+                    author = p.get("author") or {}
+                    aid = author.get("uniqueId") or author.get("unique_id") or ""
+                    if aid:
+                        creators.add(aid)
+                results["tiktok"] = {
+                    "recent_posts": len(posts),
+                    "total_views": total_views,
+                    "total_likes": total_likes,
+                    "unique_creators": len(creators),
+                    "top_posts": get_top_posts(posts, n=3),
+                }
+        except Exception as e:
+            logger.warning("TikTok corroboration failed for %s: %s", title, e)
 
     return results
 
