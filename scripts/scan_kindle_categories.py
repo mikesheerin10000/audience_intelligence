@@ -197,6 +197,8 @@ def _resolve_category_names(cat_ids):
     return names
 
 
+MIN_HISTORY_POINTS = 7
+
 BSR_UPSERT_SQL = """
     INSERT INTO kindle_ranking (book_id, category_id, rank_position, bsr, price, snapshot_date)
     VALUES (%s, %s, %s, %s, %s, %s)
@@ -207,10 +209,26 @@ BSR_UPSERT_SQL = """
 """
 
 
+def _get_history_counts(book_id, category_ids):
+    if not category_ids:
+        return {}
+    rows = execute_query(
+        """
+        SELECT category_id, COUNT(*) as cnt
+        FROM kindle_ranking
+        WHERE book_id = %s AND bsr IS NOT NULL
+          AND snapshot_date >= CURRENT_DATE - INTERVAL '90 days'
+          AND category_id = ANY(%s)
+        GROUP BY category_id
+        """,
+        (book_id, list(category_ids)),
+    )
+    return {r["category_id"]: r["cnt"] for r in rows}
+
+
 def store_bsr_history(product, book_id, category_db_id, today_only=False):
     csv_data = product.get("csv", [])
     today = date.today()
-    batch_params = []
 
     price_daily = {}
     for price_idx in [CSV_AMAZON_PRICE, CSV_NEW_PRICE]:
@@ -222,16 +240,8 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
                     if d not in price_daily or price_cents < price_daily[d]:
                         price_daily[d] = price_cents
 
-    if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
-        bsr_pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
-        daily_bsr = aggregate_daily(bsr_pairs)
-        for d in sorted(daily_bsr):
-            if today_only and d != today:
-                continue
-            batch_params.append(
-                (book_id, category_db_id, 0, daily_bsr[d], price_daily.get(d), d)
-            )
-
+    # Resolve all subcategory DB IDs first so we can batch-check history
+    sub_categories = {}
     sales_ranks = product.get("salesRanks", {})
     if sales_ranks:
         cat_names = _resolve_category_names(list(sales_ranks.keys()))
@@ -244,17 +254,41 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
             sub_cat_db_id = _get_or_create_category(cat_id_str, cat_label)
             if sub_cat_db_id is None:
                 continue
-            for d in sorted(daily):
-                if today_only and d != today:
-                    continue
-                batch_params.append(
-                    (book_id, sub_cat_db_id, 0, daily[d], price_daily.get(d), d)
-                )
+            sub_categories[sub_cat_db_id] = daily
+
+    # Single query: get history counts for all categories this book touches
+    all_cat_ids = {category_db_id} | set(sub_categories.keys())
+    if today_only:
+        history_counts = _get_history_counts(book_id, all_cat_ids)
+    else:
+        history_counts = {}
+
+    batch_params = []
+
+    if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
+        bsr_pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
+        daily_bsr = aggregate_daily(bsr_pairs)
+        skip_cat = today_only and history_counts.get(category_db_id, 0) >= MIN_HISTORY_POINTS
+        for d in sorted(daily_bsr):
+            if skip_cat and d != today:
+                continue
+            batch_params.append(
+                (book_id, category_db_id, 0, daily_bsr[d], price_daily.get(d), d)
+            )
+
+    for sub_cat_db_id, daily in sub_categories.items():
+        skip_sub = today_only and history_counts.get(sub_cat_db_id, 0) >= MIN_HISTORY_POINTS
+        for d in sorted(daily):
+            if skip_sub and d != today:
+                continue
+            batch_params.append(
+                (book_id, sub_cat_db_id, 0, daily[d], price_daily.get(d), d)
+            )
 
     if batch_params:
-        execute_batch(BSR_UPSERT_SQL, batch_params)
+        return execute_batch(BSR_UPSERT_SQL, batch_params)
 
-    return len(batch_params)
+    return 0
 
 
 def scan_category(category_db_id, node_id, category_name, top_n=50, today_only=False):

@@ -64,9 +64,34 @@ def execute_write(query, params=None):
 
 
 def execute_batch(query, params_list):
-    with get_cursor(commit=True) as cur:
+    total = len(params_list)
+    try:
+        with get_cursor(commit=True) as cur:
+            for params in params_list:
+                cur.execute(query, params)
+        return total
+    except (psycopg2.InterfaceError, psycopg2.OperationalError):
+        raise
+    except Exception:
+        logger.warning(
+            "Batch write failed (%d rows), falling back to row-by-row",
+            total,
+        )
+        failed = 0
+        last_err = None
         for params in params_list:
-            cur.execute(query, params)
+            try:
+                with get_cursor(commit=True) as cur:
+                    cur.execute(query, params)
+            except (psycopg2.InterfaceError, psycopg2.OperationalError):
+                raise
+            except Exception as row_err:
+                failed += 1
+                last_err = row_err
+                logger.error("Row write failed (skipping): %s", row_err)
+        if failed == total:
+            raise last_err
+        return total - failed
 
 
 def init_db():
