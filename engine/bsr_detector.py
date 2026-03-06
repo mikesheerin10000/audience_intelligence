@@ -271,39 +271,41 @@ def detect_bsr_spikes_all_subcategories(scan_category_id, as_of_date=None):
     return result
 
 
-def corroborate_spike(asin, title, author):
-    results = {}
+def _corroborate_google_trends(title, author):
+    if not SERPAPI_KEY:
+        return None
+    try:
+        search_term = f"{title} {author}" if author else title
+        resp = requests.get(
+            "https://serpapi.com/search.json",
+            params={
+                "engine": "google_trends",
+                "q": search_term,
+                "api_key": SERPAPI_KEY,
+            },
+            timeout=15,
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            interest = data.get("interest_over_time", {})
+            timeline = interest.get("timeline_data", [])
+            if timeline:
+                recent_values = [
+                    t["values"][0]["extracted_value"]
+                    for t in timeline[-4:]
+                    if t.get("values")
+                ]
+                if recent_values:
+                    return {
+                        "recent_avg": _mean(recent_values),
+                        "data_points": len(timeline),
+                    }
+    except Exception as e:
+        logger.warning("Google Trends corroboration failed for %s: %s", title, e)
+    return None
 
-    if SERPAPI_KEY:
-        try:
-            search_term = f"{title} {author}" if author else title
-            resp = requests.get(
-                "https://serpapi.com/search.json",
-                params={
-                    "engine": "google_trends",
-                    "q": search_term,
-                    "api_key": SERPAPI_KEY,
-                },
-                timeout=15,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                interest = data.get("interest_over_time", {})
-                timeline = interest.get("timeline_data", [])
-                if timeline:
-                    recent_values = [
-                        t["values"][0]["extracted_value"]
-                        for t in timeline[-4:]
-                        if t.get("values")
-                    ]
-                    if recent_values:
-                        results["google_trends"] = {
-                            "recent_avg": _mean(recent_values),
-                            "data_points": len(timeline),
-                        }
-        except Exception as e:
-            logger.warning("Google Trends corroboration failed for %s: %s", title, e)
 
+def _corroborate_wikipedia(title):
     try:
         wiki_title = title.replace(" ", "_")
         today = date.today()
@@ -320,14 +322,17 @@ def corroborate_spike(asin, title, author):
             items = data.get("items", [])
             if items:
                 views = [i["views"] for i in items]
-                results["wikipedia"] = {
+                return {
                     "avg_daily_views": round(_mean(views), 1),
                     "total_views": sum(views),
                     "data_points": len(views),
                 }
     except Exception as e:
         logger.warning("Wikipedia corroboration failed for %s: %s", title, e)
+    return None
 
+
+def _corroborate_reddit(title):
     try:
         search_term = f'"{title}"'
         resp = requests.get(
@@ -346,7 +351,7 @@ def corroborate_spike(asin, title, author):
                     pd = p.get("data", {})
                     subreddits.add(pd.get("subreddit", ""))
                     total_score += pd.get("score", 0)
-                results["reddit"] = {
+                return {
                     "recent_posts": len(posts),
                     "unique_subreddits": len(subreddits),
                     "total_score": total_score,
@@ -354,6 +359,29 @@ def corroborate_spike(asin, title, author):
                 }
     except Exception as e:
         logger.warning("Reddit corroboration failed for %s: %s", title, e)
+    return None
+
+
+def corroborate_spike(asin, title, author):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    results = {}
+    tasks = {
+        "google_trends": lambda: _corroborate_google_trends(title, author),
+        "wikipedia": lambda: _corroborate_wikipedia(title),
+        "reddit": lambda: _corroborate_reddit(title),
+    }
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futures = {executor.submit(fn): key for key, fn in tasks.items()}
+        for future in as_completed(futures):
+            key = futures[future]
+            try:
+                result = future.result()
+                if result:
+                    results[key] = result
+            except Exception as e:
+                logger.warning("Corroboration %s failed: %s", key, e)
 
     return results
 
