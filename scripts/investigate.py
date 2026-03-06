@@ -366,35 +366,23 @@ def investigate(topic_id, skip_sources=None):
     # 11. TikTok
     if "tiktok" not in skip:
         if has_api_key("ENSEMBLEDATA_API_TOKEN"):
-            tiktok_cfg = config.get("tiktok")
-            if tiktok_cfg:
-                results["TikTok"] = run_script(
-                    "TikTok",
-                    [
-                        *uv,
-                        "scripts.backfill_tiktok_keywords",
-                        "--topic-id",
-                        tid,
-                        "--config-json",
-                        json.dumps(tiktok_cfg),
-                    ],
-                )
-            else:
-                fallback_cfg = {
-                    "keywords": [topic["display_name"]],
-                    "label": topic["display_name"],
-                }
-                results["TikTok"] = run_script(
-                    "TikTok (fallback keywords)",
-                    [
-                        *uv,
-                        "scripts.backfill_tiktok_keywords",
-                        "--topic-id",
-                        tid,
-                        "--config-json",
-                        json.dumps(fallback_cfg),
-                    ],
-                )
+            tiktok_cfg = config.get("tiktok", {})
+            if not tiktok_cfg.get("keywords"):
+                tiktok_cfg = dict(tiktok_cfg)
+                tiktok_cfg["keywords"] = [topic["display_name"]]
+                tiktok_cfg.setdefault("label", topic["display_name"])
+            label = "TikTok" if config.get("tiktok", {}).get("keywords") else "TikTok (fallback keywords)"
+            results["TikTok"] = run_script(
+                label,
+                [
+                    *uv,
+                    "scripts.backfill_tiktok_keywords",
+                    "--topic-id",
+                    tid,
+                    "--config-json",
+                    json.dumps(tiktok_cfg),
+                ],
+            )
         else:
             logger.info("--- TikTok ---")
             logger.info("  SKIPPED: ENSEMBLEDATA_API_TOKEN not set")

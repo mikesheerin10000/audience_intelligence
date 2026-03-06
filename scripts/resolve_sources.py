@@ -548,9 +548,15 @@ def resolve(topic_id, skip_validation=False):
             final["keepa"] = proposed["keepa"]
             logger.info("  Keepa: accepted (manual verification recommended)")
 
-    # Merge with existing config
+    # Merge with existing config (deep-merge tiktok to preserve group_ids)
     merged = dict(existing) if existing else {}
-    merged.update(final)
+    for key, val in final.items():
+        if key == "tiktok" and key in merged and isinstance(merged[key], dict):
+            merged_tiktok = dict(merged[key])
+            merged_tiktok.update(val)
+            merged[key] = merged_tiktok
+        else:
+            merged[key] = val
 
     config_json = json.dumps(merged)
     execute_write(

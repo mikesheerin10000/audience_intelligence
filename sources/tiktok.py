@@ -89,9 +89,15 @@ def fetch_keyword_posts(keyword, period="7"):
     data = result.data
     if not data:
         return []
-    raw_posts = (
-        data if isinstance(data, list) else data.get("posts", data.get("data", []))
-    )
+    if isinstance(data, list):
+        raw_posts = data
+    else:
+        raw_posts = (
+            data.get("aweme_list")
+            or data.get("posts")
+            or data.get("data")
+            or []
+        )
     return [_normalize_post(p) for p in raw_posts]
 
 
@@ -252,23 +258,47 @@ DEFAULT_MAX_CURSOR = 50  # ~1000 posts, costs 5 units per hashtag
 
 
 def _normalize_post(raw):
-    item = raw.get("itemInfos") or {}
-    author = raw.get("authorInfos") or {}
-    if not item:
-        return raw
+    # Unwrap aweme_info wrapper if present (keyword search format)
+    inner = raw.get("aweme_info") or raw
+
+    # Format 1: itemInfos/authorInfos (full_hashtag_search scraper format)
+    item = inner.get("itemInfos") or {}
+    if item:
+        author = inner.get("authorInfos") or {}
+        return {
+            "id": item.get("id", ""),
+            "createTime": item.get("createTime"),
+            "desc": item.get("text", ""),
+            "stats": {
+                "playCount": item.get("playCount", 0),
+                "diggCount": item.get("diggCount", 0),
+                "shareCount": item.get("shareCount", 0),
+                "commentCount": item.get("commentCount", 0),
+            },
+            "author": {
+                "uniqueId": author.get("uniqueId", ""),
+                "nickname": author.get("nickname", ""),
+            },
+        }
+
+    # Format 2: standard TikTok API (keyword_search, aweme_id/statistics/author)
+    stats = inner.get("statistics") or {}
+    author = inner.get("author") or {}
+    aweme_id = inner.get("aweme_id") or inner.get("id") or ""
+    create_time = inner.get("create_time") or inner.get("createTime")
     return {
-        "id": item.get("id", ""),
-        "createTime": item.get("createTime"),
-        "desc": item.get("text", ""),
+        "id": str(aweme_id),
+        "createTime": create_time,
+        "desc": inner.get("desc") or inner.get("description") or "",
         "stats": {
-            "playCount": item.get("playCount", 0),
-            "diggCount": item.get("diggCount", 0),
-            "shareCount": item.get("shareCount", 0),
-            "commentCount": item.get("commentCount", 0),
+            "playCount": stats.get("play_count") or stats.get("playCount") or 0,
+            "diggCount": stats.get("digg_count") or stats.get("diggCount") or 0,
+            "shareCount": stats.get("share_count") or stats.get("shareCount") or 0,
+            "commentCount": stats.get("comment_count") or stats.get("commentCount") or 0,
         },
         "author": {
-            "uniqueId": author.get("uniqueId", ""),
-            "nickname": author.get("nickname", ""),
+            "uniqueId": author.get("unique_id") or author.get("uniqueId") or "",
+            "nickname": author.get("nickname") or "",
         },
     }
 
