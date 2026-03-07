@@ -16,7 +16,7 @@ const corroborationSources = [
   "Tumblr",
   "Goodreads",
   "OpenLibrary",
-  "Keepa BSR",
+  "Kindle",
 ];
 
 export default function Home() {
