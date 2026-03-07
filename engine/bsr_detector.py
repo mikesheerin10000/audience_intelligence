@@ -397,15 +397,16 @@ def _corroborate_tiktok(title):
         for i in range(7):
             dt = today - timedelta(days=6 - i)
             v = daily.get(dt)
-            daily_breakdown.append({
-                "date": str(dt),
-                "post_count": v["post_count"] if v else 0,
-                "total_views": v["total_views"] if v else 0,
-            })
+            daily_breakdown.append(
+                {
+                    "date": str(dt),
+                    "post_count": v["post_count"] if v else 0,
+                    "total_views": v["total_views"] if v else 0,
+                }
+            )
 
         top_posts = [
-            p for p in get_top_posts(posts, n=3)
-            if p.get("id") and p.get("author")
+            p for p in get_top_posts(posts, n=3) if p.get("id") and p.get("author")
         ]
 
         return {
