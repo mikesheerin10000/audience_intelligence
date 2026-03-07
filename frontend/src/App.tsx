@@ -1,5 +1,6 @@
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
+import Home from "./pages/Home";
 import DailyBrief from "./pages/DailyBrief";
 import TopicDetail from "./pages/TopicDetail";
 import Backtests from "./pages/Backtests";
@@ -15,16 +16,22 @@ const navSections = [
   {
     label: "Main",
     items: [
-      { path: "/", label: "Kindle" },
+      { path: "/", label: "Home" },
+      { path: "/kindle", label: "Kindle" },
       { path: "/tiktok", label: "TikTok" },
       { path: "/instagram", label: "Instagram" },
+    ],
+  },
+  {
+    label: "Archive",
+    items: [
       { path: "/time-machine", label: "Time Machine" },
+      { path: "/backtests", label: "Backtests" },
     ],
   },
   {
     label: "Admin",
     items: [
-      { path: "/backtests", label: "Backtests" },
       { path: "/operations", label: "Operations" },
       { path: "/source-health", label: "Source Health" },
     ],
@@ -76,8 +83,9 @@ export default function App() {
 
       <main className="main">
         <Routes>
-          <Route path="/" element={<DailyBrief />} />
-          <Route path="/topics" element={<Navigate to="/" replace />} />
+          <Route path="/" element={<Home />} />
+          <Route path="/kindle" element={<DailyBrief />} />
+          <Route path="/topics" element={<Navigate to="/kindle" replace />} />
           <Route path="/topics/:topicId" element={<TopicDetail />} />
           <Route path="/tiktok" element={<TikTokDiscovery />} />
           <Route path="/instagram" element={<InstagramDiscovery />} />

@@ -231,6 +231,42 @@ p {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.grid-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.section-title {
+  font-size: 1.1rem;
+  margin-bottom: 0.75rem;
+}
+
+.section-desc {
+  color: var(--ink-muted);
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.home-card-title {
+  margin: 0 0 0.5rem;
+}
+
+.home-card-desc {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.85rem;
+}
+
+.card-link {
+  text-decoration: none;
+  color: inherit;
+}
+
+.corroboration-item {
+  text-align: center;
+  padding: 0.75rem;
+  font-size: 0.85rem;
+}
+
 .span-2 {
   grid-column: span 2;
 }
@@ -1013,7 +1049,8 @@ textarea {
     grid-column: span 1;
   }
 
-  .grid-4 {
+  .grid-4,
+  .grid-5 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1025,7 +1062,8 @@ textarea {
 @media (max-width: 800px) {
   .grid-2,
   .grid-3,
-  .grid-4 {
+  .grid-4,
+  .grid-5 {
     grid-template-columns: 1fr;
   }
 
