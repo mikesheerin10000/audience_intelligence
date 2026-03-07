@@ -268,7 +268,13 @@ def _post_date(post):
         return None
 
 
-def _sample_posts_from_search(search_results, max_users=5, depth=1):
+def _caption_matches_hashtag(caption, hashtag):
+    tag = hashtag.lower().replace("#", "")
+    text = caption.lower()
+    return f"#{tag}" in text or tag in text
+
+
+def _sample_posts_from_search(search_results, max_users=5, depth=1, hashtag=None):
     all_posts = []
     users_sampled = 0
     for item in search_results:
@@ -278,7 +284,14 @@ def _sample_posts_from_search(search_results, max_users=5, depth=1):
             continue
         try:
             raw_posts = fetch_user_posts(user_id, depth=depth)
-            all_posts.extend([_normalize_post(p) for p in raw_posts])
+            normalized = [_normalize_post(p) for p in raw_posts]
+            if hashtag:
+                normalized = [
+                    p
+                    for p in normalized
+                    if _caption_matches_hashtag(p.get("caption", ""), hashtag)
+                ]
+            all_posts.extend(normalized)
             users_sampled += 1
         except Exception as e:
             logger.debug("Failed to fetch posts for user %s: %s", user_id, e)
@@ -320,8 +333,8 @@ class InstagramSource(BaseSource):
                     ht_metrics = _extract_hashtag_metrics(hashtag, search_data)
                     media_count = ht_metrics["media_count"] if ht_metrics else 0
 
-                    # Sample user posts from search results for engagement data
-                    all_posts = _sample_posts_from_search(search_data)
+                    # Sample user posts filtered to this hashtag
+                    all_posts = _sample_posts_from_search(search_data, hashtag=hashtag)
 
                     if all_posts:
                         daily = aggregate_posts_by_date(all_posts)

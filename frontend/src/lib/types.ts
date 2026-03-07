@@ -39,6 +39,7 @@ export type SourceHealthSummary = {
     yt_queries: number;
     reddit_subs: number;
     kindle_cats: number;
+    ig_groups?: number;
   };
 };
 
@@ -224,6 +225,16 @@ export type TikTokTimelinePoint = {
   avg_likes: number;
   unique_creators: number;
   total_views: number;
+  total_likes: number;
+};
+
+export type InstagramTimelinePoint = {
+  snapshot_date: string;
+  media_count: number;
+  post_count: number;
+  avg_likes: number;
+  avg_comments: number;
+  unique_creators: number;
   total_likes: number;
 };
 

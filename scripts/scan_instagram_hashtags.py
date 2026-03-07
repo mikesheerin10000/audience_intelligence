@@ -50,7 +50,7 @@ def scan_group(group, skip_fetched=True):
             ht_metrics = _extract_hashtag_metrics(hashtag, search_data)
             media_count = ht_metrics["media_count"] if ht_metrics else 0
 
-            all_posts = _sample_posts_from_search(search_data)
+            all_posts = _sample_posts_from_search(search_data, hashtag=hashtag)
 
             if all_posts:
                 daily = aggregate_posts_by_date(all_posts)

@@ -64,6 +64,17 @@ CREATE TABLE IF NOT EXISTS instagram_keyword_daily (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ig_keyword_daily_topic_kw_date
     ON instagram_keyword_daily (topic_id, keyword, snapshot_date);
 
+-- Forward-compat: add media_count if table already exists from earlier version
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'instagram_hashtag_daily' AND column_name = 'media_count'
+    ) THEN
+        ALTER TABLE instagram_hashtag_daily ADD COLUMN media_count BIGINT NOT NULL DEFAULT 0;
+    END IF;
+END $$;
+
 -- Seed hashtag groups (idempotent via ON CONFLICT)
 INSERT INTO instagram_hashtag_group (name, hashtags) VALUES
 -- Romance niches

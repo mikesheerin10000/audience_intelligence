@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { getJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
-import type { BsrTimelinePoint, TikTokTimelinePoint, UnifiedAlert } from "../lib/types";
+import type { BsrTimelinePoint, InstagramTimelinePoint, TikTokTimelinePoint, UnifiedAlert } from "../lib/types";
 import ChartBoundary from "./ChartBoundary";
 import LineChart from "./LineChart";
 
@@ -200,6 +200,76 @@ function TikTokGroupDetails({ alert }: { alert: UnifiedAlert }) {
                       </span>
                     )}
                     <p style={{ margin: "0.15rem 0 0", opacity: 0.8 }}>{p.desc || ""}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function InstagramGroupDetails({ alert }: { alert: UnifiedAlert }) {
+  const [timeline, setTimeline] = useState<InstagramTimelinePoint[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const ref = alert.source_ref;
+  const details = alert.details || {};
+  const topPosts = (details.top_posts || []) as Array<{
+    id?: string; author?: string; caption?: string;
+    likes?: number; comments?: number;
+  }>;
+
+  useEffect(() => {
+    if (!expanded || !ref.group_id) return;
+    getJson<{ items: InstagramTimelinePoint[] }>(
+      `/api/instagram/timeline?group_id=${ref.group_id}`
+    ).then((resp) => setTimeline(resp.items));
+  }, [expanded, ref.group_id]);
+
+  return (
+    <>
+      <button className="button ghost" onClick={() => setExpanded((v) => !v)} style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+        {expanded ? "Hide details" : "Details"}
+      </button>
+      {expanded && (
+        <div style={{ marginTop: "0.5rem" }}>
+          {timeline.length > 1 && (
+            <div className="grid grid-2">
+              <div className="card inner">
+                <strong>Media Count</strong>
+                <ChartBoundary>
+                  <LineChart
+                    labels={timeline.map((r) => r.snapshot_date)}
+                    series={[{ label: "Media Count", data: timeline.map((r) => r.media_count), borderColor: "#e1306c" }]}
+                    height={180}
+                  />
+                </ChartBoundary>
+              </div>
+              <div className="card inner">
+                <strong>Avg Likes</strong>
+                <ChartBoundary>
+                  <LineChart
+                    labels={timeline.map((r) => r.snapshot_date)}
+                    series={[{ label: "Avg Likes", data: timeline.map((r) => r.avg_likes), borderColor: "#833ab4" }]}
+                    height={180}
+                  />
+                </ChartBoundary>
+              </div>
+            </div>
+          )}
+          {topPosts.length > 0 && (
+            <div className="card inner" style={{ marginTop: "0.5rem" }}>
+              <strong>Top Posts</strong>
+              <div style={{ marginTop: "0.5rem" }}>
+                {topPosts.map((p, i) => (
+                  <div key={p.id || i} style={{ padding: "0.3rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.9rem" }}>
+                    <span style={{ fontWeight: 600 }}>@{p.author}</span>
+                    <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                      {p.likes != null ? `${Number(p.likes).toLocaleString()} likes` : ""}
+                    </span>
+                    <p style={{ margin: "0.15rem 0 0", opacity: 0.8 }}>{p.caption || ""}</p>
                   </div>
                 ))}
               </div>
@@ -460,7 +530,7 @@ export default function UnifiedAlertCard({
       {alert.source === "kindle" && <KindleDetails alert={alert} />}
       {alert.source === "tiktok_group" && <TikTokGroupDetails alert={alert} />}
       {alert.source === "tiktok_book" && <TikTokBookDetails alert={alert} />}
-      {alert.source === "instagram_group" && <TikTokGroupDetails alert={alert} />}
+      {alert.source === "instagram_group" && <InstagramGroupDetails alert={alert} />}
 
       <div className="button-row" style={{ marginTop: "0.5rem" }}>
         {actions}

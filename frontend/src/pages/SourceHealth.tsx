@@ -79,6 +79,12 @@ export default function SourceHealthPage() {
                 <span>Kindle Cats</span>
                 <strong>{data.coverage.kindle_cats}</strong>
               </div>
+              {data.coverage.ig_groups != null && (
+                <div className="metric-card">
+                  <span>IG Groups</span>
+                  <strong>{data.coverage.ig_groups}</strong>
+                </div>
+              )}
             </div>
           </div>
         </>
