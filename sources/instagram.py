@@ -421,6 +421,11 @@ class InstagramSource(BaseSource):
                     else:
                         logger.info("  #%s: no data found", hashtag)
 
+                except EDError as e:
+                    if e.status_code in RATE_LIMIT_CODES:
+                        logger.warning("IG rate limited, stopping discover early")
+                        return results
+                    logger.error("Failed to search IG #%s: %s", hashtag, e)
                 except Exception as e:
                     logger.error("Failed to search IG #%s: %s", hashtag, e)
                 time.sleep(1)
@@ -491,6 +496,13 @@ class InstagramSource(BaseSource):
                                     keyword,
                                     len(kw_results),
                                 )
+                    except EDError as e:
+                        if e.status_code in RATE_LIMIT_CODES:
+                            logger.warning("IG rate limited, stopping discover early")
+                            return results
+                        logger.error(
+                            "IG keyword search failed for '%s': %s", keyword, e
+                        )
                     except Exception as e:
                         logger.error(
                             "IG keyword search failed for '%s': %s", keyword, e

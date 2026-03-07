@@ -215,10 +215,10 @@ if __name__ == "__main__":
             raise SystemExit(1)
         g = rows[0]
         print(f"Scanning IG group: {g['name']}")
+        total = 0
         try:
             total = scan_group(g, skip_fetched=False)
             scan_keywords(g)
         except RateLimited:
-            total = 0
             print("WARNING: Scan stopped early due to EnsembleData daily rate limit.")
         print(f"\nDone. {total} daily rows stored.")
