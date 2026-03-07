@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from collections import defaultdict
 from datetime import date, datetime, timezone
@@ -437,58 +438,23 @@ def get_top_posts(posts, n=5):
     return scored[:n]
 
 
-def filter_relevant_posts(posts, title, author=None):
-    import re
+_RELEVANCE_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "have", "been",
+    "are", "was", "were", "will", "can", "its", "not", "but", "all", "one",
+    "our", "her", "his", "she", "him", "they", "them", "who", "how", "what",
+    "when", "where", "which", "about", "into", "over", "after", "before",
+    "book", "novel",
+})
+_TOKENIZE_RE = re.compile(r"[a-z0-9]+")
 
-    STOPWORDS = {
-        "the",
-        "and",
-        "for",
-        "with",
-        "that",
-        "this",
-        "from",
-        "have",
-        "been",
-        "are",
-        "was",
-        "were",
-        "will",
-        "can",
-        "its",
-        "not",
-        "but",
-        "all",
-        "one",
-        "our",
-        "her",
-        "his",
-        "she",
-        "him",
-        "they",
-        "them",
-        "who",
-        "how",
-        "what",
-        "when",
-        "where",
-        "which",
-        "about",
-        "into",
-        "over",
-        "after",
-        "before",
-        "book",
-        "novel",
-    }
-    title_words = [
-        w for w in title.lower().split() if len(w) >= 3 and w not in STOPWORDS
-    ]
-    author_words = []
-    if author:
-        author_words = [
-            w for w in author.lower().split() if len(w) >= 3 and w not in STOPWORDS
-        ]
+
+def _tokenize(text):
+    return [w for w in _TOKENIZE_RE.findall(text.lower()) if len(w) >= 3 and w not in _RELEVANCE_STOPWORDS]
+
+
+def filter_relevant_posts(posts, title, author=None):
+    title_words = _tokenize(title)
+    author_words = _tokenize(author) if author else []
     all_words = title_words + author_words
     if not all_words:
         return posts
