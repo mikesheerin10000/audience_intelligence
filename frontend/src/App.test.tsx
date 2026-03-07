@@ -49,7 +49,7 @@ function LocationSpy({ onChange }: { onChange: (path: string) => void }) {
 describe("routing", () => {
   it("/ renders the Home page", () => {
     renderAt("/");
-    expect(screen.getByText("Primary Discovery Sources")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
   });
 
   it("/kindle renders the Kindle page", () => {
