@@ -508,8 +508,8 @@ export default function TikTokDiscovery() {
                     {Math.round(b.velocity).toLocaleString()}/d
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
-                    <span className="muted" title={b.group_names.join(", ")}>
-                      {b.group_count}
+                    <span className="muted">
+                      {b.group_names.join(", ")}
                     </span>
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>{b.first_seen}</td>
