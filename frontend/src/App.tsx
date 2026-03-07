@@ -3,6 +3,7 @@ import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
 import Home from "./pages/Home";
 import DailyBrief from "./pages/DailyBrief";
+import ThemeToggle from "./components/ThemeToggle";
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
 const Backtests = lazy(() => import("./pages/Backtests"));
@@ -76,6 +77,7 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
+          <ThemeToggle />
           <div className="status-pill">
             <span className="status-dot" />
             Backend connected

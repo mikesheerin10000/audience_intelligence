@@ -52,7 +52,7 @@ function scoreBar(score: number | null): React.ReactNode {
   else if (score >= 10) color = "#27ae60";
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-      <div style={{ width: 60, height: 6, borderRadius: 3, background: "rgba(0,0,0,0.06)" }}>
+      <div style={{ width: 60, height: 6, borderRadius: 3, background: "var(--border)" }}>
         <div style={{ width: `${width}%`, height: "100%", borderRadius: 3, background: color, transition: "width 0.3s" }} />
       </div>
       <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{score.toFixed(0)}</span>
@@ -83,7 +83,7 @@ export default function Home() {
         </header>
         <div className="grid grid-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="metric-card" style={{ height: 80, background: "rgba(0,0,0,0.03)", animation: "pulse 1.5s infinite" }} />
+            <div key={i} className="metric-card" style={{ height: 80, background: "var(--border)", animation: "pulse 1.5s infinite" }} />
           ))}
         </div>
       </div>
@@ -183,7 +183,7 @@ export default function Home() {
                   <tr
                     key={t.id}
                     style={{ borderBottom: "1px solid var(--border)", transition: "background 0.15s" }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "rgba(43,154,139,0.04)")}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--accent-soft)")}
                     onMouseLeave={(e) => (e.currentTarget.style.background = "")}
                   >
                     <td style={{ padding: "0.7rem 1rem" }}>

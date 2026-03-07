@@ -11,6 +11,7 @@ import {
   TimeScale,
 } from "chart.js";
 import { Line } from "react-chartjs-2";
+import { useTheme } from "../hooks/useTheme";
 
 ChartJS.register(CategoryScale, LinearScale, LogarithmicScale, PointElement, LineElement, Tooltip, Legend, TimeScale);
 
@@ -33,6 +34,10 @@ type LineChartProps = {
 };
 
 export default function LineChart({ labels, series, height = 260, yReverse, yLog }: LineChartProps) {
+  const theme = useTheme();
+  const gridColor = theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)";
+  const tickColor = theme === "dark" ? "#8b8f96" : "#61656b";
+
   const cleanedSeries = useMemo(() => series.map((s) => ({
     ...s,
     data: s.data.map((val) => {
@@ -64,16 +69,20 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
       x: {
         ticks: {
           maxTicksLimit: 6,
+          color: tickColor,
         },
         grid: {
-          color: "rgba(0,0,0,0.04)",
+          color: gridColor,
         },
       },
       y: {
         reverse: Boolean(yReverse),
         type: canLog ? "logarithmic" as const : "linear" as const,
+        ticks: {
+          color: tickColor,
+        },
         grid: {
-          color: "rgba(0,0,0,0.04)",
+          color: gridColor,
         },
       },
     },
@@ -81,9 +90,10 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
       legend: {
         display: series.length > 1,
         position: "top" as const,
+        labels: { color: tickColor },
       },
     },
-  }), [yReverse, canLog, series.length]);
+  }), [yReverse, canLog, series.length, gridColor, tickColor]);
 
   return (
     <div style={{ height }}>
