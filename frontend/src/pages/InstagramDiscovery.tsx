@@ -20,6 +20,7 @@ export default function InstagramDiscovery() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null);
   const [timeline, setTimeline] = useState<InstagramTimelinePoint[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const refreshGroups = async () => {
     const resp = await getJson<{ items: IGGroup[] }>("/api/instagram/groups").catch(() => ({ items: [] }));
@@ -28,7 +29,7 @@ export default function InstagramDiscovery() {
 
   useEffect(() => {
     refreshGroups();
-  }, [jobId]);
+  }, [jobId, refreshKey]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
@@ -38,7 +39,7 @@ export default function InstagramDiscovery() {
     getJson<{ items: InstagramTimelinePoint[] }>(`/api/instagram/timeline?group_id=${expandedGroupId}`)
       .then((resp) => setTimeline(resp.items))
       .catch(() => setTimeline([]));
-  }, [expandedGroupId, jobId]);
+  }, [expandedGroupId, jobId, refreshKey]);
 
   const trackedGroups = useMemo(() => groups.filter((g) => g.tracked), [groups]);
   const expandedGroupName = expandedGroupId != null
@@ -56,7 +57,7 @@ export default function InstagramDiscovery() {
   };
 
   const handleJobDone = () => {
-    refreshGroups();
+    setRefreshKey((k) => k + 1);
   };
 
   return (

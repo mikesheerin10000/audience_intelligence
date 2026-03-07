@@ -12,12 +12,12 @@ def instagram_timeline(group_id: int = Query(...)):
     rows = _safe_query(
         """
         SELECT snapshot_date,
-               SUM(media_count) as media_count,
-               SUM(post_count) as post_count,
+               AVG(media_count)::bigint as media_count,
+               AVG(post_count)::int as post_count,
                AVG(avg_likes)::real as avg_likes,
                AVG(avg_comments)::real as avg_comments,
-               SUM(unique_creators) as unique_creators,
-               SUM(total_likes) as total_likes
+               AVG(unique_creators)::int as unique_creators,
+               AVG(total_likes)::bigint as total_likes
         FROM instagram_hashtag_daily
         WHERE group_id = %s
         GROUP BY snapshot_date

@@ -474,11 +474,11 @@ class InstagramSource(BaseSource):
         for group in rows:
             agg = execute_query(
                 """
-                SELECT SUM(post_count) as posts,
+                SELECT AVG(post_count) as posts,
                        AVG(avg_likes) as avg_likes,
                        AVG(avg_comments) as avg_comments,
-                       SUM(unique_creators) as creators,
-                       MAX(media_count) as media_count
+                       AVG(unique_creators) as creators,
+                       AVG(media_count) as media_count
                 FROM instagram_hashtag_daily
                 WHERE group_id = %s AND snapshot_date = %s
                 """,

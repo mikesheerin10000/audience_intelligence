@@ -21,11 +21,11 @@ def get_group_daily_aggregates(group_id, as_of_date, days=90):
     rows = execute_query(
         """
         SELECT snapshot_date,
-               SUM(media_count) as media_count,
-               SUM(post_count) as post_count,
+               AVG(media_count) as media_count,
+               AVG(post_count) as post_count,
                AVG(avg_likes) as avg_likes,
-               SUM(unique_creators) as unique_creators,
-               SUM(total_likes) as total_likes
+               AVG(unique_creators) as unique_creators,
+               AVG(total_likes) as total_likes
         FROM instagram_hashtag_daily
         WHERE group_id = %s
           AND snapshot_date <= %s
