@@ -153,4 +153,32 @@ def corroborate(title, author=None):
     except Exception as e:
         logger.warning("Reddit corroboration failed for %s: %s", title, e)
 
+    from config.settings import ENSEMBLEDATA_API_TOKEN
+
+    if ENSEMBLEDATA_API_TOKEN:
+        try:
+            from sources.instagram import fetch_keyword_posts as ig_search
+
+            ig_results = ig_search(title)
+            if ig_results:
+                users = []
+                for item in ig_results:
+                    user = item.get("user", {})
+                    if user.get("username"):
+                        users.append(
+                            {
+                                "username": user["username"],
+                                "follower_count": user.get("follower_count", 0),
+                            }
+                        )
+                if users:
+                    results["instagram"] = {
+                        "related_accounts": len(users),
+                        "top_accounts": sorted(
+                            users, key=lambda x: x["follower_count"], reverse=True
+                        )[:5],
+                    }
+        except Exception as e:
+            logger.warning("Instagram corroboration failed for %s: %s", title, e)
+
     return results

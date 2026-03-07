@@ -15,7 +15,15 @@ router = APIRouter()
 @router.get("/api/source-health")
 def source_health():
     target_date = date.today()
-    sources = ["google_trends", "youtube", "reddit", "kindle", "tiktok", "trade_press"]
+    sources = [
+        "google_trends",
+        "youtube",
+        "reddit",
+        "kindle",
+        "tiktok",
+        "instagram",
+        "trade_press",
+    ]
     stats = {}
     for source in sources:
         rows = _safe_query(
@@ -52,6 +60,9 @@ def source_health():
         )[0]["cnt"],
         "kindle_cats": _safe_query(
             "SELECT COUNT(*) as cnt FROM kindle_category WHERE tracked = TRUE"
+        )[0]["cnt"],
+        "ig_groups": _safe_query(
+            "SELECT COUNT(*) as cnt FROM instagram_hashtag_group WHERE tracked = TRUE"
         )[0]["cnt"],
     }
     return {

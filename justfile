@@ -175,6 +175,17 @@ tiktok-warmup group_id:
     uv run python -m scripts.backfill_tiktok --group-id {{ group_id }}
 
 # ---------------------------------------------------------------------------
+# Instagram pipeline -- hashtag group scanning and spike detection
+# ---------------------------------------------------------------------------
+# These write to instagram_hashtag_daily and discovery_alert.
+# Requires ENSEMBLEDATA_API_TOKEN.
+
+# Scan all tracked Instagram hashtag groups + detect spikes
+instagram-scan:
+    uv run python -m scripts.scan_instagram_hashtags --all
+    uv run python -m scripts.detect_instagram_spikes --all
+
+# ---------------------------------------------------------------------------
 # Topic tools
 # ---------------------------------------------------------------------------
 
