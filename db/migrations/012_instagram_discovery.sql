@@ -77,22 +77,22 @@ END $$;
 
 -- Seed hashtag groups (idempotent via ON CONFLICT)
 INSERT INTO instagram_hashtag_group (name, hashtags) VALUES
--- Romance niches
-('BookStagram', '{bookstagram,bookrecs,bookish,currentlyreading,bookworm}'),
-('Romance Books', '{romancebooks,romancereads,romancebookstagram,booklover,romancenovels}'),
-('Spicy Romance', '{spicybooks,spicyromance,steamyreads,smutbooks,spicybookstagram}'),
-('Dark Romance', '{darkromance,darkromancebooks,mafiaromance,bullyromance,morallygrey}'),
-('Romantasy', '{romantasy,fantasyromance,fantasybooks,swordsandkisses,faeromance}'),
-('Women in Peril Romance', '{womeninperil,romanticthrillers,thrillerbooks,suspenseromance,romanticsuspense}'),
-('Black Romance', '{blackromance,blackauthors,blackbookstagram,blacklove,blackromancebooks}'),
-('Hallmark Romance', '{hallmarkromance,sweetromance,cleanromance,hallmarkmovies,hallmarkchannel}'),
+-- Romance niches (3 hashtags each to fit EnsembleData Wood tier budget)
+('BookStagram', '{bookstagram,bookrecs,currentlyreading}'),
+('Romance Books', '{romancebooks,romancereads,romancebookstagram}'),
+('Spicy Romance', '{spicybooks,spicyromance,spicybookstagram}'),
+('Dark Romance', '{darkromance,darkromancebooks,mafiaromance}'),
+('Romantasy', '{romantasy,fantasyromance,fantasybooks}'),
+('Women in Peril Romance', '{womeninperil,romanticthrillers,romanticsuspense}'),
+('Black Romance', '{blackromance,blackauthors,blackbookstagram}'),
+('Hallmark Romance', '{hallmarkromance,sweetromance,hallmarkmovies}'),
 -- Food niches
-('Food', '{foodstagram,homecooking,foodie,cookingathome,recipeideas}'),
-('Barbecue', '{bbq,barbecue,grilling,smokedmeat,bbqlife}'),
-('Home Baking', '{homebaking,baking,homemade,bakingfromscratch,bakinglove}'),
-('Pro Baking', '{pastry,pastrychef,bakerylife,cakedecorating,customcakes}'),
+('Food', '{foodstagram,homecooking,foodie}'),
+('Barbecue', '{bbq,barbecue,grilling}'),
+('Home Baking', '{homebaking,baking,bakingfromscratch}'),
+('Pro Baking', '{pastry,pastrychef,bakerylife}'),
 -- Home niches
-('Home Reno', '{homerenovation,homereno,beforeandafter,diy,housetohome}'),
-('Real Estate', '{realestate,realtor,homesofinstagram,dreamhome,justlisted}'),
-('Family Reno', '{familyreno,fixerupper,oldhouselove,homerestoration,houseflip}')
+('Home Reno', '{homerenovation,homereno,beforeandafter}'),
+('Real Estate', '{realestate,realtor,dreamhome}'),
+('Family Reno', '{fixerupper,oldhouselove,homerestoration}')
 ON CONFLICT (name) DO NOTHING;
