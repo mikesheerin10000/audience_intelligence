@@ -14,7 +14,6 @@ from scripts.backfill_keepa import (
     CSV_SALES_RANK,
     parse_interleaved,
 )
-
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
 logger = logging.getLogger(__name__)

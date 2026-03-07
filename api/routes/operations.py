@@ -315,7 +315,7 @@ def operations_migrate():
     cmd = [
         "bash",
         "-c",
-        'set -euo pipefail; for f in db/migrations/*.sql; do echo Applying $f ...;'
+        "set -euo pipefail; for f in db/migrations/*.sql; do echo Applying $f ...;"
         ' psql "$DATABASE_URL"'
         ' < "$f"; done; echo All migrations applied.',
     ]

@@ -171,7 +171,9 @@ def run_daily_pipeline(target_date=None, quick=False):
                 logger.exception("Step 3c failed: Instagram discovery")
                 results["instagram"] = {"status": "error"}
         else:
-            logger.info("Step 3c: Instagram discovery disabled (INSTAGRAM_DISCOVERY_ENABLED=false)")
+            logger.info(
+                "Step 3c: Instagram discovery disabled (INSTAGRAM_DISCOVERY_ENABLED=false)"
+            )
 
         # Step 4: Topic resolution
         try:

@@ -638,7 +638,9 @@ class TikTokSource(BaseSource):
         results = []
 
         for group in groups:
-            if _already_fetched_today(group["id"], today, expected_hashtags=group["hashtags"]):
+            if _already_fetched_today(
+                group["id"], today, expected_hashtags=group["hashtags"]
+            ):
                 logger.info("Group '%s' already fetched today, skipping", group["name"])
                 continue
 

@@ -27,7 +27,9 @@ ENSEMBLEDATA_API_TOKEN = os.getenv("ENSEMBLEDATA_API_TOKEN", "")
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
-INSTAGRAM_DISCOVERY_ENABLED = os.getenv("INSTAGRAM_DISCOVERY_ENABLED", "false").lower() in ("true", "1", "yes")
+INSTAGRAM_DISCOVERY_ENABLED = os.getenv(
+    "INSTAGRAM_DISCOVERY_ENABLED", "false"
+).lower() in ("true", "1", "yes")
 
 PYTRENDS_COOLDOWN_SECONDS = 60
 PYTRENDS_BATCH_SIZE = 5
