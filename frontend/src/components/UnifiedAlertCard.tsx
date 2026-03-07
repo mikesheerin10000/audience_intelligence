@@ -325,6 +325,7 @@ const CORR_SOURCE_LABELS: Record<string, string> = {
   wikipedia: "Wikipedia",
   reddit: "Reddit",
   tiktok: "TikTok",
+  kindle: "Kindle BSR",
 };
 
 function CorroborationSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
@@ -373,7 +374,16 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                 {key === "tiktok" && (
                   <TikTokCorroborationDetails data={data} />
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok"].includes(key) && (
+                {key === "kindle" && (
+                  <>
+                    {data.bsr_current != null && <span>BSR: <strong>{Number(data.bsr_current).toLocaleString()}</strong></span>}
+                    {data.bsr_7d_avg != null && <span>7d avg: <strong>{Number(data.bsr_7d_avg).toLocaleString()}</strong></span>}
+                    {data.bsr_30d_avg != null && <span>30d avg: <strong>{Number(data.bsr_30d_avg).toLocaleString()}</strong></span>}
+                    {data.trend != null && <span>Trend: <strong>{String(data.trend)}</strong></span>}
+                    {data.matched_title != null && <span className="muted">{String(data.matched_title)}</span>}
+                  </>
+                )}
+                {!["google_trends", "wikipedia", "reddit", "tiktok", "kindle"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(data, null, 2)}
                   </pre>
