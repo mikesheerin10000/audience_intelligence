@@ -519,8 +519,13 @@ def tiktok_keyword_timeline(
     posts_by_date: dict = {}
     for pr in post_rows:
         dt = pr["snapshot_date"]
+        bucket = posts_by_date.setdefault(dt, {})
         for post in pr["top_posts"]:
-            posts_by_date.setdefault(dt, {})[post.get("id", "")] = post
+            pid = post.get("id")
+            if not pid:
+                continue
+            if pid not in bucket or post.get("views", 0) > bucket[pid].get("views", 0):
+                bucket[pid] = post
 
     for row in rows:
         day_posts = posts_by_date.get(row["snapshot_date"], {})

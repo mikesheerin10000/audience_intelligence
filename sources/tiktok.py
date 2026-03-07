@@ -438,21 +438,29 @@ def get_top_posts(posts, n=5):
 
 
 def filter_relevant_posts(posts, title, author=None):
-    terms = []
-    for word in title.lower().split():
-        if len(word) >= 3:
-            terms.append(word)
+    import re
+
+    STOPWORDS = {"the", "and", "for", "with", "that", "this", "from", "have", "been",
+                 "are", "was", "were", "will", "can", "its", "not", "but", "all", "one",
+                 "our", "her", "his", "she", "him", "they", "them", "who", "how", "what",
+                 "when", "where", "which", "about", "into", "over", "after", "before",
+                 "book", "novel"}
+    title_words = [w for w in title.lower().split() if len(w) >= 3 and w not in STOPWORDS]
+    author_words = []
     if author:
-        for word in author.lower().split():
-            if len(word) >= 3:
-                terms.append(word)
-    if not terms:
+        author_words = [w for w in author.lower().split() if len(w) >= 3 and w not in STOPWORDS]
+    all_words = title_words + author_words
+    if not all_words:
         return posts
+
+    patterns = [re.compile(r"\b" + re.escape(w) + r"\b") for w in all_words]
+    threshold = max(2, len(title_words)) if len(title_words) > 1 else 1
 
     relevant = []
     for p in posts:
         desc = (p.get("desc") or p.get("description") or "").lower()
-        if any(t in desc for t in terms):
+        matches = sum(1 for pat in patterns if pat.search(desc))
+        if matches >= threshold:
             relevant.append(p)
     return relevant if relevant else posts
 
