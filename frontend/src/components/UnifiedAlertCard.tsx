@@ -26,6 +26,7 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
   const [timeline, setTimeline] = useState<BsrTimelinePoint[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
+  const [catNameToId, setCatNameToId] = useState<Record<string, number>>({});
   const ref = alert.source_ref;
   const details = alert.details || {};
 
@@ -33,8 +34,23 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
     category: string; category_id?: number; improvement: string; bsr: number; type: string;
   }>;
 
+  // Fetch name→id mapping when any spiking category lacks category_id
+  const needsLookup = spikingCategories.some((c) => !c.category_id);
+  useEffect(() => {
+    if (!needsLookup) return;
+    getJson<{ items: Array<{ id: number; category_name: string }> }>("/api/kindle/categories")
+      .then((resp) => {
+        const map: Record<string, number> = {};
+        for (const cat of resp.items) map[cat.category_name] = cat.id;
+        setCatNameToId(map);
+      });
+  }, [needsLookup]);
+
+  const resolveCatId = (cat: { category: string; category_id?: number }) =>
+    cat.category_id ?? catNameToId[cat.category];
+
   const chartCatId = selectedCatId ?? ref.category_id;
-  const chartCatName = spikingCategories.find((c) => c.category_id === chartCatId)?.category
+  const chartCatName = spikingCategories.find((c) => resolveCatId(c) === chartCatId)?.category
     || String(details.category_name || "Selected category");
 
   useEffect(() => {
@@ -65,17 +81,19 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
             </tr>
           </thead>
           <tbody>
-            {spikingCategories.map((cat) => (
+            {spikingCategories.map((cat) => {
+              const catId = resolveCatId(cat);
+              return (
               <tr
-                key={cat.category_id ?? cat.category}
+                key={catId ?? cat.category}
                 style={{
                   borderBottom: "1px solid var(--border, #eee)",
-                  cursor: cat.category_id ? "pointer" : undefined,
-                  background: cat.category_id === chartCatId ? "var(--bg-highlight, rgba(37, 99, 235, 0.06))" : undefined,
+                  cursor: catId ? "pointer" : undefined,
+                  background: catId === chartCatId ? "var(--bg-highlight, rgba(37, 99, 235, 0.06))" : undefined,
                 }}
                 onClick={() => {
-                  if (cat.category_id) {
-                    setSelectedCatId(cat.category_id);
+                  if (catId) {
+                    setSelectedCatId(catId);
                     setExpanded(true);
                   }
                 }}
@@ -85,7 +103,8 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
                 <td style={{ padding: "0.2rem 0.4rem", textAlign: "right", fontWeight: 600, color: "var(--success, #16a34a)" }}>{cat.improvement}</td>
                 <td style={{ padding: "0.2rem 0.4rem" }}><span className="chip" style={{ fontSize: "0.7rem" }}>{cat.type}</span></td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       )}
