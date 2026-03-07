@@ -377,12 +377,8 @@ def _corroborate_tiktok(title):
         total_likes = 0
         for p in posts:
             stats = p.get("stats") or {}
-            total_views += int(
-                stats.get("playCount") or stats.get("play_count") or 0
-            )
-            total_likes += int(
-                stats.get("diggCount") or stats.get("digg_count") or 0
-            )
+            total_views += int(stats.get("playCount") or stats.get("play_count") or 0)
+            total_likes += int(stats.get("diggCount") or stats.get("digg_count") or 0)
             a = p.get("author") or {}
             aid = a.get("uniqueId") or a.get("unique_id") or ""
             if aid:
