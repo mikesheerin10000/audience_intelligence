@@ -486,16 +486,31 @@ def tiktok_keyword_timeline(
 ):
     rows = _safe_query(
         """
-        SELECT keyword, snapshot_date,
-               post_count, total_views, total_likes,
-               total_shares, total_comments,
-               unique_creators, avg_views::real as avg_views,
-               avg_likes::real as avg_likes,
-               COALESCE(top_posts, '[]'::jsonb) as top_posts
-        FROM tiktok_keyword_daily
+        SELECT snapshot_date,
+               SUM(post_count)::int as post_count,
+               SUM(total_views)::bigint as total_views,
+               SUM(total_likes)::bigint as total_likes,
+               SUM(total_shares)::bigint as total_shares,
+               SUM(total_comments)::bigint as total_comments,
+               SUM(unique_creators)::int as unique_creators,
+               (CASE WHEN SUM(post_count) > 0
+                     THEN SUM(total_views)::real / SUM(post_count)
+                     ELSE 0 END) as avg_views,
+               (CASE WHEN SUM(post_count) > 0
+                     THEN SUM(total_likes)::real / SUM(post_count)
+                     ELSE 0 END) as avg_likes,
+               COALESCE(
+                   (SELECT jsonb_agg(elem)
+                    FROM tiktok_keyword_daily sub,
+                         jsonb_array_elements(COALESCE(sub.top_posts, '[]'::jsonb)) elem
+                    WHERE sub.topic_id = %s AND sub.snapshot_date = d.snapshot_date),
+                   '[]'::jsonb
+               ) as top_posts
+        FROM tiktok_keyword_daily d
         WHERE topic_id = %s
+        GROUP BY snapshot_date
         ORDER BY snapshot_date ASC
         """,
-        [topic_id],
+        [topic_id, topic_id],
     )
     return {"items": rows}

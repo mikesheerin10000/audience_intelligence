@@ -437,6 +437,32 @@ def get_top_posts(posts, n=5):
     return scored[:n]
 
 
+def filter_relevant_posts(posts, title, author=None):
+    terms = []
+    for word in title.lower().split():
+        if len(word) >= 3:
+            terms.append(word)
+    if author:
+        for word in author.lower().split():
+            if len(word) >= 3:
+                terms.append(word)
+    if not terms:
+        return posts
+
+    relevant = []
+    for p in posts:
+        desc = (p.get("desc") or p.get("description") or "").lower()
+        hashtags = " ".join(
+            f"#{t.get('hashtagName', t.get('hashtag_name', ''))}"
+            for t in (p.get("textExtra") or p.get("text_extra") or [])
+            if isinstance(t, dict)
+        ).lower()
+        text = f"{desc} {hashtags}"
+        if any(t in text for t in terms):
+            relevant.append(p)
+    return relevant if relevant else posts
+
+
 _POST_UPSERT_SQL = """
     INSERT INTO tiktok_post
         (tiktok_id, group_id, hashtag, author_id, author_name, description,
@@ -629,7 +655,8 @@ class TikTokSource(BaseSource):
                     )
                     try:
                         kw_posts = fetch_keyword_posts(keyword, period="7")
-                        kw_by_date = bucket_posts_by_date(kw_posts)
+                        relevant = filter_relevant_posts(kw_posts, keyword)
+                        kw_by_date = bucket_posts_by_date(relevant)
                         kw_daily = aggregate_posts_by_date(kw_posts)
                         for dt, stats in kw_daily.items():
                             day_top = get_top_posts(kw_by_date.get(dt, []), n=3)

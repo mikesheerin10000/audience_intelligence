@@ -350,9 +350,11 @@ function TikTokCharts({
     : null;
 
   useEffect(() => {
+    setKeywordData([]);
+    setSelectedDay(null);
     getJson<{ items: KeywordDay[] }>(`/api/tiktok/keyword-timeline?topic_id=${topicId}`)
       .then((resp) => setKeywordData(resp.items))
-      .catch(() => {});
+      .catch(() => setKeywordData([]));
   }, [topicId]);
 
   useEffect(() => {

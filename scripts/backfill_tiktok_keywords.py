@@ -9,6 +9,7 @@ from sources.tiktok import (
     aggregate_posts_by_date,
     bucket_posts_by_date,
     fetch_keyword_posts,
+    filter_relevant_posts,
     get_top_posts,
 )
 
@@ -24,6 +25,7 @@ def _load_config_from_db(topic_id):
     topic = rows[0]
     sc = topic.get("source_config") or {}
     tiktok_cfg = sc.get("tiktok", {})
+    tiktok_cfg.setdefault("label", topic["display_name"])
     if tiktok_cfg.get("keywords"):
         return tiktok_cfg
     return {"keywords": [topic["display_name"]], "label": topic["display_name"]}
@@ -64,6 +66,9 @@ def backfill_topic(topic_id, cfg):
         )
         return 0
 
+    title = cfg.get("label", keywords[0])
+    primary_posts = filter_relevant_posts(primary_posts, title)
+
     daily = aggregate_posts_by_date(all_posts)
     primary_by_date = bucket_posts_by_date(primary_posts)
     meta = json.dumps(
@@ -71,7 +76,7 @@ def backfill_topic(topic_id, cfg):
     )
 
     rows = 0
-    keyword_label = keywords[0] if keywords else ""
+    keyword_label = title
     for dt, stats in sorted(daily.items()):
         execute_write(
             UPSERT_SQL,
