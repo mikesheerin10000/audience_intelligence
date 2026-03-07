@@ -6,9 +6,9 @@ from datetime import date, datetime, timezone
 
 from ensembledata.api import EDClient
 from ensembledata.api.errors import (
-    EDError,
     STATUS_429_RATE_LIMIT_EXCEEDED,
     STATUS_495_UNITS_DEPLETED,
+    EDError,
 )
 
 from config.settings import ENSEMBLEDATA_API_TOKEN
