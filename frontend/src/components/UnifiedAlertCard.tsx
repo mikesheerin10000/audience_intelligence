@@ -293,10 +293,14 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                         </ChartBoundary>
                       </div>
                     )}
-                    {Array.isArray(data.top_posts) && (data.top_posts as Array<{ id: string; author: string; desc: string; views: number; likes: number }>).filter((p) => p.id && p.author).length > 0 && (
+                    {(() => {
+                      const validTopPosts = Array.isArray(data.top_posts)
+                        ? (data.top_posts as Array<{ id: string; author: string; desc: string; views: number; likes: number }>).filter((p) => p.id && p.author)
+                        : [];
+                      return validTopPosts.length > 0 ? (
                       <div style={{ width: "100%", marginTop: "0.3rem" }}>
                         <strong style={{ fontSize: "0.8rem" }}>Top Posts</strong>
-                        {(data.top_posts as Array<{ id: string; author: string; desc: string; views: number; likes: number }>).filter((p) => p.id && p.author).map((p, i) => (
+                        {validTopPosts.map((p, i) => (
                           <div key={p.id || i} style={{ padding: "0.25rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.8rem" }}>
                             <a
                               href={`https://www.tiktok.com/@${p.author}/video/${p.id}`}
@@ -316,7 +320,8 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                           </div>
                         ))}
                       </div>
-                    )}
+                      ) : null;
+                    })()}
                   </>
                 )}
                 {!["google_trends", "wikipedia", "reddit", "tiktok"].includes(key) && (

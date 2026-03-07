@@ -1,5 +1,5 @@
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
@@ -367,8 +367,6 @@ def _corroborate_tiktok(title):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
     try:
-        from datetime import date, timedelta
-
         from sources.tiktok import (
             aggregate_posts_by_date,
             fetch_keyword_posts,
@@ -392,7 +390,7 @@ def _corroborate_tiktok(title):
                 creators.add(aid)
 
         daily = aggregate_posts_by_date(posts)
-        today = date.today()
+        today = datetime.now(timezone.utc).date()
         daily_breakdown = []
         for i in range(7):
             dt = today - timedelta(days=6 - i)
