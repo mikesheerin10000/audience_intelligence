@@ -208,11 +208,13 @@ def backfill_asin(topic_id, asin, book_title):
         cat_names = _resolve_category_names(list(sales_ranks.keys()))
 
         for cat_id, arr in sales_ranks.items():
+            if str(cat_id) == "133140011":
+                continue
+            cat_label = cat_names.get(cat_id, f"cat_{cat_id}")
             pairs = parse_interleaved(arr)
             daily = aggregate_daily(pairs)
             if not daily:
                 continue
-            cat_label = cat_names.get(cat_id, f"cat_{cat_id}")
             logger.info(
                 "  Subcategory %s (%s): %d daily points", cat_id, cat_label, len(daily)
             )
