@@ -330,7 +330,7 @@ def store_discoveries(discoveries: list[DiscoveryResult]):
                     date.today(),
                 ),
             )
-        elif disc.source in ("kindle", "reddit"):
+        elif disc.source in ("kindle", "reddit", "instagram", "tiktok"):
             pass  # These sources store their own data during discover()
         else:
             logger.warning("Unknown discovery source: %s", disc.source)
