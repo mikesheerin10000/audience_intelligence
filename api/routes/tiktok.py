@@ -263,14 +263,20 @@ def tiktok_book_detail(
         )
         asin_rows = _safe_query(
             """
-            SELECT jsonb_array_elements_text(source_config->'keepa'->'asins') as asin
+            SELECT source_config->'keepa'->'asins' as asins_val
             FROM topic
             WHERE id = %s AND source_config->'keepa'->'asins' IS NOT NULL
             """,
             [topic_id],
         )
-        if asin_rows:
-            asins = [r["asin"] for r in asin_rows]
+        if asin_rows and asin_rows[0].get("asins_val"):
+            raw_asins = asin_rows[0]["asins_val"]
+            if isinstance(raw_asins, dict):
+                asins = list(raw_asins.keys())
+            elif isinstance(raw_asins, list):
+                asins = raw_asins
+            else:
+                asins = []
             placeholders = ", ".join(["%s"] * len(asins))
             corr_rows = _safe_query(
                 f"""
@@ -355,9 +361,11 @@ def tiktok_book_track(payload: TrackBookRequest):
             raw = existing[0]["source_config"]
             config = raw if isinstance(raw, dict) else json.loads(raw)
         keepa = config.get("keepa", {})
-        asins = keepa.get("asins", [])
+        asins = keepa.get("asins", {})
+        if isinstance(asins, list):
+            asins = {a: "" for a in asins}
         if payload.asin not in asins:
-            asins.append(payload.asin)
+            asins[payload.asin] = payload.book_title
         keepa["asins"] = asins
         config["keepa"] = keepa
         _safe_write(

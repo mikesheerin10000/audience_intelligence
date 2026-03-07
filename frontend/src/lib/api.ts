@@ -8,27 +8,7 @@ function withBase(path: string) {
   return `${API_BASE}${path}`;
 }
 
-const _cache = new Map<string, { data: unknown; ts: number }>();
-const CACHE_TTL = 30_000;
-
-function getCached<T>(key: string): T | undefined {
-  const entry = _cache.get(key);
-  if (!entry) return undefined;
-  if (Date.now() - entry.ts > CACHE_TTL) {
-    _cache.delete(key);
-    return undefined;
-  }
-  return entry.data as T;
-}
-
-function setCache(key: string, data: unknown) {
-  _cache.set(key, { data, ts: Date.now() });
-}
-
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const cacheKey = withBase(path);
-  const cached = getCached<T>(cacheKey);
-  if (cached !== undefined && !init) return cached;
   const resp = await fetch(withBase(path), {
     ...init,
     headers: {
@@ -42,9 +22,7 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(text || `Request failed (${resp.status})`);
   }
 
-  const data = await resp.json() as T;
-  if (!init) setCache(cacheKey, data);
-  return data;
+  return resp.json() as Promise<T>;
 }
 
 export async function postJson<T>(path: string, body?: unknown): Promise<T> {

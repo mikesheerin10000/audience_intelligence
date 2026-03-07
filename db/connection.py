@@ -56,6 +56,8 @@ def get_cursor(commit=True):
         yield cur
         if commit:
             conn.commit()
+        else:
+            conn.rollback()
     except Exception:
         conn.rollback()
         raise

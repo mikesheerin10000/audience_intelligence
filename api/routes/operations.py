@@ -193,20 +193,26 @@ def _tiktok_already_scanned_today(group_id: int | None) -> dict | None:
             [group_id],
         )
     else:
-        rows = _safe_query(
-            """
-            SELECT COUNT(DISTINCT g.id) as scanned,
-                   (SELECT COUNT(*) FROM tiktok_hashtag_group WHERE tracked = TRUE) as total
-            FROM tiktok_hashtag_group g
-            JOIN tiktok_hashtag_daily d ON d.group_id = g.id AND d.snapshot_date = CURRENT_DATE
-            WHERE g.tracked = TRUE
-            """,
+        groups = _safe_query(
+            "SELECT id, hashtags FROM tiktok_hashtag_group WHERE tracked = TRUE"
         )
-        if rows and rows[0]["scanned"] > 0 and rows[0]["scanned"] >= rows[0]["total"]:
+        if not groups:
+            return None
+        scanned = 0
+        for g in groups:
+            hashtag_rows = _safe_query(
+                "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
+                [g["id"]],
+            )
+            fetched = {r["hashtag"] for r in hashtag_rows} if hashtag_rows else set()
+            expected = set(g.get("hashtags") or [])
+            if expected and expected.issubset(fetched):
+                scanned += 1
+        if scanned > 0 and scanned >= len(groups):
             return {
                 "already_scanned": True,
-                "scanned": rows[0]["scanned"],
-                "total": rows[0]["total"],
+                "scanned": scanned,
+                "total": len(groups),
             }
         return None
     if rows and rows[0]["last_scan"] is not None:
