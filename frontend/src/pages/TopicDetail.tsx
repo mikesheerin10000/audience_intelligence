@@ -147,7 +147,7 @@ function RedditPanel({
 function kindleBsrLabel(series: MetricSeries): string {
   const meta = series.metadata as Record<string, unknown> | null | undefined;
   if (meta?.category_name) return String(meta.category_name);
-  if (series.metricName === "bsr") return "Overall BSR";
+  if (series.metricName === "bsr" || /^bsr_[A-Za-z0-9]+$/.test(series.metricName)) return "Kindle Store";
   return series.metricName.replace(/^bsr_/, "BSR ");
 }
 
