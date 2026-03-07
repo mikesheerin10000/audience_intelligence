@@ -303,7 +303,7 @@ def _post_date(post):
         return None
 
 
-def _sample_posts_from_search(search_results, max_users=1, depth=1):
+def _sample_posts_from_search(search_results, max_users=2, depth=1):
     all_posts = []
     users_sampled = 0
     seen_users = set()
