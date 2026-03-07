@@ -3,10 +3,10 @@ import logging
 import time
 from datetime import date
 
-from config.settings import ENSEMBLEDATA_API_TOKEN
-from db.connection import execute_query
 from ensembledata.api.errors import EDError
 
+from config.settings import ENSEMBLEDATA_API_TOKEN
+from db.connection import execute_query
 from sources.instagram import (
     _already_fetched_today,
     _extract_hashtag_metrics,
