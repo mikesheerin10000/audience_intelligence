@@ -633,7 +633,9 @@ class TikTokSource(BaseSource):
                         kw_daily = aggregate_posts_by_date(kw_posts)
                         for dt, stats in kw_daily.items():
                             day_top = get_top_posts(kw_by_date.get(dt, []), n=3)
-                            _upsert_keyword_daily(topic_id, keyword, stats, dt, top_posts=day_top)
+                            _upsert_keyword_daily(
+                                topic_id, keyword, stats, dt, top_posts=day_top
+                            )
                         logger.info(
                             "  keyword '%s': %d posts, %d daily buckets",
                             keyword,

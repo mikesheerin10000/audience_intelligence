@@ -5,7 +5,12 @@ import time
 
 from db.connection import execute_query, execute_write
 from scripts.common import UPSERT_SQL
-from sources.tiktok import aggregate_posts_by_date, bucket_posts_by_date, fetch_keyword_posts, get_top_posts
+from sources.tiktok import (
+    aggregate_posts_by_date,
+    bucket_posts_by_date,
+    fetch_keyword_posts,
+    get_top_posts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -106,10 +111,18 @@ def backfill_topic(topic_id, cfg):
                 captured_at     = NOW()
             """,
             (
-                topic_id, keyword_label,
-                stats["post_count"], stats["total_views"], stats["total_likes"],
-                stats["total_shares"], stats["total_comments"], stats["unique_creators"],
-                stats["avg_views"], stats["avg_likes"], dt, top_posts_json,
+                topic_id,
+                keyword_label,
+                stats["post_count"],
+                stats["total_views"],
+                stats["total_likes"],
+                stats["total_shares"],
+                stats["total_comments"],
+                stats["unique_creators"],
+                stats["avg_views"],
+                stats["avg_likes"],
+                dt,
+                top_posts_json,
             ),
         )
         rows += 1
