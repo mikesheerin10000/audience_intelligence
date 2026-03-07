@@ -440,15 +440,55 @@ def get_top_posts(posts, n=5):
 def filter_relevant_posts(posts, title, author=None):
     import re
 
-    STOPWORDS = {"the", "and", "for", "with", "that", "this", "from", "have", "been",
-                 "are", "was", "were", "will", "can", "its", "not", "but", "all", "one",
-                 "our", "her", "his", "she", "him", "they", "them", "who", "how", "what",
-                 "when", "where", "which", "about", "into", "over", "after", "before",
-                 "book", "novel"}
-    title_words = [w for w in title.lower().split() if len(w) >= 3 and w not in STOPWORDS]
+    STOPWORDS = {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "have",
+        "been",
+        "are",
+        "was",
+        "were",
+        "will",
+        "can",
+        "its",
+        "not",
+        "but",
+        "all",
+        "one",
+        "our",
+        "her",
+        "his",
+        "she",
+        "him",
+        "they",
+        "them",
+        "who",
+        "how",
+        "what",
+        "when",
+        "where",
+        "which",
+        "about",
+        "into",
+        "over",
+        "after",
+        "before",
+        "book",
+        "novel",
+    }
+    title_words = [
+        w for w in title.lower().split() if len(w) >= 3 and w not in STOPWORDS
+    ]
     author_words = []
     if author:
-        author_words = [w for w in author.lower().split() if len(w) >= 3 and w not in STOPWORDS]
+        author_words = [
+            w for w in author.lower().split() if len(w) >= 3 and w not in STOPWORDS
+        ]
     all_words = title_words + author_words
     if not all_words:
         return posts
