@@ -303,26 +303,16 @@ def _post_date(post):
         return None
 
 
-def _caption_matches_hashtag(caption, hashtag):
-    import re
-
-    tag = hashtag.lower().replace("#", "")
-    text = caption.lower()
-    if f"#{tag}" in text:
-        return True
-    return bool(re.search(r"\b" + re.escape(tag) + r"\b", text))
-
-
-def _sample_posts_from_search(search_results, max_users=3, depth=1, hashtag=None):
+def _sample_posts_from_search(search_results, max_users=3, depth=1):
     all_posts = []
     users_sampled = 0
     seen_users = set()
     for item in search_results:
         user = item.get("user", {})
         user_id = user.get("pk")
-        if not user_id or user_id in seen_users:
+        if not user_id or str(user_id) in seen_users:
             continue
-        seen_users.add(user_id)
+        seen_users.add(str(user_id))
         try:
             raw_posts = fetch_user_posts(user_id, depth=depth)
             logger.info(
