@@ -6,6 +6,12 @@ import type { BsrTimelinePoint, TikTokTimelinePoint, UnifiedAlert } from "../lib
 import ChartBoundary from "./ChartBoundary";
 import LineChart from "./LineChart";
 
+function fmtNum(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return n.toLocaleString();
+}
+
 const METRIC_LABELS: Record<string, string> = {
   bsr: "BSR",
   post_count: "Post Count",
@@ -271,9 +277,46 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                 )}
                 {key === "tiktok" && (
                   <>
-                    {data.recent_posts != null && <span>Posts (7d): <strong>{String(data.recent_posts)}</strong></span>}
-                    {data.total_views != null && <span>Views: <strong>{Number(data.total_views).toLocaleString()}</strong></span>}
-                    {data.unique_creators != null && <span>Creators: <strong>{String(data.unique_creators)}</strong></span>}
+                    {data.recent_posts != null && <span>Posts (7d): <strong>{fmtNum(Number(data.recent_posts))}</strong></span>}
+                    {data.total_views != null && <span>Views: <strong>{fmtNum(Number(data.total_views))}</strong></span>}
+                    {data.unique_creators != null && <span>Creators: <strong>{fmtNum(Number(data.unique_creators))}</strong></span>}
+                    {Array.isArray(data.daily_breakdown) && data.daily_breakdown.length > 0 && (
+                      <div style={{ width: "100%", marginTop: "0.3rem" }}>
+                        <ChartBoundary>
+                          <LineChart
+                            labels={(data.daily_breakdown as Array<{ date: string }>).map((d) => d.date)}
+                            series={[
+                              { label: "Posts", data: (data.daily_breakdown as Array<{ post_count: number }>).map((d) => d.post_count), borderColor: "#e74c3c" },
+                            ]}
+                            height={160}
+                          />
+                        </ChartBoundary>
+                      </div>
+                    )}
+                    {Array.isArray(data.top_posts) && (data.top_posts as Array<{ id: string; author: string; desc: string; views: number; likes: number }>).length > 0 && (
+                      <div style={{ width: "100%", marginTop: "0.3rem" }}>
+                        <strong style={{ fontSize: "0.8rem" }}>Top Posts</strong>
+                        {(data.top_posts as Array<{ id: string; author: string; desc: string; views: number; likes: number }>).map((p, i) => (
+                          <div key={p.id || i} style={{ padding: "0.25rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.8rem" }}>
+                            <a
+                              href={`https://www.tiktok.com/@${p.author}/video/${p.id}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{ fontWeight: 600 }}
+                            >
+                              @{p.author}
+                            </a>
+                            <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                              {fmtNum(p.views)} views
+                            </span>
+                            <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                              {fmtNum(p.likes)} likes
+                            </span>
+                            {p.desc && <p style={{ margin: "0.1rem 0 0", opacity: 0.8 }}>{p.desc}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </>
                 )}
                 {!["google_trends", "wikipedia", "reddit", "tiktok"].includes(key) && (
