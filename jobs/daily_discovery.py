@@ -147,27 +147,28 @@ def run_daily_pipeline(target_date=None, quick=False):
             logger.exception("Step 3b failed: TikTok discovery")
             results["tiktok"] = {"status": "error"}
 
-        # Step 3c: Instagram hashtag discovery
-        try:
-            step_start = time.time()
-            logger.info("Step 3c: Instagram discovery")
-            ig_source = InstagramSource()
-            ig_discoveries = ig_source.discover()
-            store_discoveries(ig_discoveries)
-            elapsed = time.time() - step_start
-            results["instagram"] = {
-                "status": "ok",
-                "count": len(ig_discoveries),
-                "elapsed_sec": round(elapsed, 2),
-            }
-            logger.info(
-                "Step 3c complete: %d discoveries in %.1fs",
-                len(ig_discoveries),
-                elapsed,
-            )
-        except Exception:
-            logger.exception("Step 3c failed: Instagram discovery")
-            results["instagram"] = {"status": "error"}
+        # Step 3c: Instagram hashtag discovery -- TEMPORARILY DISABLED to save ED tokens
+        # Uncomment when ready to resume daily IG scans.
+        # try:
+        #     step_start = time.time()
+        #     logger.info("Step 3c: Instagram discovery")
+        #     ig_source = InstagramSource()
+        #     ig_discoveries = ig_source.discover()
+        #     store_discoveries(ig_discoveries)
+        #     elapsed = time.time() - step_start
+        #     results["instagram"] = {
+        #         "status": "ok",
+        #         "count": len(ig_discoveries),
+        #         "elapsed_sec": round(elapsed, 2),
+        #     }
+        #     logger.info(
+        #         "Step 3c complete: %d discoveries in %.1fs",
+        #         len(ig_discoveries),
+        #         elapsed,
+        #     )
+        # except Exception:
+        #     logger.exception("Step 3c failed: Instagram discovery")
+        #     results["instagram"] = {"status": "error"}
 
         # Step 4: Topic resolution
         try:
