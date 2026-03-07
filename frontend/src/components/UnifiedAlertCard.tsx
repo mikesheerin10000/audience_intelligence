@@ -256,6 +256,10 @@ function TikTokCorroborationDetails({ data }: { data: Record<string, unknown> })
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
   const breakdown = Array.isArray(data.daily_breakdown) ? (data.daily_breakdown as DayBreakdown[]) : [];
   const topPosts = Array.isArray(data.top_posts) ? (data.top_posts as TikTokPost[]) : [];
+  const dates = breakdown.map((d) => d.date);
+  useEffect(() => {
+    if (selectedDay && !dates.includes(selectedDay)) setSelectedDay(null);
+  }, [dates.join(",")]);
 
   const selectedDayData = breakdown.find((d) => d.date === selectedDay);
   const selectedDayPosts = selectedDayData?.top_posts ?? [];

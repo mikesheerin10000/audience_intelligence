@@ -321,7 +321,7 @@ def fetch_hashtag_posts(hashtag, days=7, max_cursor=None):
     return posts, posts
 
 
-def aggregate_posts_by_date(posts):
+def bucket_posts_by_date(posts):
     by_date = defaultdict(list)
     for post in posts:
         create_time = post.get("createTime") or post.get("create_time")
@@ -336,6 +336,11 @@ def aggregate_posts_by_date(posts):
             except ValueError:
                 continue
         by_date[dt].append(post)
+    return dict(by_date)
+
+
+def aggregate_posts_by_date(posts):
+    by_date = bucket_posts_by_date(posts)
 
     daily_stats = {}
     for dt, day_posts in sorted(by_date.items()):

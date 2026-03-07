@@ -369,6 +369,7 @@ def _corroborate_tiktok(title):
     try:
         from sources.tiktok import (
             aggregate_posts_by_date,
+            bucket_posts_by_date,
             fetch_keyword_posts,
             get_top_posts,
         )
@@ -390,21 +391,7 @@ def _corroborate_tiktok(title):
                 creators.add(aid)
 
         daily = aggregate_posts_by_date(posts)
-
-        # Bucket raw posts by date for per-day top posts
-        posts_by_date: dict[date, list] = {}
-        for p in posts:
-            ct = p.get("createTime") or p.get("create_time")
-            if not ct:
-                continue
-            try:
-                dt = datetime.fromtimestamp(int(ct), tz=timezone.utc).date()
-            except (ValueError, TypeError, OSError):
-                try:
-                    dt = datetime.fromisoformat(str(ct)).date()
-                except ValueError:
-                    continue
-            posts_by_date.setdefault(dt, []).append(p)
+        posts_by_date = bucket_posts_by_date(posts)
 
         today = datetime.now(timezone.utc).date()
         daily_breakdown = []
