@@ -225,6 +225,97 @@ function TikTokBookDetails({ alert }: { alert: UnifiedAlert }) {
   );
 }
 
+type TikTokPost = { id: string; author: string; desc: string; views: number; likes: number };
+type DayBreakdown = { date: string; post_count: number; total_views: number; top_posts?: TikTokPost[] };
+
+function TikTokPostList({ posts }: { posts: TikTokPost[] }) {
+  const valid = posts.filter((p) => p.id && p.author);
+  if (valid.length === 0) return null;
+  return (
+    <div style={{ marginTop: "0.25rem" }}>
+      {valid.map((p, i) => (
+        <div key={p.id || i} style={{ padding: "0.25rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.8rem" }}>
+          <a
+            href={`https://www.tiktok.com/@${p.author}/video/${p.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ fontWeight: 600 }}
+          >
+            @{p.author}
+          </a>
+          <span className="muted" style={{ marginLeft: "0.5rem" }}>{fmtNum(p.views)} views</span>
+          <span className="muted" style={{ marginLeft: "0.5rem" }}>{fmtNum(p.likes)} likes</span>
+          {p.desc && <p style={{ margin: "0.1rem 0 0", opacity: 0.8 }}>{p.desc}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TikTokCorroborationDetails({ data }: { data: Record<string, unknown> }) {
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const breakdown = Array.isArray(data.daily_breakdown) ? (data.daily_breakdown as DayBreakdown[]) : [];
+  const topPosts = Array.isArray(data.top_posts) ? (data.top_posts as TikTokPost[]) : [];
+
+  const selectedDayData = breakdown.find((d) => d.date === selectedDay);
+  const selectedDayPosts = selectedDayData?.top_posts ?? [];
+
+  return (
+    <>
+      {data.recent_posts != null && <span>Posts (7d): <strong>{fmtNum(Number(data.recent_posts))}</strong></span>}
+      {data.total_views != null && <span>Views: <strong>{fmtNum(Number(data.total_views))}</strong></span>}
+      {data.unique_creators != null && <span>Creators: <strong>{fmtNum(Number(data.unique_creators))}</strong></span>}
+      {breakdown.length > 0 && (
+        <div style={{ width: "100%", marginTop: "0.3rem" }}>
+          <ChartBoundary>
+            <LineChart
+              labels={breakdown.map((d) => d.date)}
+              series={[{ label: "Posts", data: breakdown.map((d) => d.post_count), borderColor: "#e74c3c" }]}
+              height={160}
+            />
+          </ChartBoundary>
+          <div style={{ display: "flex", gap: "0.25rem", marginTop: "0.3rem", flexWrap: "wrap" }}>
+            {breakdown.map((d) => (
+              <button
+                key={d.date}
+                className={`button ghost${selectedDay === d.date ? " active" : ""}`}
+                style={{
+                  fontSize: "0.7rem",
+                  padding: "0.15rem 0.4rem",
+                  opacity: d.post_count === 0 ? 0.4 : 1,
+                  fontWeight: selectedDay === d.date ? 700 : 400,
+                  borderBottom: selectedDay === d.date ? "2px solid var(--accent, #2563eb)" : "2px solid transparent",
+                }}
+                disabled={d.post_count === 0}
+                onClick={() => setSelectedDay(selectedDay === d.date ? null : d.date)}
+              >
+                {d.date.slice(5)} ({d.post_count})
+              </button>
+            ))}
+          </div>
+          {selectedDay && selectedDayPosts.length > 0 && (
+            <div style={{ width: "100%", marginTop: "0.25rem" }}>
+              <strong style={{ fontSize: "0.8rem" }}>Top posts on {selectedDay}</strong>
+              <TikTokPostList posts={selectedDayPosts} />
+            </div>
+          )}
+          {selectedDay && selectedDayPosts.length === 0 && (
+            <div className="muted" style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+              No post details available for {selectedDay}
+            </div>
+          )}
+        </div>
+      )}
+      {!selectedDay && topPosts.length > 0 && (
+        <div style={{ width: "100%", marginTop: "0.3rem" }}>
+          <strong style={{ fontSize: "0.8rem" }}>Top Posts (7d)</strong>
+          <TikTokPostList posts={topPosts} />
+        </div>
+      )}
+    </>
+  );
+}
+
 const CORR_SOURCE_LABELS: Record<string, string> = {
   google_trends: "Google Trends",
   wikipedia: "Wikipedia",
@@ -276,53 +367,7 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                   </>
                 )}
                 {key === "tiktok" && (
-                  <>
-                    {data.recent_posts != null && <span>Posts (7d): <strong>{fmtNum(Number(data.recent_posts))}</strong></span>}
-                    {data.total_views != null && <span>Views: <strong>{fmtNum(Number(data.total_views))}</strong></span>}
-                    {data.unique_creators != null && <span>Creators: <strong>{fmtNum(Number(data.unique_creators))}</strong></span>}
-                    {Array.isArray(data.daily_breakdown) && data.daily_breakdown.length > 0 && (
-                      <div style={{ width: "100%", marginTop: "0.3rem" }}>
-                        <ChartBoundary>
-                          <LineChart
-                            labels={(data.daily_breakdown as Array<{ date: string }>).map((d) => d.date)}
-                            series={[
-                              { label: "Posts", data: (data.daily_breakdown as Array<{ post_count: number }>).map((d) => d.post_count), borderColor: "#e74c3c" },
-                            ]}
-                            height={160}
-                          />
-                        </ChartBoundary>
-                      </div>
-                    )}
-                    {(() => {
-                      const validTopPosts = Array.isArray(data.top_posts)
-                        ? (data.top_posts as Array<{ id: string; author: string; desc: string; views: number; likes: number }>).filter((p) => p.id && p.author)
-                        : [];
-                      return validTopPosts.length > 0 ? (
-                      <div style={{ width: "100%", marginTop: "0.3rem" }}>
-                        <strong style={{ fontSize: "0.8rem" }}>Top Posts</strong>
-                        {validTopPosts.map((p, i) => (
-                          <div key={p.id || i} style={{ padding: "0.25rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.8rem" }}>
-                            <a
-                              href={`https://www.tiktok.com/@${p.author}/video/${p.id}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{ fontWeight: 600 }}
-                            >
-                              @{p.author}
-                            </a>
-                            <span className="muted" style={{ marginLeft: "0.5rem" }}>
-                              {fmtNum(p.views)} views
-                            </span>
-                            <span className="muted" style={{ marginLeft: "0.5rem" }}>
-                              {fmtNum(p.likes)} likes
-                            </span>
-                            {p.desc && <p style={{ margin: "0.1rem 0 0", opacity: 0.8 }}>{p.desc}</p>}
-                          </div>
-                        ))}
-                      </div>
-                      ) : null;
-                    })()}
-                  </>
+                  <TikTokCorroborationDetails data={data} />
                 )}
                 {!["google_trends", "wikipedia", "reddit", "tiktok"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
