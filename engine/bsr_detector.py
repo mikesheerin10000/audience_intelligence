@@ -369,7 +369,11 @@ def _corroborate_tiktok(title):
     try:
         from datetime import date, timedelta
 
-        from sources.tiktok import aggregate_posts_by_date, fetch_keyword_posts, get_top_posts
+        from sources.tiktok import (
+            aggregate_posts_by_date,
+            fetch_keyword_posts,
+            get_top_posts,
+        )
 
         posts = fetch_keyword_posts(title, period="7")
         if not posts:
