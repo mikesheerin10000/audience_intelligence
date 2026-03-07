@@ -11,11 +11,11 @@ from sources.base import DiscoveryResult, MetricResult
 from sources.bluesky import BlueskySource
 from sources.goodreads import GoodreadsSource
 from sources.google_trends import GoogleTrendsSource
+from sources.instagram import InstagramSource
 from sources.keepa_bsr import KeepaBsrSource
 from sources.kindle import KindleSource
 from sources.openlibrary import OpenLibrarySource
 from sources.reddit import RedditSource
-from sources.instagram import InstagramSource
 from sources.tiktok import TikTokSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource

@@ -7,15 +7,15 @@ from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query
 from sources.instagram import (
     _already_fetched_today,
+    _extract_hashtag_metrics,
     _keyword_already_fetched_today,
+    _normalize_post,
     _upsert_daily,
     _upsert_keyword_daily,
     aggregate_posts_by_date,
     fetch_hashtag_recent_posts,
     fetch_keyword_posts,
     fetch_user_posts,
-    _extract_hashtag_metrics,
-    _normalize_post,
 )
 
 logger = logging.getLogger(__name__)
