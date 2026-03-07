@@ -367,11 +367,14 @@ def _corroborate_tiktok(title):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
     try:
+        from datetime import date, timedelta
+
         from sources.tiktok import aggregate_posts_by_date, fetch_keyword_posts, get_top_posts
 
         posts = fetch_keyword_posts(title, period="7")
         if not posts:
             return None
+
         creators = set()
         total_views = 0
         total_likes = 0
@@ -383,10 +386,22 @@ def _corroborate_tiktok(title):
             aid = a.get("uniqueId") or a.get("unique_id") or ""
             if aid:
                 creators.add(aid)
+
         daily = aggregate_posts_by_date(posts)
-        daily_breakdown = [
-            {"date": str(dt), "post_count": v["post_count"], "total_views": v["total_views"]}
-            for dt, v in sorted(daily.items())
+        today = date.today()
+        daily_breakdown = []
+        for i in range(7):
+            dt = today - timedelta(days=6 - i)
+            v = daily.get(dt)
+            daily_breakdown.append({
+                "date": str(dt),
+                "post_count": v["post_count"] if v else 0,
+                "total_views": v["total_views"] if v else 0,
+            })
+
+        top_posts = [
+            p for p in get_top_posts(posts, n=3)
+            if p.get("id") and p.get("author")
         ]
 
         return {
@@ -394,7 +409,7 @@ def _corroborate_tiktok(title):
             "total_views": total_views,
             "total_likes": total_likes,
             "unique_creators": len(creators),
-            "top_posts": get_top_posts(posts, n=3),
+            "top_posts": top_posts,
             "daily_breakdown": daily_breakdown,
         }
     except Exception as e:
