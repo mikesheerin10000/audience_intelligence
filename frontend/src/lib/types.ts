@@ -314,7 +314,7 @@ export type UnifiedAlert = {
 };
 
 export type DiscoveryConfig = {
-  trend_categories: string[];
+  trend_categories: Record<string, number>;
   meta_subreddits: string[];
 };
 

@@ -127,7 +127,7 @@ export default function Operations() {
             <div className="grid grid-2">
               <div className="card inner">
                 <strong>Google Trends categories</strong>
-                <p className="muted">{config.trend_categories.join(", ")}</p>
+                <p className="muted">{Object.keys(config.trend_categories).join(", ")}</p>
               </div>
               <div className="card inner">
                 <strong>Reddit meta-subreddits</strong>
