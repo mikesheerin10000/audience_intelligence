@@ -192,7 +192,9 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
                 config = raw if isinstance(raw, dict) else json.loads(raw)
             keepa_cfg = config.get("keepa", {})
             existing_asins = keepa_cfg.get("asins", {})
-            if not isinstance(existing_asins, dict):
+            if isinstance(existing_asins, list):
+                existing_asins = {a: "" for a in existing_asins}
+            elif not isinstance(existing_asins, dict):
                 existing_asins = {}
             existing_asins.update(asin_config)
             keepa_cfg["asins"] = existing_asins

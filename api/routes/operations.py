@@ -182,41 +182,50 @@ class TikTokScanRequest(BaseModel):
     force: bool = False
 
 
+def _group_fully_scanned_today(group_id: int) -> bool:
+    group = _safe_query(
+        "SELECT hashtags FROM tiktok_hashtag_group WHERE id = %s", [group_id]
+    )
+    if not group:
+        return False
+    expected = set(group[0].get("hashtags") or [])
+    if not expected:
+        return False
+    hashtag_rows = _safe_query(
+        "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
+        [group_id],
+    )
+    fetched = {r["hashtag"] for r in hashtag_rows} if hashtag_rows else set()
+    return expected.issubset(fetched)
+
+
 def _tiktok_already_scanned_today(group_id: int | None) -> dict | None:
     if group_id:
-        rows = _safe_query(
-            """
-            SELECT MAX(snapshot_date) as last_scan
-            FROM tiktok_hashtag_daily
-            WHERE group_id = %s AND snapshot_date = CURRENT_DATE
-            """,
-            [group_id],
-        )
-    else:
-        groups = _safe_query(
-            "SELECT id, hashtags FROM tiktok_hashtag_group WHERE tracked = TRUE"
-        )
-        if not groups:
-            return None
-        scanned = 0
-        for g in groups:
-            hashtag_rows = _safe_query(
-                "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
-                [g["id"]],
-            )
-            fetched = {r["hashtag"] for r in hashtag_rows} if hashtag_rows else set()
-            expected = set(g.get("hashtags") or [])
-            if expected and expected.issubset(fetched):
-                scanned += 1
-        if scanned > 0 and scanned >= len(groups):
-            return {
-                "already_scanned": True,
-                "scanned": scanned,
-                "total": len(groups),
-            }
+        if _group_fully_scanned_today(group_id):
+            return {"already_scanned": True}
         return None
-    if rows and rows[0]["last_scan"] is not None:
-        return {"already_scanned": True, "last_scan": str(rows[0]["last_scan"])}
+
+    groups = _safe_query(
+        "SELECT id, hashtags FROM tiktok_hashtag_group WHERE tracked = TRUE"
+    )
+    if not groups:
+        return None
+    scanned = 0
+    for g in groups:
+        hashtag_rows = _safe_query(
+            "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
+            [g["id"]],
+        )
+        fetched = {r["hashtag"] for r in hashtag_rows} if hashtag_rows else set()
+        expected = set(g.get("hashtags") or [])
+        if expected and expected.issubset(fetched):
+            scanned += 1
+    if scanned > 0 and scanned >= len(groups):
+        return {
+            "already_scanned": True,
+            "scanned": scanned,
+            "total": len(groups),
+        }
     return None
 
 

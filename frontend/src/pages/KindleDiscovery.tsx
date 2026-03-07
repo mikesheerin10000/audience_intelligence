@@ -182,7 +182,7 @@ export default function KindleDiscovery() {
 
   const handleUpdateStatus = async (alertId: number, status: string) => {
     await postJson(`/api/alerts/${alertId}/status`, { status });
-    setJobId(null);
+    setRefreshKey((k) => k + 1);
   };
 
   const handleTrack = async (alertId: number, autoSetup: boolean) => {
