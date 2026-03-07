@@ -26,7 +26,10 @@ export default function Operations() {
   const [missingKeys, setMissingKeys] = useState<string[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [runDate, setRunDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [runDate, setRunDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [backfillScope, setBackfillScope] = useState<"all" | "single">("all");
   const [selectedTopicId, setSelectedTopicId] = useState<number | null>(null);
   const [gtKeywords, setGtKeywords] = useState("");
@@ -263,6 +266,7 @@ export default function Operations() {
               </label>
               <button
                 className="button"
+                disabled={scanMode === "single" && !scanCatId}
                 onClick={() =>
                   runJob("/api/operations/kindle/scan", {
                     category_id: scanMode === "single" ? scanCatId : null,

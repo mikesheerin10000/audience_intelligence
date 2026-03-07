@@ -161,21 +161,6 @@ def operations_kindle_warmup(payload: KindleWarmupRequest):
     return {"job_id": job.id}
 
 
-class KindleDetectRequest(BaseModel):
-    category_ids: list[int]
-    corroborate: bool = False
-
-
-@router.post("/api/operations/kindle/detect")
-def operations_kindle_detect(payload: KindleDetectRequest):
-    cmd = [PYTHON, "-m", "scripts.detect_kindle_spikes"]
-    for cid in payload.category_ids:
-        cmd += ["--category-id", str(cid)]
-    if not payload.corroborate:
-        cmd.append("--no-corroborate")
-    job = start_job([cmd], label="Detect Kindle BSR spikes")
-    return {"job_id": job.id}
-
 
 class TikTokScanRequest(BaseModel):
     group_id: Optional[int] = None

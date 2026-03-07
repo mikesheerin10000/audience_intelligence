@@ -12,8 +12,11 @@
 # Scan page and Time Machine to work. See README.md for details.
 # ===========================================================================
 
+set dotenv-load := true
+
 # First-time setup: install deps, start Docker Postgres, load schema, seed data
 setup:
+    : "${DATABASE_URL:?DATABASE_URL is not set -- copy .env.example to .env and fill it in}"
     uv sync
     cd frontend && npm install
     docker compose up -d db
@@ -26,6 +29,7 @@ setup:
 migrate:
     #!/usr/bin/env bash
     set -euo pipefail
+    : "${DATABASE_URL:?DATABASE_URL is not set -- copy .env.example to .env and fill it in}"
     for f in db/migrations/*.sql; do
         echo "Applying $f ..."
         psql "$DATABASE_URL" < "$f"
