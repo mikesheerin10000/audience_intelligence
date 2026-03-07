@@ -37,6 +37,7 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
   useEffect(() => {
     if (!jobId) return;
     let active = true;
+    let delay = 1000;
 
     const poll = async () => {
       try {
@@ -45,6 +46,7 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
         cursorRef.current = resp.line_count;
         if (resp.lines.length) {
           setLines((prev) => [...prev, ...resp.lines]);
+          delay = 1000;
         }
         setStatus(resp);
         if (TERMINAL_STATUSES.includes(resp.status)) {
@@ -52,9 +54,10 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
           return;
         }
       } catch {
-        return;
+        if (!active) return;
       }
-      setTimeout(poll, 1200);
+      delay = Math.min(delay * 1.5, 10000);
+      setTimeout(poll, delay);
     };
 
     poll();

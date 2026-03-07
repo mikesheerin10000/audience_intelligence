@@ -16,7 +16,6 @@ dependencies = [
     "requests>=2.31",
     "feedparser>=6.0",
     "python-dotenv>=1.0",
-    "apscheduler>=3.10",
     "pyyaml>=6.0.3",
     "ensembledata>=0.2.11",
 ]

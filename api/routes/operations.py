@@ -315,8 +315,8 @@ def operations_migrate():
     cmd = [
         "bash",
         "-c",
-        "set -euo pipefail; for f in db/migrations/*.sql; do echo Applying $f ...;"
-        " psql postgresql://fandom:fandom@localhost:5432/fandom_radar"
+        'set -euo pipefail; for f in db/migrations/*.sql; do echo Applying $f ...;'
+        ' psql "$DATABASE_URL"'
         ' < "$f"; done; echo All migrations applied.',
     ]
     job = start_job([cmd], label="Migrations")

@@ -358,12 +358,20 @@ def manage_topics():
     return {"items": rows}
 
 
+VALID_TOPIC_STATUSES = {"active", "watching", "paused", "archived", "draft"}
+
+
 class TopicStatusRequest(BaseModel):
     status: str
 
 
 @router.post("/api/topics/{topic_id:int}/status")
 def update_topic_status(topic_id: int, payload: TopicStatusRequest):
+    if payload.status not in VALID_TOPIC_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status. Must be one of: {', '.join(sorted(VALID_TOPIC_STATUSES))}",
+        )
     _safe_write(
         "UPDATE topic SET status = %s, updated_at = NOW() WHERE id = %s",
         [payload.status, topic_id],

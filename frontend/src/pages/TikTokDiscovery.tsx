@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
@@ -81,7 +81,12 @@ export default function TikTokDiscovery() {
   const [trendingSort, setTrendingSort] = useState<"velocity" | "recency">("velocity");
   const [spikingBooks, setSpikingBooks] = useState<TikTokSpikingBook[]>([]);
 
-  const refreshKey = jobId;
+  const [completedKey, setCompletedKey] = useState(0);
+  const refreshKey = completedKey;
+
+  const handleJobDone = useCallback(() => {
+    setCompletedKey((k) => k + 1);
+  }, []);
 
   const refreshGroups = async () => {
     const [gResp, sResp] = await Promise.all([
@@ -328,7 +333,7 @@ export default function TikTokDiscovery() {
         </div>
       </header>
 
-      {jobId && <JobConsole jobId={jobId} />}
+      {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 
       {hasTrackedGroups && (
         <div className="card">

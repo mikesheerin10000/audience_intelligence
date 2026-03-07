@@ -1,16 +1,18 @@
+import { lazy, Suspense } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
 import Home from "./pages/Home";
 import DailyBrief from "./pages/DailyBrief";
-import TopicDetail from "./pages/TopicDetail";
-import Backtests from "./pages/Backtests";
-import SourceHealth from "./pages/SourceHealth";
-import SourceConfig from "./pages/SourceConfig";
-import Operations from "./pages/Operations";
-import Settings from "./pages/Settings";
-import TimeMachine from "./pages/TimeMachine";
-import TikTokDiscovery from "./pages/TikTokDiscovery";
-import InstagramDiscovery from "./pages/InstagramDiscovery";
+
+const TopicDetail = lazy(() => import("./pages/TopicDetail"));
+const Backtests = lazy(() => import("./pages/Backtests"));
+const SourceHealth = lazy(() => import("./pages/SourceHealth"));
+const SourceConfig = lazy(() => import("./pages/SourceConfig"));
+const Operations = lazy(() => import("./pages/Operations"));
+const Settings = lazy(() => import("./pages/Settings"));
+const TimeMachine = lazy(() => import("./pages/TimeMachine"));
+const TikTokDiscovery = lazy(() => import("./pages/TikTokDiscovery"));
+const InstagramDiscovery = lazy(() => import("./pages/InstagramDiscovery"));
 
 const navSections = [
   {
@@ -82,20 +84,22 @@ export default function App() {
       </aside>
 
       <main className="main">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/kindle" element={<DailyBrief />} />
-          <Route path="/topics" element={<Navigate to="/kindle" replace />} />
-          <Route path="/topics/:topicId" element={<TopicDetail />} />
-          <Route path="/tiktok" element={<TikTokDiscovery />} />
-          <Route path="/instagram" element={<InstagramDiscovery />} />
-          <Route path="/time-machine" element={<TimeMachine />} />
-          <Route path="/backtests" element={<Backtests />} />
-          <Route path="/operations" element={<Operations />} />
-          <Route path="/source-health" element={<SourceHealth />} />
-          <Route path="/source-config" element={<SourceConfig />} />
-          <Route path="/settings" element={<Settings />} />
-        </Routes>
+        <Suspense fallback={<div style={{ padding: "2rem" }}>Loading...</div>}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/kindle" element={<DailyBrief />} />
+            <Route path="/topics" element={<Navigate to="/kindle" replace />} />
+            <Route path="/topics/:topicId" element={<TopicDetail />} />
+            <Route path="/tiktok" element={<TikTokDiscovery />} />
+            <Route path="/instagram" element={<InstagramDiscovery />} />
+            <Route path="/time-machine" element={<TimeMachine />} />
+            <Route path="/backtests" element={<Backtests />} />
+            <Route path="/operations" element={<Operations />} />
+            <Route path="/source-health" element={<SourceHealth />} />
+            <Route path="/source-config" element={<SourceConfig />} />
+            <Route path="/settings" element={<Settings />} />
+          </Routes>
+        </Suspense>
       </main>
     </div>
   );

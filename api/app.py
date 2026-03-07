@@ -40,7 +40,7 @@ _AUTH_USERS = _parse_auth_users()
 
 class BasicAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        if not _AUTH_USERS or request.url.path == "/api/source-health":
+        if not _AUTH_USERS or request.url.path == "/healthz":
             return await call_next(request)
 
         import base64
@@ -74,6 +74,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.get("/healthz")
+async def healthz():
+    return {"status": "ok"}
+
 
 app.include_router(topics.router)
 app.include_router(watchlist.router)

@@ -188,8 +188,8 @@ def upsert_book_mentions(
                 book_author = COALESCE(EXCLUDED.book_author, tiktok_book_mention.book_author),
                 first_seen  = LEAST(tiktok_book_mention.first_seen, EXCLUDED.first_seen),
                 last_seen   = GREATEST(tiktok_book_mention.last_seen, EXCLUDED.last_seen),
-                post_count  = tiktok_book_mention.post_count + EXCLUDED.post_count,
-                total_views = tiktok_book_mention.total_views + EXCLUDED.total_views,
+                post_count  = GREATEST(tiktok_book_mention.post_count, EXCLUDED.post_count),
+                total_views = GREATEST(tiktok_book_mention.total_views, EXCLUDED.total_views),
                 topic_id    = COALESCE(EXCLUDED.topic_id, tiktok_book_mention.topic_id)
             """,
             mention_params,

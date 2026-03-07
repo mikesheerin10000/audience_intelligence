@@ -17,8 +17,17 @@ logger = logging.getLogger(__name__)
 _pool = None
 
 
+def _get_pool():
+    global _pool
+    if _pool is None:
+        from psycopg2.pool import ThreadedConnectionPool
+
+        _pool = ThreadedConnectionPool(1, 10, DATABASE_URL)
+    return _pool
+
+
 def get_connection():
-    conn = psycopg2.connect(DATABASE_URL)
+    conn = _get_pool().getconn()
     try:
         from psycopg2.extras import register_default_json, register_default_jsonb
 
@@ -27,6 +36,16 @@ def get_connection():
     except Exception:
         pass
     return conn
+
+
+def _return_connection(conn):
+    try:
+        _get_pool().putconn(conn)
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 @contextmanager
@@ -42,7 +61,7 @@ def get_cursor(commit=True):
         raise
     finally:
         cur.close()
-        conn.close()
+        _return_connection(conn)
 
 
 def execute_query(query, params=None):

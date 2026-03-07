@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
@@ -41,19 +41,24 @@ export default function KindleDiscovery() {
   const [selectedTracked, setSelectedTracked] = useState<number[]>([]);
   const [categoryHistory, setCategoryHistory] = useState<KindleCategoryHistory[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState(CATEGORY_OPTIONS[0]);
   const [otherDiscoveries, setOtherDiscoveries] = useState<any>(null);
 
+  const handleJobDone = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
   useEffect(() => {
     getJson<Record<string, number>>("/api/alerts/counts?source=kindle").then(setCounts).catch(() => null);
-  }, [jobId]);
+  }, [refreshKey]);
 
   useEffect(() => {
     getJson<{ items: UnifiedAlert[] }>(`/api/alerts?source=kindle&status=${statusFilter}`)
       .then((resp) => setAlerts(resp.items))
       .catch(() => setAlerts([]));
-  }, [statusFilter, jobId]);
+  }, [statusFilter, refreshKey]);
 
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories").then((resp) => {
@@ -63,11 +68,11 @@ export default function KindleDiscovery() {
     getJson<{ items: KindleCategoryHistory[] }>("/api/kindle/categories/history")
       .then((resp) => setCategoryHistory(resp.items))
       .catch(() => null);
-  }, [jobId]);
+  }, [refreshKey]);
 
   useEffect(() => {
     getJson("/api/daily-brief/inbox").then(setOtherDiscoveries).catch(() => null);
-  }, [jobId]);
+  }, [refreshKey]);
 
   const filteredAlerts = useMemo(() => {
     if (!search.trim()) return alerts;
@@ -214,7 +219,7 @@ export default function KindleDiscovery() {
         </button>
       </header>
 
-      {jobId && <JobConsole jobId={jobId} />}
+      {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 
       <div className="grid grid-4">
         <div className="card">
