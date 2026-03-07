@@ -5,6 +5,8 @@ from datetime import date
 
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query
+from ensembledata.api.errors import EDError
+
 from sources.instagram import (
     _already_fetched_today,
     _extract_hashtag_metrics,
@@ -16,6 +18,8 @@ from sources.instagram import (
     fetch_hashtag_recent_posts,
     fetch_keyword_posts,
 )
+
+RATE_LIMIT_CODE = 495
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +34,10 @@ def get_tracked_groups_full():
     return execute_query(
         "SELECT id, name, hashtags, topic_id FROM instagram_hashtag_group WHERE tracked = TRUE"
     )
+
+
+class RateLimited(Exception):
+    pass
 
 
 def scan_group(group, skip_fetched=True):
@@ -50,7 +58,7 @@ def scan_group(group, skip_fetched=True):
             ht_metrics = _extract_hashtag_metrics(hashtag, search_data)
             media_count = ht_metrics["media_count"] if ht_metrics else 0
 
-            all_posts = _sample_posts_from_search(search_data, hashtag=hashtag)
+            all_posts = _sample_posts_from_search(search_data)
 
             if all_posts:
                 daily = aggregate_posts_by_date(all_posts)
@@ -82,6 +90,11 @@ def scan_group(group, skip_fetched=True):
             else:
                 print(f"    #{hashtag}: no data found")
 
+        except EDError as e:
+            if e.status_code == RATE_LIMIT_CODE:
+                print("    RATE LIMITED -- stopping scan early")
+                raise RateLimited() from e
+            print(f"    ERROR searching #{hashtag}: {e}")
         except Exception as e:
             print(f"    ERROR searching #{hashtag}: {e}")
         time.sleep(1)
@@ -165,18 +178,26 @@ if __name__ == "__main__":
             raise SystemExit(1)
         print(f"Scanning {len(groups)} tracked IG groups...")
         grand_total = 0
+        rate_limited = False
         for g in groups:
             print(f"\n== {g['name']} ==")
-            rows = scan_group(g)
-            grand_total += rows
+            try:
+                rows = scan_group(g)
+                grand_total += rows
+            except RateLimited:
+                rate_limited = True
+                break
             time.sleep(2)
 
-        print("\n--- Keyword search pass ---")
-        for g in groups:
-            scan_keywords(g)
-            time.sleep(1)
+        if not rate_limited:
+            print("\n--- Keyword search pass ---")
+            for g in groups:
+                scan_keywords(g)
+                time.sleep(1)
 
         print(f"\nDone. {grand_total} total daily rows across {len(groups)} groups.")
+        if rate_limited:
+            print("WARNING: Scan stopped early due to EnsembleData daily rate limit.")
     else:
         rows = execute_query(
             "SELECT id, name, hashtags, topic_id FROM instagram_hashtag_group WHERE id = %s",
@@ -187,6 +208,10 @@ if __name__ == "__main__":
             raise SystemExit(1)
         g = rows[0]
         print(f"Scanning IG group: {g['name']}")
-        total = scan_group(g, skip_fetched=False)
-        scan_keywords(g)
+        try:
+            total = scan_group(g, skip_fetched=False)
+            scan_keywords(g)
+        except RateLimited:
+            total = 0
+            print("WARNING: Scan stopped early due to EnsembleData daily rate limit.")
         print(f"\nDone. {total} daily rows stored.")

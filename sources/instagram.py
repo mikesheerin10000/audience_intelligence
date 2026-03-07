@@ -120,8 +120,27 @@ def fetch_user_posts(user_id, depth=1):
     if not data:
         return []
     if isinstance(data, list):
-        return data
-    return data.get("items", data.get("posts", data.get("data", [])))
+        posts = data
+    elif isinstance(data, dict):
+        # Try common response shapes
+        posts = (
+            data.get("collector", [])
+            or data.get("items", [])
+            or data.get("posts", [])
+            or data.get("data", [])
+        )
+        if not posts:
+            # Dump top-level keys once so we can fix the parser
+            logger.info(
+                "user_posts(%s) unknown dict shape, keys=%s, sample=%s",
+                user_id,
+                list(data.keys()),
+                str(data)[:300],
+            )
+    else:
+        posts = []
+    logger.debug("user_posts(%s): %d items", user_id, len(posts))
+    return posts
 
 
 def fetch_user_info(username):
@@ -278,7 +297,7 @@ def _caption_matches_hashtag(caption, hashtag):
     return bool(re.search(r"\b" + re.escape(tag) + r"\b", text))
 
 
-def _sample_posts_from_search(search_results, max_users=5, depth=1, hashtag=None):
+def _sample_posts_from_search(search_results, max_users=3, depth=1, hashtag=None):
     all_posts = []
     users_sampled = 0
     for item in search_results:
@@ -288,14 +307,18 @@ def _sample_posts_from_search(search_results, max_users=5, depth=1, hashtag=None
             continue
         try:
             raw_posts = fetch_user_posts(user_id, depth=depth)
+            logger.info(
+                "  user %s (%s): %d raw posts returned",
+                user_id,
+                user.get("username", "?"),
+                len(raw_posts),
+            )
             normalized = [_normalize_post(p) for p in raw_posts]
-            if hashtag:
-                normalized = [
-                    p
-                    for p in normalized
-                    if _caption_matches_hashtag(p.get("caption", ""), hashtag)
-                ]
-            all_posts.extend(normalized)
+            # Don't filter by hashtag caption match -- the search already
+            # ensures these users are relevant to the hashtag.  Filtering
+            # by caption was too strict and produced zero engagement samples.
+            valid = [p for p in normalized if p.get("taken_at")]
+            all_posts.extend(valid)
             users_sampled += 1
         except Exception as e:
             logger.debug("Failed to fetch posts for user %s: %s", user_id, e)
