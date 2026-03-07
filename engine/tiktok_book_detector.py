@@ -3,6 +3,11 @@ from datetime import date, timedelta
 
 from db.connection import execute_query
 from engine.base_detector import DetectedAlert, store_unified_alert
+from engine.bsr_detector import (
+    corroborate_google_trends,
+    corroborate_reddit,
+    corroborate_wikipedia,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +41,109 @@ def get_book_daily_activity(book_title, as_of_date, days=90):
         (book_title, as_of_date, start_date),
     )
     return rows
+
+
+def _corroborate_kindle(title, author=None, as_of_date=None):
+    if as_of_date is None:
+        as_of_date = date.today()
+    try:
+        if author:
+            books = execute_query(
+                """SELECT id, asin, title FROM kindle_book
+                   WHERE title ILIKE %s AND author ILIKE %s
+                   ORDER BY id LIMIT 1""",
+                [f"%{title}%", f"%{author}%"],
+            )
+        else:
+            books = None
+
+        if not books:
+            books = execute_query(
+                """SELECT id, asin, title FROM kindle_book
+                   WHERE title ILIKE %s ORDER BY id LIMIT 1""",
+                [f"%{title}%"],
+            )
+        if not books:
+            return None
+
+        book_id = books[0]["id"]
+        matched_asin = books[0]["asin"]
+        matched_title = books[0]["title"]
+
+        start_date = as_of_date - timedelta(days=30)
+        rows = execute_query(
+            """
+            SELECT snapshot_date, MIN(bsr) as best_bsr
+            FROM kindle_ranking
+            WHERE book_id = %s
+              AND bsr IS NOT NULL
+              AND snapshot_date >= %s
+              AND snapshot_date <= %s
+            GROUP BY snapshot_date
+            ORDER BY snapshot_date ASC
+            """,
+            [book_id, start_date, as_of_date],
+        )
+        if not rows:
+            return None
+
+        bsr_values = [int(r["best_bsr"]) for r in rows]
+        if not bsr_values:
+            return None
+
+        bsr_current = bsr_values[-1]
+        bsr_30d_avg = _mean(bsr_values)
+        bsr_7d_avg = _mean(bsr_values[-7:]) if len(bsr_values) >= 7 else None
+
+        if bsr_7d_avg is not None and bsr_30d_avg > 0:
+            if bsr_7d_avg < bsr_30d_avg * 0.8:
+                trend = "improving"
+            elif bsr_7d_avg > bsr_30d_avg * 1.2:
+                trend = "declining"
+            else:
+                trend = "stable"
+        else:
+            trend = "stable"
+
+        return {
+            "asin": matched_asin,
+            "matched_title": matched_title,
+            "bsr_current": bsr_current,
+            "bsr_7d_avg": round(bsr_7d_avg, 1) if bsr_7d_avg is not None else None,
+            "bsr_30d_avg": round(bsr_30d_avg, 1),
+            "trend": trend,
+            "data_points": len(bsr_values),
+        }
+    except Exception as e:
+        logger.warning("Kindle corroboration failed for %s: %s", title, e)
+    return None
+
+
+def corroborate_tiktok_book(title, author, as_of_date=None):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    # Note: google_trends/wikipedia/reddit hit live APIs and are not date-scoped.
+    # Kindle queries our DB and respects as_of_date for reproducible backfills.
+    tasks = {
+        "google_trends": lambda: corroborate_google_trends(title, author),
+        "wikipedia": lambda: corroborate_wikipedia(title),
+        "reddit": lambda: corroborate_reddit(title),
+        "kindle": lambda: _corroborate_kindle(title, author, as_of_date),
+    }
+
+    results = {}
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = {executor.submit(fn): key for key, fn in tasks.items()}
+        for future in as_completed(futures):
+            key = futures[future]
+            try:
+                result = future.result()
+                if result:
+                    results[key] = result
+            except Exception as e:
+                logger.warning("Corroboration %s failed: %s", key, e)
+
+    return results
 
 
 def detect_spiking_books(as_of_date=None, store_alerts=False):
@@ -121,6 +229,7 @@ def detect_spiking_books(as_of_date=None, store_alerts=False):
 
             if store_alerts:
                 try:
+                    corr = corroborate_tiktok_book(title, book["book_author"], as_of_date)
                     store_unified_alert(
                         DetectedAlert(
                             source="tiktok_book",
@@ -138,6 +247,7 @@ def detect_spiking_books(as_of_date=None, store_alerts=False):
                                 "velocity_ratio": spike_result["velocity_ratio"],
                                 "group_names": group_names,
                             },
+                            corroboration=corr,
                             detected_date=as_of_date,
                         )
                     )

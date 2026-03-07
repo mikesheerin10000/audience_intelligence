@@ -272,7 +272,7 @@ def detect_bsr_spikes_all_subcategories(scan_category_id, as_of_date=None):
     return result
 
 
-def _corroborate_google_trends(title, author):
+def corroborate_google_trends(title, author):
     if not SERPAPI_KEY:
         return None
     try:
@@ -306,7 +306,7 @@ def _corroborate_google_trends(title, author):
     return None
 
 
-def _corroborate_wikipedia(title):
+def corroborate_wikipedia(title):
     try:
         wiki_title = title.replace(" ", "_")
         today = date.today()
@@ -333,7 +333,7 @@ def _corroborate_wikipedia(title):
     return None
 
 
-def _corroborate_reddit(title):
+def corroborate_reddit(title):
     try:
         search_term = f'"{title}"'
         resp = requests.get(
@@ -434,9 +434,9 @@ def corroborate_spike(asin, title, author):
 
     results = {}
     tasks = {
-        "google_trends": lambda: _corroborate_google_trends(title, author),
-        "wikipedia": lambda: _corroborate_wikipedia(title),
-        "reddit": lambda: _corroborate_reddit(title),
+        "google_trends": lambda: corroborate_google_trends(title, author),
+        "wikipedia": lambda: corroborate_wikipedia(title),
+        "reddit": lambda: corroborate_reddit(title),
         "tiktok": lambda: _corroborate_tiktok(title),
     }
 
