@@ -8,6 +8,7 @@ from ensembledata.api.errors import EDError
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query
 from sources.instagram import (
+    RATE_LIMIT_CODES,
     _already_fetched_today,
     _extract_hashtag_metrics,
     _keyword_already_fetched_today,
@@ -18,8 +19,6 @@ from sources.instagram import (
     fetch_hashtag_recent_posts,
     fetch_keyword_posts,
 )
-
-RATE_LIMIT_CODE = 495
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +90,7 @@ def scan_group(group, skip_fetched=True):
                 print(f"    #{hashtag}: no data found")
 
         except EDError as e:
-            if e.status_code == RATE_LIMIT_CODE:
+            if e.status_code in RATE_LIMIT_CODES:
                 print("    RATE LIMITED -- stopping scan early")
                 raise RateLimited() from e
             print(f"    ERROR searching #{hashtag}: {e}")
@@ -145,6 +144,10 @@ def scan_keywords(group):
                 print(f"    {len(results)} search results, {users_found} users")
         else:
             print("    No results")
+    except EDError as e:
+        if e.status_code in RATE_LIMIT_CODES:
+            raise RateLimited() from e
+        print(f"    Keyword search error: {e}")
     except Exception as e:
         print(f"    Keyword search error: {e}")
 
@@ -192,7 +195,11 @@ if __name__ == "__main__":
         if not rate_limited:
             print("\n--- Keyword search pass ---")
             for g in groups:
-                scan_keywords(g)
+                try:
+                    scan_keywords(g)
+                except RateLimited:
+                    rate_limited = True
+                    break
                 time.sleep(1)
 
         print(f"\nDone. {grand_total} total daily rows across {len(groups)} groups.")

@@ -5,12 +5,28 @@ from collections import defaultdict
 from datetime import date, datetime, timezone
 
 from ensembledata.api import EDClient
+from ensembledata.api.errors import (
+    EDError,
+    STATUS_429_RATE_LIMIT_EXCEEDED,
+    STATUS_495_UNITS_DEPLETED,
+)
 
 from config.settings import ENSEMBLEDATA_API_TOKEN
 from db.connection import execute_query, execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
 logger = logging.getLogger(__name__)
+
+RATE_LIMIT_CODES = {STATUS_429_RATE_LIMIT_EXCEEDED, STATUS_495_UNITS_DEPLETED}
+
+_shared_client = None
+
+
+def _get_client():
+    global _shared_client
+    if _shared_client is None:
+        _shared_client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    return _shared_client
 
 
 def _get_tracked_groups():
@@ -101,7 +117,7 @@ def _keyword_already_fetched_today(topic_id, snapshot_date):
 
 
 def fetch_keyword_posts(keyword):
-    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    client = _get_client()
     result = client.instagram.search(text=keyword)
     data = result.data
     if not data:
@@ -114,7 +130,7 @@ def fetch_keyword_posts(keyword):
 
 
 def fetch_user_posts(user_id, depth=1):
-    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    client = _get_client()
     result = client.instagram.user_posts(user_id=int(user_id), depth=depth)
     data = result.data
     if not data:
@@ -144,7 +160,7 @@ def fetch_user_posts(user_id, depth=1):
 
 
 def fetch_user_info(username):
-    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    client = _get_client()
     result = client.instagram.user_info(username=username)
     data = result.data
     if not data:
@@ -252,7 +268,7 @@ def get_top_posts(posts, n=5):
 
 
 def fetch_hashtag_recent_posts(hashtag):
-    client = EDClient(ENSEMBLEDATA_API_TOKEN)
+    client = _get_client()
     # Use search to find content related to this hashtag
     result = client.instagram.search(text=hashtag)
     data = result.data
@@ -300,11 +316,13 @@ def _caption_matches_hashtag(caption, hashtag):
 def _sample_posts_from_search(search_results, max_users=3, depth=1, hashtag=None):
     all_posts = []
     users_sampled = 0
+    seen_users = set()
     for item in search_results:
         user = item.get("user", {})
         user_id = user.get("pk")
-        if not user_id:
+        if not user_id or user_id in seen_users:
             continue
+        seen_users.add(user_id)
         try:
             raw_posts = fetch_user_posts(user_id, depth=depth)
             logger.info(
@@ -320,6 +338,10 @@ def _sample_posts_from_search(search_results, max_users=3, depth=1, hashtag=None
             valid = [p for p in normalized if p.get("taken_at")]
             all_posts.extend(valid)
             users_sampled += 1
+        except EDError as e:
+            if e.status_code in RATE_LIMIT_CODES:
+                raise
+            logger.debug("Failed to fetch posts for user %s: %s", user_id, e)
         except Exception as e:
             logger.debug("Failed to fetch posts for user %s: %s", user_id, e)
         if users_sampled >= max_users:
@@ -561,7 +583,7 @@ class InstagramSource(BaseSource):
             status["error"] = "ENSEMBLEDATA_API_TOKEN not set"
             return status
         try:
-            client = EDClient(ENSEMBLEDATA_API_TOKEN)
+            client = _get_client()
             result = client.instagram.search(text="bookstagram")
             if result.data:
                 status["healthy"] = True
