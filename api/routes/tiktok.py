@@ -524,7 +524,9 @@ def tiktok_keyword_timeline(
 
     for row in rows:
         day_posts = posts_by_date.get(row["snapshot_date"], {})
-        deduped = sorted(day_posts.values(), key=lambda p: p.get("views", 0), reverse=True)
+        deduped = sorted(
+            day_posts.values(), key=lambda p: p.get("views", 0), reverse=True
+        )
         row["top_posts"] = deduped[:3]
 
     return {"items": rows}
