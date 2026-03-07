@@ -85,7 +85,10 @@ def update_digest_config(payload: DigestConfigUpdate):
         webhook = webhook.strip()
         if webhook and not webhook.startswith("https://"):
             from fastapi import HTTPException
-            raise HTTPException(status_code=422, detail="Slack webhook URL must start with https://")
+
+            raise HTTPException(
+                status_code=422, detail="Slack webhook URL must start with https://"
+            )
         new_cfg["slack_webhook_url"] = webhook
     try:
         _save_config(new_cfg)
@@ -156,14 +159,20 @@ def build_digest_data() -> dict:
         pct = sc.get("change_pct")
         if pct is not None and abs(float(pct)) >= 0.15:
             direction = "up" if float(pct) > 0 else "down"
-            movers.append({
-                "name": name_map.get(tid, f"Topic {tid}"),
-                "topic_id": tid,
-                "score": float(sc["composite_score"]) if sc.get("composite_score") else 0,
-                "change_pct": float(pct),
-                "direction": direction,
-                "platforms": int(sc["platform_count"]) if sc.get("platform_count") else 0,
-            })
+            movers.append(
+                {
+                    "name": name_map.get(tid, f"Topic {tid}"),
+                    "topic_id": tid,
+                    "score": float(sc["composite_score"])
+                    if sc.get("composite_score")
+                    else 0,
+                    "change_pct": float(pct),
+                    "direction": direction,
+                    "platforms": int(sc["platform_count"])
+                    if sc.get("platform_count")
+                    else 0,
+                }
+            )
     movers.sort(key=lambda x: abs(x["change_pct"]), reverse=True)
 
     new_alerts = _safe_query(
@@ -233,31 +242,39 @@ def render_digest_html(data: dict) -> str:
         movers_html += f"""
         <tr>
             <td style="padding:8px 12px;border-bottom:1px solid #eee;">
-                <strong>{_esc(m['name'])}</strong>
+                <strong>{_esc(m["name"])}</strong>
             </td>
             <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:center;">
-                {m['score']:.0f}
+                {m["score"]:.0f}
             </td>
             <td style="padding:8px 12px;border-bottom:1px solid #eee;color:{color};text-align:center;">
-                <span>{arrow}</span> {m['change_pct']:+.0%}
+                <span>{arrow}</span> {m["change_pct"]:+.0%}
             </td>
             <td style="padding:8px 12px;border-bottom:1px solid #eee;text-align:center;">
-                {m['platforms']}
+                {m["platforms"]}
             </td>
         </tr>"""
 
     alerts_html = ""
     for a in data.get("new_alerts", []):
         imp_val = a.get("improvement")
-        imp = f" <span style='color:#2b9a8b;'>(+{float(imp_val) * 100:.0f}%)</span>" if imp_val else ""
-        author = f" <span style='color:#999;'>by {_esc(a['subject_author'])}</span>" if a.get("subject_author") else ""
+        imp = (
+            f" <span style='color:#2b9a8b;'>(+{float(imp_val) * 100:.0f}%)</span>"
+            if imp_val
+            else ""
+        )
+        author = (
+            f" <span style='color:#999;'>by {_esc(a['subject_author'])}</span>"
+            if a.get("subject_author")
+            else ""
+        )
         alerts_html += f"""
         <tr>
             <td style="padding:6px 12px;border-bottom:1px solid #eee;">
-                <span style="background:#e8f5e9;padding:2px 8px;border-radius:4px;font-size:12px;">{_esc(a['source'])}</span>
+                <span style="background:#e8f5e9;padding:2px 8px;border-radius:4px;font-size:12px;">{_esc(a["source"])}</span>
             </td>
             <td style="padding:6px 12px;border-bottom:1px solid #eee;">
-                {_esc(a['subject_title'])}{author}{imp}
+                {_esc(a["subject_title"])}{author}{imp}
             </td>
         </tr>"""
 
@@ -266,15 +283,15 @@ def render_digest_html(data: dict) -> str:
         <div style="background:linear-gradient(135deg,#1e4e5c,#2b9a8b);padding:24px 32px;border-radius:12px 12px 0 0;">
             <h1 style="margin:0;color:white;font-size:22px;">Audience Intelligence</h1>
             <p style="margin:4px 0 0;color:rgba(255,255,255,0.8);font-size:14px;">
-                Daily Digest -- {data['date']}
+                Daily Digest -- {data["date"]}
             </p>
         </div>
         <div style="background:white;padding:24px 32px;border:1px solid #eee;border-top:none;">
             <p style="color:#61656b;font-size:14px;margin:0 0 20px;">
-                {data.get('topic_count', 0)} IPs on your watchlist
+                {data.get("topic_count", 0)} IPs on your watchlist
             </p>
 
-            {"<h2 style='font-size:16px;margin:20px 0 12px;color:#1e4e5c;'>Top Movers</h2><table style=\"width:100%;border-collapse:collapse;\"><thead><tr style=\"font-size:12px;color:#999;text-transform:uppercase;\"><th style=\"text-align:left;padding:8px 12px;\">IP</th><th style=\"padding:8px 12px;\">Score</th><th style=\"padding:8px 12px;\">Change</th><th style=\"padding:8px 12px;\">Platforms</th></tr></thead><tbody>" + movers_html + "</tbody></table>" if movers_html else "<p style='color:#999;'>No significant movers this period.</p>"}
+            {'<h2 style=\'font-size:16px;margin:20px 0 12px;color:#1e4e5c;\'>Top Movers</h2><table style="width:100%;border-collapse:collapse;"><thead><tr style="font-size:12px;color:#999;text-transform:uppercase;"><th style="text-align:left;padding:8px 12px;">IP</th><th style="padding:8px 12px;">Score</th><th style="padding:8px 12px;">Change</th><th style="padding:8px 12px;">Platforms</th></tr></thead><tbody>' + movers_html + "</tbody></table>" if movers_html else "<p style='color:#999;'>No significant movers this period.</p>"}
 
             {"<h2 style='font-size:16px;margin:20px 0 12px;color:#1e4e5c;'>New Discoveries</h2><table style=\"width:100%;border-collapse:collapse;\"><tbody>" + alerts_html + "</tbody></table>" if alerts_html else ""}
         </div>
@@ -343,7 +360,12 @@ def send_digest_now(force: bool = False):
     text = render_digest_text(data)
     html = render_digest_html(data)
 
-    results = {"generated": True, "email_sent": False, "slack_sent": False, "preview_text": text}
+    results = {
+        "generated": True,
+        "email_sent": False,
+        "slack_sent": False,
+        "preview_text": text,
+    }
 
     if cfg.get("email_enabled") and cfg.get("email_to"):
         try:

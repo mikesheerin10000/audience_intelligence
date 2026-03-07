@@ -24,7 +24,13 @@ SOURCE_LABELS = {
 }
 
 
-def _interpret_metric(source: str, metric_name: str, current: float, avg_7d: float | None, avg_30d: float | None) -> str:
+def _interpret_metric(
+    source: str,
+    metric_name: str,
+    current: float,
+    avg_7d: float | None,
+    avg_30d: float | None,
+) -> str:
     if avg_30d and avg_30d > 0 and avg_7d is not None:
         ratio = avg_7d / avg_30d
         if ratio >= 3.0:
@@ -139,7 +145,11 @@ def topic_interpretations(topic_id: int):
         """,
         [topic_id, today - timedelta(days=7)],
     )
-    avg_7d_map = {(r["source"], r["metric_name"]): float(r["avg_7d"]) for r in avgs if r["avg_7d"] is not None}
+    avg_7d_map = {
+        (r["source"], r["metric_name"]): float(r["avg_7d"])
+        for r in avgs
+        if r["avg_7d"] is not None
+    }
 
     avgs_30 = _safe_query(
         """
@@ -152,7 +162,11 @@ def topic_interpretations(topic_id: int):
         """,
         [topic_id, cutoff_30d],
     )
-    avg_30d_map = {(r["source"], r["metric_name"]): float(r["avg_30d"]) for r in avgs_30 if r["avg_30d"] is not None}
+    avg_30d_map = {
+        (r["source"], r["metric_name"]): float(r["avg_30d"])
+        for r in avgs_30
+        if r["avg_30d"] is not None
+    }
 
     interpretations = {}
     for row in latest:
@@ -173,7 +187,9 @@ def topic_interpretations(topic_id: int):
         if source == "kindle" and metric.startswith("review_count"):
             key = "amazon_reviews"
 
-        if key not in interpretations or _is_better_metric(key, metric, interpretations.get(key, {}).get("metric_name", "")):
+        if key not in interpretations or _is_better_metric(
+            key, metric, interpretations.get(key, {}).get("metric_name", "")
+        ):
             interpretations[key] = {
                 "source": source,
                 "metric_name": metric,
@@ -205,6 +221,10 @@ METRIC_PRIORITY = {
 
 def _is_better_metric(source: str, new_metric: str, existing_metric: str) -> bool:
     prefs = METRIC_PRIORITY.get(source, [])
-    new_idx = next((i for i, p in enumerate(prefs) if new_metric.startswith(p)), len(prefs))
-    old_idx = next((i for i, p in enumerate(prefs) if existing_metric.startswith(p)), len(prefs))
+    new_idx = next(
+        (i for i, p in enumerate(prefs) if new_metric.startswith(p)), len(prefs)
+    )
+    old_idx = next(
+        (i for i, p in enumerate(prefs) if existing_metric.startswith(p)), len(prefs)
+    )
     return new_idx < old_idx

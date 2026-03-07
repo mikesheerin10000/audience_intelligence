@@ -72,7 +72,12 @@ def dashboard_summary():
     )
 
     if not topics:
-        return {"topics": [], "whats_new": [], "new_alert_count": 0, "summary_line": "No topics on your watchlist yet."}
+        return {
+            "topics": [],
+            "whats_new": [],
+            "new_alert_count": 0,
+            "summary_line": "No topics on your watchlist yet.",
+        }
 
     topic_ids = [t["id"] for t in topics]
 
@@ -122,7 +127,11 @@ def dashboard_summary():
         """,
         [topic_ids, today - timedelta(days=3)],
     )
-    bsr_map = {r["topic_id"]: float(r["best_bsr"]) for r in bsr_now if r.get("best_bsr") is not None}
+    bsr_map = {
+        r["topic_id"]: float(r["best_bsr"])
+        for r in bsr_now
+        if r.get("best_bsr") is not None
+    }
 
     last_updated = _safe_query(
         """
@@ -154,23 +163,31 @@ def dashboard_summary():
         bsr = bsr_map.get(tid)
         change_pct = sc.get("change_pct")
         change_pct_f = float(change_pct) if change_pct is not None else None
-        enriched.append({
-            "id": tid,
-            "display_name": t["display_name"],
-            "category": t["category"],
-            "subcategory": t["subcategory"],
-            "composite_score": float(sc["composite_score"]) if sc.get("composite_score") is not None else None,
-            "platform_count": int(sc["platform_count"]) if sc.get("platform_count") is not None else 0,
-            "active_sources": source_count_map.get(tid, 0),
-            "score_change_pct": change_pct_f,
-            "momentum": _momentum_label(change_pct_f),
-            "best_bsr": bsr,
-            "bsr_label": _bsr_label(bsr),
-            "last_updated": updated_map.get(tid),
-            "last_seen_at": str(t["last_seen_at"]) if t.get("last_seen_at") else None,
-        })
+        enriched.append(
+            {
+                "id": tid,
+                "display_name": t["display_name"],
+                "category": t["category"],
+                "subcategory": t["subcategory"],
+                "composite_score": float(sc["composite_score"])
+                if sc.get("composite_score") is not None
+                else None,
+                "platform_count": int(sc["platform_count"])
+                if sc.get("platform_count") is not None
+                else 0,
+                "active_sources": source_count_map.get(tid, 0),
+                "score_change_pct": change_pct_f,
+                "momentum": _momentum_label(change_pct_f),
+                "best_bsr": bsr,
+                "bsr_label": _bsr_label(bsr),
+                "last_updated": updated_map.get(tid),
+                "last_seen_at": str(t["last_seen_at"])
+                if t.get("last_seen_at")
+                else None,
+            }
+        )
 
-    enriched.sort(key=lambda x: (x["composite_score"] or 0), reverse=True)
+    enriched.sort(key=lambda x: x["composite_score"] or 0, reverse=True)
 
     new_alerts = _safe_query(
         """
@@ -231,24 +248,36 @@ def dashboard_summary():
     whats_new = []
     for r in metric_changes:
         ratio = float(r["current_val"]) / float(r["prior_val"])
-        whats_new.append({
-            "topic_id": r["topic_id"],
-            "display_name": r["display_name"],
-            "headline": f'{r["display_name"]}: {r["source"].replace("_", " ").title()} is {ratio:.1f}x its level from last week',
-            "source": r["source"],
-        })
+        whats_new.append(
+            {
+                "topic_id": r["topic_id"],
+                "display_name": r["display_name"],
+                "headline": f"{r['display_name']}: {r['source'].replace('_', ' ').title()} is {ratio:.1f}x its level from last week",
+                "source": r["source"],
+            }
+        )
     for a in new_alerts[:5]:
         imp_val = a.get("improvement")
         imp = f" (+{float(imp_val) * 100:.0f}%)" if imp_val else ""
-        whats_new.append({
-            "topic_id": a.get("topic_id"),
-            "display_name": a["subject_title"],
-            "headline": f'New {a["source"]} spike: {a["subject_title"]}{imp}',
-            "source": a["source"],
-        })
+        whats_new.append(
+            {
+                "topic_id": a.get("topic_id"),
+                "display_name": a["subject_title"],
+                "headline": f"New {a['source']} spike: {a['subject_title']}{imp}",
+                "source": a["source"],
+            }
+        )
 
-    surging = sum(1 for t in enriched if t["score_change_pct"] is not None and t["score_change_pct"] >= 0.2)
-    cooling = sum(1 for t in enriched if t["score_change_pct"] is not None and t["score_change_pct"] <= -0.2)
+    surging = sum(
+        1
+        for t in enriched
+        if t["score_change_pct"] is not None and t["score_change_pct"] >= 0.2
+    )
+    cooling = sum(
+        1
+        for t in enriched
+        if t["score_change_pct"] is not None and t["score_change_pct"] <= -0.2
+    )
     parts = [f"{len(enriched)} IPs tracked"]
     if surging:
         parts.append(f"{surging} heating up")

@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import app
-from db.connection import execute_write, execute_query
+from db.connection import execute_query, execute_write
 
 client = TestClient(app)
 
@@ -94,75 +94,93 @@ class TestWebhookSourceDetection:
 class TestWebhookTriStateSave:
     def test_null_preserves_existing(self):
         _write_raw({"slack_webhook_url": "https://hooks.slack.com/original"})
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": None,
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": None,
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == "https://hooks.slack.com/original"
 
     def test_omitted_field_preserves_existing(self):
         _write_raw({"slack_webhook_url": "https://hooks.slack.com/keep"})
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == "https://hooks.slack.com/keep"
 
     def test_empty_string_clears_webhook(self):
         _write_raw({"slack_webhook_url": "https://hooks.slack.com/to-clear"})
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": False,
-            "slack_webhook_url": "",
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": False,
+                "slack_webhook_url": "",
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == ""
 
     def test_new_url_replaces_existing(self):
         _write_raw({"slack_webhook_url": "https://hooks.slack.com/old"})
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "https://hooks.slack.com/new",
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "https://hooks.slack.com/new",
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == "https://hooks.slack.com/new"
 
     def test_new_url_when_none_existed(self):
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "https://hooks.slack.com/first",
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "https://hooks.slack.com/first",
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == "https://hooks.slack.com/first"
 
     def test_null_with_no_existing_stays_empty(self):
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": False,
-            "slack_webhook_url": None,
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": False,
+                "slack_webhook_url": None,
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == ""
@@ -175,46 +193,58 @@ class TestWebhookTriStateSave:
 
 class TestWebhookValidation:
     def test_rejects_non_https(self):
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "http://hooks.slack.com/insecure",
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "http://hooks.slack.com/insecure",
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 422
 
     def test_whitespace_trimmed(self):
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "  https://hooks.slack.com/padded  ",
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "  https://hooks.slack.com/padded  ",
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == "https://hooks.slack.com/padded"
 
     def test_rejects_plain_text(self):
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "not-a-url",
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "not-a-url",
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 422
 
     def test_whitespace_only_clears(self):
         _write_raw({"slack_webhook_url": "https://hooks.slack.com/existing"})
-        resp = client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": False,
-            "slack_webhook_url": "   ",
-            "frequency": "daily",
-        })
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": False,
+                "slack_webhook_url": "   ",
+                "frequency": "daily",
+            },
+        )
         assert resp.status_code == 200
         raw = _read_raw()
         assert raw["slack_webhook_url"] == ""
@@ -228,26 +258,32 @@ class TestWebhookValidation:
 class TestSourceAfterTransitions:
     def test_source_db_after_save(self, monkeypatch):
         monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
-        client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "https://hooks.slack.com/new",
-            "frequency": "daily",
-        })
+        client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "https://hooks.slack.com/new",
+                "frequency": "daily",
+            },
+        )
         resp = client.get("/api/digest/config")
         assert resp.json()["slack_webhook_source"] == "db"
 
     def test_source_none_after_clear_no_env(self, monkeypatch):
         monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
         _write_raw({"slack_webhook_url": "https://hooks.slack.com/will-clear"})
-        client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": False,
-            "slack_webhook_url": "",
-            "frequency": "daily",
-        })
+        client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": False,
+                "slack_webhook_url": "",
+                "frequency": "daily",
+            },
+        )
         resp = client.get("/api/digest/config")
         assert resp.json()["slack_webhook_source"] == "none"
 
@@ -257,26 +293,32 @@ class TestSourceAfterTransitions:
         resp = client.get("/api/digest/config")
         assert resp.json()["slack_webhook_source"] == "db"
 
-        client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "",
-            "frequency": "daily",
-        })
+        client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "",
+                "frequency": "daily",
+            },
+        )
         resp = client.get("/api/digest/config")
         assert resp.json()["slack_webhook_source"] == "env"
 
     def test_source_db_after_replace(self, monkeypatch):
         monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
         _write_raw({"slack_webhook_url": "https://hooks.slack.com/v1"})
-        client.post("/api/digest/config", json={
-            "email_enabled": False,
-            "email_to": "",
-            "slack_enabled": True,
-            "slack_webhook_url": "https://hooks.slack.com/v2",
-            "frequency": "daily",
-        })
+        client.post(
+            "/api/digest/config",
+            json={
+                "email_enabled": False,
+                "email_to": "",
+                "slack_enabled": True,
+                "slack_webhook_url": "https://hooks.slack.com/v2",
+                "frequency": "daily",
+            },
+        )
         resp = client.get("/api/digest/config")
         assert resp.json()["slack_webhook_source"] == "db"
         raw = _read_raw()

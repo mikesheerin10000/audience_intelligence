@@ -5,7 +5,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from api.routes.digest import build_digest_data, render_digest_text, render_digest_html, send_email_digest, send_slack_digest, _get_config
+from api.routes.digest import (
+    _get_config,
+    build_digest_data,
+    render_digest_html,
+    render_digest_text,
+    send_email_digest,
+    send_slack_digest,
+)
 
 
 def main():
@@ -18,7 +25,9 @@ def main():
 
     frequency = cfg.get("frequency", "daily")
     if not force and frequency == "weekly" and date.today().weekday() != 0:
-        print(f"Weekly digest only sends on Mondays. Today is {date.today().strftime('%A')}.")
+        print(
+            f"Weekly digest only sends on Mondays. Today is {date.today().strftime('%A')}."
+        )
         print("Use --force to send anyway.")
         return
 
@@ -58,7 +67,9 @@ def main():
 
     if not sent_any:
         print("No delivery channels configured or available.")
-        print("Configure email/Slack in the Digest settings page, or set SMTP_HOST / SLACK_WEBHOOK_URL in .env")
+        print(
+            "Configure email/Slack in the Digest settings page, or set SMTP_HOST / SLACK_WEBHOOK_URL in .env"
+        )
 
 
 if __name__ == "__main__":
