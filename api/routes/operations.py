@@ -161,7 +161,6 @@ def operations_kindle_warmup(payload: KindleWarmupRequest):
     return {"job_id": job.id}
 
 
-
 class TikTokScanRequest(BaseModel):
     group_id: Optional[int] = None
     force: bool = False
