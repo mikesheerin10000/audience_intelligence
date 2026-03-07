@@ -452,13 +452,7 @@ def filter_relevant_posts(posts, title, author=None):
     relevant = []
     for p in posts:
         desc = (p.get("desc") or p.get("description") or "").lower()
-        hashtags = " ".join(
-            f"#{t.get('hashtagName', t.get('hashtag_name', ''))}"
-            for t in (p.get("textExtra") or p.get("text_extra") or [])
-            if isinstance(t, dict)
-        ).lower()
-        text = f"{desc} {hashtags}"
-        if any(t in text for t in terms):
+        if any(t in desc for t in terms):
             relevant.append(p)
     return relevant if relevant else posts
 

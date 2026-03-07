@@ -498,19 +498,33 @@ def tiktok_keyword_timeline(
                      ELSE 0 END) as avg_views,
                (CASE WHEN SUM(post_count) > 0
                      THEN SUM(total_likes)::real / SUM(post_count)
-                     ELSE 0 END) as avg_likes,
-               COALESCE(
-                   (SELECT jsonb_agg(elem)
-                    FROM tiktok_keyword_daily sub,
-                         jsonb_array_elements(COALESCE(sub.top_posts, '[]'::jsonb)) elem
-                    WHERE sub.topic_id = %s AND sub.snapshot_date = d.snapshot_date),
-                   '[]'::jsonb
-               ) as top_posts
+                     ELSE 0 END) as avg_likes
         FROM tiktok_keyword_daily d
         WHERE topic_id = %s
         GROUP BY snapshot_date
         ORDER BY snapshot_date ASC
         """,
-        [topic_id, topic_id],
+        [topic_id],
     )
+
+    # Fetch top_posts separately and merge (dedupe by id, rank by views, limit 3)
+    post_rows = _safe_query(
+        """
+        SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts
+        FROM tiktok_keyword_daily
+        WHERE topic_id = %s AND top_posts IS NOT NULL AND top_posts != '[]'::jsonb
+        """,
+        [topic_id],
+    )
+    posts_by_date: dict = {}
+    for pr in post_rows:
+        dt = pr["snapshot_date"]
+        for post in pr["top_posts"]:
+            posts_by_date.setdefault(dt, {})[post.get("id", "")] = post
+
+    for row in rows:
+        day_posts = posts_by_date.get(row["snapshot_date"], {})
+        deduped = sorted(day_posts.values(), key=lambda p: p.get("views", 0), reverse=True)
+        row["top_posts"] = deduped[:3]
+
     return {"items": rows}

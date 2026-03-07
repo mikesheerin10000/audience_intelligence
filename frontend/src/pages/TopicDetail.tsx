@@ -432,7 +432,9 @@ function TikTokCharts({
       )}
       {selectedDay && validPosts.length === 0 && (
         <p className="muted" style={{ fontSize: "0.85rem", marginTop: "0.4rem" }}>
-          No post details for {selectedDay}
+          {(keywordData.find((d) => d.snapshot_date === selectedDay)?.post_count ?? 0) > 0
+            ? `${keywordData.find((d) => d.snapshot_date === selectedDay)?.post_count} posts found, but none clearly about this topic`
+            : `No post details for ${selectedDay}`}
         </p>
       )}
     </div>

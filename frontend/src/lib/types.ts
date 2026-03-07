@@ -253,7 +253,6 @@ export type TikTokCreator = {
 };
 
 export type TikTokKeywordTimelinePoint = {
-  keyword: string;
   snapshot_date: string;
   post_count: number;
   total_views: number;
@@ -263,6 +262,7 @@ export type TikTokKeywordTimelinePoint = {
   unique_creators: number;
   avg_views: number;
   avg_likes: number;
+  top_posts: Array<{ id: string; author: string; desc: string; views: number; likes: number }>;
 };
 
 export type TikTokGroupStats = {
