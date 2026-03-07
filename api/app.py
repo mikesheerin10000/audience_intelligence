@@ -15,7 +15,10 @@ from api.routes import (
     backtests,
     config,
     daily_brief,
+    dashboard,
+    digest,
     instagram,
+    interpret,
     kindle,
     operations,
     tiktok,
@@ -91,6 +94,9 @@ app.include_router(tiktok.router)
 app.include_router(instagram.router)
 app.include_router(backtests.router)
 app.include_router(alerts.router)
+app.include_router(dashboard.router)
+app.include_router(interpret.router)
+app.include_router(digest.router)
 
 _frontend_dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 

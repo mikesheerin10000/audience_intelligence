@@ -14,11 +14,13 @@ const TimeMachine = lazy(() => import("./pages/TimeMachine"));
 const TikTokDiscovery = lazy(() => import("./pages/TikTokDiscovery"));
 const InstagramDiscovery = lazy(() => import("./pages/InstagramDiscovery"));
 
+const DigestSettings = lazy(() => import("./pages/DigestSettings"));
+
 const navSections = [
   {
     label: "Main",
     items: [
-      { path: "/", label: "Home" },
+      { path: "/", label: "Dashboard" },
       { path: "/kindle", label: "Kindle" },
       { path: "/tiktok", label: "TikTok" },
       { path: "/instagram", label: "Instagram" },
@@ -36,6 +38,7 @@ const navSections = [
     items: [
       { path: "/operations", label: "Operations" },
       { path: "/source-health", label: "Source Health" },
+      { path: "/digest", label: "Digest" },
     ],
   },
 ];
@@ -98,6 +101,7 @@ export default function App() {
             <Route path="/source-health" element={<SourceHealth />} />
             <Route path="/source-config" element={<SourceConfig />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/digest" element={<DigestSettings />} />
           </Routes>
         </Suspense>
       </main>

@@ -441,6 +441,16 @@ function TikTokCharts({
   );
 }
 
+type Interpretation = {
+  source: string;
+  metric_name: string;
+  current_value: number;
+  avg_7d: number | null;
+  avg_30d: number | null;
+  interpretation: string;
+  ratio_vs_30d: number | null;
+};
+
 export default function TopicDetailPage() {
   const { topicId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -449,6 +459,7 @@ export default function TopicDetailPage() {
   const [metrics, setMetrics] = useState<MetricPoint[]>([]);
   const [latestSignals, setLatestSignals] = useState<MetricPoint[]>([]);
   const [watchlist, setWatchlist] = useState(false);
+  const [interpretations, setInterpretations] = useState<Record<string, Interpretation>>({});
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [settingUp, setSettingUp] = useState(false);
@@ -467,6 +478,9 @@ export default function TopicDetailPage() {
       setMetrics(metricsResp.items);
       setLatestSignals(latestResp.items);
       setWatchlist(watchResp.is_active);
+      getJson<{ interpretations: Record<string, Interpretation> }>(`/api/topics/${topicId}/interpretations`)
+        .then((resp) => setInterpretations(resp.interpretations))
+        .catch(() => setInterpretations({}));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load topic");
     }
@@ -677,6 +691,14 @@ export default function TopicDetailPage() {
           const metricLabel = latest?.metric_name
             ? friendlyMetricLabel(source.id, latest.metric_name)
             : null;
+          const interp = interpretations[source.id];
+          const interpColor = interp?.ratio_vs_30d
+            ? interp.ratio_vs_30d >= 2.0 ? "#c0392b"
+            : interp.ratio_vs_30d >= 1.5 ? "#e67e22"
+            : interp.ratio_vs_30d >= 1.1 ? "#27ae60"
+            : interp.ratio_vs_30d >= 0.9 ? "#7f8c8d"
+            : "#3498db"
+            : "var(--ink-muted)";
           return (
             <div key={source.id} className="metric-card">
               <span>{source.label}</span>
@@ -688,9 +710,14 @@ export default function TopicDetailPage() {
               {metricLabel && (
                 <p className="muted" style={{ fontSize: "0.75rem" }}>{metricLabel}</p>
               )}
-              <p className="muted">{latest?.snapshot_date ?? "No recent data"}</p>
+              {interp?.interpretation && (
+                <p style={{ fontSize: "0.75rem", fontWeight: 600, color: interpColor, marginTop: "0.2rem" }}>
+                  {interp.interpretation}
+                </p>
+              )}
+              <p className="muted" style={{ fontSize: "0.7rem" }}>{latest?.snapshot_date ?? "No recent data"}</p>
               {source.id === "reddit" && subs && subs.length > 0 && (
-                <p className="muted" style={{ fontSize: "0.75rem", marginTop: "0.25rem" }}>
+                <p className="muted" style={{ fontSize: "0.7rem", marginTop: "0.15rem" }}>
                   r/{subs.join(", r/")}
                 </p>
               )}
