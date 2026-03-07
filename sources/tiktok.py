@@ -438,18 +438,58 @@ def get_top_posts(posts, n=5):
     return scored[:n]
 
 
-_RELEVANCE_STOPWORDS = frozenset({
-    "the", "and", "for", "with", "that", "this", "from", "have", "been",
-    "are", "was", "were", "will", "can", "its", "not", "but", "all", "one",
-    "our", "her", "his", "she", "him", "they", "them", "who", "how", "what",
-    "when", "where", "which", "about", "into", "over", "after", "before",
-    "book", "novel",
-})
+_RELEVANCE_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "have",
+        "been",
+        "are",
+        "was",
+        "were",
+        "will",
+        "can",
+        "its",
+        "not",
+        "but",
+        "all",
+        "one",
+        "our",
+        "her",
+        "his",
+        "she",
+        "him",
+        "they",
+        "them",
+        "who",
+        "how",
+        "what",
+        "when",
+        "where",
+        "which",
+        "about",
+        "into",
+        "over",
+        "after",
+        "before",
+        "book",
+        "novel",
+    }
+)
 _TOKENIZE_RE = re.compile(r"[a-z0-9]+")
 
 
 def _tokenize(text):
-    return [w for w in _TOKENIZE_RE.findall(text.lower()) if len(w) >= 3 and w not in _RELEVANCE_STOPWORDS]
+    return [
+        w
+        for w in _TOKENIZE_RE.findall(text.lower())
+        if len(w) >= 3 and w not in _RELEVANCE_STOPWORDS
+    ]
 
 
 def filter_relevant_posts(posts, title, author=None):
