@@ -55,6 +55,10 @@ export default function InstagramDiscovery() {
     if (resp.job_id) setJobId(resp.job_id);
   };
 
+  const handleJobDone = () => {
+    refreshGroups();
+  };
+
   return (
     <section className="page">
       <header className="page-header">
@@ -67,7 +71,7 @@ export default function InstagramDiscovery() {
         </div>
       </header>
 
-      {jobId && <JobConsole jobId={jobId} />}
+      {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 
       {trackedGroups.length > 0 && (
         <div className="card">

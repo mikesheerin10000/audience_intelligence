@@ -269,9 +269,13 @@ def _post_date(post):
 
 
 def _caption_matches_hashtag(caption, hashtag):
+    import re
+
     tag = hashtag.lower().replace("#", "")
     text = caption.lower()
-    return f"#{tag}" in text or tag in text
+    if f"#{tag}" in text:
+        return True
+    return bool(re.search(r"\b" + re.escape(tag) + r"\b", text))
 
 
 def _sample_posts_from_search(search_results, max_users=5, depth=1, hashtag=None):
@@ -473,17 +477,19 @@ class InstagramSource(BaseSource):
                 SELECT SUM(post_count) as posts,
                        AVG(avg_likes) as avg_likes,
                        AVG(avg_comments) as avg_comments,
-                       SUM(unique_creators) as creators
+                       SUM(unique_creators) as creators,
+                       MAX(media_count) as media_count
                 FROM instagram_hashtag_daily
                 WHERE group_id = %s AND snapshot_date = %s
                 """,
                 (group["id"], today),
             )
-            if not agg or not agg[0]["posts"]:
+            if not agg or (not agg[0]["posts"] and not agg[0]["media_count"]):
                 continue
 
             row = agg[0]
             metrics = [
+                ("media_count", float(row["media_count"] or 0)),
                 ("posts_per_day", float(row["posts"] or 0)),
                 ("avg_likes", float(row["avg_likes"] or 0)),
                 ("avg_comments", float(row["avg_comments"] or 0)),

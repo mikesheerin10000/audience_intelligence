@@ -258,7 +258,6 @@ def operations_tiktok_warmup(payload: TikTokWarmupRequest):
 
 class InstagramScanRequest(BaseModel):
     group_id: Optional[int] = None
-    force: bool = False
 
 
 @router.post("/api/operations/instagram/scan")
