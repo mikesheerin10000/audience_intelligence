@@ -229,7 +229,9 @@ def detect_spiking_books(as_of_date=None, store_alerts=False):
 
             if store_alerts:
                 try:
-                    corr = corroborate_tiktok_book(title, book["book_author"], as_of_date)
+                    corr = corroborate_tiktok_book(
+                        title, book["book_author"], as_of_date
+                    )
                     store_unified_alert(
                         DetectedAlert(
                             source="tiktok_book",
