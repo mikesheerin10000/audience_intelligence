@@ -135,6 +135,14 @@ investigate topic_id:
     uv run python -m scripts.investigate {{ topic_id }}
 
 # ---------------------------------------------------------------------------
+# Digest (email/Slack notifications)
+# ---------------------------------------------------------------------------
+
+# Send the daily digest now (email + Slack if configured)
+digest:
+    uv run python -m scripts.send_digest
+
+# ---------------------------------------------------------------------------
 # Dev tools
 # ---------------------------------------------------------------------------
 
