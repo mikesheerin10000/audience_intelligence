@@ -256,6 +256,29 @@ def operations_tiktok_warmup(payload: TikTokWarmupRequest):
     return {"job_id": job.id}
 
 
+class InstagramScanRequest(BaseModel):
+    group_id: Optional[int] = None
+    force: bool = False
+
+
+@router.post("/api/operations/instagram/scan")
+def operations_instagram_scan(payload: InstagramScanRequest):
+    scan_cmd = [PYTHON, "-m", "scripts.scan_instagram_hashtags"]
+    if payload.group_id:
+        scan_cmd += ["--group-id", str(payload.group_id)]
+    else:
+        scan_cmd.append("--all")
+
+    detect_cmd = [PYTHON, "-m", "scripts.detect_instagram_spikes"]
+    if payload.group_id:
+        detect_cmd += ["--group-id", str(payload.group_id)]
+    else:
+        detect_cmd.append("--all")
+
+    job = start_job([scan_cmd, detect_cmd], label="Instagram Scan + Detect")
+    return {"job_id": job.id}
+
+
 class BsrBacktestRequest(BaseModel):
     category_id: int
     top_n: int = 50

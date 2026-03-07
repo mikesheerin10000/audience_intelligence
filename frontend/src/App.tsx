@@ -9,6 +9,7 @@ import Operations from "./pages/Operations";
 import Settings from "./pages/Settings";
 import TimeMachine from "./pages/TimeMachine";
 import TikTokDiscovery from "./pages/TikTokDiscovery";
+import InstagramDiscovery from "./pages/InstagramDiscovery";
 
 const navSections = [
   {
@@ -16,6 +17,7 @@ const navSections = [
     items: [
       { path: "/", label: "Kindle" },
       { path: "/tiktok", label: "TikTok" },
+      { path: "/instagram", label: "Instagram" },
       { path: "/time-machine", label: "Time Machine" },
     ],
   },
@@ -78,6 +80,7 @@ export default function App() {
           <Route path="/topics" element={<Navigate to="/" replace />} />
           <Route path="/topics/:topicId" element={<TopicDetail />} />
           <Route path="/tiktok" element={<TikTokDiscovery />} />
+          <Route path="/instagram" element={<InstagramDiscovery />} />
           <Route path="/time-machine" element={<TimeMachine />} />
           <Route path="/backtests" element={<Backtests />} />
           <Route path="/operations" element={<Operations />} />
