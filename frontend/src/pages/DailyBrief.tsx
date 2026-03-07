@@ -96,15 +96,21 @@ export default function DailyBrief() {
       .catch(() => null);
   }, [refreshKey, ageParam, sourceParam]);
 
+  const [alertTotal, setAlertTotal] = useState(0);
+
   useEffect(() => {
     if (!ALERT_TABS.has(activeTab)) return;
     setError(null);
-    getJson<{ items: UnifiedAlert[] }>(
-      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}${sourceParam}${subjectParam}&_=${refreshKey}`
+    const offsetParam = `&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
+    getJson<{ items: UnifiedAlert[]; total: number }>(
+      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}${sourceParam}${subjectParam}${offsetParam}&_=${refreshKey}`
     )
-      .then((resp) => setAlerts(resp.items))
+      .then((resp) => {
+        setAlerts(resp.items);
+        setAlertTotal(resp.total);
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"));
-  }, [activeTab, refreshKey, sortOrder, ageParam, sourceParam, subjectParam]);
+  }, [activeTab, refreshKey, sortOrder, ageParam, sourceParam, subjectParam, page]);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/watchlist/topics?kindle_only=false")
@@ -159,8 +165,8 @@ export default function DailyBrief() {
 
   useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, sourceFilter, subjectFilter, refreshKey]);
 
-  const totalPages = Math.max(1, Math.ceil(alerts.length / PAGE_SIZE));
-  const paginatedAlerts = alerts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
+  const paginatedAlerts = alerts;
 
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
   const isAlertTab = ALERT_TABS.has(activeTab);
@@ -365,9 +371,9 @@ export default function DailyBrief() {
 
           {!alerts.length && <div className="empty">No {activeTab} alerts.</div>}
 
-          {alerts.length > 0 && (
+          {alertTotal > 0 && (
             <p className="muted" style={{ fontSize: "0.85rem", margin: "0.25rem 0 0.5rem" }}>
-              Showing {(page - 1) * PAGE_SIZE + 1}--{Math.min(page * PAGE_SIZE, alerts.length)} of {alerts.length} alerts
+              Showing {(page - 1) * PAGE_SIZE + 1}--{Math.min(page * PAGE_SIZE, alertTotal)} of {alertTotal} alerts
             </p>
           )}
 

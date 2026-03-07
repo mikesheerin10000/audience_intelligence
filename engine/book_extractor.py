@@ -5,7 +5,7 @@ from datetime import date
 from openai import APIError, OpenAI
 
 from config.settings import OPENROUTER_API_KEY
-from db.connection import execute_batch
+from db.connection import execute_batch, execute_query, execute_write
 from engine.topic_resolver import find_matching_topic
 
 logger = logging.getLogger(__name__)
@@ -162,37 +162,46 @@ def upsert_book_mentions(
             post_update_params,
         )
 
-    mention_params = []
-    for agg in book_agg.values():
-        topic_id = find_matching_topic(agg["book_title"])
-        mention_params.append(
-            (
-                group_id,
-                agg["book_title"],
-                agg["book_author"],
-                agg["first_seen"],
-                agg["last_seen"],
-                agg["post_count"],
-                agg["total_views"],
-                topic_id,
-            )
-        )
-
-    if mention_params:
-        execute_batch(
+    book_titles = [agg["book_title"] for agg in book_agg.values()]
+    for title in book_titles:
+        agg = book_agg[title.lower()]
+        topic_id = find_matching_topic(title)
+        true_counts = execute_query(
             """
-            INSERT INTO tiktok_book_mention
-                (group_id, book_title, book_author, first_seen, last_seen, post_count, total_views, topic_id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (group_id, book_title) DO UPDATE SET
-                book_author = COALESCE(EXCLUDED.book_author, tiktok_book_mention.book_author),
-                first_seen  = LEAST(tiktok_book_mention.first_seen, EXCLUDED.first_seen),
-                last_seen   = GREATEST(tiktok_book_mention.last_seen, EXCLUDED.last_seen),
-                post_count  = tiktok_book_mention.post_count + EXCLUDED.post_count,
-                total_views = tiktok_book_mention.total_views + EXCLUDED.total_views,
-                topic_id    = COALESCE(EXCLUDED.topic_id, tiktok_book_mention.topic_id)
+            SELECT COUNT(*) as post_count,
+                   COALESCE(SUM(play_count), 0) as total_views,
+                   MIN(post_date) as first_seen,
+                   MAX(post_date) as last_seen
+            FROM tiktok_post
+            WHERE group_id = %s AND book_title = %s
             """,
-            mention_params,
+            (group_id, title),
         )
+        if true_counts and true_counts[0]["post_count"]:
+            row = true_counts[0]
+            execute_write(
+                """
+                INSERT INTO tiktok_book_mention
+                    (group_id, book_title, book_author, first_seen, last_seen, post_count, total_views, topic_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (group_id, book_title) DO UPDATE SET
+                    book_author = COALESCE(EXCLUDED.book_author, tiktok_book_mention.book_author),
+                    first_seen  = LEAST(tiktok_book_mention.first_seen, EXCLUDED.first_seen),
+                    last_seen   = GREATEST(tiktok_book_mention.last_seen, EXCLUDED.last_seen),
+                    post_count  = EXCLUDED.post_count,
+                    total_views = EXCLUDED.total_views,
+                    topic_id    = COALESCE(EXCLUDED.topic_id, tiktok_book_mention.topic_id)
+                """,
+                (
+                    group_id,
+                    title,
+                    agg["book_author"],
+                    row["first_seen"] or agg["first_seen"],
+                    row["last_seen"] or agg["last_seen"],
+                    int(row["post_count"]),
+                    int(row["total_views"]),
+                    topic_id,
+                ),
+            )
 
     logger.info("Upserted %d book mentions for group_id=%d", len(book_agg), group_id)

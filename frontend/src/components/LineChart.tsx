@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -32,20 +33,20 @@ type LineChartProps = {
 };
 
 export default function LineChart({ labels, series, height = 260, yReverse, yLog }: LineChartProps) {
-  const cleanedSeries = series.map((s) => ({
+  const cleanedSeries = useMemo(() => series.map((s) => ({
     ...s,
     data: s.data.map((val) => {
       if (val === null || val === undefined) return null;
       const num = Number(val);
       return Number.isFinite(num) ? num : null;
     }),
-  }));
+  })), [series]);
 
   const canLog =
     Boolean(yLog) &&
     cleanedSeries.every((s) => s.data.every((val) => val === null || (typeof val === "number" && val > 0)));
 
-  const data = {
+  const data = useMemo(() => ({
     labels,
     datasets: cleanedSeries.map((s) => ({
       ...s,
@@ -54,9 +55,9 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
       pointRadius: s.pointRadius ?? 2,
       tension: s.tension ?? 0.3,
     })),
-  };
+  }), [labels, cleanedSeries]);
 
-  const options = {
+  const options = useMemo(() => ({
     responsive: true,
     maintainAspectRatio: false,
     scales: {
@@ -82,7 +83,7 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
         position: "top" as const,
       },
     },
-  };
+  }), [yReverse, canLog, series.length]);
 
   return (
     <div style={{ height }}>

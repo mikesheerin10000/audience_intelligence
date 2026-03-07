@@ -1,4 +1,3 @@
-import json
 import logging
 import time
 from datetime import date
@@ -15,7 +14,6 @@ from scripts.backfill_keepa import (
     CSV_SALES_RANK,
     parse_interleaved,
 )
-from scripts.common import UPSERT_SQL
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
 logger = logging.getLogger(__name__)
@@ -397,27 +395,6 @@ class KindleSource(BaseSource):
                 snapshot_date=today,
             ),
         ]
-
-        for mr in metrics:
-            try:
-                execute_write(
-                    UPSERT_SQL,
-                    (
-                        mr.topic_id,
-                        mr.source,
-                        mr.metric_name,
-                        mr.metric_value,
-                        json.dumps(mr.metadata),
-                        mr.snapshot_date,
-                    ),
-                )
-            except Exception as exc:
-                logger.error(
-                    "Failed to persist metric '%s' for topic_id=%d: %s",
-                    mr.metric_name,
-                    mr.topic_id,
-                    exc,
-                )
 
         logger.info(
             "Kindle measurement complete for topic=%s: %d metrics captured",

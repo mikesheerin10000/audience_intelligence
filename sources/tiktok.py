@@ -1,4 +1,3 @@
-import json
 import logging
 import re
 import time
@@ -20,12 +19,17 @@ def _get_tracked_groups():
     )
 
 
-def _already_fetched_today(group_id, snapshot_date):
+def _already_fetched_today(group_id, snapshot_date, expected_hashtags=None):
     rows = execute_query(
-        "SELECT 1 FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = %s LIMIT 1",
+        "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = %s",
         (group_id, snapshot_date),
     )
-    return bool(rows)
+    if not rows:
+        return False
+    if expected_hashtags is None:
+        return True
+    fetched = {r["hashtag"] for r in rows}
+    return all(h in fetched for h in expected_hashtags)
 
 
 def _upsert_daily(group_id, hashtag, stats, snapshot_date):
@@ -634,7 +638,9 @@ class TikTokSource(BaseSource):
         results = []
 
         for group in groups:
-            if _already_fetched_today(group["id"], today):
+            if _already_fetched_today(
+                group["id"], today, expected_hashtags=group["hashtags"]
+            ):
                 logger.info("Group '%s' already fetched today, skipping", group["name"])
                 continue
 
@@ -772,26 +778,6 @@ class TikTokSource(BaseSource):
                     snapshot_date=today,
                 )
                 results.append(mr)
-                execute_write(
-                    """
-                    INSERT INTO signal_snapshot
-                        (topic_id, source, metric_name, metric_value, metadata, snapshot_date)
-                    VALUES (%s, %s, %s, %s, %s::jsonb, %s)
-                    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
-                    DO UPDATE SET
-                        metric_value = EXCLUDED.metric_value,
-                        metadata     = EXCLUDED.metadata,
-                        captured_at  = NOW()
-                    """,
-                    (
-                        topic_id,
-                        "tiktok",
-                        metric_name,
-                        value,
-                        json.dumps(mr.metadata),
-                        today,
-                    ),
-                )
 
         return results
 

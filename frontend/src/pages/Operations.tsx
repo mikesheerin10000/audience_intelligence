@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
-import type { DiscoveryConfig, JobStartResponse, KindleCategory, KindleCategoryStats, Topic } from "../lib/types";
+import type { DiscoveryConfig, JobStartResponse, KindleCategory, Topic } from "../lib/types";
 import JobConsole from "../components/JobConsole";
 
 const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"] as const;
-const VALID_TABS = ["pipeline", "backfills", "admin"] as const;
+const VALID_TABS = ["pipeline", "backfills"] as const;
 type Tab = (typeof VALID_TABS)[number];
 
 export default function Operations() {
@@ -26,7 +26,10 @@ export default function Operations() {
   const [missingKeys, setMissingKeys] = useState<string[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [runDate, setRunDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [runDate, setRunDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  });
   const [backfillScope, setBackfillScope] = useState<"all" | "single">("all");
   const [selectedTopicId, setSelectedTopicId] = useState<number | null>(null);
   const [gtKeywords, setGtKeywords] = useState("");
@@ -35,27 +38,14 @@ export default function Operations() {
   const [scanMode, setScanMode] = useState<"all" | "single">("all");
   const [scanCatId, setScanCatId] = useState<number | null>(null);
   const [scanTopN, setScanTopN] = useState(50);
-  const [adminTrack, setAdminTrack] = useState<number[]>([]);
-  const [adminUntrack, setAdminUntrack] = useState<number[]>([]);
-  const [detectCategories, setDetectCategories] = useState<number[]>([]);
-  const [corroborate, setCorroborate] = useState(false);
-  const [bsrCategory, setBsrCategory] = useState<number | null>(null);
-  const [bsrTopN, setBsrTopN] = useState(50);
-  const [bsrStart, setBsrStart] = useState(runDate);
-  const [bsrEnd, setBsrEnd] = useState(runDate);
-  const [bsrStep, setBsrStep] = useState(7);
-  const [bsrSkip, setBsrSkip] = useState(false);
-  const [categoryStats, setCategoryStats] = useState<KindleCategoryStats[]>([]);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items)).catch(() => null);
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories/tracked").then((resp) => {
       setCategories(resp.items);
-      setDetectCategories(resp.items.map((c) => c.id));
     }).catch(() => null);
     getJson<DiscoveryConfig>("/api/config/discovery").then(setConfig).catch(() => null);
     getJson<{ missing: string[] }>("/api/system/api-keys").then((resp) => setMissingKeys(resp.missing)).catch(() => null);
-    getJson<{ items: KindleCategoryStats[] }>("/api/kindle/categories/stats").then((resp) => setCategoryStats(resp.items)).catch(() => null);
   }, [jobId, refreshKey]);
 
   useEffect(() => {
@@ -69,11 +59,6 @@ export default function Operations() {
   const runJob = async (path: string, payload?: unknown) => {
     const resp = await postJson<JobStartResponse>(path, payload);
     setJobId(resp.job_id);
-  };
-
-  const updateTracked = async (trackIds: number[], untrackIds: number[]) => {
-    await postJson("/api/kindle/categories/set-tracked", { track_ids: trackIds, untrack_ids: untrackIds });
-    setRefreshKey((k) => k + 1);
   };
 
   return (
@@ -92,9 +77,6 @@ export default function Operations() {
         </button>
         <button className={`tab${tab === "backfills" ? " is-active" : ""}`} onClick={() => setTab("backfills")}>
           Backfills
-        </button>
-        <button className={`tab${tab === "admin" ? " is-active" : ""}`} onClick={() => setTab("admin")}>
-          Admin
         </button>
       </div>
 
@@ -141,7 +123,7 @@ export default function Operations() {
       {tab === "backfills" && (
         <div className="card">
           <p className="muted">
-            Backfills pull historical data for sources that the daily pipeline doesn’t cover.
+            Backfills pull historical data for sources that the daily pipeline doesn't cover.
           </p>
 
           {missingKeys.length > 0 && (
@@ -284,6 +266,7 @@ export default function Operations() {
               </label>
               <button
                 className="button"
+                disabled={scanMode === "single" && !scanCatId}
                 onClick={() =>
                   runJob("/api/operations/kindle/scan", {
                     category_id: scanMode === "single" ? scanCatId : null,
@@ -294,175 +277,6 @@ export default function Operations() {
                 Scan Kindle Categories
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {tab === "admin" && (
-        <div className="card">
-          <h3>Kindle Categories</h3>
-          <div className="grid grid-2">
-            <div className="selector">
-              <strong>Add tracked categories</strong>
-              <select
-                multiple
-                value={adminTrack.map(String)}
-                onChange={(e) => setAdminTrack(Array.from(e.target.selectedOptions).map((opt) => Number(opt.value)))}
-              >
-                {categoryStats.filter((c) => !c.tracked).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.category_name} ({c.amazon_node_id})
-                  </option>
-                ))}
-              </select>
-              <button
-                className="button"
-                disabled={!adminTrack.length}
-                onClick={() => updateTracked(adminTrack, [])}
-              >
-                Track selected
-              </button>
-            </div>
-            <div className="selector">
-              <strong>Stop tracking categories</strong>
-              <select
-                multiple
-                value={adminUntrack.map(String)}
-                onChange={(e) => setAdminUntrack(Array.from(e.target.selectedOptions).map((opt) => Number(opt.value)))}
-              >
-                {categoryStats.filter((c) => c.tracked).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.category_name} ({c.amazon_node_id})
-                  </option>
-                ))}
-              </select>
-              <button
-                className="button"
-                disabled={!adminUntrack.length}
-                onClick={() => updateTracked([], adminUntrack)}
-              >
-                Untrack selected
-              </button>
-            </div>
-          </div>
-
-          <div className="divider" />
-          <h4>Warm up history</h4>
-          <button
-            className="button"
-            onClick={() => runJob("/api/operations/kindle/warmup", { category_ids: categories.map((c) => c.id), top_n: 50 })}
-          >
-            Warm up tracked categories
-          </button>
-
-          <div className="divider" />
-          <h4>Generate BSR alerts</h4>
-          <label className="toggle">
-            <input type="checkbox" checked={corroborate} onChange={(e) => setCorroborate(e.target.checked)} />
-            Corroborate
-          </label>
-          <button
-            className="button"
-            onClick={() =>
-              runJob("/api/operations/kindle/detect", {
-                category_ids: detectCategories,
-                corroborate,
-              })
-            }
-          >
-            Detect spikes
-          </button>
-
-          <div className="divider" />
-          <h4>Category coverage</h4>
-          <div className="table">
-            <div className="table-row table-head">
-              <span>Category</span>
-              <span>Node ID</span>
-              <span>History days</span>
-              <span>Books tracked</span>
-              <span>Active (7d)</span>
-            </div>
-            {categoryStats.map((c) => (
-              <div key={c.id} className="table-row">
-                <span>{c.category_name}</span>
-                <span>{c.amazon_node_id}</span>
-                <span>{c.days_with_data}</span>
-                <span>{c.books_tracked}</span>
-                <span>{c.books_recent}</span>
-              </div>
-            ))}
-          </div>
-
-          <div className="divider" />
-          <h4>Database</h4>
-          <div className="button-row">
-            <button className="button" onClick={() => runJob("/api/operations/migrate")}>Run Migrations</button>
-            <button className="button ghost" onClick={() => runJob("/api/operations/seed-categories")}>Seed Categories</button>
-          </div>
-
-          <div className="divider" />
-          <h4>Tests</h4>
-          <button className="button" onClick={() => runJob("/api/operations/tests")}>Run Tests</button>
-
-          <div className="divider" />
-          <h4>Arctic Shift Ingest</h4>
-          <div className="button-row">
-            <button className="button ghost" onClick={() => runJob("/api/operations/arctic-shift?mode=all")}>All</button>
-            <button className="button ghost" onClick={() => runJob("/api/operations/arctic-shift?mode=dedicated")}>Dedicated</button>
-            <button className="button ghost" onClick={() => runJob("/api/operations/arctic-shift?mode=broader")}>Broader</button>
-          </div>
-
-          <div className="divider" />
-          <h4>BSR Backtest</h4>
-          <div className="form-grid">
-            <label>
-              Category
-              <select onChange={(e) => setBsrCategory(Number(e.target.value))}>
-                <option value="">Select category</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.category_name} ({c.amazon_node_id})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Top N
-              <input type="number" value={bsrTopN} onChange={(e) => setBsrTopN(Number(e.target.value))} />
-            </label>
-            <label>
-              Start date
-              <input type="date" value={bsrStart} onChange={(e) => setBsrStart(e.target.value)} />
-            </label>
-            <label>
-              End date
-              <input type="date" value={bsrEnd} onChange={(e) => setBsrEnd(e.target.value)} />
-            </label>
-            <label>
-              Step (days)
-              <input type="number" value={bsrStep} onChange={(e) => setBsrStep(Number(e.target.value))} />
-            </label>
-            <label className="toggle">
-              <input type="checkbox" checked={bsrSkip} onChange={(e) => setBsrSkip(e.target.checked)} />
-              Skip ingest
-            </label>
-            <button
-              className="button"
-              disabled={!bsrCategory}
-              onClick={() =>
-                runJob("/api/operations/bsr-backtest", {
-                  category_id: bsrCategory,
-                  top_n: bsrTopN,
-                  start_date: bsrStart,
-                  end_date: bsrEnd,
-                  step_days: bsrStep,
-                  skip_ingest: bsrSkip,
-                })
-              }
-            >
-              Run BSR Backtest
-            </button>
           </div>
         </div>
       )}

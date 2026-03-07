@@ -12,13 +12,16 @@
 # Scan page and Time Machine to work. See README.md for details.
 # ===========================================================================
 
+set dotenv-load := true
+
 # First-time setup: install deps, start Docker Postgres, load schema, seed data
 setup:
+    : "${DATABASE_URL:?DATABASE_URL is not set -- copy .env.example to .env and fill it in}"
     uv sync
     cd frontend && npm install
     docker compose up -d db
     sleep 3
-    psql postgresql://fandom:fandom@localhost:5432/fandom_radar < db/schema.sql
+    psql "$DATABASE_URL" < db/schema.sql
     just migrate
     uv run python3 -m scripts.seed_categories
 
@@ -26,9 +29,10 @@ setup:
 migrate:
     #!/usr/bin/env bash
     set -euo pipefail
+    : "${DATABASE_URL:?DATABASE_URL is not set -- copy .env.example to .env and fill it in}"
     for f in db/migrations/*.sql; do
         echo "Applying $f ..."
-        psql postgresql://fandom:fandom@localhost:5432/fandom_radar < "$f"
+        psql "$DATABASE_URL" < "$f"
     done
     echo "All migrations applied."
 
@@ -77,67 +81,6 @@ quick date="":
     uv run python -m jobs.daily_discovery --quick {{ if date != "" { "--date " + date } else { "" } }}
 
 # ---------------------------------------------------------------------------
-# Source backfills -- populate signal_snapshot with historical data per topic
-# ---------------------------------------------------------------------------
-# These write to signal_snapshot (topic-level metrics used for scoring).
-# Each source can be run independently. Most are free except Keepa + YouTube.
-
-# Backfill Google Trends history for a topic (single pytrends call extracts ~90 daily values)
-gt-backfill topic_id keywords:
-    uv run python -m scripts.backfill_google_trends --topic-id {{ topic_id }} --keywords {{ keywords }} --rescore
-
-# Backfill Reddit broader community mentions for a topic
-reddit-backfill topic_name keywords subreddits:
-    uv run python -m scripts.backfill_reddit_mentions --topic-name "{{ topic_name }}" --keywords {{ keywords }} --subreddits {{ subreddits }} --rescore
-# just reddit-backfill "Heated Rivalry" '"heated rivalry" "rachel reid"' 'RomanceBooks MM_RomanceBooks'
-
-# Ingest Arctic Shift JSONL dumps (all backtest topics, dedicated + broader)
-arctic-shift:
-    uv run python -m scripts.ingest_arctic_shift --all
-
-# Ingest only dedicated subs or only broader mention subs
-arctic-dedicated:
-    uv run python -m scripts.ingest_arctic_shift --all --dedicated-only
-
-arctic-broader:
-    uv run python -m scripts.ingest_arctic_shift --all --broader-only
-
-arctic-download curl_file out="":
-    uv run python -m scripts.arctic_shift_download --curl-file {{ curl_file }} {{ if out != "" { "--out " + out } else { "" } }}
-
-# Backfill Wikipedia page views (free, no auth needed)
-wiki-backfill:
-    uv run python -m scripts.backfill_wikipedia --all
-
-# Backfill AO3 fanfiction counts (scrapes monthly, ~5s between requests)
-ao3-backfill:
-    uv run python -m scripts.backfill_ao3 --all
-
-# Backfill Goodreads review timeline (scrapes review dates, ~2.5s between pages)
-goodreads-backfill:
-    uv run python -m scripts.backfill_goodreads --all
-
-# Backfill Keepa BSR into signal_snapshot per topic (NOT kindle_ranking; see kindle-scan)
-keepa-backfill topic_id="":
-    uv run python -m scripts.backfill_keepa {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
-
-# Backfill Tumblr tag activity (requires TUMBLR_API_KEY, free)
-tumblr-backfill topic_id="":
-    uv run python -m scripts.backfill_tumblr {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
-
-# Backfill YouTube video counts (requires YOUTUBE_API_KEY)
-youtube-backfill:
-    uv run python -m scripts.backfill_youtube --all
-
-# Backfill Bluesky post activity (free, no auth needed)
-bluesky-backfill topic_id="":
-    uv run python -m scripts.backfill_bluesky {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
-
-# Backfill Open Library reading stats (free, no auth needed)
-openlibrary-backfill topic_id="":
-    uv run python -m scripts.backfill_openlibrary {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
-
-# ---------------------------------------------------------------------------
 # Kindle pipeline -- category-level scanning and spike detection
 # ---------------------------------------------------------------------------
 # These write to kindle_book, kindle_ranking, and discovery_alert.
@@ -151,18 +94,9 @@ kindle-scan category_id="" top_n="50":
 kindle-detect category_id="" date="" corroborate="false":
     uv run python -m scripts.detect_kindle_spikes {{ if category_id != "" { "--category-id " + category_id } else { "--all" } }} {{ if date != "" { "--date " + date } else { "" } }} {{ if corroborate == "true" { "" } else { "--no-corroborate" } }}
 
-# Backtest BSR spike detection on a category (requires KEEPA_API_KEY for ingest)
-bsr-backtest category_id top_n="50":
-    uv run python -m scripts.backtest_bsr_detection --category-id {{ category_id }} --top-n {{ top_n }}
-
-# Backfill TikTok keyword search activity (requires ENSEMBLEDATA_API_TOKEN)
-tiktok-keyword-backfill topic_id:
-    uv run python -m scripts.backfill_tiktok_keywords --topic-id {{ topic_id }}
-
 # ---------------------------------------------------------------------------
 # TikTok pipeline -- hashtag group scanning and spike detection
 # ---------------------------------------------------------------------------
-# These write to tiktok_hashtag_daily and discovery_alert.
 # Requires ENSEMBLEDATA_API_TOKEN.
 
 # Scan all tracked TikTok hashtag groups + detect spikes
@@ -174,10 +108,13 @@ tiktok-scan:
 tiktok-warmup group_id:
     uv run python -m scripts.backfill_tiktok --group-id {{ group_id }}
 
+# Backfill TikTok keyword search activity
+tiktok-keyword-backfill topic_id:
+    uv run python -m scripts.backfill_tiktok_keywords --topic-id {{ topic_id }}
+
 # ---------------------------------------------------------------------------
 # Instagram pipeline -- hashtag group scanning and spike detection
 # ---------------------------------------------------------------------------
-# These write to instagram_hashtag_daily and discovery_alert.
 # Requires ENSEMBLEDATA_API_TOKEN.
 
 # Scan all tracked Instagram hashtag groups + detect spikes
@@ -197,6 +134,10 @@ resolve topic_id:
 investigate topic_id:
     uv run python -m scripts.investigate {{ topic_id }}
 
+# ---------------------------------------------------------------------------
+# Dev tools
+# ---------------------------------------------------------------------------
+
 # Run tests
 test:
     uv run pytest tests/ -v
@@ -205,3 +146,66 @@ test:
 lint:
     uv run ruff check $(git ls-files '*.py')
     uv run ruff format --check $(git ls-files '*.py')
+
+# ---------------------------------------------------------------------------
+# Backtest-only commands (one-time use, kept for reference)
+# ---------------------------------------------------------------------------
+# These were used to backfill the 12 backtested topics. Not needed for
+# production operation. Run from CLI if you need to reproduce backtests.
+
+# Backfill Google Trends history for a topic
+gt-backfill topic_id keywords:
+    uv run python -m scripts.backfill_google_trends --topic-id {{ topic_id }} --keywords {{ keywords }} --rescore
+
+# Backfill Reddit broader community mentions for a topic
+reddit-backfill topic_name keywords subreddits:
+    uv run python -m scripts.backfill_reddit_mentions --topic-name "{{ topic_name }}" --keywords {{ keywords }} --subreddits {{ subreddits }} --rescore
+
+# Backfill Wikipedia page views (free, no auth needed)
+wiki-backfill:
+    uv run python -m scripts.backfill_wikipedia --all
+
+# Backfill AO3 fanfiction counts
+ao3-backfill:
+    uv run python -m scripts.backfill_ao3 --all
+
+# Backfill Goodreads review timeline
+goodreads-backfill:
+    uv run python -m scripts.backfill_goodreads --all
+
+# Backfill Keepa BSR into signal_snapshot per topic
+keepa-backfill topic_id="":
+    uv run python -m scripts.backfill_keepa {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
+# Backfill Tumblr tag activity
+tumblr-backfill topic_id="":
+    uv run python -m scripts.backfill_tumblr {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
+# Backfill YouTube video counts
+youtube-backfill:
+    uv run python -m scripts.backfill_youtube --all
+
+# Backfill Bluesky post activity
+bluesky-backfill topic_id="":
+    uv run python -m scripts.backfill_bluesky {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
+# Backfill Open Library reading stats
+openlibrary-backfill topic_id="":
+    uv run python -m scripts.backfill_openlibrary {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
+
+# Ingest Arctic Shift JSONL dumps (all backtest topics)
+arctic-shift:
+    uv run python -m scripts.ingest_arctic_shift --all
+
+arctic-dedicated:
+    uv run python -m scripts.ingest_arctic_shift --all --dedicated-only
+
+arctic-broader:
+    uv run python -m scripts.ingest_arctic_shift --all --broader-only
+
+arctic-download curl_file out="":
+    uv run python -m scripts.arctic_shift_download --curl-file {{ curl_file }} {{ if out != "" { "--out " + out } else { "" } }}
+
+# Backtest BSR spike detection on a category
+bsr-backtest category_id top_n="50":
+    uv run python -m scripts.backtest_bsr_detection --category-id {{ category_id }} --top-n {{ top_n }}

@@ -161,56 +161,55 @@ def operations_kindle_warmup(payload: KindleWarmupRequest):
     return {"job_id": job.id}
 
 
-class KindleDetectRequest(BaseModel):
-    category_ids: list[int]
-    corroborate: bool = False
-
-
-@router.post("/api/operations/kindle/detect")
-def operations_kindle_detect(payload: KindleDetectRequest):
-    cmd = [PYTHON, "-m", "scripts.detect_kindle_spikes"]
-    for cid in payload.category_ids:
-        cmd += ["--category-id", str(cid)]
-    if not payload.corroborate:
-        cmd.append("--no-corroborate")
-    job = start_job([cmd], label="Detect Kindle BSR spikes")
-    return {"job_id": job.id}
-
-
 class TikTokScanRequest(BaseModel):
     group_id: Optional[int] = None
     force: bool = False
 
 
+def _group_fully_scanned_today(group_id: int) -> bool:
+    group = _safe_query(
+        "SELECT hashtags FROM tiktok_hashtag_group WHERE id = %s", [group_id]
+    )
+    if not group:
+        return False
+    expected = set(group[0].get("hashtags") or [])
+    if not expected:
+        return False
+    hashtag_rows = _safe_query(
+        "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
+        [group_id],
+    )
+    fetched = {r["hashtag"] for r in hashtag_rows} if hashtag_rows else set()
+    return expected.issubset(fetched)
+
+
 def _tiktok_already_scanned_today(group_id: int | None) -> dict | None:
     if group_id:
-        rows = _safe_query(
-            """
-            SELECT MAX(snapshot_date) as last_scan
-            FROM tiktok_hashtag_daily
-            WHERE group_id = %s AND snapshot_date = CURRENT_DATE
-            """,
-            [group_id],
-        )
-    else:
-        rows = _safe_query(
-            """
-            SELECT COUNT(DISTINCT g.id) as scanned,
-                   (SELECT COUNT(*) FROM tiktok_hashtag_group WHERE tracked = TRUE) as total
-            FROM tiktok_hashtag_group g
-            JOIN tiktok_hashtag_daily d ON d.group_id = g.id AND d.snapshot_date = CURRENT_DATE
-            WHERE g.tracked = TRUE
-            """,
-        )
-        if rows and rows[0]["scanned"] > 0 and rows[0]["scanned"] >= rows[0]["total"]:
-            return {
-                "already_scanned": True,
-                "scanned": rows[0]["scanned"],
-                "total": rows[0]["total"],
-            }
+        if _group_fully_scanned_today(group_id):
+            return {"already_scanned": True}
         return None
-    if rows and rows[0]["last_scan"] is not None:
-        return {"already_scanned": True, "last_scan": str(rows[0]["last_scan"])}
+
+    groups = _safe_query(
+        "SELECT id, hashtags FROM tiktok_hashtag_group WHERE tracked = TRUE"
+    )
+    if not groups:
+        return None
+    scanned = 0
+    for g in groups:
+        hashtag_rows = _safe_query(
+            "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
+            [g["id"]],
+        )
+        fetched = {r["hashtag"] for r in hashtag_rows} if hashtag_rows else set()
+        expected = set(g.get("hashtags") or [])
+        if expected and expected.issubset(fetched):
+            scanned += 1
+    if scanned > 0 and scanned >= len(groups):
+        return {
+            "already_scanned": True,
+            "scanned": scanned,
+            "total": len(groups),
+        }
     return None
 
 
@@ -275,76 +274,6 @@ def operations_instagram_scan(payload: InstagramScanRequest):
         detect_cmd.append("--all")
 
     job = start_job([scan_cmd, detect_cmd], label="Instagram Scan + Detect")
-    return {"job_id": job.id}
-
-
-class BsrBacktestRequest(BaseModel):
-    category_id: int
-    top_n: int = 50
-    start_date: str
-    end_date: str
-    step_days: int = 7
-    skip_ingest: bool = False
-
-
-@router.post("/api/operations/bsr-backtest")
-def operations_bsr_backtest(payload: BsrBacktestRequest):
-    cmd = [
-        PYTHON,
-        "-m",
-        "scripts.backtest_bsr_detection",
-        "--category-id",
-        str(payload.category_id),
-        "--top-n",
-        str(payload.top_n),
-        "--start-date",
-        payload.start_date,
-        "--end-date",
-        payload.end_date,
-        "--step-days",
-        str(payload.step_days),
-    ]
-    if payload.skip_ingest:
-        cmd.append("--skip-ingest")
-    job = start_job([cmd], label="BSR Backtest")
-    return {"job_id": job.id}
-
-
-@router.post("/api/operations/migrate")
-def operations_migrate():
-    cmd = [
-        "bash",
-        "-c",
-        "set -euo pipefail; for f in db/migrations/*.sql; do echo Applying $f ...;"
-        " psql postgresql://fandom:fandom@localhost:5432/fandom_radar"
-        ' < "$f"; done; echo All migrations applied.',
-    ]
-    job = start_job([cmd], label="Migrations")
-    return {"job_id": job.id}
-
-
-@router.post("/api/operations/seed-categories")
-def operations_seed_categories():
-    job = start_job(
-        [[PYTHON, "-m", "scripts.seed_categories"]], label="Seed Categories"
-    )
-    return {"job_id": job.id}
-
-
-@router.post("/api/operations/tests")
-def operations_tests():
-    job = start_job([[PYTHON, "-m", "pytest", "tests/", "-v"]], label="Tests")
-    return {"job_id": job.id}
-
-
-@router.post("/api/operations/arctic-shift")
-def operations_arctic_shift(mode: str = Query("all")):
-    cmd = [PYTHON, "-m", "scripts.ingest_arctic_shift", "--all"]
-    if mode == "dedicated":
-        cmd.append("--dedicated-only")
-    elif mode == "broader":
-        cmd.append("--broader-only")
-    job = start_job([cmd], label=f"Arctic Shift ({mode})")
     return {"job_id": job.id}
 
 

@@ -18,6 +18,7 @@ def list_alerts(
     max_age_days: int = Query(None),
     sort: str = Query("newest"),
     limit: int = Query(500, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     clauses = ["status = %s"]
     params: list = [status]
@@ -32,19 +33,28 @@ def list_alerts(
         params.append(max_age_days)
 
     order = "improvement DESC" if sort == "biggest" else "detected_date DESC"
+    where = " AND ".join(clauses)
+
+    count_rows = _safe_query(
+        f"SELECT COUNT(*) as total FROM discovery_alert WHERE {where}",
+        params[:],
+    )
+    total = count_rows[0]["total"] if count_rows else 0
+
     params.append(limit)
+    params.append(offset)
 
     rows = _safe_query(
         f"""
         SELECT *
         FROM discovery_alert
-        WHERE {" AND ".join(clauses)}
+        WHERE {where}
         ORDER BY {order}
-        LIMIT %s
+        LIMIT %s OFFSET %s
         """,
         params,
     )
-    return {"items": rows}
+    return {"items": rows, "total": total}
 
 
 @router.get("/api/alerts/counts")
@@ -173,14 +183,25 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
         asin = ref.get("asin")
         if asin:
             asin_config = {asin: alert["subject_title"]}
+            existing = _safe_query(
+                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
+            )
+            config = {}
+            if existing and existing[0].get("source_config"):
+                raw = existing[0]["source_config"]
+                config = raw if isinstance(raw, dict) else json.loads(raw)
+            keepa_cfg = config.get("keepa", {})
+            existing_asins = keepa_cfg.get("asins", {})
+            if isinstance(existing_asins, list):
+                existing_asins = {a: "" for a in existing_asins}
+            elif not isinstance(existing_asins, dict):
+                existing_asins = {}
+            existing_asins.update(asin_config)
+            keepa_cfg["asins"] = existing_asins
+            config["keepa"] = keepa_cfg
             _safe_write(
-                """
-                UPDATE topic
-                SET source_config = COALESCE(source_config, '{}'::jsonb)
-                    || jsonb_build_object('keepa', jsonb_build_object('asins', %s::jsonb))
-                WHERE id = %s
-                """,
-                [json.dumps(asin_config), topic_id],
+                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                [json.dumps(config), topic_id],
             )
 
     elif source == "tiktok_group":

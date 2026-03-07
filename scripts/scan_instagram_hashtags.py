@@ -44,7 +44,9 @@ def scan_group(group, skip_fetched=True):
     group_id = group["id"]
     name = group["name"]
 
-    if skip_fetched and _already_fetched_today(group_id, today):
+    if skip_fetched and _already_fetched_today(
+        group_id, today, expected_hashtags=group["hashtags"]
+    ):
         print(f"  '{name}' already fetched today, skipping")
         return 0
 
