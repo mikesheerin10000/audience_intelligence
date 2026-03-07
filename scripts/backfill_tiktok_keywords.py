@@ -5,7 +5,7 @@ import time
 
 from db.connection import execute_query, execute_write
 from scripts.common import UPSERT_SQL
-from sources.tiktok import aggregate_posts_by_date, fetch_keyword_posts
+from sources.tiktok import aggregate_posts_by_date, bucket_posts_by_date, fetch_keyword_posts, get_top_posts
 
 logger = logging.getLogger(__name__)
 
@@ -57,11 +57,13 @@ def backfill_topic(topic_id, cfg):
         return 0
 
     daily = aggregate_posts_by_date(all_posts)
+    posts_by_date = bucket_posts_by_date(all_posts)
     meta = json.dumps(
         {"keywords": keywords, "source_api": "ensembledata_keyword_search"}
     )
 
     rows = 0
+    keyword_label = keywords[0] if keywords else ""
     for dt, stats in sorted(daily.items()):
         execute_write(
             UPSERT_SQL,
@@ -80,6 +82,34 @@ def backfill_topic(topic_id, cfg):
                 float(stats["unique_creators"]),
                 meta,
                 dt,
+            ),
+        )
+        day_top = get_top_posts(posts_by_date.get(dt, []), n=3)
+        top_posts_json = json.dumps(day_top)
+        execute_write(
+            """
+            INSERT INTO tiktok_keyword_daily
+                (topic_id, keyword, post_count, total_views, total_likes,
+                 total_shares, total_comments, unique_creators, avg_views, avg_likes,
+                 snapshot_date, top_posts)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+            ON CONFLICT (topic_id, keyword, snapshot_date) DO UPDATE SET
+                post_count      = EXCLUDED.post_count,
+                total_views     = EXCLUDED.total_views,
+                total_likes     = EXCLUDED.total_likes,
+                total_shares    = EXCLUDED.total_shares,
+                total_comments  = EXCLUDED.total_comments,
+                unique_creators = EXCLUDED.unique_creators,
+                avg_views       = EXCLUDED.avg_views,
+                avg_likes       = EXCLUDED.avg_likes,
+                top_posts       = EXCLUDED.top_posts,
+                captured_at     = NOW()
+            """,
+            (
+                topic_id, keyword_label,
+                stats["post_count"], stats["total_views"], stats["total_likes"],
+                stats["total_shares"], stats["total_comments"], stats["unique_creators"],
+                stats["avg_views"], stats["avg_likes"], dt, top_posts_json,
             ),
         )
         rows += 1

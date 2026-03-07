@@ -208,14 +208,17 @@ def discover_top_creators(group_id, limit=10):
     return results
 
 
-def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date):
+def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date, top_posts=None):
+    import json as _json
+
+    top_posts_json = _json.dumps(top_posts) if top_posts else "[]"
     execute_write(
         """
         INSERT INTO tiktok_keyword_daily
             (topic_id, keyword, post_count, total_views, total_likes,
              total_shares, total_comments, unique_creators, avg_views, avg_likes,
-             snapshot_date)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+             snapshot_date, top_posts)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
         ON CONFLICT (topic_id, keyword, snapshot_date) DO UPDATE SET
             post_count      = EXCLUDED.post_count,
             total_views     = EXCLUDED.total_views,
@@ -225,6 +228,7 @@ def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date):
             unique_creators = EXCLUDED.unique_creators,
             avg_views       = EXCLUDED.avg_views,
             avg_likes       = EXCLUDED.avg_likes,
+            top_posts       = EXCLUDED.top_posts,
             captured_at     = NOW()
         """,
         (
@@ -239,6 +243,7 @@ def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date):
             stats["avg_views"],
             stats["avg_likes"],
             snapshot_date,
+            top_posts_json,
         ),
     )
 
@@ -624,9 +629,11 @@ class TikTokSource(BaseSource):
                     )
                     try:
                         kw_posts = fetch_keyword_posts(keyword, period="7")
+                        kw_by_date = bucket_posts_by_date(kw_posts)
                         kw_daily = aggregate_posts_by_date(kw_posts)
                         for dt, stats in kw_daily.items():
-                            _upsert_keyword_daily(topic_id, keyword, stats, dt)
+                            day_top = get_top_posts(kw_by_date.get(dt, []), n=3)
+                            _upsert_keyword_daily(topic_id, keyword, stats, dt, top_posts=day_top)
                         logger.info(
                             "  keyword '%s': %d posts, %d daily buckets",
                             keyword,

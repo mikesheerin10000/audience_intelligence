@@ -490,7 +490,8 @@ def tiktok_keyword_timeline(
                post_count, total_views, total_likes,
                total_shares, total_comments,
                unique_creators, avg_views::real as avg_views,
-               avg_likes::real as avg_likes
+               avg_likes::real as avg_likes,
+               COALESCE(top_posts, '[]'::jsonb) as top_posts
         FROM tiktok_keyword_daily
         WHERE topic_id = %s
         ORDER BY snapshot_date ASC
