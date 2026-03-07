@@ -14,6 +14,7 @@ function fmtNum(n: number): string {
 
 const METRIC_LABELS: Record<string, string> = {
   bsr: "BSR",
+  media_count: "Media Count",
   post_count: "Post Count",
   avg_views: "Avg Views",
   avg_likes: "Avg Likes",
@@ -24,6 +25,7 @@ const SOURCE_LABELS: Record<string, string> = {
   kindle: "Kindle BSR",
   tiktok_group: "TikTok Group",
   tiktok_book: "TikTok Book",
+  instagram_group: "Instagram",
   google_trends: "Google Trends",
   reddit: "Reddit",
 };
@@ -458,6 +460,7 @@ export default function UnifiedAlertCard({
       {alert.source === "kindle" && <KindleDetails alert={alert} />}
       {alert.source === "tiktok_group" && <TikTokGroupDetails alert={alert} />}
       {alert.source === "tiktok_book" && <TikTokBookDetails alert={alert} />}
+      {alert.source === "instagram_group" && <TikTokGroupDetails alert={alert} />}
 
       <div className="button-row" style={{ marginTop: "0.5rem" }}>
         {actions}

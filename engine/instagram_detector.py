@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 MIN_IMPROVEMENT = 0.5
 MIN_VELOCITY_RATIO = 1.5
-SPIKE_METRICS = ["post_count", "avg_likes", "avg_comments"]
+SPIKE_METRICS = ["media_count", "post_count", "avg_likes"]
 
 
 def _mean(values):
@@ -21,9 +21,9 @@ def get_group_daily_aggregates(group_id, as_of_date, days=90):
     rows = execute_query(
         """
         SELECT snapshot_date,
+               SUM(media_count) as media_count,
                SUM(post_count) as post_count,
                AVG(avg_likes) as avg_likes,
-               AVG(avg_comments) as avg_comments,
                SUM(unique_creators) as unique_creators,
                SUM(total_likes) as total_likes
         FROM instagram_hashtag_daily

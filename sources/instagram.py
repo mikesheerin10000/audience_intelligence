@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 def _get_tracked_groups():
     return execute_query(
-        "SELECT id, name, hashtags FROM instagram_hashtag_group WHERE tracked = TRUE"
+        "SELECT id, name, hashtags, topic_id FROM instagram_hashtag_group WHERE tracked = TRUE"
     )
 
 
@@ -31,10 +31,11 @@ def _upsert_daily(group_id, hashtag, stats, snapshot_date):
     execute_write(
         """
         INSERT INTO instagram_hashtag_daily
-            (group_id, hashtag, post_count, total_likes, total_comments,
+            (group_id, hashtag, media_count, post_count, total_likes, total_comments,
              unique_creators, avg_likes, avg_comments, snapshot_date)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (group_id, hashtag, snapshot_date) DO UPDATE SET
+            media_count     = EXCLUDED.media_count,
             post_count      = EXCLUDED.post_count,
             total_likes     = EXCLUDED.total_likes,
             total_comments  = EXCLUDED.total_comments,
@@ -46,6 +47,7 @@ def _upsert_daily(group_id, hashtag, stats, snapshot_date):
         (
             group_id,
             hashtag,
+            stats.get("media_count", 0),
             stats["post_count"],
             stats["total_likes"],
             stats["total_comments"],
@@ -256,6 +258,36 @@ def fetch_hashtag_recent_posts(hashtag):
     return raw_items
 
 
+def _post_date(post):
+    taken_at = post.get("taken_at")
+    if not taken_at:
+        return None
+    try:
+        return datetime.fromtimestamp(int(taken_at), tz=timezone.utc).date()
+    except (ValueError, TypeError, OSError):
+        return None
+
+
+def _sample_posts_from_search(search_results, max_users=5, depth=1):
+    all_posts = []
+    users_sampled = 0
+    for item in search_results:
+        user = item.get("user", {})
+        user_id = user.get("pk")
+        if not user_id:
+            continue
+        try:
+            raw_posts = fetch_user_posts(user_id, depth=depth)
+            all_posts.extend([_normalize_post(p) for p in raw_posts])
+            users_sampled += 1
+        except Exception as e:
+            logger.debug("Failed to fetch posts for user %s: %s", user_id, e)
+        if users_sampled >= max_users:
+            break
+        time.sleep(0.5)
+    return all_posts
+
+
 def _extract_hashtag_metrics(hashtag, search_results):
     for item in search_results:
         ht = item.get("hashtag", {})
@@ -285,24 +317,47 @@ class InstagramSource(BaseSource):
                 )
                 try:
                     search_data = fetch_hashtag_recent_posts(hashtag)
-                    metrics = _extract_hashtag_metrics(hashtag, search_data)
+                    ht_metrics = _extract_hashtag_metrics(hashtag, search_data)
+                    media_count = ht_metrics["media_count"] if ht_metrics else 0
 
-                    if metrics and metrics.get("media_count"):
-                        stats = {
-                            "post_count": 1,  # one search observation
-                            "total_likes": 0,
-                            "total_comments": 0,
-                            "unique_creators": 0,
-                            "avg_likes": 0,
-                            "avg_comments": 0,
-                            "media_count": metrics["media_count"],
-                        }
-                        _upsert_daily(group["id"], hashtag, stats, today)
+                    # Sample user posts from search results for engagement data
+                    all_posts = _sample_posts_from_search(search_data)
+
+                    if all_posts:
+                        daily = aggregate_posts_by_date(all_posts)
+                        for dt, day_stats in daily.items():
+                            day_stats["media_count"] = media_count
+                            _upsert_daily(group["id"], hashtag, day_stats, dt)
                         logger.info(
-                            "  #%s: media_count=%d", hashtag, metrics["media_count"]
+                            "  #%s: media_count=%d, %d posts sampled -> %d daily rows",
+                            hashtag,
+                            media_count,
+                            len(all_posts),
+                            len(daily),
+                        )
+                    elif media_count:
+                        # No post samples but we have the hashtag volume metric
+                        _upsert_daily(
+                            group["id"],
+                            hashtag,
+                            {
+                                "media_count": media_count,
+                                "post_count": 0,
+                                "total_likes": 0,
+                                "total_comments": 0,
+                                "unique_creators": 0,
+                                "avg_likes": 0,
+                                "avg_comments": 0,
+                            },
+                            today,
+                        )
+                        logger.info(
+                            "  #%s: media_count=%d (no post samples)",
+                            hashtag,
+                            media_count,
                         )
                     else:
-                        logger.info("  #%s: no hashtag metrics found", hashtag)
+                        logger.info("  #%s: no data found", hashtag)
 
                 except Exception as e:
                     logger.error("Failed to search IG #%s: %s", hashtag, e)
@@ -333,24 +388,47 @@ class InstagramSource(BaseSource):
                     try:
                         kw_results = fetch_keyword_posts(keyword)
                         if kw_results:
-                            # Extract user-level data from search results
-                            users_found = 0
-                            for item in kw_results:
-                                user = item.get("user", {})
-                                if user.get("username"):
-                                    users_found += 1
-                            stats = {
-                                "post_count": len(kw_results),
-                                "total_likes": 0,
-                                "total_comments": 0,
-                                "unique_creators": users_found,
-                                "avg_likes": 0,
-                                "avg_comments": 0,
-                            }
-                            _upsert_keyword_daily(topic_id, keyword, stats, today)
-                            logger.info(
-                                "  keyword '%s': %d results", keyword, len(kw_results)
-                            )
+                            kw_posts = _sample_posts_from_search(kw_results)
+                            if kw_posts:
+                                kw_daily = aggregate_posts_by_date(kw_posts)
+                                for dt, stats in kw_daily.items():
+                                    top = get_top_posts(
+                                        [p for p in kw_posts if _post_date(p) == dt],
+                                        n=3,
+                                    )
+                                    _upsert_keyword_daily(
+                                        topic_id, keyword, stats, dt, top_posts=top
+                                    )
+                                logger.info(
+                                    "  keyword '%s': %d posts -> %d daily rows",
+                                    keyword,
+                                    len(kw_posts),
+                                    len(kw_daily),
+                                )
+                            else:
+                                users_found = sum(
+                                    1
+                                    for item in kw_results
+                                    if (item.get("user") or {}).get("username")
+                                )
+                                _upsert_keyword_daily(
+                                    topic_id,
+                                    keyword,
+                                    {
+                                        "post_count": len(kw_results),
+                                        "total_likes": 0,
+                                        "total_comments": 0,
+                                        "unique_creators": users_found,
+                                        "avg_likes": 0,
+                                        "avg_comments": 0,
+                                    },
+                                    today,
+                                )
+                                logger.info(
+                                    "  keyword '%s': %d search results",
+                                    keyword,
+                                    len(kw_results),
+                                )
                     except Exception as e:
                         logger.error(
                             "IG keyword search failed for '%s': %s", keyword, e

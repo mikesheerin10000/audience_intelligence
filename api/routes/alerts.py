@@ -250,6 +250,31 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
     if source in ("tiktok_group",) and ref.get("group_id"):
         _backfill_tiktok_signals(topic_id, [ref["group_id"]])
 
+    elif source == "instagram_group":
+        group_id = ref.get("group_id")
+        if group_id:
+            _safe_write(
+                "UPDATE instagram_hashtag_group SET topic_id = %s WHERE id = %s",
+                [topic_id, group_id],
+            )
+            existing = _safe_query(
+                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
+            )
+            config = {}
+            if existing and existing[0].get("source_config"):
+                raw = existing[0]["source_config"]
+                config = raw if isinstance(raw, dict) else json.loads(raw)
+            ig_cfg = config.get("instagram", {})
+            ig_group_ids = ig_cfg.get("group_ids", [])
+            if group_id not in ig_group_ids:
+                ig_group_ids.append(group_id)
+            ig_cfg["group_ids"] = ig_group_ids
+            config["instagram"] = ig_cfg
+            _safe_write(
+                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                [json.dumps(config), topic_id],
+            )
+
     try:
         _safe_write(
             """

@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS instagram_hashtag_daily (
     id              SERIAL PRIMARY KEY,
     group_id        INTEGER NOT NULL REFERENCES instagram_hashtag_group(id),
     hashtag         TEXT NOT NULL,
+    media_count     BIGINT NOT NULL DEFAULT 0,
     post_count      INTEGER NOT NULL DEFAULT 0,
     total_likes     BIGINT NOT NULL DEFAULT 0,
     total_comments  BIGINT NOT NULL DEFAULT 0,

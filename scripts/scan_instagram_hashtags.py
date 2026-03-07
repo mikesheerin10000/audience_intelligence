@@ -9,13 +9,12 @@ from sources.instagram import (
     _already_fetched_today,
     _extract_hashtag_metrics,
     _keyword_already_fetched_today,
-    _normalize_post,
+    _sample_posts_from_search,
     _upsert_daily,
     _upsert_keyword_daily,
     aggregate_posts_by_date,
     fetch_hashtag_recent_posts,
     fetch_keyword_posts,
-    fetch_user_posts,
 )
 
 logger = logging.getLogger(__name__)
@@ -48,47 +47,40 @@ def scan_group(group, skip_fetched=True):
         print(f"  Searching IG #{hashtag} ...")
         try:
             search_data = fetch_hashtag_recent_posts(hashtag)
-            metrics = _extract_hashtag_metrics(hashtag, search_data)
+            ht_metrics = _extract_hashtag_metrics(hashtag, search_data)
+            media_count = ht_metrics["media_count"] if ht_metrics else 0
 
-            if metrics and metrics.get("media_count"):
-                stats = {
-                    "post_count": 1,
-                    "total_likes": 0,
-                    "total_comments": 0,
-                    "unique_creators": 0,
-                    "avg_likes": 0,
-                    "avg_comments": 0,
-                    "media_count": metrics["media_count"],
-                }
-                _upsert_daily(group_id, hashtag, stats, today)
+            all_posts = _sample_posts_from_search(search_data)
+
+            if all_posts:
+                daily = aggregate_posts_by_date(all_posts)
+                for dt, day_stats in daily.items():
+                    day_stats["media_count"] = media_count
+                    _upsert_daily(group_id, hashtag, day_stats, dt)
+                    total_rows += 1
+                print(
+                    f"    #{hashtag}: media_count={media_count}, "
+                    f"{len(all_posts)} posts -> {len(daily)} daily rows"
+                )
+            elif media_count:
+                _upsert_daily(
+                    group_id,
+                    hashtag,
+                    {
+                        "media_count": media_count,
+                        "post_count": 0,
+                        "total_likes": 0,
+                        "total_comments": 0,
+                        "unique_creators": 0,
+                        "avg_likes": 0,
+                        "avg_comments": 0,
+                    },
+                    today,
+                )
                 total_rows += 1
-                print(f"    #{hashtag}: media_count={metrics['media_count']}")
+                print(f"    #{hashtag}: media_count={media_count} (no post samples)")
             else:
-                # Try to get user posts from search results instead
-                user_posts = []
-                for item in search_data:
-                    user = item.get("user", {})
-                    user_id = user.get("pk")
-                    if user_id:
-                        try:
-                            posts = fetch_user_posts(user_id, depth=1)
-                            user_posts.extend([_normalize_post(p) for p in posts])
-                        except Exception:
-                            pass
-                        if len(user_posts) >= 20:
-                            break
-                        time.sleep(0.5)
-
-                if user_posts:
-                    daily = aggregate_posts_by_date(user_posts)
-                    for dt, day_stats in daily.items():
-                        _upsert_daily(group_id, hashtag, day_stats, dt)
-                        total_rows += 1
-                    print(
-                        f"    #{hashtag}: {len(user_posts)} posts -> {len(daily)} daily rows"
-                    )
-                else:
-                    print(f"    #{hashtag}: no data found")
+                print(f"    #{hashtag}: no data found")
 
         except Exception as e:
             print(f"    ERROR searching #{hashtag}: {e}")
@@ -118,21 +110,26 @@ def scan_keywords(group):
     try:
         results = fetch_keyword_posts(keyword)
         if results:
-            users_found = 0
-            for item in results:
-                user = item.get("user", {})
-                if user.get("username"):
-                    users_found += 1
-            stats = {
-                "post_count": len(results),
-                "total_likes": 0,
-                "total_comments": 0,
-                "unique_creators": users_found,
-                "avg_likes": 0,
-                "avg_comments": 0,
-            }
-            _upsert_keyword_daily(topic_id, keyword, stats, today)
-            print(f"    {len(results)} results, {users_found} users")
+            kw_posts = _sample_posts_from_search(results)
+            if kw_posts:
+                kw_daily = aggregate_posts_by_date(kw_posts)
+                for dt, stats in kw_daily.items():
+                    _upsert_keyword_daily(topic_id, keyword, stats, dt)
+                print(f"    {len(kw_posts)} posts -> {len(kw_daily)} daily rows")
+            else:
+                users_found = sum(
+                    1 for item in results if (item.get("user") or {}).get("username")
+                )
+                stats = {
+                    "post_count": len(results),
+                    "total_likes": 0,
+                    "total_comments": 0,
+                    "unique_creators": users_found,
+                    "avg_likes": 0,
+                    "avg_comments": 0,
+                }
+                _upsert_keyword_daily(topic_id, keyword, stats, today)
+                print(f"    {len(results)} search results, {users_found} users")
         else:
             print("    No results")
     except Exception as e:

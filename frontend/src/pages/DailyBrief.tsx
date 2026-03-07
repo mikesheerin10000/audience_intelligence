@@ -23,6 +23,7 @@ const SOURCE_OPTIONS = [
   { value: "kindle", label: "Kindle BSR" },
   { value: "tiktok_group", label: "TikTok Group" },
   { value: "tiktok_book", label: "TikTok Book" },
+  { value: "instagram_group", label: "Instagram" },
 ] as const;
 
 const SUBJECT_OPTIONS = [
