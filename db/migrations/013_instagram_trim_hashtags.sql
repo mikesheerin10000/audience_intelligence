@@ -1,6 +1,6 @@
 -- One-time trim: reduce Instagram hashtag groups from 5 to 3 hashtags each
 -- to fit within EnsembleData Wood tier daily unit budget.
--- Only runs once: skips if any group already has <= 3 hashtags.
+-- Only runs once: skips if all groups already have <= 3 hashtags.
 
 DO $$
 BEGIN

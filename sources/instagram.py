@@ -373,7 +373,7 @@ class InstagramSource(BaseSource):
                     media_count = ht_metrics["media_count"] if ht_metrics else 0
 
                     # Sample user posts filtered to this hashtag
-                    all_posts = _sample_posts_from_search(search_data, hashtag=hashtag)
+                    all_posts = _sample_posts_from_search(search_data)
 
                     if all_posts:
                         daily = aggregate_posts_by_date(all_posts)
