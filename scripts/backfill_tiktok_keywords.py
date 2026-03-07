@@ -36,8 +36,9 @@ def backfill_topic(topic_id, cfg):
         return 0
 
     all_posts = []
+    primary_posts = []
     seen_ids = set()
-    for keyword in keywords:
+    for i, keyword in enumerate(keywords):
         logger.info("Searching TikTok for '%s'...", keyword)
         try:
             posts = fetch_keyword_posts(keyword, period="30")
@@ -49,6 +50,8 @@ def backfill_topic(topic_id, cfg):
                 if pid:
                     seen_ids.add(pid)
                 all_posts.append(p)
+                if i == 0:
+                    primary_posts.append(p)
                 deduped += 1
             logger.info("  '%s': %d posts (%d new)", keyword, len(posts), deduped)
         except Exception as e:
@@ -62,7 +65,7 @@ def backfill_topic(topic_id, cfg):
         return 0
 
     daily = aggregate_posts_by_date(all_posts)
-    posts_by_date = bucket_posts_by_date(all_posts)
+    primary_by_date = bucket_posts_by_date(primary_posts)
     meta = json.dumps(
         {"keywords": keywords, "source_api": "ensembledata_keyword_search"}
     )
@@ -89,7 +92,7 @@ def backfill_topic(topic_id, cfg):
                 dt,
             ),
         )
-        day_top = get_top_posts(posts_by_date.get(dt, []), n=3)
+        day_top = get_top_posts(primary_by_date.get(dt, []), n=3)
         top_posts_json = json.dumps(day_top)
         execute_write(
             """
