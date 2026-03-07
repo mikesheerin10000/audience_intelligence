@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from collections import defaultdict
 from datetime import date, datetime, timezone
@@ -208,14 +209,17 @@ def discover_top_creators(group_id, limit=10):
     return results
 
 
-def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date):
+def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date, top_posts=None):
+    import json as _json
+
+    top_posts_json = _json.dumps(top_posts) if top_posts else "[]"
     execute_write(
         """
         INSERT INTO tiktok_keyword_daily
             (topic_id, keyword, post_count, total_views, total_likes,
              total_shares, total_comments, unique_creators, avg_views, avg_likes,
-             snapshot_date)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+             snapshot_date, top_posts)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
         ON CONFLICT (topic_id, keyword, snapshot_date) DO UPDATE SET
             post_count      = EXCLUDED.post_count,
             total_views     = EXCLUDED.total_views,
@@ -225,6 +229,7 @@ def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date):
             unique_creators = EXCLUDED.unique_creators,
             avg_views       = EXCLUDED.avg_views,
             avg_likes       = EXCLUDED.avg_likes,
+            top_posts       = EXCLUDED.top_posts,
             captured_at     = NOW()
         """,
         (
@@ -239,6 +244,7 @@ def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date):
             stats["avg_views"],
             stats["avg_likes"],
             snapshot_date,
+            top_posts_json,
         ),
     )
 
@@ -321,7 +327,7 @@ def fetch_hashtag_posts(hashtag, days=7, max_cursor=None):
     return posts, posts
 
 
-def aggregate_posts_by_date(posts):
+def bucket_posts_by_date(posts):
     by_date = defaultdict(list)
     for post in posts:
         create_time = post.get("createTime") or post.get("create_time")
@@ -336,6 +342,11 @@ def aggregate_posts_by_date(posts):
             except ValueError:
                 continue
         by_date[dt].append(post)
+    return dict(by_date)
+
+
+def aggregate_posts_by_date(posts):
+    by_date = bucket_posts_by_date(posts)
 
     daily_stats = {}
     for dt, day_posts in sorted(by_date.items()):
@@ -425,6 +436,79 @@ def get_top_posts(posts, n=5):
         )
     scored.sort(key=lambda x: x["views"], reverse=True)
     return scored[:n]
+
+
+_RELEVANCE_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "that",
+        "this",
+        "from",
+        "have",
+        "been",
+        "are",
+        "was",
+        "were",
+        "will",
+        "can",
+        "its",
+        "not",
+        "but",
+        "all",
+        "one",
+        "our",
+        "her",
+        "his",
+        "she",
+        "him",
+        "they",
+        "them",
+        "who",
+        "how",
+        "what",
+        "when",
+        "where",
+        "which",
+        "about",
+        "into",
+        "over",
+        "after",
+        "before",
+        "book",
+        "novel",
+    }
+)
+_TOKENIZE_RE = re.compile(r"[a-z0-9]+")
+
+
+def _tokenize(text):
+    return [
+        w
+        for w in _TOKENIZE_RE.findall(text.lower())
+        if len(w) >= 3 and w not in _RELEVANCE_STOPWORDS
+    ]
+
+
+def filter_relevant_posts(posts, title, author=None):
+    title_words = _tokenize(title)
+    author_words = _tokenize(author) if author else []
+    all_words = title_words + author_words
+    if not all_words:
+        return posts
+
+    patterns = [re.compile(r"\b" + re.escape(w) + r"\b") for w in all_words]
+    threshold = max(2, len(title_words)) if len(title_words) > 1 else 1
+
+    relevant = []
+    for p in posts:
+        desc = (p.get("desc") or p.get("description") or "").lower()
+        matches = sum(1 for pat in patterns if pat.search(desc))
+        if matches >= threshold:
+            relevant.append(p)
+    return relevant if relevant else posts
 
 
 _POST_UPSERT_SQL = """
@@ -619,9 +703,14 @@ class TikTokSource(BaseSource):
                     )
                     try:
                         kw_posts = fetch_keyword_posts(keyword, period="7")
+                        relevant = filter_relevant_posts(kw_posts, keyword)
+                        kw_by_date = bucket_posts_by_date(relevant)
                         kw_daily = aggregate_posts_by_date(kw_posts)
                         for dt, stats in kw_daily.items():
-                            _upsert_keyword_daily(topic_id, keyword, stats, dt)
+                            day_top = get_top_posts(kw_by_date.get(dt, []), n=3)
+                            _upsert_keyword_daily(
+                                topic_id, keyword, stats, dt, top_posts=day_top
+                            )
                         logger.info(
                             "  keyword '%s': %d posts, %d daily buckets",
                             keyword,

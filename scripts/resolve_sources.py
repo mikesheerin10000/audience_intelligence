@@ -36,7 +36,7 @@ For each source, follow these rules:
 - youtube: A search query string that finds relevant YouTube videos about this topic.
 - keepa: Only include if you know specific Kindle ASINs. Usually omit this.
 - bluesky: Search keywords people use when posting about this topic on Bluesky. Include title, author, abbreviations. List 2-4 keywords.
-- tiktok: Keywords people search for on TikTok about this topic. Include title, BookTok-style terms, and abbreviations. List 1-4 keywords.
+- tiktok: Keywords people search for on TikTok about this topic. The FIRST keyword must be highly specific to this work (e.g. "title + author last name" or a unique hashtag like #fourthwing). Generic phrases that could match unrelated content (e.g. "thriller booktok", "domestic thriller") should NOT be included -- only terms specific enough that most results will be about this work. List 1-4 keywords.
 - openlibrary: The canonical book title and author name as they appear on Open Library. Include work_key if you know it (e.g. "/works/OL...").
 
 For ao3, tumblr, youtube, bluesky, and tiktok, include start_year (year the source material was first published/released).

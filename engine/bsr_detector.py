@@ -1,5 +1,5 @@
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 
@@ -367,11 +367,17 @@ def _corroborate_tiktok(title):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
     try:
-        from sources.tiktok import fetch_keyword_posts, get_top_posts
+        from sources.tiktok import (
+            aggregate_posts_by_date,
+            bucket_posts_by_date,
+            fetch_keyword_posts,
+            get_top_posts,
+        )
 
         posts = fetch_keyword_posts(title, period="7")
         if not posts:
             return None
+
         creators = set()
         total_views = 0
         total_likes = 0
@@ -383,12 +389,40 @@ def _corroborate_tiktok(title):
             aid = a.get("uniqueId") or a.get("unique_id") or ""
             if aid:
                 creators.add(aid)
+
+        daily = aggregate_posts_by_date(posts)
+        posts_by_date = bucket_posts_by_date(posts)
+
+        today = datetime.now(timezone.utc).date()
+        daily_breakdown = []
+        for i in range(7):
+            dt = today - timedelta(days=6 - i)
+            v = daily.get(dt)
+            day_top = [
+                p
+                for p in get_top_posts(posts_by_date.get(dt, []), n=3)
+                if p.get("id") and p.get("author")
+            ]
+            daily_breakdown.append(
+                {
+                    "date": str(dt),
+                    "post_count": v["post_count"] if v else 0,
+                    "total_views": v["total_views"] if v else 0,
+                    "top_posts": day_top,
+                }
+            )
+
+        top_posts = [
+            p for p in get_top_posts(posts, n=3) if p.get("id") and p.get("author")
+        ]
+
         return {
             "recent_posts": len(posts),
             "total_views": total_views,
             "total_likes": total_likes,
             "unique_creators": len(creators),
-            "top_posts": get_top_posts(posts, n=3),
+            "top_posts": top_posts,
+            "daily_breakdown": daily_breakdown,
         }
     except Exception as e:
         logger.warning("TikTok corroboration failed for %s: %s", title, e)

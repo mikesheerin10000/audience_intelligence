@@ -320,6 +320,127 @@ function RedditCharts({
   );
 }
 
+type TikTokPost = { id: string; author: string; desc: string; views: number; likes: number };
+type KeywordDay = {
+  snapshot_date: string;
+  post_count: number;
+  total_views: number;
+  top_posts: TikTokPost[];
+};
+
+function fmtNum(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return n.toLocaleString();
+}
+
+function TikTokCharts({
+  topicId,
+  metricsBySource,
+}: {
+  topicId: string;
+  metricsBySource: Record<string, Record<string, MetricSeries>>;
+}) {
+  const [keywordData, setKeywordData] = useState<KeywordDay[]>([]);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+
+  const byMetric = metricsBySource["tiktok"];
+  const series = byMetric
+    ? byMetric["posts_per_day"] ?? Object.values(byMetric)[0] ?? null
+    : null;
+
+  useEffect(() => {
+    setKeywordData([]);
+    setSelectedDay(null);
+    getJson<{ items: KeywordDay[] }>(`/api/tiktok/keyword-timeline?topic_id=${topicId}`)
+      .then((resp) => setKeywordData(resp.items))
+      .catch(() => setKeywordData([]));
+  }, [topicId]);
+
+  useEffect(() => {
+    if (selectedDay && !keywordData.some((d) => d.snapshot_date === selectedDay)) {
+      setSelectedDay(null);
+    }
+  }, [keywordData, selectedDay]);
+
+  if (!series || series.labels.length < 2) {
+    return (
+      <div className="card inner">
+        <strong>TikTok</strong>
+        <p className="muted">No trend data yet.</p>
+      </div>
+    );
+  }
+
+  const selectedPosts = keywordData.find((d) => d.snapshot_date === selectedDay)?.top_posts ?? [];
+  const validPosts = selectedPosts.filter((p) => p.id && p.author);
+
+  return (
+    <div className="card inner">
+      <strong>TikTok</strong>
+      <ChartBoundary>
+        <LineChart
+          labels={series.labels}
+          series={[{
+            label: series.metricName.replace(/_/g, " "),
+            data: series.values,
+            borderColor: "#010101",
+          }]}
+          height={240}
+        />
+      </ChartBoundary>
+      {keywordData.length > 0 && (
+        <div style={{ display: "flex", gap: "0.2rem", marginTop: "0.4rem", flexWrap: "wrap" }}>
+          {keywordData.map((d) => (
+            <button
+              key={d.snapshot_date}
+              className={`button ghost${selectedDay === d.snapshot_date ? " active" : ""}`}
+              style={{
+                fontSize: "0.65rem",
+                padding: "0.1rem 0.3rem",
+                opacity: d.post_count === 0 ? 0.3 : 1,
+                fontWeight: selectedDay === d.snapshot_date ? 700 : 400,
+                borderBottom: selectedDay === d.snapshot_date ? "2px solid var(--accent, #2563eb)" : "2px solid transparent",
+              }}
+              disabled={d.post_count === 0}
+              onClick={() => setSelectedDay(selectedDay === d.snapshot_date ? null : d.snapshot_date)}
+            >
+              {d.snapshot_date.slice(5)} ({d.post_count})
+            </button>
+          ))}
+        </div>
+      )}
+      {selectedDay && validPosts.length > 0 && (
+        <div style={{ marginTop: "0.4rem" }}>
+          <strong style={{ fontSize: "0.85rem" }}>Top posts on {selectedDay}</strong>
+          {validPosts.map((p, i) => (
+            <div key={p.id || i} style={{ padding: "0.3rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.85rem" }}>
+              <a
+                href={`https://www.tiktok.com/@${p.author}/video/${p.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ fontWeight: 600 }}
+              >
+                @{p.author}
+              </a>
+              <span className="muted" style={{ marginLeft: "0.5rem" }}>{fmtNum(p.views)} views</span>
+              <span className="muted" style={{ marginLeft: "0.5rem" }}>{fmtNum(p.likes)} likes</span>
+              {p.desc && <p style={{ margin: "0.15rem 0 0", opacity: 0.8 }}>{p.desc}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+      {selectedDay && validPosts.length === 0 && (
+        <p className="muted" style={{ fontSize: "0.85rem", marginTop: "0.4rem" }}>
+          {(keywordData.find((d) => d.snapshot_date === selectedDay)?.post_count ?? 0) > 0
+            ? `${keywordData.find((d) => d.snapshot_date === selectedDay)?.post_count} posts found, but none clearly about this topic`
+            : `No post details for ${selectedDay}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function TopicDetailPage() {
   const { topicId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -584,6 +705,9 @@ export default function TopicDetailPage() {
           {SOURCES.map((source) => {
             if (source.id === "kindle") {
               return <KindleCharts key="kindle" metricsBySource={metricsBySource} />;
+            }
+            if (source.id === "tiktok") {
+              return <TikTokCharts key="tiktok" topicId={topicId} metricsBySource={metricsBySource} />;
             }
             if (source.id === "reddit") {
               return <RedditCharts key="reddit" metricsBySource={metricsBySource} latestBySource={latestBySource} />;

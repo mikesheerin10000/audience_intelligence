@@ -5,7 +5,13 @@ import time
 
 from db.connection import execute_query, execute_write
 from scripts.common import UPSERT_SQL
-from sources.tiktok import aggregate_posts_by_date, fetch_keyword_posts
+from sources.tiktok import (
+    aggregate_posts_by_date,
+    bucket_posts_by_date,
+    fetch_keyword_posts,
+    filter_relevant_posts,
+    get_top_posts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +25,7 @@ def _load_config_from_db(topic_id):
     topic = rows[0]
     sc = topic.get("source_config") or {}
     tiktok_cfg = sc.get("tiktok", {})
+    tiktok_cfg.setdefault("label", topic["display_name"])
     if tiktok_cfg.get("keywords"):
         return tiktok_cfg
     return {"keywords": [topic["display_name"]], "label": topic["display_name"]}
@@ -31,8 +38,9 @@ def backfill_topic(topic_id, cfg):
         return 0
 
     all_posts = []
+    primary_posts = []
     seen_ids = set()
-    for keyword in keywords:
+    for i, keyword in enumerate(keywords):
         logger.info("Searching TikTok for '%s'...", keyword)
         try:
             posts = fetch_keyword_posts(keyword, period="30")
@@ -44,6 +52,8 @@ def backfill_topic(topic_id, cfg):
                 if pid:
                     seen_ids.add(pid)
                 all_posts.append(p)
+                if i == 0:
+                    primary_posts.append(p)
                 deduped += 1
             logger.info("  '%s': %d posts (%d new)", keyword, len(posts), deduped)
         except Exception as e:
@@ -56,12 +66,17 @@ def backfill_topic(topic_id, cfg):
         )
         return 0
 
+    title = cfg.get("label", keywords[0])
+    primary_posts = filter_relevant_posts(primary_posts, title)
+
     daily = aggregate_posts_by_date(all_posts)
+    primary_by_date = bucket_posts_by_date(primary_posts)
     meta = json.dumps(
         {"keywords": keywords, "source_api": "ensembledata_keyword_search"}
     )
 
     rows = 0
+    keyword_label = title
     for dt, stats in sorted(daily.items()):
         execute_write(
             UPSERT_SQL,
@@ -80,6 +95,42 @@ def backfill_topic(topic_id, cfg):
                 float(stats["unique_creators"]),
                 meta,
                 dt,
+            ),
+        )
+        day_top = get_top_posts(primary_by_date.get(dt, []), n=3)
+        top_posts_json = json.dumps(day_top)
+        execute_write(
+            """
+            INSERT INTO tiktok_keyword_daily
+                (topic_id, keyword, post_count, total_views, total_likes,
+                 total_shares, total_comments, unique_creators, avg_views, avg_likes,
+                 snapshot_date, top_posts)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+            ON CONFLICT (topic_id, keyword, snapshot_date) DO UPDATE SET
+                post_count      = EXCLUDED.post_count,
+                total_views     = EXCLUDED.total_views,
+                total_likes     = EXCLUDED.total_likes,
+                total_shares    = EXCLUDED.total_shares,
+                total_comments  = EXCLUDED.total_comments,
+                unique_creators = EXCLUDED.unique_creators,
+                avg_views       = EXCLUDED.avg_views,
+                avg_likes       = EXCLUDED.avg_likes,
+                top_posts       = EXCLUDED.top_posts,
+                captured_at     = NOW()
+            """,
+            (
+                topic_id,
+                keyword_label,
+                stats["post_count"],
+                stats["total_views"],
+                stats["total_likes"],
+                stats["total_shares"],
+                stats["total_comments"],
+                stats["unique_creators"],
+                stats["avg_views"],
+                stats["avg_likes"],
+                dt,
+                top_posts_json,
             ),
         )
         rows += 1
