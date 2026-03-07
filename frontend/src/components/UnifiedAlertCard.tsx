@@ -25,19 +25,25 @@ const SOURCE_LABELS: Record<string, string> = {
 function KindleDetails({ alert }: { alert: UnifiedAlert }) {
   const [timeline, setTimeline] = useState<BsrTimelinePoint[]>([]);
   const [expanded, setExpanded] = useState(false);
+  const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
   const ref = alert.source_ref;
   const details = alert.details || {};
 
-  useEffect(() => {
-    if (!expanded || !ref.book_id || !ref.category_id) return;
-    getJson<{ items: BsrTimelinePoint[] }>(
-      `/api/kindle/bsr-timeline?book_id=${ref.book_id}&category_id=${ref.category_id}`
-    ).then((resp) => setTimeline(resp.items));
-  }, [expanded, ref.book_id, ref.category_id]);
-
   const spikingCategories = (details.spiking_categories || []) as Array<{
-    category: string; improvement: string; bsr: number; type: string;
+    category: string; category_id?: number; improvement: string; bsr: number; type: string;
   }>;
+
+  const chartCatId = selectedCatId ?? ref.category_id;
+  const chartCatName = spikingCategories.find((c) => c.category_id === chartCatId)?.category
+    || String(details.category_name || "Selected category");
+
+  useEffect(() => {
+    if (!expanded || !ref.book_id || !chartCatId) return;
+    getJson<{ items: BsrTimelinePoint[] }>(
+      `/api/kindle/bsr-timeline?book_id=${ref.book_id}&category_id=${chartCatId}`
+    ).then((resp) => setTimeline(resp.items));
+  }, [expanded, ref.book_id, chartCatId]);
+
   const hasOnlyPositive = timeline.length > 0 && timeline.every((r) => r.bsr > 0);
 
   return (
@@ -60,7 +66,20 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
           </thead>
           <tbody>
             {spikingCategories.map((cat) => (
-              <tr key={cat.category} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+              <tr
+                key={cat.category_id ?? cat.category}
+                style={{
+                  borderBottom: "1px solid var(--border, #eee)",
+                  cursor: cat.category_id ? "pointer" : undefined,
+                  background: cat.category_id === chartCatId ? "var(--bg-highlight, rgba(37, 99, 235, 0.06))" : undefined,
+                }}
+                onClick={() => {
+                  if (cat.category_id) {
+                    setSelectedCatId(cat.category_id);
+                    setExpanded(true);
+                  }
+                }}
+              >
                 <td style={{ padding: "0.2rem 0.4rem" }}>{cat.category}</td>
                 <td style={{ padding: "0.2rem 0.4rem", textAlign: "right" }}>#{cat.bsr.toLocaleString()}</td>
                 <td style={{ padding: "0.2rem 0.4rem", textAlign: "right", fontWeight: 600, color: "var(--success, #16a34a)" }}>{cat.improvement}</td>
@@ -80,11 +99,14 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
       </button>
       {expanded && timeline.length > 1 && (
         <div className="card inner" style={{ marginTop: "0.5rem" }}>
+          <div style={{ fontSize: "0.8rem", fontWeight: 600, marginBottom: "0.25rem" }}>
+            {chartCatName}
+          </div>
           <ChartBoundary>
             <LineChart
               labels={timeline.map((r) => r.snapshot_date)}
               series={[{
-                label: "BSR",
+                label: `BSR - ${chartCatName}`,
                 data: timeline.map((r) => (r.bsr > 0 ? r.bsr : null)),
                 borderColor: "#FF9900",
               }]}
@@ -197,6 +219,77 @@ function TikTokBookDetails({ alert }: { alert: UnifiedAlert }) {
   );
 }
 
+const CORR_SOURCE_LABELS: Record<string, string> = {
+  google_trends: "Google Trends",
+  wikipedia: "Wikipedia",
+  reddit: "Reddit",
+  tiktok: "TikTok",
+};
+
+function CorroborationSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
+  if (!corroboration) return null;
+  // Filter out spiking_categories -- that's displayed in KindleDetails already
+  const sources = Object.entries(corroboration).filter(
+    ([key]) => key !== "spiking_categories"
+  );
+  if (sources.length === 0) return null;
+
+  return (
+    <details style={{ marginTop: "0.5rem" }}>
+      <summary className="muted" style={{ cursor: "pointer", fontSize: "0.85rem" }}>
+        Corroboration ({sources.length} {sources.length === 1 ? "source" : "sources"})
+      </summary>
+      <div style={{ marginTop: "0.4rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+        {sources.map(([key, val]) => {
+          const label = CORR_SOURCE_LABELS[key] || key;
+          const data = val as Record<string, unknown>;
+          return (
+            <div key={key} className="card inner" style={{ padding: "0.4rem 0.6rem" }}>
+              <strong style={{ fontSize: "0.8rem" }}>{label}</strong>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.2rem", fontSize: "0.8rem" }}>
+                {key === "google_trends" && (
+                  <>
+                    {data.recent_avg != null && <span>Recent avg: <strong>{Number(data.recent_avg).toFixed(0)}</strong></span>}
+                    {data.data_points != null && <span className="muted">{String(data.data_points)} data points</span>}
+                  </>
+                )}
+                {key === "wikipedia" && (
+                  <>
+                    {data.avg_daily_views != null && <span>Avg daily views: <strong>{Number(data.avg_daily_views).toLocaleString()}</strong></span>}
+                    {data.total_views != null && <span>Total (30d): <strong>{Number(data.total_views).toLocaleString()}</strong></span>}
+                  </>
+                )}
+                {key === "reddit" && (
+                  <>
+                    {data.recent_posts != null && <span>Recent posts: <strong>{String(data.recent_posts)}</strong></span>}
+                    {data.unique_subreddits != null && <span>Subreddits: <strong>{String(data.unique_subreddits)}</strong></span>}
+                    {data.total_score != null && <span>Total score: <strong>{Number(data.total_score).toLocaleString()}</strong></span>}
+                    {Array.isArray(data.subreddits) && data.subreddits.length > 0 && (
+                      <span className="muted">r/{(data.subreddits as string[]).slice(0, 5).join(", r/")}</span>
+                    )}
+                  </>
+                )}
+                {key === "tiktok" && (
+                  <>
+                    {data.recent_posts != null && <span>Posts (7d): <strong>{String(data.recent_posts)}</strong></span>}
+                    {data.total_views != null && <span>Views: <strong>{Number(data.total_views).toLocaleString()}</strong></span>}
+                    {data.unique_creators != null && <span>Creators: <strong>{String(data.unique_creators)}</strong></span>}
+                  </>
+                )}
+                {!["google_trends", "wikipedia", "reddit", "tiktok"].includes(key) && (
+                  <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
+                    {JSON.stringify(data, null, 2)}
+                  </pre>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
 export default function UnifiedAlertCard({
   alert,
   actions,
@@ -263,16 +356,7 @@ export default function UnifiedAlertCard({
         {actions}
       </div>
 
-      {alert.corroboration && Object.keys(alert.corroboration).length > 0 && (
-        <details style={{ marginTop: "0.5rem" }}>
-          <summary className="muted" style={{ cursor: "pointer", fontSize: "0.85rem" }}>
-            Corroboration ({Object.keys(alert.corroboration).length} sources)
-          </summary>
-          <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", marginTop: "0.25rem" }}>
-            {JSON.stringify(alert.corroboration, null, 2)}
-          </pre>
-        </details>
-      )}
+      <CorroborationSection corroboration={alert.corroboration} />
     </div>
   );
 }

@@ -254,6 +254,7 @@ def detect_bsr_spikes_all_subcategories(scan_category_id, as_of_date=None):
         spiking_cats = [
             {
                 "category": a["category_name"],
+                "category_id": a["category_id"],
                 "improvement": f"{a['bsr_improvement']:.0%}",
                 "bsr": a["bsr_current"],
                 "type": a["spike_type"],
@@ -362,6 +363,42 @@ def _corroborate_reddit(title):
     return None
 
 
+def _corroborate_tiktok(title):
+    if not ENSEMBLEDATA_API_TOKEN:
+        return None
+    try:
+        from sources.tiktok import fetch_keyword_posts, get_top_posts
+
+        posts = fetch_keyword_posts(title, period="7")
+        if not posts:
+            return None
+        creators = set()
+        total_views = 0
+        total_likes = 0
+        for p in posts:
+            stats = p.get("stats") or {}
+            total_views += int(
+                stats.get("playCount") or stats.get("play_count") or 0
+            )
+            total_likes += int(
+                stats.get("diggCount") or stats.get("digg_count") or 0
+            )
+            a = p.get("author") or {}
+            aid = a.get("uniqueId") or a.get("unique_id") or ""
+            if aid:
+                creators.add(aid)
+        return {
+            "recent_posts": len(posts),
+            "total_views": total_views,
+            "total_likes": total_likes,
+            "unique_creators": len(creators),
+            "top_posts": get_top_posts(posts, n=3),
+        }
+    except Exception as e:
+        logger.warning("TikTok corroboration failed for %s: %s", title, e)
+    return None
+
+
 def corroborate_spike(asin, title, author):
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -370,9 +407,10 @@ def corroborate_spike(asin, title, author):
         "google_trends": lambda: _corroborate_google_trends(title, author),
         "wikipedia": lambda: _corroborate_wikipedia(title),
         "reddit": lambda: _corroborate_reddit(title),
+        "tiktok": lambda: _corroborate_tiktok(title),
     }
 
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    with ThreadPoolExecutor(max_workers=4) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
         for future in as_completed(futures):
             key = futures[future]
@@ -383,37 +421,6 @@ def corroborate_spike(asin, title, author):
             except Exception as e:
                 logger.warning("Corroboration %s failed: %s", key, e)
 
-    if ENSEMBLEDATA_API_TOKEN:
-        try:
-            from sources.tiktok import fetch_keyword_posts, get_top_posts
-
-            posts = fetch_keyword_posts(title, period="7")
-            if posts:
-                creators = set()
-                total_views = 0
-                total_likes = 0
-                for p in posts:
-                    stats = p.get("stats") or {}
-                    total_views += int(
-                        stats.get("playCount") or stats.get("play_count") or 0
-                    )
-                    total_likes += int(
-                        stats.get("diggCount") or stats.get("digg_count") or 0
-                    )
-                    author = p.get("author") or {}
-                    aid = author.get("uniqueId") or author.get("unique_id") or ""
-                    if aid:
-                        creators.add(aid)
-                results["tiktok"] = {
-                    "recent_posts": len(posts),
-                    "total_views": total_views,
-                    "total_likes": total_likes,
-                    "unique_creators": len(creators),
-                    "top_posts": get_top_posts(posts, n=3),
-                }
-        except Exception as e:
-            logger.warning("TikTok corroboration failed for %s: %s", title, e)
-
     return results
 
 
@@ -423,8 +430,7 @@ def store_alert(alert, corroboration=None):
     from engine.base_detector import DetectedAlert, store_unified_alert
 
     corr_data = dict(corroboration or {})
-    if alert.get("spiking_categories"):
-        corr_data["spiking_categories"] = alert["spiking_categories"]
+    corr_data.pop("spiking_categories", None)
 
     execute_write(
         """

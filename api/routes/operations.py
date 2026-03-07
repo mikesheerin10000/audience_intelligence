@@ -132,7 +132,6 @@ def operations_kindle_scan(payload: KindleScanRequest):
         detect_cmd += ["--category-id", str(payload.category_id)]
     else:
         detect_cmd.append("--all")
-    detect_cmd.append("--no-corroborate")
 
     job = start_job([scan_cmd, detect_cmd], label="Kindle Scan + Detect")
     return {"job_id": job.id}
