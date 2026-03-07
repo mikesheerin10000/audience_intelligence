@@ -367,7 +367,11 @@ def _corroborate_tiktok(title):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
     try:
-        from sources.tiktok import aggregate_posts_by_date, fetch_keyword_posts, get_top_posts
+        from sources.tiktok import (
+            aggregate_posts_by_date,
+            fetch_keyword_posts,
+            get_top_posts,
+        )
 
         posts = fetch_keyword_posts(title, period="7")
         if not posts:
@@ -385,7 +389,11 @@ def _corroborate_tiktok(title):
                 creators.add(aid)
         daily = aggregate_posts_by_date(posts)
         daily_breakdown = [
-            {"date": str(dt), "post_count": v["post_count"], "total_views": v["total_views"]}
+            {
+                "date": str(dt),
+                "post_count": v["post_count"],
+                "total_views": v["total_views"],
+            }
             for dt, v in sorted(daily.items())
         ]
 
