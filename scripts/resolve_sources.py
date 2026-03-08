@@ -340,7 +340,7 @@ def validate_threads(config):
                 logger.warning("  Threads EMPTY: '%s' (no posts)", keyword)
         except Exception as e:
             logger.warning("  Threads ERROR: '%s' (%s)", keyword, e)
-        time.sleep(DELAY)
+        time.sleep(1)
 
     if validated:
         result = {"keywords": validated}

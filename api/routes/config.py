@@ -163,6 +163,7 @@ def source_config_coverage():
         "tmdb",
         "google_books",
         "arctic_shift",
+        "threads",
     ]
     SOURCE_LABELS = {
         "wikipedia": "Wiki",
@@ -179,6 +180,7 @@ def source_config_coverage():
         "tmdb": "TMDB",
         "google_books": "GBooks",
         "arctic_shift": "ArcShift",
+        "threads": "Threads",
     }
 
     topics = _safe_query(

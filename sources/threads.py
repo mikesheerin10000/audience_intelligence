@@ -97,7 +97,6 @@ class ThreadsSource(BaseSource):
         total_likes = 0
         total_replies = 0
         total_reposts = 0
-        total_quotes = 0
         creators = set()
 
         for keyword in keywords:
@@ -120,14 +119,13 @@ class ThreadsSource(BaseSource):
                 seen_pks.add(pk)
 
                 taken_at = post.get("taken_at")
-                if taken_at and not (cutoff_start <= taken_at < cutoff_end):
+                if not taken_at or not (cutoff_start <= taken_at < cutoff_end):
                     continue
 
                 total_posts += 1
                 total_likes += post["like_count"]
                 total_replies += post["reply_count"]
-                total_reposts += post["repost_count"]
-                total_quotes += post["quote_count"]
+                total_reposts += post["repost_count"] + post["quote_count"]
                 if post["username"]:
                     creators.add(post["username"])
 

@@ -224,6 +224,7 @@ def run_daily_pipeline(target_date=None, quick=False):
             AO3Source(),
             GoodreadsSource(),
             KeepaBsrSource(),
+            ThreadsSource(),
         ]
         fast_sources = [
             KindleSource(),
@@ -237,7 +238,6 @@ def run_daily_pipeline(target_date=None, quick=False):
             ArcticShiftSource(),
             TMDBSource(),
             GoogleBooksSource(),
-            ThreadsSource(),
         ]
         total_metrics = 0
 
