@@ -181,7 +181,11 @@ export default function KindleDiscovery() {
   };
 
   const handleUpdateStatus = async (alertId: number, status: string) => {
-    await postJson(`/api/alerts/${alertId}/status`, { status });
+    try {
+      await postJson(`/api/alerts/${alertId}/status`, { status });
+    } catch (err) {
+      if (!((err as any).status === 404)) throw err;
+    }
     setRefreshKey((k) => k + 1);
   };
 

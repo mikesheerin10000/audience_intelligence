@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Query
 
-from api.helpers import WatchlistUpdate, _safe_query, _safe_write
+from api.helpers import WatchlistUpdate, _safe_query, _safe_transaction, _safe_write
 
 router = APIRouter()
 
@@ -116,20 +116,67 @@ def watchlist_topics(kindle_only: bool = Query(True)):
     return {"items": rows}
 
 
+@router.get("/api/watchlist/archived")
+def watchlist_archived():
+    if not watchlist_supported():
+        return {"items": []}
+    rows = _safe_query(
+        """
+        SELECT tw.topic_id as id,
+               t.display_name,
+               COALESCE(kc.category_name, t.category) as category,
+               t.subcategory,
+               t.status,
+               t.source_config,
+               EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals
+        FROM topic_watchlist tw
+        JOIN topic t ON t.id = tw.topic_id
+        LEFT JOIN LATERAL (
+            SELECT da.details->>'category_name' AS category_name
+            FROM discovery_alert da
+            WHERE da.source = 'kindle'
+              AND da.topic_id = t.id
+            ORDER BY da.detected_date DESC
+            LIMIT 1
+        ) kc ON TRUE
+        WHERE tw.is_active = FALSE
+          AND t.status IN ('active', 'watching')
+        ORDER BY t.display_name ASC
+        """
+    )
+    return {"items": rows}
+
+
 @router.post("/api/watchlist/add")
 def watchlist_add(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
+    if not payload.topic_ids:
+        return {"ok": True}
+    writes: list[tuple[str, list | None]] = []
     for topic_id in payload.topic_ids:
-        _safe_write(
-            """
-            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-            VALUES (%s, TRUE, NOW())
-            ON CONFLICT (topic_id) DO UPDATE
-            SET is_active = TRUE
-            """,
-            [topic_id],
+        writes.append(
+            (
+                """
+                INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+                VALUES (%s, TRUE, NOW())
+                ON CONFLICT (topic_id) DO UPDATE
+                SET is_active = TRUE
+                """,
+                [topic_id],
+            )
         )
+    writes.append(
+        (
+            """
+            UPDATE discovery_alert
+            SET status = 'investigating', updated_at = NOW()
+            WHERE topic_id = ANY(%s) AND status = 'dismissed'
+            """,
+            [payload.topic_ids],
+        )
+    )
+    _safe_transaction(writes)
     return {"ok": True}
 
 
@@ -138,9 +185,21 @@ def watchlist_remove(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
     if payload.topic_ids:
-        _safe_write(
-            "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
-            [payload.topic_ids],
+        _safe_transaction(
+            [
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
+                    [payload.topic_ids],
+                ),
+                (
+                    """
+                UPDATE discovery_alert
+                SET status = 'dismissed', updated_at = NOW()
+                WHERE topic_id = ANY(%s) AND status IN ('new', 'investigating')
+                """,
+                    [payload.topic_ids],
+                ),
+            ]
         )
     return {"ok": True}
 
@@ -150,13 +209,39 @@ def watchlist_clear(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
     if payload.topic_ids:
-        _safe_write(
-            "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
-            [payload.topic_ids],
+        _safe_transaction(
+            [
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
+                    [payload.topic_ids],
+                ),
+                (
+                    """
+                UPDATE discovery_alert
+                SET status = 'dismissed', updated_at = NOW()
+                WHERE topic_id = ANY(%s) AND status IN ('new', 'investigating')
+                """,
+                    [payload.topic_ids],
+                ),
+            ]
         )
     else:
-        _safe_write(
-            "UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE"
+        _safe_transaction(
+            [
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE",
+                    None,
+                ),
+                (
+                    """
+                UPDATE discovery_alert
+                SET status = 'dismissed', updated_at = NOW()
+                WHERE status IN ('new', 'investigating')
+                  AND topic_id IN (SELECT topic_id FROM topic_watchlist)
+                """,
+                    None,
+                ),
+            ]
         )
     return {"ok": True}
 

@@ -203,6 +203,8 @@ export type TikTokTrendingBook = {
   topic_id: number | null;
   first_group_id: number;
   velocity: number;
+  alert_status: string | null;
+  watchlist_active: boolean;
 };
 
 export type TikTokSpikingBook = {
@@ -216,6 +218,9 @@ export type TikTokSpikingBook = {
   velocity_ratio: number;
   group_names: string[];
   detected_date: string;
+  alert_status: string | null;
+  topic_id: number | null;
+  watchlist_active: boolean;
 };
 
 export type TikTokTimelinePoint = {

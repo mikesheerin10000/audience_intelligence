@@ -44,6 +44,7 @@ beforeAll(() => {
     if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
     if (url.includes("/api/alerts/counts")) return emptyJson({});
     if (url.includes("/api/alerts")) return emptyJson({ items: [], total: 0 });
+    if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
     if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
     if (url.includes("/api/dashboard")) return emptyJson({ topics: [], whats_new: [], new_alert_count: 0, summary_line: "" });
     if (url.includes("/api/health")) return emptyJson({ status: "ok", sources: {} });

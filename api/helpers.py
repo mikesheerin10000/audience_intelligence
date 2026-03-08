@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from db.connection import execute_query, execute_write
+from db.connection import execute_query, execute_write, get_cursor
 
 PYTHON = sys.executable
 
@@ -25,6 +25,15 @@ def _safe_query(sql: str, params=None):
 def _safe_write(sql: str, params=None):
     try:
         return execute_write(sql, params)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Database error: {exc}") from exc
+
+
+def _safe_transaction(writes: list[tuple[str, list | None]]):
+    try:
+        with get_cursor(commit=True) as cur:
+            for sql, params in writes:
+                cur.execute(sql, params)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Database error: {exc}") from exc
 
