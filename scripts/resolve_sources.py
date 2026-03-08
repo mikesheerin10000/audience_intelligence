@@ -36,10 +36,11 @@ For each source, follow these rules:
 - youtube: A search query string that finds relevant YouTube videos about this topic.
 - keepa: Only include if you know specific Kindle ASINs. Usually omit this.
 - bluesky: Search keywords people use when posting about this topic on Bluesky. Include title, author, abbreviations. List 2-4 keywords.
+- threads: Search keywords people use when posting about this topic on Threads. Include title, author, abbreviations. List 2-4 keywords.
 - tiktok: Keywords people search for on TikTok about this topic. The FIRST keyword must be highly specific to this work (e.g. "title + author last name" or a unique hashtag like #fourthwing). Generic phrases that could match unrelated content (e.g. "thriller booktok", "domestic thriller") should NOT be included -- only terms specific enough that most results will be about this work. List 1-4 keywords.
 - openlibrary: The canonical book title and author name as they appear on Open Library. Include work_key if you know it (e.g. "/works/OL...").
 
-For ao3, tumblr, youtube, bluesky, and tiktok, include start_year (year the source material was first published/released).
+For ao3, tumblr, youtube, bluesky, threads, and tiktok, include start_year (year the source material was first published/released).
 
 Return format:
 {
@@ -50,6 +51,7 @@ Return format:
   "tumblr": {"tags": ["..."], "start_year": YYYY},
   "youtube": {"q": "...", "start_year": YYYY},
   "bluesky": {"keywords": ["..."], "start_year": YYYY},
+  "threads": {"keywords": ["..."], "start_year": YYYY},
   "tiktok": {"keywords": ["..."], "start_year": YYYY},
   "openlibrary": {"title": "...", "author": "...", "work_key": "/works/OL..."}
 }
@@ -320,6 +322,34 @@ def validate_bluesky(config):
     return None
 
 
+def validate_threads(config):
+    if not ENSEMBLEDATA_API_TOKEN:
+        logger.info("  Threads: ENSEMBLEDATA_API_TOKEN not set, skipping validation")
+        return config
+
+    from sources.threads import search_keyword
+
+    validated = []
+    for keyword in config.get("keywords", []):
+        try:
+            posts = search_keyword(keyword)
+            if posts:
+                logger.info("  Threads OK: '%s' (%d posts found)", keyword, len(posts))
+                validated.append(keyword)
+            else:
+                logger.warning("  Threads EMPTY: '%s' (no posts)", keyword)
+        except Exception as e:
+            logger.warning("  Threads ERROR: '%s' (%s)", keyword, e)
+        time.sleep(DELAY)
+
+    if validated:
+        result = {"keywords": validated}
+        if config.get("start_year"):
+            result["start_year"] = config["start_year"]
+        return result
+    return None
+
+
 def validate_tiktok(config):
     if not ENSEMBLEDATA_API_TOKEN:
         logger.info("  TikTok: ENSEMBLEDATA_API_TOKEN not set, skipping validation")
@@ -534,6 +564,11 @@ def resolve(topic_id, skip_validation=False):
             if result:
                 final["bluesky"] = result
 
+        if "threads" in proposed:
+            result = validate_threads(proposed["threads"])
+            if result:
+                final["threads"] = result
+
         if "tiktok" in proposed:
             result = validate_tiktok(proposed["tiktok"])
             if result:
@@ -574,6 +609,7 @@ def resolve(topic_id, skip_validation=False):
         "tumblr",
         "youtube",
         "bluesky",
+        "threads",
         "tiktok",
         "openlibrary",
         "keepa",

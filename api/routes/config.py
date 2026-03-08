@@ -33,6 +33,7 @@ def source_health():
         "tmdb",
         "google_books",
         "arctic_shift",
+        "threads",
     ]
     stats = {}
     for source in sources:

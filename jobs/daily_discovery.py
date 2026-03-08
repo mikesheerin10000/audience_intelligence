@@ -22,6 +22,7 @@ from sources.openlibrary import OpenLibrarySource
 from sources.reddit import RedditSource
 from sources.tiktok import TikTokSource
 from sources.tmdb import TMDBSource
+from sources.threads import ThreadsSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
 
@@ -236,6 +237,7 @@ def run_daily_pipeline(target_date=None, quick=False):
             ArcticShiftSource(),
             TMDBSource(),
             GoogleBooksSource(),
+            ThreadsSource(),
         ]
         total_metrics = 0
 

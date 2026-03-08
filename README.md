@@ -70,6 +70,7 @@ TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot tab
 | **Open Library** | Reading stats API | Free |
 | **TMDB** | Movie/TV database API: popularity scores, vote counts | Free |
 | **Google Books** | Volumes API: search rank proxies | Free |
+| **Threads** | EnsembleData API: keyword search for posts + engagement | Shared with TikTok |
 | **Arctic Shift** | Reddit historical dumps: deep backfill for subreddit activity | Free |
 
 ## API Keys
