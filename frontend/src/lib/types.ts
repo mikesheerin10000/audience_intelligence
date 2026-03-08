@@ -238,6 +238,57 @@ export type InstagramTimelinePoint = {
   total_likes: number;
 };
 
+export type IGHeatmapGroup = {
+  id: number;
+  name: string;
+  hashtags: string[];
+  topic_id: number | null;
+  media_count_7d: number | null;
+  media_count_30d: number | null;
+  avg_likes_7d: number | null;
+  avg_likes_30d: number | null;
+  post_count_7d: number | null;
+  post_count_30d: number | null;
+  creators_7d: number | null;
+  creators_30d: number | null;
+  last_scan: string | null;
+  days_with_data: number | null;
+  media_count_ratio: number | null;
+  avg_likes_ratio: number | null;
+  post_count_ratio: number | null;
+  creators_ratio: number | null;
+};
+
+export type IGSpikeAlert = {
+  id: number;
+  group_id: number;
+  group_name: string;
+  topic_id: number | null;
+  spike_metric: string;
+  current_value: number;
+  avg_7d: number;
+  avg_30d: number;
+  improvement: number;
+  detected_date: string;
+  status: string;
+};
+
+export type IGCrossPlatformSignal = {
+  ig_group_id: number;
+  ig_group_name: string;
+  topic_id: number;
+  ig_media_ratio: number | null;
+  ig_likes_ratio: number | null;
+  tiktok_books: Array<{
+    book_title: string;
+    total_views: number;
+    post_count: number;
+    is_spiking: boolean;
+    improvement: number | null;
+    spike_date: string | null;
+  }>;
+};
+
 export type TikTokHashtagTimelinePoint = {
   hashtag: string;
   snapshot_date: string;
