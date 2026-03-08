@@ -1,5 +1,4 @@
 import logging
-import time
 from datetime import date, datetime, timezone
 
 import requests
@@ -38,23 +37,37 @@ def parse_interleaved(arr):
 
 
 def fetch_product(asin):
+    return fetch_products([asin]).get(asin.upper())
+
+
+def fetch_products(asins):
+    if not asins:
+        return {}
     params = {
         "key": KEEPA_API_KEY,
         "domain": 1,
-        "asin": asin,
+        "asin": ",".join(asins),
     }
-    resp = requests.get(KEEPA_API, params=params, timeout=30)
+    resp = requests.get(KEEPA_API, params=params, timeout=60)
     resp.raise_for_status()
     data = resp.json()
 
     tokens_left = data.get("tokensLeft", "?")
-    logger.info("Keepa tokens remaining: %s", tokens_left)
+    logger.info(
+        "Keepa tokens remaining: %s (fetched %d ASINs)", tokens_left, len(asins)
+    )
 
     products = data.get("products", [])
-    if not products:
-        logger.warning("No Keepa product data for ASIN %s", asin)
-        return None
-    return products[0]
+    # Index by uppercase ASIN to handle casing mismatches
+    result = {}
+    for product in products:
+        product_asin = product.get("asin")
+        if product_asin:
+            result[product_asin.upper()] = product
+    missing = {a for a in asins if a.upper() not in result}
+    if missing:
+        logger.warning("No Keepa data for ASINs: %s", missing)
+    return result
 
 
 class KeepaBsrSource(BaseSource):
@@ -85,19 +98,20 @@ class KeepaBsrSource(BaseSource):
         today = date.today()
         results = []
 
+        try:
+            products = fetch_products(list(asins.keys()))
+        except Exception as e:
+            logger.warning("Keepa batch fetch failed for topic=%s: %s", topic_slug, e)
+            return []
+
         for asin, title in asins.items():
-            try:
-                product = fetch_product(asin)
-            except Exception as e:
-                logger.warning("Keepa fetch failed for ASIN %s: %s", asin, e)
-                continue
+            product = products.get(asin.upper())
             if not product:
                 continue
 
             csv_data = product.get("csv", [])
             meta = {"asin": asin, "book_title": title, "source_api": "keepa"}
 
-            # Latest BSR
             if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
                 pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
                 if pairs:
@@ -113,7 +127,6 @@ class KeepaBsrSource(BaseSource):
                         )
                     )
 
-            # Latest review count
             if len(csv_data) > CSV_REVIEW_COUNT and csv_data[CSV_REVIEW_COUNT]:
                 pairs = parse_interleaved(csv_data[CSV_REVIEW_COUNT])
                 if pairs:
@@ -129,7 +142,6 @@ class KeepaBsrSource(BaseSource):
                         )
                     )
 
-            # Latest rating
             if len(csv_data) > CSV_RATING and csv_data[CSV_RATING]:
                 pairs = parse_interleaved(csv_data[CSV_RATING])
                 if pairs:
@@ -144,8 +156,6 @@ class KeepaBsrSource(BaseSource):
                             snapshot_date=today,
                         )
                     )
-
-            time.sleep(1)
 
         if results:
             logger.info(

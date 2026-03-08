@@ -1,4 +1,5 @@
 import logging
+import random
 import re
 import time
 from collections import defaultdict
@@ -11,6 +12,10 @@ from db.connection import execute_batch, execute_query, execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
 logger = logging.getLogger(__name__)
+
+
+def _ed_sleep(base=1.0):
+    time.sleep(base + random.uniform(0, 0.5))
 
 
 def _get_tracked_groups():
@@ -209,7 +214,7 @@ def discover_top_creators(group_id, limit=10):
             profile["post_count"] = row["post_count"]
             profile["total_views"] = row["total_views"] or 0
             results.append(profile)
-        time.sleep(0.5)
+        _ed_sleep(0.5)
     return results
 
 
@@ -678,7 +683,7 @@ class TikTokSource(BaseSource):
                     len(deduped),
                     len(daily),
                 )
-                time.sleep(1)
+                _ed_sleep(1.0)
 
             total_posts = len(all_posts)
             if total_posts > 0:
@@ -725,7 +730,7 @@ class TikTokSource(BaseSource):
                         )
                     except Exception as e:
                         logger.error("Keyword search failed for '%s': %s", keyword, e)
-                    time.sleep(1)
+                    _ed_sleep(1.0)
 
         return results
 

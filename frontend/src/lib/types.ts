@@ -31,7 +31,7 @@ export type Summary = {
 };
 
 export type SourceHealthSummary = {
-  source_stats: Record<string, { record_count: number; last_capture: string | null }>;
+  source_stats: Record<string, { records_today: number; records_yesterday: number; last_capture: string | null }>;
   discovery_counts: Record<string, number>;
   topic_counts: Record<string, number>;
   coverage: {

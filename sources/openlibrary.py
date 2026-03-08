@@ -9,6 +9,7 @@ from sources.config import already_measured_today, get_source_config
 logger = logging.getLogger(__name__)
 
 SEARCH_URL = "https://openlibrary.org/search.json"
+BOOKSHELVES_URL = "https://openlibrary.org{work_key}/bookshelves.json"
 
 
 def search_book(title, author=""):
@@ -36,6 +37,19 @@ def search_book(title, author=""):
         return None
 
 
+def fetch_bookshelves(work_key):
+    if not work_key:
+        return None
+    url = BOOKSHELVES_URL.format(work_key=work_key)
+    try:
+        resp = requests.get(url, timeout=30)
+        resp.raise_for_status()
+        return resp.json().get("counts", {})
+    except Exception as e:
+        logger.debug("Open Library bookshelves error for '%s': %s", work_key, e)
+        return None
+
+
 class OpenLibrarySource(BaseSource):
     def discover(self) -> list[DiscoveryResult]:
         return []
@@ -56,6 +70,7 @@ class OpenLibrarySource(BaseSource):
 
         title = cfg.get("title", topic_slug)
         author = cfg.get("author", "")
+        work_key = cfg.get("work_key")
 
         book = search_book(title, author)
         if not book:
@@ -63,8 +78,9 @@ class OpenLibrarySource(BaseSource):
             return []
 
         today = date.today()
+        resolved_work_key = work_key or book.get("key", "")
         meta = {
-            "work_key": book.get("key", ""),
+            "work_key": resolved_work_key,
             "title": book.get("title", ""),
             "source_api": "openlibrary_search",
         }
@@ -75,6 +91,17 @@ class OpenLibrarySource(BaseSource):
             "ratings_count": book.get("ratings_count"),
             "edition_count": book.get("edition_count"),
         }
+
+        # Try bookshelves endpoint for more accurate counts
+        shelves = fetch_bookshelves(resolved_work_key)
+        if shelves:
+            meta["source_api"] = "openlibrary_bookshelves"
+            if shelves.get("want_to_read") is not None:
+                metric_fields["want_to_read_count"] = shelves["want_to_read"]
+            if shelves.get("currently_reading") is not None:
+                metric_fields["currently_reading_count"] = shelves["currently_reading"]
+            if shelves.get("already_read") is not None:
+                metric_fields["already_read_count"] = shelves["already_read"]
 
         results = []
         for metric_name, value in metric_fields.items():
