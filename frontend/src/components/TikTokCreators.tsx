@@ -8,7 +8,7 @@ export default function TikTokCreators({ creators }: Props) {
   if (creators.length === 0) return null;
 
   return (
-    <div className="card">
+    <div className="card table-scroll">
       <h3>Top Creators</h3>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
         <thead>

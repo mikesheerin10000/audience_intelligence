@@ -112,7 +112,7 @@ export default function InstagramDiscovery() {
         </div>
       )}
 
-      <div className="card">
+      <div className="card table-scroll">
         <h3>Hashtag Groups ({groups.length})</h3>
         <p className="muted">
           Each group bundles related Instagram hashtags. Click a group name to see its timeline.

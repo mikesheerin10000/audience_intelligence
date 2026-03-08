@@ -384,7 +384,7 @@ export default function TikTokDiscovery() {
 
       {/* Spiking Books (7d vs 30d spike detection) */}
       {trendingBooks.length > 0 && (
-        <div className="card accent">
+        <div className="card accent table-scroll">
           <h3>Spiking Books</h3>
           <p className="muted">
             Books with a recent surge in TikTok activity. Detected by comparing the last 7 days against the prior 30-day
@@ -444,7 +444,7 @@ export default function TikTokDiscovery() {
 
       {/* Trending Books (cross-group) */}
       {trendingBooks.length > 0 && (
-        <div className="card">
+        <div className="card table-scroll">
           <div className="row-between">
             <div>
               <h3>Trending Books (All Groups)</h3>
@@ -522,7 +522,7 @@ export default function TikTokDiscovery() {
       )}
 
       {/* Groups */}
-      <div className="card">
+      <div className="card table-scroll">
         <div className="row-between">
           <div>
             <h3>
@@ -786,7 +786,7 @@ export default function TikTokDiscovery() {
       )}
 
       {expandedGroupId != null && bookMentions.length > 0 && (
-        <div className="card">
+        <div className="card table-scroll">
           <h3>Trending Books</h3>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
             <thead>
@@ -845,7 +845,7 @@ export default function TikTokDiscovery() {
       {expandedGroupId != null && <TikTokCreators creators={creators} />}
 
       {expandedGroupId != null && topPosts.length > 0 && (
-        <div className="card">
+        <div className="card table-scroll">
           <h3>Top Posts</h3>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
             <thead>

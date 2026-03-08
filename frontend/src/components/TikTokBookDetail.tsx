@@ -155,7 +155,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
             {posts.length > 0 && (
               <>
                 <h4 style={{ margin: "0.5rem 0 0.25rem" }}>Top Posts</h4>
-                <div style={{ maxHeight: "300px", overflowY: "auto" }}>
+                <div className="table-scroll" style={{ maxHeight: "300px", overflowY: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
                     <thead>
                       <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
@@ -279,6 +279,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
                   <h4 style={{ margin: "0.75rem 0 0.25rem", fontSize: "0.85rem" }}>
                     Kindle book matches
                   </h4>
+                  <div className="table-scroll">
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
                     <thead>
                       <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
@@ -318,6 +319,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </>
               )}
             </div>

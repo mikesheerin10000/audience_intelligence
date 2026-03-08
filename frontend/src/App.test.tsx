@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import App from "./App";
 
 const emptyJson = (body: unknown = {}) =>
@@ -9,6 +9,33 @@ const emptyJson = (body: unknown = {}) =>
     headers: { "Content-Type": "application/json" },
   }));
 
+type MQListener = (e: MediaQueryListEvent) => void;
+
+let mqListeners: MQListener[] = [];
+let mqMatches = false;
+
+Object.defineProperty(window, "matchMedia", {
+  writable: true,
+  value: vi.fn().mockImplementation((query: string) => {
+    const mql = {
+      matches: mqMatches,
+      media: query,
+      onchange: null,
+      addListener: vi.fn((cb: MQListener) => mqListeners.push(cb)),
+      removeListener: vi.fn((cb: MQListener) => { mqListeners = mqListeners.filter((l) => l !== cb); }),
+      addEventListener: vi.fn((_: string, cb: MQListener) => mqListeners.push(cb)),
+      removeEventListener: vi.fn((_: string, cb: MQListener) => { mqListeners = mqListeners.filter((l) => l !== cb); }),
+      dispatchEvent: vi.fn(),
+    };
+    return mql;
+  }),
+});
+
+function simulateMediaChange(matches: boolean) {
+  mqMatches = matches;
+  mqListeners.forEach((cb) => cb({ matches } as MediaQueryListEvent));
+}
+
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 
 beforeAll(() => {
@@ -16,24 +43,39 @@ beforeAll(() => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
     if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
     if (url.includes("/api/alerts/counts")) return emptyJson({});
-    if (url.includes("/api/alerts")) return emptyJson({ items: [] });
+    if (url.includes("/api/alerts")) return emptyJson({ items: [], total: 0 });
     if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+    if (url.includes("/api/dashboard")) return emptyJson({ topics: [], whats_new: [], new_alert_count: 0, summary_line: "" });
+    if (url.includes("/api/health")) return emptyJson({ status: "ok", sources: {} });
     return emptyJson({});
   });
+});
+
+beforeEach(() => {
+  mqListeners = [];
+  mqMatches = true;
+  document.body.style.overflow = "";
+});
+
+afterEach(() => {
+  mqListeners = [];
+  mqMatches = false;
 });
 
 afterAll(() => {
   fetchSpy.mockRestore();
 });
 
-function renderAt(path: string) {
+async function renderAt(path: string) {
   let currentPath = path;
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <App />
-      <LocationSpy onChange={(p) => { currentPath = p; }} />
-    </MemoryRouter>
-  );
+  await act(async () => {
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <LocationSpy onChange={(p) => { currentPath = p; }} />
+      </MemoryRouter>
+    );
+  });
   return { get path() { return currentPath; } };
 }
 
@@ -47,19 +89,161 @@ function LocationSpy({ onChange }: { onChange: (path: string) => void }) {
 }
 
 describe("routing", () => {
-  it("/ renders the Home page", () => {
-    renderAt("/");
-    expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+  it("/ renders the Home page", async () => {
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    });
   });
 
-  it("/kindle renders the Kindle page", () => {
-    renderAt("/kindle");
-    expect(screen.getByText("Kindle signals first")).toBeTruthy();
+  it("/kindle renders the Kindle page", async () => {
+    await renderAt("/kindle");
+    await waitFor(() => {
+      expect(screen.getByText("Kindle signals first")).toBeTruthy();
+    });
   });
 
-  it("/topics redirects to /kindle", () => {
-    const loc = renderAt("/topics");
-    expect(loc.path).toBe("/kindle");
-    expect(screen.getByText("Kindle signals first")).toBeTruthy();
+  it("/topics redirects to /kindle", async () => {
+    const loc = await renderAt("/topics");
+    await waitFor(() => {
+      expect(loc.path).toBe("/kindle");
+      expect(screen.getByText("Kindle signals first")).toBeTruthy();
+    });
+  });
+});
+
+describe("mobile drawer", () => {
+  it("hamburger toggles drawer open/closed", async () => {
+    await renderAt("/");
+    const btn = screen.getByLabelText("Toggle navigation");
+    const sidebar = document.getElementById("sidebar-nav")!;
+
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(sidebar.classList.contains("is-open")).toBe(false);
+
+    await act(async () => fireEvent.click(btn));
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(sidebar.classList.contains("is-open")).toBe(true);
+
+    await act(async () => fireEvent.click(btn));
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(sidebar.classList.contains("is-open")).toBe(false);
+  });
+
+  it("overlay click closes drawer", async () => {
+    await renderAt("/");
+    await act(async () => fireEvent.click(screen.getByLabelText("Toggle navigation")));
+    expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(true);
+
+    const overlay = document.querySelector(".sidebar-overlay")!;
+    await act(async () => fireEvent.click(overlay));
+    expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(false);
+  });
+
+  it("Escape key closes drawer", async () => {
+    await renderAt("/");
+    await act(async () => fireEvent.click(screen.getByLabelText("Toggle navigation")));
+    expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(true);
+
+    await act(async () => fireEvent.keyDown(document, { key: "Escape" }));
+    expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(false);
+  });
+
+  it("body scroll is locked while drawer is open", async () => {
+    await renderAt("/");
+    const btn = screen.getByLabelText("Toggle navigation");
+
+    await act(async () => fireEvent.click(btn));
+    expect(document.body.style.overflow).toBe("hidden");
+
+    await act(async () => fireEvent.click(btn));
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("route change closes drawer", async () => {
+    await renderAt("/");
+    await act(async () => fireEvent.click(screen.getByLabelText("Toggle navigation")));
+    expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(true);
+
+    const kindleLink = screen.getByRole("link", { name: "Kindle" });
+    await act(async () => fireEvent.click(kindleLink));
+    await waitFor(() => {
+      expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(false);
+    });
+  });
+
+  it("drawer closes when viewport crosses to desktop", async () => {
+    await renderAt("/");
+    await act(async () => fireEvent.click(screen.getByLabelText("Toggle navigation")));
+    expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(true);
+
+    await act(async () => simulateMediaChange(false));
+    expect(document.getElementById("sidebar-nav")!.classList.contains("is-open")).toBe(false);
+  });
+
+  it("aria-hidden not set on desktop", async () => {
+    mqMatches = false;
+    await renderAt("/");
+    const sidebar = document.getElementById("sidebar-nav")!;
+    expect(sidebar.getAttribute("aria-hidden")).toBeNull();
+  });
+
+  it("aria-hidden is true when mobile and closed", async () => {
+    mqMatches = true;
+    await renderAt("/");
+    const sidebar = document.getElementById("sidebar-nav")!;
+    expect(sidebar.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("falls back to addListener when addEventListener is missing (Safari < 14)", async () => {
+    const addListenerSpy = vi.fn((cb: MQListener) => mqListeners.push(cb));
+    const removeListenerSpy = vi.fn((cb: MQListener) => { mqListeners = mqListeners.filter((l) => l !== cb); });
+
+    const legacyMql = (query: string) => ({
+      matches: mqMatches,
+      media: query,
+      onchange: null,
+      addListener: addListenerSpy,
+      removeListener: removeListenerSpy,
+      dispatchEvent: vi.fn(),
+    });
+
+    const mmMock = window.matchMedia as ReturnType<typeof vi.fn>;
+    // useState init + useEffect both call matchMedia
+    mmMock.mockImplementationOnce(legacyMql).mockImplementationOnce(legacyMql);
+
+    const { unmount } = await act(async () =>
+      render(
+        <MemoryRouter initialEntries={["/"]}>
+          <App />
+        </MemoryRouter>
+      )
+    );
+
+    expect(addListenerSpy).toHaveBeenCalled();
+
+    // Verify the listener works
+    await act(async () => {
+      mqListeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+    });
+
+    // Cleanup calls removeListener
+    await act(async () => unmount());
+    expect(removeListenerSpy).toHaveBeenCalled();
+  });
+
+  it("main is inert and aria-hidden while drawer is open", async () => {
+    await renderAt("/");
+    const main = document.querySelector("main")!;
+    expect(main.hasAttribute("inert")).toBe(false);
+    expect(main.getAttribute("aria-hidden")).toBeNull();
+
+    await act(async () => fireEvent.click(screen.getByLabelText("Toggle navigation")));
+    expect(main.hasAttribute("inert")).toBe(true);
+    expect(main.getAttribute("aria-hidden")).toBe("true");
+
+    await act(async () => fireEvent.click(screen.getByLabelText("Toggle navigation")));
+    expect(main.hasAttribute("inert")).toBe(false);
+    expect(main.getAttribute("aria-hidden")).toBeNull();
   });
 });
