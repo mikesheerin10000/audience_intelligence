@@ -530,7 +530,7 @@ export default function TikTokDiscovery() {
                     </span>
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
-                    {(b.alert_status === "promoted" || (!b.alert_status && b.topic_id)) && b.topic_id ? (
+                    {b.watchlist_active && b.topic_id ? (
                       <button
                         className="chip"
                         style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
@@ -540,7 +540,7 @@ export default function TikTokDiscovery() {
                       </button>
                     ) : b.alert_status === "dismissed" ? (
                       <span className="chip muted">Dismissed</span>
-                    ) : b.alert_status ? (
+                    ) : b.alert_status && b.alert_status !== "promoted" ? (
                       <span className="chip" style={{ background: "rgba(37,99,235,0.1)", color: "var(--link, #2563eb)" }}>New</span>
                     ) : null}
                   </td>

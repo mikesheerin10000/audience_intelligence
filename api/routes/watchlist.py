@@ -151,28 +151,30 @@ def watchlist_archived():
 def watchlist_add(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
+    writes: list[tuple[str, list | None]] = []
     for topic_id in payload.topic_ids:
-        _safe_transaction(
-            [
-                (
-                    """
+        writes.append(
+            (
+                """
                 INSERT INTO topic_watchlist (topic_id, is_active, added_at)
                 VALUES (%s, TRUE, NOW())
                 ON CONFLICT (topic_id) DO UPDATE
                 SET is_active = TRUE
                 """,
-                    [topic_id],
-                ),
-                (
-                    """
-                UPDATE discovery_alert
-                SET status = 'investigating', updated_at = NOW()
-                WHERE topic_id = %s AND status = 'dismissed'
-                """,
-                    [topic_id],
-                ),
-            ]
+                [topic_id],
+            )
         )
+    writes.append(
+        (
+            """
+            UPDATE discovery_alert
+            SET status = 'investigating', updated_at = NOW()
+            WHERE topic_id = ANY(%s) AND status = 'dismissed'
+            """,
+            [payload.topic_ids],
+        )
+    )
+    _safe_transaction(writes)
     return {"ok": True}
 
 
