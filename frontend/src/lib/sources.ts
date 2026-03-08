@@ -21,6 +21,7 @@ export const SOURCES: SourceDef[] = [
   { id: "tmdb", label: "TMDB", color: "#01B4E4", prefs: ["popularity", "vote_count", "vote_avg"] },
   { id: "google_books", label: "Google Books", color: "#4285F4", prefs: ["ratings_count", "average_rating"] },
   { id: "arctic_shift", label: "Arctic Shift", color: "#FF6B35", prefs: ["posts_per_day", "mention_posts_per_day", "comments_per_post_avg"] },
+  { id: "instagram", label: "Instagram", color: "#E1306C", prefs: ["media_count", "posts_per_day", "avg_likes", "avg_comments", "unique_creators"] },
 ];
 
 export const FRIENDLY_LABELS: Record<string, Record<string, string>> = {
@@ -48,6 +49,7 @@ export const FRIENDLY_LABELS: Record<string, Record<string, string>> = {
   },
   tumblr: { posts_per_day: "posts/day" },
   tiktok: { posts_per_day: "posts/day", avg_views: "avg views", unique_creators: "unique creators" },
+  instagram: { media_count: "media count", posts_per_day: "posts/day", avg_likes: "avg likes", avg_comments: "avg comments", unique_creators: "unique creators" },
 };
 
 export const Y_LABELS: Record<string, Record<string, string>> = {
@@ -62,6 +64,7 @@ export const Y_LABELS: Record<string, Record<string, string>> = {
   google_books: { ratings_count: "Total Ratings", average_rating: "Avg Rating (0\u20135)" },
   arctic_shift: { posts_per_day: "Posts per Day", mention_posts_per_day: "Mention Posts per Day", comments_per_post_avg: "Comments per Post" },
   tiktok: { posts_per_day: "Posts per Day", avg_views: "Avg Views per Post", unique_creators: "Unique Creators" },
+  instagram: { media_count: "Total Media", posts_per_day: "Posts per Day", avg_likes: "Avg Likes", avg_comments: "Avg Comments", unique_creators: "Unique Creators" },
   reddit: { posts_per_day_avg: "Posts per Day", dedicated_posts_per_day: "Posts per Day", subscriber_count: "Subscribers", comments_per_post_avg: "Comments per Post" },
   kindle: { top10_churn_rate: "Churn Rate", ku_percentage_top20: "KU %", rising_author_count: "Authors", review_velocity: "Review Velocity" },
 };
