@@ -20,6 +20,7 @@ from sources.keepa_bsr import KeepaBsrSource
 from sources.kindle import KindleSource
 from sources.openlibrary import OpenLibrarySource
 from sources.reddit import RedditSource
+from sources.threads import ThreadsSource
 from sources.tiktok import TikTokSource
 from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
@@ -223,6 +224,7 @@ def run_daily_pipeline(target_date=None, quick=False):
             AO3Source(),
             GoodreadsSource(),
             KeepaBsrSource(),
+            ThreadsSource(),
         ]
         fast_sources = [
             KindleSource(),
