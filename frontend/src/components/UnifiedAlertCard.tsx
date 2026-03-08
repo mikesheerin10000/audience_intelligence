@@ -479,6 +479,9 @@ export default function UnifiedAlertCard({
   const sourceLabel = SOURCE_LABELS[alert.source] || alert.source;
   const metricLabel = alert.spike_metric ? (METRIC_LABELS[alert.spike_metric] || alert.spike_metric) : "";
   const improvementPct = alert.improvement != null ? `${(alert.improvement * 100).toFixed(0)}%` : null;
+  const signalLabel = alert.improvement != null
+    ? (alert.improvement >= 2.0 ? "Breakout signal" : alert.improvement >= 0.5 ? "Early but rising" : "New signal")
+    : "New signal";
   const displayTitle = alert.subject_author
     ? `${alert.subject_title} -- ${alert.subject_author}`
     : alert.subject_title;
@@ -492,8 +495,9 @@ export default function UnifiedAlertCard({
             <h4 style={{ margin: 0 }}>{displayTitle}</h4>
           </div>
           <p className="muted">
-            {metricLabel && `${metricLabel} spike`}
-            {improvementPct && ` (${improvementPct} improvement)`}
+            <strong>{signalLabel}</strong>
+            {metricLabel && ` -- ${metricLabel}`}
+            {improvementPct && ` (+${improvementPct})`}
             {" -- "}
             {relativeDate(alert.detected_date)}{" "}
             <span style={{ opacity: 0.6 }}>({alert.detected_date})</span>
