@@ -23,7 +23,9 @@ class ArcticShiftSource(BaseSource):
         try:
             time.sleep(REQUEST_DELAY)
             url = f"{API_BASE}{path}"
-            resp = requests.get(url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT)
+            resp = requests.get(
+                url, params=params, headers=HEADERS, timeout=REQUEST_TIMEOUT
+            )
             if resp.status_code == 200:
                 return resp.json()
             logger.warning("Arctic Shift returned %d for %s", resp.status_code, path)
@@ -54,7 +56,11 @@ class ArcticShiftSource(BaseSource):
         subreddits = cfg.get("subreddits", [])
         search_terms = cfg.get("search_terms", [])
 
-        day_start = int(datetime(yesterday.year, yesterday.month, yesterday.day, tzinfo=timezone.utc).timestamp())
+        day_start = int(
+            datetime(
+                yesterday.year, yesterday.month, yesterday.day, tzinfo=timezone.utc
+            ).timestamp()
+        )
         day_end = day_start + 86400
 
         total_posts = 0
@@ -62,12 +68,15 @@ class ArcticShiftSource(BaseSource):
         total_comments = 0
 
         for sub in subreddits:
-            data = self._get("/posts/search", params={
-                "subreddit": sub,
-                "after": day_start,
-                "before": day_end,
-                "limit": 100,
-            })
+            data = self._get(
+                "/posts/search",
+                params={
+                    "subreddit": sub,
+                    "after": day_start,
+                    "before": day_end,
+                    "limit": 100,
+                },
+            )
             if not data:
                 continue
             posts = data.get("data", [])
@@ -79,23 +88,30 @@ class ArcticShiftSource(BaseSource):
         mention_posts = 0
         for term in search_terms:
             for sub in subreddits:
-                data = self._get("/posts/search", params={
-                    "subreddit": sub,
-                    "q": term,
-                    "after": day_start,
-                    "before": day_end,
-                    "limit": 100,
-                })
+                data = self._get(
+                    "/posts/search",
+                    params={
+                        "subreddit": sub,
+                        "q": term,
+                        "after": day_start,
+                        "before": day_end,
+                        "limit": 100,
+                    },
+                )
                 if not data:
                     continue
                 posts = data.get("data", [])
                 mention_posts += len(posts)
 
         if total_posts == 0 and mention_posts == 0:
-            logger.info("No Arctic Shift data for topic=%s on %s", topic_slug, yesterday)
+            logger.info(
+                "No Arctic Shift data for topic=%s on %s", topic_slug, yesterday
+            )
             return []
 
-        comments_per_post_avg = round(total_comments / total_posts, 2) if total_posts > 0 else 0.0
+        comments_per_post_avg = (
+            round(total_comments / total_posts, 2) if total_posts > 0 else 0.0
+        )
 
         base_metadata = {
             "topic_slug": topic_slug,
@@ -107,32 +123,38 @@ class ArcticShiftSource(BaseSource):
         results = []
 
         if total_posts > 0:
-            results.append(MetricResult(
-                source="arctic_shift",
-                topic_id=topic_id,
-                metric_name="posts_per_day",
-                metric_value=float(total_posts),
-                metadata={**base_metadata, "total_score": total_score},
-                snapshot_date=yesterday,
-            ))
-            results.append(MetricResult(
-                source="arctic_shift",
-                topic_id=topic_id,
-                metric_name="comments_per_post_avg",
-                metric_value=comments_per_post_avg,
-                metadata={**base_metadata, "total_comments": total_comments},
-                snapshot_date=yesterday,
-            ))
+            results.append(
+                MetricResult(
+                    source="arctic_shift",
+                    topic_id=topic_id,
+                    metric_name="posts_per_day",
+                    metric_value=float(total_posts),
+                    metadata={**base_metadata, "total_score": total_score},
+                    snapshot_date=yesterday,
+                )
+            )
+            results.append(
+                MetricResult(
+                    source="arctic_shift",
+                    topic_id=topic_id,
+                    metric_name="comments_per_post_avg",
+                    metric_value=comments_per_post_avg,
+                    metadata={**base_metadata, "total_comments": total_comments},
+                    snapshot_date=yesterday,
+                )
+            )
 
         if mention_posts > 0:
-            results.append(MetricResult(
-                source="arctic_shift",
-                topic_id=topic_id,
-                metric_name="mention_posts_per_day",
-                metric_value=float(mention_posts),
-                metadata={**base_metadata},
-                snapshot_date=yesterday,
-            ))
+            results.append(
+                MetricResult(
+                    source="arctic_shift",
+                    topic_id=topic_id,
+                    metric_name="mention_posts_per_day",
+                    metric_value=float(mention_posts),
+                    metadata={**base_metadata},
+                    snapshot_date=yesterday,
+                )
+            )
 
         logger.info(
             "Arctic Shift measurement complete for topic=%s: %d dedicated posts, %d mention posts",
@@ -144,10 +166,13 @@ class ArcticShiftSource(BaseSource):
 
     def health_check(self) -> dict:
         try:
-            data = self._get("/posts/search", params={
-                "subreddit": "AskReddit",
-                "limit": 1,
-            })
+            data = self._get(
+                "/posts/search",
+                params={
+                    "subreddit": "AskReddit",
+                    "limit": 1,
+                },
+            )
             return {
                 "source": "arctic_shift",
                 "healthy": data is not None and "data" in data,

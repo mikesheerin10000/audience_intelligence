@@ -89,9 +89,7 @@ class GoogleBooksSource(BaseSource):
                 )
 
         if results:
-            logger.info(
-                "Google Books: topic=%s metrics=%d", topic_slug, len(results)
-            )
+            logger.info("Google Books: topic=%s metrics=%d", topic_slug, len(results))
         return results
 
     def health_check(self) -> dict:

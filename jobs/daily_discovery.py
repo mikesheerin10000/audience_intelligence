@@ -24,6 +24,7 @@ from sources.tiktok import TikTokSource
 from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
+
 # TODO: re-enable YouTube once scoring weights are uncommented in
 # config/scoring_weights.py and engine/spike_detector.py
 # from sources.youtube import YouTubeSource

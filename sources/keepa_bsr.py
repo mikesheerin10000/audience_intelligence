@@ -53,7 +53,9 @@ def fetch_products(asins):
     data = resp.json()
 
     tokens_left = data.get("tokensLeft", "?")
-    logger.info("Keepa tokens remaining: %s (fetched %d ASINs)", tokens_left, len(asins))
+    logger.info(
+        "Keepa tokens remaining: %s (fetched %d ASINs)", tokens_left, len(asins)
+    )
 
     products = data.get("products", [])
     # Index by uppercase ASIN to handle casing mismatches

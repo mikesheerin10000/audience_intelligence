@@ -45,14 +45,10 @@ def get_posts_engagement(uris):
     for i in range(0, len(uris), 25):
         batch = uris[i : i + 25]
         try:
-            resp = requests.get(
-                GET_POSTS_URL, params={"uris": batch}, timeout=30
-            )
+            resp = requests.get(GET_POSTS_URL, params={"uris": batch}, timeout=30)
             if resp.status_code == 429:
                 time.sleep(60)
-                resp = requests.get(
-                    GET_POSTS_URL, params={"uris": batch}, timeout=30
-                )
+                resp = requests.get(GET_POSTS_URL, params={"uris": batch}, timeout=30)
             resp.raise_for_status()
             results.extend(resp.json().get("posts", []))
         except Exception as e:
@@ -119,7 +115,9 @@ class BlueskySource(BaseSource):
                 sampled_reposts = sum(p.get("repostCount", 0) or 0 for p in detailed)
                 sampled_replies = sum(p.get("replyCount", 0) or 0 for p in detailed)
                 # Scale engagement to full post count if we only sampled a subset
-                scale = total_posts / len(detailed) if len(detailed) < total_posts else 1.0
+                scale = (
+                    total_posts / len(detailed) if len(detailed) < total_posts else 1.0
+                )
                 total_likes = int(sampled_likes * scale)
                 total_reposts = int(sampled_reposts * scale)
                 total_replies = int(sampled_replies * scale)

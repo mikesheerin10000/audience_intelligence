@@ -262,7 +262,11 @@ METRIC_PRIORITY = {
     "tumblr": ["posts_per_day"],
     "amazon_reviews": ["review_count"],
     "bluesky": ["posts_per_day", "total_likes", "total_reposts"],
-    "openlibrary": ["want_to_read_count", "currently_reading_count", "already_read_count"],
+    "openlibrary": [
+        "want_to_read_count",
+        "currently_reading_count",
+        "already_read_count",
+    ],
     "tmdb": ["popularity", "vote_count", "vote_avg"],
     "google_books": ["ratings_count", "average_rating"],
     "arctic_shift": ["posts_per_day", "mention_posts_per_day", "comments_per_post_avg"],

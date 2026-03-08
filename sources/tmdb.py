@@ -60,7 +60,9 @@ class TMDBSource(BaseSource):
         today = date.today()
 
         if already_measured_today(topic_id, "tmdb"):
-            logger.debug("TMDB: already measured today for topic=%s, skipping", topic_slug)
+            logger.debug(
+                "TMDB: already measured today for topic=%s, skipping", topic_slug
+            )
             return []
 
         cfg = get_source_config(topic_id, "tmdb")
@@ -76,7 +78,9 @@ class TMDBSource(BaseSource):
         try:
             data = _get(f"/{media_type}/{tmdb_id}")
         except requests.HTTPError as e:
-            logger.warning("TMDB detail fetch failed for %s/%s: %s", media_type, tmdb_id, e)
+            logger.warning(
+                "TMDB detail fetch failed for %s/%s: %s", media_type, tmdb_id, e
+            )
             return []
 
         popularity = data.get("popularity", 0)

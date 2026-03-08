@@ -24,6 +24,7 @@ RATE_LIMIT_CODES = {STATUS_429_RATE_LIMIT_EXCEEDED, STATUS_495_UNITS_DEPLETED}
 def _ed_sleep(base=1.0):
     time.sleep(base + random.uniform(0, 0.5))
 
+
 _shared_client = None
 
 
