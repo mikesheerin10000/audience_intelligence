@@ -40,16 +40,20 @@ def _extract_posts(data):
             user = post.get("user", {})
             caption = post.get("caption", {})
             text_info = post.get("text_post_app_info", {})
-            posts.append({
-                "pk": post["pk"],
-                "username": user.get("username", ""),
-                "taken_at": post.get("taken_at"),
-                "caption": caption.get("text", "") if isinstance(caption, dict) else str(caption or ""),
-                "like_count": post.get("like_count", 0) or 0,
-                "reply_count": text_info.get("direct_reply_count", 0) or 0,
-                "repost_count": text_info.get("repost_count", 0) or 0,
-                "quote_count": text_info.get("quote_count", 0) or 0,
-            })
+            posts.append(
+                {
+                    "pk": post["pk"],
+                    "username": user.get("username", ""),
+                    "taken_at": post.get("taken_at"),
+                    "caption": caption.get("text", "")
+                    if isinstance(caption, dict)
+                    else str(caption or ""),
+                    "like_count": post.get("like_count", 0) or 0,
+                    "reply_count": text_info.get("direct_reply_count", 0) or 0,
+                    "repost_count": text_info.get("repost_count", 0) or 0,
+                    "quote_count": text_info.get("quote_count", 0) or 0,
+                }
+            )
     return posts
 
 

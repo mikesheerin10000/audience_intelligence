@@ -20,9 +20,9 @@ from sources.keepa_bsr import KeepaBsrSource
 from sources.kindle import KindleSource
 from sources.openlibrary import OpenLibrarySource
 from sources.reddit import RedditSource
+from sources.threads import ThreadsSource
 from sources.tiktok import TikTokSource
 from sources.tmdb import TMDBSource
-from sources.threads import ThreadsSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
 
