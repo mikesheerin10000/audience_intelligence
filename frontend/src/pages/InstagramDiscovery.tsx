@@ -1,35 +1,95 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
-import type { InstagramTimelinePoint } from "../lib/types";
+import type {
+  IGHeatmapGroup,
+  IGSpikeAlert,
+  IGCrossPlatformSignal,
+  InstagramTimelinePoint,
+} from "../lib/types";
 import JobConsole from "../components/JobConsole";
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
 
-type IGGroup = {
-  id: number;
-  name: string;
-  hashtags: string[];
-  tracked: boolean;
-  topic_id: number | null;
-  created_at: string;
-};
+function fmtNum(n: number | null | undefined): string {
+  if (n == null) return "--";
+  if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (Math.abs(n) >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  if (Number.isInteger(n)) return n.toLocaleString();
+  return n.toLocaleString(undefined, { maximumFractionDigits: 1 });
+}
+
+// Thresholds aligned across color, label, and background
+// >= 1.5 hot | >= 1.2 warming | >= 1.05 rising | >= 0.9 steady | >= 0.8 cooling | < 0.8 declining
+function ratioColor(ratio: number | null): string {
+  if (ratio == null) return "var(--ink-muted)";
+  if (ratio >= 1.5) return "#c0392b";
+  if (ratio >= 1.2) return "#e67e22";
+  if (ratio >= 1.05) return "#27ae60";
+  if (ratio >= 0.9) return "var(--ink-muted)";
+  if (ratio >= 0.8) return "#3498db";
+  return "#2c3e50";
+}
+
+function ratioLabel(ratio: number | null): string {
+  if (ratio == null) return "No data";
+  if (ratio >= 1.5) return "Hot";
+  if (ratio >= 1.2) return "Warming";
+  if (ratio >= 1.05) return "Rising";
+  if (ratio >= 0.9) return "Steady";
+  if (ratio >= 0.8) return "Cooling";
+  return "Declining";
+}
+
+function ratioBg(ratio: number | null): string {
+  if (ratio == null) return "var(--bg-card, #fff)";
+  if (ratio >= 1.5) return "rgba(192, 57, 43, 0.08)";
+  if (ratio >= 1.2) return "rgba(230, 126, 34, 0.08)";
+  if (ratio >= 1.05) return "rgba(39, 174, 96, 0.06)";
+  if (ratio >= 0.9) return "var(--bg-card, #fff)";
+  if (ratio >= 0.8) return "rgba(52, 152, 219, 0.06)";
+  return "rgba(44, 62, 80, 0.06)";
+}
+
+function metricLabel(metric: string): string {
+  const labels: Record<string, string> = {
+    media_count: "media count",
+    avg_likes: "avg likes",
+    post_count: "post count",
+  };
+  return labels[metric] ?? metric.replace(/_/g, " ");
+}
 
 export default function InstagramDiscovery() {
-  const [groups, setGroups] = useState<IGGroup[]>([]);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [heatmap, setHeatmap] = useState<IGHeatmapGroup[]>([]);
+  const [alerts, setAlerts] = useState<IGSpikeAlert[]>([]);
+  const [crossPlatform, setCrossPlatform] = useState<IGCrossPlatformSignal[]>([]);
   const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null);
   const [timeline, setTimeline] = useState<InstagramTimelinePoint[]>([]);
+  const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [error, setError] = useState<string | null>(null);
 
-  const refreshGroups = async () => {
-    const resp = await getJson<{ items: IGGroup[] }>("/api/instagram/groups").catch(() => ({ items: [] }));
-    setGroups(resp.items);
+  const fetchAll = async () => {
+    setError(null);
+    const [hm, al, cp] = await Promise.allSettled([
+      getJson<{ items: IGHeatmapGroup[] }>("/api/instagram/heatmap"),
+      getJson<{ items: IGSpikeAlert[] }>("/api/instagram/alerts"),
+      getJson<{ items: IGCrossPlatformSignal[] }>("/api/instagram/cross-platform"),
+    ]);
+    if (hm.status === "fulfilled") setHeatmap(hm.value.items);
+    if (al.status === "fulfilled") setAlerts(al.value.items);
+    if (cp.status === "fulfilled") setCrossPlatform(cp.value.items);
+    const failures = [hm, al, cp].filter((r) => r.status === "rejected");
+    if (failures.length > 0) {
+      const first = failures[0] as PromiseRejectedResult;
+      setError(first.reason instanceof Error ? first.reason.message : "Failed to load some Instagram data");
+    }
   };
 
   useEffect(() => {
-    refreshGroups();
-  }, [jobId, refreshKey]);
+    fetchAll();
+  }, [refreshKey]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
@@ -39,12 +99,45 @@ export default function InstagramDiscovery() {
     getJson<{ items: InstagramTimelinePoint[] }>(`/api/instagram/timeline?group_id=${expandedGroupId}`)
       .then((resp) => setTimeline(resp.items))
       .catch(() => setTimeline([]));
-  }, [expandedGroupId, jobId, refreshKey]);
+  }, [expandedGroupId, refreshKey]);
 
-  const trackedGroups = useMemo(() => groups.filter((g) => g.tracked), [groups]);
-  const expandedGroupName = expandedGroupId != null
-    ? groups.find((g) => g.id === expandedGroupId)?.name ?? ""
-    : "";
+  const crossByGroup = useMemo(() => {
+    const map: Record<number, IGCrossPlatformSignal> = {};
+    crossPlatform.forEach((cp) => { map[cp.ig_group_id] = cp; });
+    return map;
+  }, [crossPlatform]);
+
+  const crossByTopic = useMemo(() => {
+    const map: Record<number, IGCrossPlatformSignal> = {};
+    crossPlatform.forEach((cp) => { map[cp.topic_id] = cp; });
+    return map;
+  }, [crossPlatform]);
+
+  const spikingBooks = useMemo(() => {
+    const books: Array<{
+      book_title: string;
+      ig_group_name: string;
+      ig_group_id: number;
+      ig_media_ratio: number | null;
+      improvement: number | null;
+      total_views: number;
+    }> = [];
+    crossPlatform.forEach((cp) => {
+      (cp.tiktok_books ?? []).forEach((b) => {
+        if (b.is_spiking) {
+          books.push({
+            book_title: b.book_title,
+            ig_group_name: cp.ig_group_name,
+            ig_group_id: cp.ig_group_id,
+            ig_media_ratio: cp.ig_media_ratio,
+            improvement: b.improvement,
+            total_views: b.total_views,
+          });
+        }
+      });
+    });
+    return books;
+  }, [crossPlatform]);
 
   const [scanMode, setScanMode] = useState<"all" | "single">("all");
   const [scanGroupId, setScanGroupId] = useState<number | null>(null);
@@ -57,30 +150,330 @@ export default function InstagramDiscovery() {
   };
 
   const handleJobDone = () => {
+    setJobId(null);
     setRefreshKey((k) => k + 1);
   };
+
+  const expandedGroup = heatmap.find((g) => g.id === expandedGroupId);
 
   return (
     <section className="page">
       <header className="page-header">
         <div>
           <p className="eyebrow">Instagram Discovery</p>
-          <h1>Monitor Instagram hashtags for engagement spikes</h1>
+          <h1>Genre engagement heatmap</h1>
           <p className="subtitle">
-            Tracking {trackedGroups.length} group{trackedGroups.length !== 1 ? "s" : ""} across {trackedGroups.reduce((n, g) => n + (g.hashtags?.length || 0), 0)} hashtags.
+            Tracking {heatmap.length} hashtag group{heatmap.length !== 1 ? "s" : ""} -- color-coded by 7-day vs 30-day engagement trend.
           </p>
         </div>
       </header>
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 
-      {trackedGroups.length > 0 && (
+      {error && (
+        <div className="callout error">
+          <strong>Some Instagram data failed to load.</strong>
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Cross-Platform Signal Banner */}
+      {spikingBooks.length > 0 && (
+        <div className="card" style={{ borderLeft: "4px solid #c0392b" }}>
+          <h3>Cross-platform signals</h3>
+          <p className="muted" style={{ marginBottom: "0.5rem" }}>
+            Books spiking on TikTok with linked Instagram groups.
+          </p>
+          {spikingBooks.map((b, i) => (
+            <div key={i} style={{ padding: "0.4rem 0", borderBottom: i < spikingBooks.length - 1 ? "1px solid var(--border, #eee)" : "none" }}>
+              <strong>{b.book_title}</strong>
+              <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                TikTok: {fmtNum(b.total_views)} views
+                {b.improvement != null && `, +${(b.improvement * 100).toFixed(0)}% spike`}
+              </span>
+              <span style={{ marginLeft: "0.75rem" }}>
+                IG group{" "}
+                <button
+                  onClick={() => setExpandedGroupId(b.ig_group_id)}
+                  style={{
+                    background: "none", border: "none", padding: 0, cursor: "pointer",
+                    fontWeight: 600, color: "var(--accent, #2563eb)", fontSize: "inherit",
+                  }}
+                >
+                  {b.ig_group_name}
+                </button>
+                {b.ig_media_ratio != null && (
+                  <span style={{ color: ratioColor(b.ig_media_ratio), fontWeight: 600, marginLeft: "0.3rem" }}>
+                    {b.ig_media_ratio.toFixed(2)}x
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Genre Heatmap Grid */}
+      {heatmap.length > 0 && (
+        <div>
+          <div style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+            gap: "0.75rem",
+          }}>
+            {heatmap.map((g) => {
+              const cp = crossByGroup[g.id];
+              const hasTTBooks = cp?.tiktok_books && cp.tiktok_books.length > 0;
+              const hasTTSpike = cp?.tiktok_books?.some((b) => b.is_spiking);
+              const isExpanded = expandedGroupId === g.id;
+
+              return (
+                <button
+                  key={g.id}
+                  onClick={() => setExpandedGroupId(isExpanded ? null : g.id)}
+                  style={{
+                    background: ratioBg(g.media_count_ratio),
+                    border: isExpanded ? "2px solid var(--accent, #2563eb)" : "1px solid var(--border, #ddd)",
+                    borderRadius: "12px",
+                    padding: "0.75rem",
+                    cursor: "pointer",
+                    textAlign: "left",
+                    position: "relative",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong style={{ fontSize: "0.9rem" }}>{g.name}</strong>
+                    {hasTTBooks && (
+                      <span style={{
+                        fontSize: "0.6rem",
+                        fontWeight: 700,
+                        padding: "0.1rem 0.35rem",
+                        borderRadius: "4px",
+                        background: hasTTSpike ? "#c0392b" : "#666",
+                        color: "#fff",
+                      }}>
+                        TT
+                      </span>
+                    )}
+                  </div>
+
+                  <div style={{ marginTop: "0.4rem" }}>
+                    {g.media_count_ratio != null ? (
+                      <>
+                        <span style={{
+                          fontSize: "1.3rem",
+                          fontWeight: 700,
+                          color: ratioColor(g.media_count_ratio),
+                        }}>
+                          {g.media_count_ratio.toFixed(2)}x
+                        </span>
+                        <span className="muted" style={{ fontSize: "0.75rem", marginLeft: "0.4rem" }}>
+                          {ratioLabel(g.media_count_ratio)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="muted" style={{ fontSize: "0.85rem" }}>No data</span>
+                    )}
+                  </div>
+
+                  <div className="muted" style={{ fontSize: "0.7rem", marginTop: "0.3rem", lineHeight: 1.4 }}>
+                    <div>Media: {fmtNum(g.media_count_7d)} 7d / {fmtNum(g.media_count_30d)} 30d</div>
+                    <div>
+                      Likes: {g.avg_likes_ratio != null && (
+                        <span style={{ color: ratioColor(g.avg_likes_ratio), fontWeight: 600 }}>
+                          {g.avg_likes_ratio.toFixed(2)}x
+                        </span>
+                      )}
+                      {g.avg_likes_ratio == null && "--"}
+                      {" "}Posts: {g.post_count_ratio != null && (
+                        <span style={{ color: ratioColor(g.post_count_ratio), fontWeight: 600 }}>
+                          {g.post_count_ratio.toFixed(2)}x
+                        </span>
+                      )}
+                      {g.post_count_ratio == null && "--"}
+                    </div>
+                  </div>
+
+                  {g.last_scan && (
+                    <div className="muted" style={{ fontSize: "0.65rem", marginTop: "0.25rem" }}>
+                      Last scan: {g.last_scan}{g.days_with_data ? ` (${g.days_with_data}d)` : ""}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {heatmap.length === 0 && !jobId && !error && (
         <div className="card">
-          <h3>Scan Settings</h3>
+          <p className="muted">No tracked Instagram groups. Run a scan to start collecting data.</p>
+        </div>
+      )}
+
+      {/* Expanded Group Detail */}
+      {expandedGroup && (
+        <div className="card" style={{ marginTop: "0.75rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <div>
+              <h3>{expandedGroup.name}</h3>
+              <p className="muted" style={{ fontSize: "0.8rem" }}>
+                {(expandedGroup.hashtags || []).map((h) => `#${h}`).join("  ")}
+                {expandedGroup.topic_id && <span> | Topic ID: {expandedGroup.topic_id}</span>}
+              </p>
+            </div>
+            <button className="button ghost" onClick={() => setExpandedGroupId(null)}>
+              Close
+            </button>
+          </div>
+
+          {/* Cross-platform detail for this group */}
+          {crossByGroup[expandedGroup.id]?.tiktok_books?.length > 0 && (
+            <div style={{ margin: "0.5rem 0", padding: "0.5rem", borderRadius: "8px", background: "var(--bg-hover, #f8f9fa)" }}>
+              <strong style={{ fontSize: "0.85rem" }}>TikTok books linked to this group</strong>
+              <div style={{ marginTop: "0.3rem" }}>
+                {crossByGroup[expandedGroup.id].tiktok_books.map((b, i) => (
+                  <div key={i} style={{ fontSize: "0.8rem", padding: "0.2rem 0" }}>
+                    <span style={{ fontWeight: 600 }}>{b.book_title}</span>
+                    <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                      {fmtNum(b.total_views)} views, {b.post_count} posts
+                    </span>
+                    {b.is_spiking && (
+                      <span style={{ marginLeft: "0.5rem", color: "#c0392b", fontWeight: 600, fontSize: "0.75rem" }}>
+                        SPIKING {b.improvement != null && `+${(b.improvement * 100).toFixed(0)}%`}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {timeline.length > 1 ? (
+            <div className="grid grid-2" style={{ marginTop: "0.5rem" }}>
+              <div className="card inner">
+                <strong>Media Count</strong>
+                <ChartBoundary>
+                  <LineChart
+                    labels={timeline.map((r) => r.snapshot_date)}
+                    series={[{ label: "Media Count", data: timeline.map((r) => r.media_count), borderColor: "#e1306c" }]}
+                    height={200}
+                    yLabel="Media Count"
+                  />
+                </ChartBoundary>
+              </div>
+              <div className="card inner">
+                <strong>Avg Likes</strong>
+                <ChartBoundary>
+                  <LineChart
+                    labels={timeline.map((r) => r.snapshot_date)}
+                    series={[{ label: "Avg Likes", data: timeline.map((r) => r.avg_likes), borderColor: "#833ab4" }]}
+                    height={200}
+                    yLabel="Avg Likes"
+                  />
+                </ChartBoundary>
+              </div>
+              <div className="card inner">
+                <strong>Post Count (sampled)</strong>
+                <ChartBoundary>
+                  <LineChart
+                    labels={timeline.map((r) => r.snapshot_date)}
+                    series={[{ label: "Posts", data: timeline.map((r) => r.post_count), borderColor: "#fd1d1d" }]}
+                    height={200}
+                    yLabel="Posts"
+                  />
+                </ChartBoundary>
+              </div>
+              <div className="card inner">
+                <strong>Unique Creators</strong>
+                <ChartBoundary>
+                  <LineChart
+                    labels={timeline.map((r) => r.snapshot_date)}
+                    series={[{ label: "Creators", data: timeline.map((r) => r.unique_creators), borderColor: "#405de6" }]}
+                    height={200}
+                    yLabel="Creators"
+                  />
+                </ChartBoundary>
+              </div>
+            </div>
+          ) : (
+            <p className="muted" style={{ marginTop: "0.5rem" }}>No timeline data yet. Run a scan first.</p>
+          )}
+        </div>
+      )}
+
+      {/* Recent Spike Alerts */}
+      {alerts.length > 0 && (
+        <div className="card table-scroll" style={{ marginTop: "0.75rem" }}>
+          <h3>Recent Spike Alerts ({alerts.length})</h3>
+          <p className="muted" style={{ marginBottom: "0.5rem" }}>
+            Detected when 7-day average exceeds 30-day average by 50%+.
+          </p>
+          <table style={{ width: "100%", borderCollapse: "collapse" }}>
+            <thead>
+              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>Group</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>Metric</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>Current</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>7d Avg</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>30d Avg</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>Change</th>
+                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {alerts.map((a) => {
+                const cp = a.topic_id ? crossByTopic[a.topic_id] ?? null : null;
+                const hasTTSpike = cp?.tiktok_books?.some((b) => b.is_spiking);
+                return (
+                  <tr key={a.id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                      <button
+                        onClick={() => setExpandedGroupId(a.group_id)}
+                        style={{
+                          background: "none", border: "none", padding: 0, cursor: "pointer",
+                          fontWeight: 600, color: "var(--accent, #2563eb)", fontSize: "inherit",
+                        }}
+                      >
+                        {a.group_name}
+                      </button>
+                      {hasTTSpike && (
+                        <span style={{
+                          fontSize: "0.6rem", fontWeight: 700, marginLeft: "0.3rem",
+                          padding: "0.1rem 0.3rem", borderRadius: "4px",
+                          background: "#c0392b", color: "#fff",
+                        }}>
+                          TT
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>{metricLabel(a.spike_metric)}</td>
+                    <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>{fmtNum(a.current_value)}</td>
+                    <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>{fmtNum(a.avg_7d)}</td>
+                    <td style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>{fmtNum(a.avg_30d)}</td>
+                    <td style={{ padding: "0.4rem 0.5rem", textAlign: "right", fontWeight: 600, color: "#c0392b" }}>
+                      +{((a.improvement) * 100).toFixed(0)}%
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>{a.detected_date}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Scan Settings (collapsed by default) */}
+      <details style={{ marginTop: "0.75rem" }}>
+        <summary className="muted" style={{ cursor: "pointer", fontWeight: 600 }}>
+          Scan Settings
+        </summary>
+        <div className="card" style={{ marginTop: "0.5rem" }}>
           <div className="form-grid">
             <label>
               Scope
-              <select value={scanMode} onChange={(e) => setScanMode(e.target.value as any)}>
+              <select value={scanMode} onChange={(e) => setScanMode(e.target.value as "all" | "single")}>
                 <option value="all">All tracked groups</option>
                 <option value="single">Single group</option>
               </select>
@@ -90,7 +483,7 @@ export default function InstagramDiscovery() {
                 Group
                 <select value={scanGroupId ?? ""} onChange={(e) => setScanGroupId(Number(e.target.value) || null)}>
                   <option value="">Select group</option>
-                  {trackedGroups.map((g) => (
+                  {heatmap.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.name}
                     </option>
@@ -110,119 +503,7 @@ export default function InstagramDiscovery() {
             Searches each hashtag via EnsembleData, records media counts and engagement samples.
           </p>
         </div>
-      )}
-
-      <div className="card table-scroll">
-        <h3>Hashtag Groups ({groups.length})</h3>
-        <p className="muted">
-          Each group bundles related Instagram hashtags. Click a group name to see its timeline.
-          Groups are managed via the database migration (012_instagram_discovery.sql).
-        </p>
-
-        {groups.length > 0 && (
-          <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "0.5rem" }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
-                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>Name</th>
-                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>Hashtags</th>
-                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>Topic</th>
-                <th style={{ padding: "0.4rem 0.5rem", fontWeight: 600, textAlign: "right" }}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {groups.map((g) => (
-                <tr
-                  key={g.id}
-                  style={{
-                    borderBottom: "1px solid var(--border, #eee)",
-                    background: expandedGroupId === g.id ? "var(--bg-hover, #f8f9fa)" : undefined,
-                  }}
-                >
-                  <td style={{ padding: "0.5rem" }}>
-                    <button
-                      onClick={() => setExpandedGroupId((prev) => (prev === g.id ? null : g.id))}
-                      style={{
-                        background: "none", border: "none", padding: 0, cursor: "pointer",
-                        fontWeight: 600, fontSize: "inherit", color: "inherit", textAlign: "left",
-                      }}
-                    >
-                      {expandedGroupId === g.id ? "v " : "> "}{g.name}
-                    </button>
-                  </td>
-                  <td style={{ padding: "0.5rem" }}>
-                    <span className="muted">
-                      {(g.hashtags || []).map((h) => `#${h}`).join(", ")}
-                    </span>
-                  </td>
-                  <td style={{ padding: "0.5rem", textAlign: "right" }}>
-                    <span className="muted">{g.topic_id ?? "--"}</span>
-                  </td>
-                  <td style={{ padding: "0.5rem", textAlign: "right" }}>
-                    <span style={{ opacity: g.tracked ? 1 : 0.5 }}>
-                      {g.tracked ? "Tracked" : "Paused"}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      {expandedGroupId != null && timeline.length > 1 && (
-        <div className="card">
-          <h3>{expandedGroupName} -- Timeline</h3>
-          <div className="grid grid-2">
-            <div className="card inner">
-              <strong>Media Count</strong>
-              <ChartBoundary>
-                <LineChart
-                  labels={timeline.map((r) => r.snapshot_date)}
-                  series={[{ label: "Media Count", data: timeline.map((r) => r.media_count), borderColor: "#e1306c" }]}
-                  height={200}
-                />
-              </ChartBoundary>
-            </div>
-            <div className="card inner">
-              <strong>Avg Likes</strong>
-              <ChartBoundary>
-                <LineChart
-                  labels={timeline.map((r) => r.snapshot_date)}
-                  series={[{ label: "Avg Likes", data: timeline.map((r) => r.avg_likes), borderColor: "#833ab4" }]}
-                  height={200}
-                />
-              </ChartBoundary>
-            </div>
-            <div className="card inner">
-              <strong>Post Count (sampled)</strong>
-              <ChartBoundary>
-                <LineChart
-                  labels={timeline.map((r) => r.snapshot_date)}
-                  series={[{ label: "Posts", data: timeline.map((r) => r.post_count), borderColor: "#fd1d1d" }]}
-                  height={200}
-                />
-              </ChartBoundary>
-            </div>
-            <div className="card inner">
-              <strong>Unique Creators</strong>
-              <ChartBoundary>
-                <LineChart
-                  labels={timeline.map((r) => r.snapshot_date)}
-                  series={[{ label: "Creators", data: timeline.map((r) => r.unique_creators), borderColor: "#405de6" }]}
-                  height={200}
-                />
-              </ChartBoundary>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {expandedGroupId != null && timeline.length <= 1 && (
-        <div className="card">
-          <h3>{expandedGroupName} -- Timeline</h3>
-          <p className="muted">No data yet. Run a scan first.</p>
-        </div>
-      )}
+      </details>
     </section>
   );
 }
