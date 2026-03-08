@@ -402,6 +402,7 @@ export default function TikTokDiscovery() {
                   <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>30d Avg</th>
                   <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Change</th>
                   <th style={{ padding: "0.4rem 0.5rem" }}>Groups</th>
+                  <th style={{ padding: "0.4rem 0.5rem" }}>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -428,6 +429,19 @@ export default function TikTokDiscovery() {
                     </td>
                     <td style={{ padding: "0.4rem 0.5rem" }}>
                       <span className="muted" title={b.group_names.join(", ")}>{b.group_names.join(", ")}</span>
+                    </td>
+                    <td style={{ padding: "0.4rem 0.5rem" }}>
+                      {b.topic_id ? (
+                        <button
+                          className="chip"
+                          style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
+                          onClick={() => navigate(`/topics/${b.topic_id}`)}
+                        >
+                          Tracked
+                        </button>
+                      ) : b.alert_status === "dismissed" ? (
+                        <span className="chip muted">Dismissed</span>
+                      ) : null}
                     </td>
                   </tr>
                 ))}
@@ -472,6 +486,7 @@ export default function TikTokDiscovery() {
                 <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Total Views</th>
                 <th style={{ padding: "0.4rem 0.5rem", textAlign: "right" }}>Velocity</th>
                 <th style={{ padding: "0.4rem 0.5rem" }}>Groups</th>
+                <th style={{ padding: "0.4rem 0.5rem" }}>Status</th>
                 <th style={{ padding: "0.4rem 0.5rem" }}>First Seen</th>
                 <th style={{ padding: "0.4rem 0.5rem" }}>Last Seen</th>
               </tr>
@@ -511,6 +526,19 @@ export default function TikTokDiscovery() {
                     <span className="muted">
                       {b.group_names.join(", ")}
                     </span>
+                  </td>
+                  <td style={{ padding: "0.4rem 0.5rem" }}>
+                    {b.topic_id ? (
+                      <button
+                        className="chip"
+                        style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
+                        onClick={() => navigate(`/topics/${b.topic_id}`)}
+                      >
+                        Tracked
+                      </button>
+                    ) : b.alert_status === "dismissed" ? (
+                      <span className="chip muted">Dismissed</span>
+                    ) : null}
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>{b.first_seen}</td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>{b.last_seen}</td>

@@ -116,6 +116,37 @@ def watchlist_topics(kindle_only: bool = Query(True)):
     return {"items": rows}
 
 
+@router.get("/api/watchlist/archived")
+def watchlist_archived():
+    if not watchlist_supported():
+        return {"items": []}
+    rows = _safe_query(
+        """
+        SELECT tw.topic_id as id,
+               t.display_name,
+               COALESCE(kc.category_name, t.category) as category,
+               t.subcategory,
+               t.status,
+               t.source_config,
+               EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals
+        FROM topic_watchlist tw
+        JOIN topic t ON t.id = tw.topic_id
+        LEFT JOIN LATERAL (
+            SELECT da.details->>'category_name' AS category_name
+            FROM discovery_alert da
+            WHERE da.source = 'kindle'
+              AND da.topic_id = t.id
+            ORDER BY da.detected_date DESC
+            LIMIT 1
+        ) kc ON TRUE
+        WHERE tw.is_active = FALSE
+          AND t.status IN ('active', 'watching')
+        ORDER BY t.display_name ASC
+        """
+    )
+    return {"items": rows}
+
+
 @router.post("/api/watchlist/add")
 def watchlist_add(payload: WatchlistUpdate):
     if not watchlist_supported():

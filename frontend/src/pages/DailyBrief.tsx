@@ -13,6 +13,7 @@ const TABS = [
   { id: "investigating", label: "Reviewing" },
   { id: "dismissed", label: "Dismissed" },
   { id: "watchlist", label: "Tracked" },
+  { id: "archived", label: "Archived" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -57,6 +58,7 @@ export default function DailyBrief() {
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [watchlist, setWatchlist] = useState<Topic[]>([]);
+  const [archived, setArchived] = useState<Topic[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -116,6 +118,12 @@ export default function DailyBrief() {
     getJson<{ items: Topic[] }>("/api/watchlist/topics?kindle_only=false")
       .then((resp) => setWatchlist(resp.items))
       .catch(() => setWatchlist([]));
+  }, [refreshKey]);
+
+  useEffect(() => {
+    getJson<{ items: Topic[] }>("/api/watchlist/archived")
+      .then((resp) => setArchived(resp.items))
+      .catch(() => setArchived([]));
   }, [refreshKey]);
 
   const handleScan = async () => {
@@ -312,11 +320,14 @@ export default function DailyBrief() {
             onClick={() => setActiveTab(tab.id)}
           >
             {tab.label}
-            {tab.id !== "watchlist" && (
+            {tab.id !== "watchlist" && tab.id !== "archived" && (
               <span className="chip muted">{counts[tab.id] ?? 0}</span>
             )}
             {tab.id === "watchlist" && (
               <span className="chip muted">{watchlist.length}</span>
+            )}
+            {tab.id === "archived" && (
+              <span className="chip muted">{archived.length}</span>
             )}
           </button>
         ))}
@@ -452,6 +463,46 @@ export default function DailyBrief() {
                   {topic.has_signals ? "Signals" : "Quiet"}
                 </span>
               </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {activeTab === "archived" && (
+        <div className="card">
+          <div className="row-between">
+            <h3>Archived IPs</h3>
+            <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
+              Refresh
+            </button>
+          </div>
+          <p className="muted">Previously tracked IPs. Re-watch to start monitoring again.</p>
+          {!archived.length && <div className="empty">No archived IPs.</div>}
+          <div className="list">
+            {archived.map((topic) => (
+              <div key={topic.id} className="list-item" style={{ cursor: "default" }}>
+                <div>
+                  <div className="list-title">{topic.display_name}</div>
+                  <div className="list-subtitle">{topic.category ?? "Uncategorized"}</div>
+                </div>
+                <div className="button-row">
+                  <button
+                    className="button ghost"
+                    onClick={() => navigate(`/topics/${topic.id}`)}
+                  >
+                    View
+                  </button>
+                  <button
+                    className="button"
+                    onClick={async () => {
+                      await postJson(`/api/topics/${topic.id}/watchlist`, { active: true });
+                      setRefreshKey((k) => k + 1);
+                    }}
+                  >
+                    Re-watch
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         </div>
