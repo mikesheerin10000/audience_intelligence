@@ -181,6 +181,14 @@ def watchlist_remove(payload: WatchlistUpdate):
             "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
             [payload.topic_ids],
         )
+        _safe_write(
+            """
+            UPDATE discovery_alert
+            SET status = 'dismissed', updated_at = NOW()
+            WHERE topic_id = ANY(%s) AND status IN ('new', 'investigating')
+            """,
+            [payload.topic_ids],
+        )
     return {"ok": True}
 
 
@@ -193,9 +201,25 @@ def watchlist_clear(payload: WatchlistUpdate):
             "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
             [payload.topic_ids],
         )
+        _safe_write(
+            """
+            UPDATE discovery_alert
+            SET status = 'dismissed', updated_at = NOW()
+            WHERE topic_id = ANY(%s) AND status IN ('new', 'investigating')
+            """,
+            [payload.topic_ids],
+        )
     else:
         _safe_write(
             "UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE"
+        )
+        _safe_write(
+            """
+            UPDATE discovery_alert
+            SET status = 'dismissed', updated_at = NOW()
+            WHERE status IN ('new', 'investigating')
+              AND topic_id IN (SELECT topic_id FROM topic_watchlist)
+            """
         )
     return {"ok": True}
 

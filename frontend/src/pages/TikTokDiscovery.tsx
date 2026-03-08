@@ -431,7 +431,7 @@ export default function TikTokDiscovery() {
                       <span className="muted" title={b.group_names.join(", ")}>{b.group_names.join(", ")}</span>
                     </td>
                     <td style={{ padding: "0.4rem 0.5rem" }}>
-                      {b.alert_status === "promoted" && b.topic_id ? (
+                      {(b.alert_status === "promoted" || (!b.alert_status && b.topic_id)) && b.topic_id ? (
                         <button
                           className="chip"
                           style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
@@ -530,7 +530,7 @@ export default function TikTokDiscovery() {
                     </span>
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
-                    {b.alert_status === "promoted" && b.topic_id ? (
+                    {(b.alert_status === "promoted" || (!b.alert_status && b.topic_id)) && b.topic_id ? (
                       <button
                         className="chip"
                         style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}

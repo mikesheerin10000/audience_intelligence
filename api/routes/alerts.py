@@ -107,6 +107,9 @@ class AlertStatusUpdate(BaseModel):
 
 @router.post("/api/alerts/{alert_id}/status")
 def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
+    check = _safe_query("SELECT id FROM discovery_alert WHERE id = %s", [alert_id])
+    if not check:
+        raise HTTPException(status_code=404, detail="Alert not found")
     _safe_write(
         "UPDATE discovery_alert SET status = %s, updated_at = NOW() WHERE id = %s",
         [payload.status, alert_id],
