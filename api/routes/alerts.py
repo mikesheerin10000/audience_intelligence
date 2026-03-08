@@ -5,7 +5,7 @@ import json
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from api.helpers import PYTHON, _safe_query, _safe_write, start_job
+from api.helpers import PYTHON, _safe_query, _safe_transaction, _safe_write, start_job
 
 router = APIRouter()
 
@@ -107,32 +107,36 @@ class AlertStatusUpdate(BaseModel):
 
 @router.post("/api/alerts/{alert_id}/status")
 def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
-    check = _safe_query("SELECT id FROM discovery_alert WHERE id = %s", [alert_id])
+    check = _safe_query("SELECT id, topic_id FROM discovery_alert WHERE id = %s", [alert_id])
     if not check:
         raise HTTPException(status_code=404, detail="Alert not found")
-    _safe_write(
-        "UPDATE discovery_alert SET status = %s, updated_at = NOW() WHERE id = %s",
-        [payload.status, alert_id],
-    )
     if payload.status == "dismissed":
-        rows = _safe_query(
-            "SELECT topic_id FROM discovery_alert WHERE id = %s AND topic_id IS NOT NULL",
-            [alert_id],
-        )
-        if rows and rows[0].get("topic_id"):
-            topic_id = rows[0]["topic_id"]
-            _safe_write(
+        topic_id = check[0].get("topic_id")
+        writes: list[tuple[str, list | None]] = [
+            (
+                "UPDATE discovery_alert SET status = %s, updated_at = NOW() WHERE id = %s",
+                [payload.status, alert_id],
+            ),
+        ]
+        if topic_id:
+            writes.append((
                 "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
                 [topic_id],
-            )
-            _safe_write(
+            ))
+            writes.append((
                 """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
                 WHERE topic_id = %s AND id != %s AND status IN ('new', 'investigating')
                 """,
                 [topic_id, alert_id],
-            )
+            ))
+        _safe_transaction(writes)
+    else:
+        _safe_write(
+            "UPDATE discovery_alert SET status = %s, updated_at = NOW() WHERE id = %s",
+            [payload.status, alert_id],
+        )
     return {"ok": True}
 
 

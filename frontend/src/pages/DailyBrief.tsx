@@ -157,7 +157,11 @@ export default function DailyBrief() {
   };
 
   const handleStatus = async (alertId: number, nextStatus: string) => {
-    await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
+    try {
+      await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
+    } catch {
+      // alert may have been deleted or already updated
+    }
     setRefreshKey((k) => k + 1);
   };
 

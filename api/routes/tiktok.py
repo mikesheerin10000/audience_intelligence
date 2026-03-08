@@ -38,11 +38,29 @@ def _enrich_alert_status(
                 "topic_id": r.get("topic_id"),
             }
 
+    topic_ids = set()
     for r in rows:
         info = alert_map.get(r[title_key], {})
         r["alert_status"] = info.get("alert_status")
         if not r.get("topic_id"):
             r["topic_id"] = info.get("topic_id")
+        if r.get("topic_id"):
+            topic_ids.add(r["topic_id"])
+
+    watchlist_active: dict[int, bool] = {}
+    if topic_ids:
+        tid_list = list(topic_ids)
+        tid_ph = ", ".join(["%s"] * len(tid_list))
+        wl_rows = _safe_query(
+            f"SELECT topic_id, is_active FROM topic_watchlist WHERE topic_id IN ({tid_ph})",
+            tid_list,
+        )
+        for wr in wl_rows or []:
+            watchlist_active[wr["topic_id"]] = bool(wr["is_active"])
+
+    for r in rows:
+        tid = r.get("topic_id")
+        r["watchlist_active"] = watchlist_active.get(tid, False) if tid else False
 
 
 # --- Groups ---
