@@ -116,11 +116,12 @@ class ThreadsSource(BaseSource):
                 pk = post["pk"]
                 if pk in seen_pks:
                     continue
-                seen_pks.add(pk)
 
                 taken_at = post.get("taken_at")
                 if not taken_at or not (cutoff_start <= taken_at < cutoff_end):
                     continue
+
+                seen_pks.add(pk)
 
                 total_posts += 1
                 total_likes += post["like_count"]

@@ -34,6 +34,7 @@ const SOURCE_LABELS: Record<string, string> = {
   reddit: "Reddit",
   wikipedia: "Wikipedia",
   youtube: "YouTube",
+  threads: "Threads",
 };
 
 export default function BackendStatus() {
