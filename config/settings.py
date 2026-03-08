@@ -23,6 +23,8 @@ KEEPA_API_KEY = os.getenv("KEEPA_API_KEY", "")
 
 TUMBLR_API_KEY = os.getenv("TUMBLR_API_KEY", "")
 
+TMDB_API_KEY = os.getenv("TMDB_API_KEY", "")
+
 ENSEMBLEDATA_API_TOKEN = os.getenv("ENSEMBLEDATA_API_TOKEN", "")
 
 SMTP_HOST = os.getenv("SMTP_HOST", "")

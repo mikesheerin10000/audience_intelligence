@@ -14,6 +14,10 @@ WIKI_API = (
     "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article"
     "/en.wikipedia/all-access/all-agents/{article}/daily/{start}/{end}"
 )
+TOP_API = (
+    "https://wikimedia.org/api/rest_v1/metrics/pageviews/top"
+    "/en.wikipedia/all-access/{year}/{month:02d}/{day:02d}"
+)
 HEADERS = {"User-Agent": "audience-intelligence/1.0 (research project)"}
 
 
@@ -32,6 +36,20 @@ def fetch_pageviews(article, start_date, end_date):
         return []
     resp.raise_for_status()
     return resp.json().get("items", [])
+
+
+def fetch_top_pages(target_date):
+    url = TOP_API.format(
+        year=target_date.year, month=target_date.month, day=target_date.day
+    )
+    resp = requests.get(url, headers=HEADERS, timeout=30)
+    if resp.status_code == 404:
+        return []
+    resp.raise_for_status()
+    articles = resp.json().get("items", [])
+    if articles:
+        return articles[0].get("articles", [])
+    return []
 
 
 class WikipediaSource(BaseSource):
@@ -57,27 +75,33 @@ class WikipediaSource(BaseSource):
         articles = cfg.get("articles", [])
         if not articles:
             return []
+
+        # Fetch all articles in a single 7-day range call each (covers yesterday)
+        week_ago = yesterday - timedelta(days=6)
         total_views = 0
         articles_found = []
 
         for article in articles:
             try:
-                items = fetch_pageviews(article, yesterday, yesterday)
+                items = fetch_pageviews(article, week_ago, yesterday)
             except requests.HTTPError as e:
                 logger.warning("HTTP error for '%s': %s", article, e)
                 continue
             if not items:
                 continue
             articles_found.append(article)
+            # Only count yesterday's views from the range response
             for item in items:
-                total_views += item.get("views", 0)
+                item_date = item.get("timestamp", "")[:8]
+                if item_date == yesterday.strftime("%Y%m%d"):
+                    total_views += item.get("views", 0)
             time.sleep(0.5)
 
         if not articles_found:
             logger.info("No Wikipedia data for topic=%s", topic_slug)
             return []
 
-        return [
+        results = [
             MetricResult(
                 source="wikipedia",
                 topic_id=topic_id,
@@ -87,6 +111,42 @@ class WikipediaSource(BaseSource):
                 snapshot_date=yesterday,
             )
         ]
+
+        # Check if any tracked article appeared in yesterday's top 1000
+        top_hit = 0.0
+        hit_article = None
+        try:
+            top_pages = fetch_top_pages(yesterday)
+            top_titles = {p.get("article", "").lower() for p in top_pages}
+            for article in articles_found:
+                encoded = article.replace(" ", "_")
+                if encoded.lower() in top_titles:
+                    top_hit = 1.0
+                    hit_article = article
+                    logger.info(
+                        "Wikipedia top-1000 hit: '%s' for topic=%s",
+                        article,
+                        topic_slug,
+                    )
+                    break
+        except Exception as e:
+            logger.debug("Could not check top pages: %s", e)
+
+        results.append(
+            MetricResult(
+                source="wikipedia",
+                topic_id=topic_id,
+                metric_name="top_1000_flag",
+                metric_value=top_hit,
+                metadata={
+                    "article": hit_article,
+                    "source_api": "wikimedia_top",
+                },
+                snapshot_date=yesterday,
+            )
+        )
+
+        return results
 
     def health_check(self) -> dict:
         try:

@@ -10,6 +10,7 @@ from sources.config import already_measured_today, get_source_config
 logger = logging.getLogger(__name__)
 
 SEARCH_URL = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts"
+GET_POSTS_URL = "https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts"
 DELAY = 1.0
 
 
@@ -34,6 +35,30 @@ def search_posts(query, since=None, until=None, cursor=None):
     except Exception as e:
         logger.warning("Bluesky search error for '%s': %s", query, e)
         return [], None
+
+
+def get_posts_engagement(uris):
+    if not uris:
+        return []
+    results = []
+    # getPosts accepts up to 25 URIs per call
+    for i in range(0, len(uris), 25):
+        batch = uris[i : i + 25]
+        try:
+            resp = requests.get(
+                GET_POSTS_URL, params={"uris": batch}, timeout=30
+            )
+            if resp.status_code == 429:
+                time.sleep(60)
+                resp = requests.get(
+                    GET_POSTS_URL, params={"uris": batch}, timeout=30
+                )
+            resp.raise_for_status()
+            results.extend(resp.json().get("posts", []))
+        except Exception as e:
+            logger.warning("Bluesky getPosts error: %s", e)
+        time.sleep(0.5)
+    return results
 
 
 class BlueskySource(BaseSource):
@@ -63,23 +88,43 @@ class BlueskySource(BaseSource):
         since_str = yesterday.isoformat() + "T00:00:00Z"
         until_str = today.isoformat() + "T00:00:00Z"
 
+        all_uris = []
         total_posts = 0
-        total_engagement = 0.0
+        total_likes = 0
+        total_reposts = 0
+        total_replies = 0
 
         for keyword in keywords:
             posts, _ = search_posts(keyword, since=since_str, until=until_str)
             for post in posts:
                 total_posts += 1
-                likes = post.get("likeCount", 0) or 0
-                reposts = post.get("repostCount", 0) or 0
-                replies = post.get("replyCount", 0) or 0
-                total_engagement += likes + reposts + replies
+                total_likes += post.get("likeCount", 0) or 0
+                total_reposts += post.get("repostCount", 0) or 0
+                total_replies += post.get("replyCount", 0) or 0
+                uri = post.get("uri")
+                if uri:
+                    all_uris.append(uri)
             time.sleep(DELAY)
 
         if total_posts == 0:
             logger.info("No Bluesky posts for topic=%s", topic_slug)
             return []
 
+        # Refine engagement counts from detailed fetch (more accurate than search)
+        # but preserve the original total_posts count from search
+        if all_uris:
+            detailed = get_posts_engagement(all_uris[:100])
+            if detailed:
+                sampled_likes = sum(p.get("likeCount", 0) or 0 for p in detailed)
+                sampled_reposts = sum(p.get("repostCount", 0) or 0 for p in detailed)
+                sampled_replies = sum(p.get("replyCount", 0) or 0 for p in detailed)
+                # Scale engagement to full post count if we only sampled a subset
+                scale = total_posts / len(detailed) if len(detailed) < total_posts else 1.0
+                total_likes = int(sampled_likes * scale)
+                total_reposts = int(sampled_reposts * scale)
+                total_replies = int(sampled_replies * scale)
+
+        total_engagement = total_likes + total_reposts + total_replies
         avg_engagement = total_engagement / total_posts if total_posts > 0 else 0
 
         meta = {"keywords": keywords, "source_api": "bluesky_public_search"}
@@ -97,6 +142,22 @@ class BlueskySource(BaseSource):
                 topic_id=topic_id,
                 metric_name="engagement_avg",
                 metric_value=round(avg_engagement, 2),
+                metadata=meta,
+                snapshot_date=yesterday,
+            ),
+            MetricResult(
+                source="bluesky",
+                topic_id=topic_id,
+                metric_name="total_likes",
+                metric_value=float(total_likes),
+                metadata=meta,
+                snapshot_date=yesterday,
+            ),
+            MetricResult(
+                source="bluesky",
+                topic_id=topic_id,
+                metric_name="total_reposts",
+                metric_value=float(total_reposts),
                 metadata=meta,
                 snapshot_date=yesterday,
             ),

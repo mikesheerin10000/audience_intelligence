@@ -2,15 +2,18 @@ import argparse
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
 
 from config import settings
 from db.connection import execute_query, execute_write
 from engine import cross_platform, topic_resolver
 from sources.ao3 import AO3Source
+from sources.arctic_shift import ArcticShiftSource
 from sources.base import DiscoveryResult, MetricResult
 from sources.bluesky import BlueskySource
 from sources.goodreads import GoodreadsSource
+from sources.google_books import GoogleBooksSource
 from sources.google_trends import GoogleTrendsSource
 from sources.instagram import InstagramSource
 from sources.keepa_bsr import KeepaBsrSource
@@ -18,9 +21,12 @@ from sources.kindle import KindleSource
 from sources.openlibrary import OpenLibrarySource
 from sources.reddit import RedditSource
 from sources.tiktok import TikTokSource
+from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
-from sources.youtube import YouTubeSource
+# TODO: re-enable YouTube once scoring weights are uncommented in
+# config/scoring_weights.py and engine/spike_detector.py
+# from sources.youtube import YouTubeSource
 
 logger = logging.getLogger(__name__)
 
@@ -207,40 +213,69 @@ def run_daily_pipeline(target_date=None, quick=False):
             )
         else:
             active_topics = get_active_topics()
-        sources = [
+        # Sources grouped by concurrency safety:
+        # - rate_limited: share API quotas, run one-topic-at-a-time
+        # - fast: DB-only or generous APIs, safe to parallelize across topics
+        rate_limited_sources = [
             GoogleTrendsSource(),
-            KindleSource(),
             RedditSource(),
-            YouTubeSource(),
-            WikipediaSource(),
             AO3Source(),
+            GoodreadsSource(),
+            KeepaBsrSource(),
+        ]
+        fast_sources = [
+            KindleSource(),
+            # TODO: re-enable YouTubeSource() once scoring weights are active
+            WikipediaSource(),
             BlueskySource(),
             TumblrSource(),
-            GoodreadsSource(),
             OpenLibrarySource(),
-            KeepaBsrSource(),
             TikTokSource(),
             InstagramSource(),
+            ArcticShiftSource(),
+            TMDBSource(),
+            GoogleBooksSource(),
         ]
         total_metrics = 0
 
-        for topic in active_topics:
+        def measure_topic(topic, sources_list):
             topic_id = topic["id"]
             topic_slug = topic["slug"]
             aliases = topic.get("aliases") or []
-
-            for source in sources:
+            count = 0
+            for source in sources_list:
                 source_name = source.__class__.__name__
                 try:
                     metrics = source.measure(topic_id, topic_slug, aliases)
                     if metrics:
                         store_metrics(metrics)
-                        total_metrics += len(metrics)
+                        count += len(metrics)
                 except Exception:
                     logger.exception(
                         "Measurement failed for topic %s on %s",
                         topic_slug,
                         source_name,
+                    )
+            return count
+
+        # Run rate-limited sources sequentially per topic
+        for topic in active_topics:
+            total_metrics += measure_topic(topic, rate_limited_sources)
+
+        # Run fast sources in parallel across topics (max 4 threads)
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = {
+                executor.submit(measure_topic, topic, fast_sources): topic
+                for topic in active_topics
+            }
+            for future in as_completed(futures):
+                topic = futures[future]
+                try:
+                    total_metrics += future.result()
+                except Exception:
+                    logger.exception(
+                        "Parallel measurement failed for topic %s",
+                        topic.get("slug", "?"),
                     )
 
         elapsed = time.time() - step_start

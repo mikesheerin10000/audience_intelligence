@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json as _json
 import os
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -14,7 +14,8 @@ router = APIRouter()
 
 @router.get("/api/source-health")
 def source_health():
-    target_date = date.today()
+    today = date.today()
+    yesterday = today - timedelta(days=1)
     sources = [
         "google_trends",
         "youtube",
@@ -23,27 +24,43 @@ def source_health():
         "tiktok",
         "instagram",
         "trade_press",
+        "wikipedia",
+        "ao3",
+        "goodreads",
+        "tumblr",
+        "bluesky",
+        "openlibrary",
+        "tmdb",
+        "google_books",
+        "arctic_shift",
     ]
     stats = {}
     for source in sources:
         rows = _safe_query(
             """
-            SELECT COUNT(*) as record_count,
-                   MAX(captured_at) as last_capture
+            SELECT
+                COUNT(*) FILTER (WHERE snapshot_date = %s) AS records_today,
+                COUNT(*) FILTER (WHERE snapshot_date = %s) AS records_yesterday,
+                MAX(captured_at) AS last_capture
             FROM signal_snapshot
-            WHERE source = %s AND snapshot_date = %s
+            WHERE source = %s AND snapshot_date >= %s
             """,
-            [source, target_date],
+            [today, yesterday, source, yesterday],
         )
-        stats[source] = rows[0] if rows else {"record_count": 0, "last_capture": None}
+        r = rows[0] if rows else {}
+        stats[source] = {
+            "records_today": r.get("records_today") or 0,
+            "records_yesterday": r.get("records_yesterday") or 0,
+            "last_capture": r.get("last_capture"),
+        }
 
     gt = _safe_query(
         "SELECT COUNT(*) as cnt FROM google_trends_discovery WHERE discovery_date = %s",
-        [target_date],
+        [today],
     )
     yt = _safe_query(
         "SELECT COUNT(*) as cnt FROM youtube_discovery WHERE discovery_date = %s",
-        [target_date],
+        [today],
     )
     topic_counts = _safe_query(
         "SELECT status, COUNT(*) as cnt FROM topic GROUP BY status"
@@ -101,6 +118,8 @@ def system_api_keys():
         "YOUTUBE_API_KEY": os.getenv("YOUTUBE_API_KEY"),
         "SERPAPI_KEY": os.getenv("SERPAPI_KEY"),
         "OPENROUTER_API_KEY": os.getenv("OPENROUTER_API_KEY"),
+        "TMDB_API_KEY": os.getenv("TMDB_API_KEY"),
+        "ENSEMBLEDATA_API_TOKEN": os.getenv("ENSEMBLEDATA_API_TOKEN"),
     }
     missing = [k for k, v in keys.items() if not v]
     return {"missing": missing}
@@ -138,6 +157,11 @@ def source_config_coverage():
         "kindle",
         "reddit",
         "google_trends",
+        "bluesky",
+        "openlibrary",
+        "tmdb",
+        "google_books",
+        "arctic_shift",
     ]
     SOURCE_LABELS = {
         "wikipedia": "Wiki",
@@ -149,6 +173,11 @@ def source_config_coverage():
         "kindle": "Kindle",
         "reddit": "Reddit",
         "google_trends": "GTrends",
+        "bluesky": "Bsky",
+        "openlibrary": "OLib",
+        "tmdb": "TMDB",
+        "google_books": "GBooks",
+        "arctic_shift": "ArcShift",
     }
 
     topics = _safe_query(

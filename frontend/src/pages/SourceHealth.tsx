@@ -50,7 +50,7 @@ export default function SourceHealthPage() {
               {Object.entries(data.source_stats).map(([source, stats]) => (
                 <div key={source} className="card inner">
                   <strong>{source.replace("_", " ")}</strong>
-                  <p className="muted">Records today: {stats.record_count}</p>
+                  <p className="muted">Today: {stats.records_today} / Yesterday: {stats.records_yesterday}</p>
                   <p className="muted">Last capture: {stats.last_capture ?? "Never"}</p>
                   {data.discovery_counts[source] !== undefined && (
                     <p className="muted">Discoveries today: {data.discovery_counts[source]}</p>

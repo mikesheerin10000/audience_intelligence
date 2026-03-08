@@ -1,5 +1,6 @@
 import json
 import logging
+import random
 import time
 from collections import defaultdict
 from datetime import date, datetime, timezone
@@ -18,6 +19,10 @@ from sources.base import BaseSource, DiscoveryResult, MetricResult
 logger = logging.getLogger(__name__)
 
 RATE_LIMIT_CODES = {STATUS_429_RATE_LIMIT_EXCEEDED, STATUS_495_UNITS_DEPLETED}
+
+
+def _ed_sleep(base=1.0):
+    time.sleep(base + random.uniform(0, 0.5))
 
 _shared_client = None
 
@@ -341,7 +346,7 @@ def _sample_posts_from_search(search_results, max_users=2, depth=1):
             logger.debug("Failed to fetch posts for user %s: %s", user_id, e)
         if users_sampled >= max_users:
             break
-        time.sleep(0.5)
+        _ed_sleep(0.5)
     return all_posts
 
 
@@ -425,7 +430,7 @@ class InstagramSource(BaseSource):
                     logger.error("Failed to search IG #%s: %s", hashtag, e)
                 except Exception as e:
                     logger.error("Failed to search IG #%s: %s", hashtag, e)
-                time.sleep(1)
+                _ed_sleep(1.0)
 
             results.append(
                 DiscoveryResult(
@@ -504,7 +509,7 @@ class InstagramSource(BaseSource):
                         logger.error(
                             "IG keyword search failed for '%s': %s", keyword, e
                         )
-                    time.sleep(1)
+                    _ed_sleep(1.0)
 
         return results
 

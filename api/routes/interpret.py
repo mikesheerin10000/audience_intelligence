@@ -21,6 +21,9 @@ SOURCE_LABELS = {
     "amazon_reviews": "Amazon Reviews",
     "bluesky": "Bluesky",
     "openlibrary": "Open Library",
+    "tmdb": "TMDB",
+    "google_books": "Google Books",
+    "arctic_shift": "Arctic Shift",
 }
 
 
@@ -114,6 +117,50 @@ def _interpret_metric(
         if current >= 5:
             return "Some reader activity"
         return "Minimal reviews"
+
+    if source == "tmdb":
+        if metric_name == "popularity":
+            if current >= 100:
+                return "Trending -- high audience attention"
+            if current >= 30:
+                return "Above-average visibility"
+            if current >= 10:
+                return "Moderate interest"
+            return "Low visibility"
+        if metric_name == "vote_count":
+            if current >= 1000:
+                return "Well-known title"
+            if current >= 100:
+                return "Building audience"
+            return "Early-stage awareness"
+
+    if source == "google_books":
+        if metric_name == "ratings_count":
+            if current >= 10000:
+                return "Widely rated"
+            if current >= 1000:
+                return "Well-reviewed"
+            if current >= 100:
+                return "Some reader ratings"
+            return "Few ratings"
+
+    if source == "arctic_shift":
+        if "posts" in metric_name:
+            if current >= 20:
+                return "Very active discussion"
+            if current >= 5:
+                return "Regular discussion"
+            if current >= 1:
+                return "Some discussion"
+            return "Quiet"
+
+    if source == "bluesky":
+        if "likes" in metric_name or "reposts" in metric_name:
+            if current >= 100:
+                return "Strong engagement"
+            if current >= 20:
+                return "Moderate engagement"
+            return "Light engagement"
 
     return ""
 
@@ -214,8 +261,11 @@ METRIC_PRIORITY = {
     "goodreads": ["new_reviews_sampled", "review_count"],
     "tumblr": ["posts_per_day"],
     "amazon_reviews": ["review_count"],
-    "bluesky": ["posts_per_day"],
-    "openlibrary": ["want_to_read_count"],
+    "bluesky": ["posts_per_day", "total_likes", "total_reposts"],
+    "openlibrary": ["want_to_read_count", "currently_reading_count", "already_read_count"],
+    "tmdb": ["popularity", "vote_count", "vote_avg"],
+    "google_books": ["ratings_count", "average_rating"],
+    "arctic_shift": ["posts_per_day", "mention_posts_per_day", "comments_per_post_avg"],
 }
 
 
