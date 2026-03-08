@@ -12,7 +12,9 @@ from api.helpers import PYTHON, _safe_query, _safe_write, start_job
 router = APIRouter()
 
 
-def _enrich_alert_status(rows: list[dict], title_key: str = "book_title", source: str = "tiktok_book"):
+def _enrich_alert_status(
+    rows: list[dict], title_key: str = "book_title", source: str = "tiktok_book"
+):
     if not rows:
         return
     titles = [r[title_key] for r in rows]
@@ -28,10 +30,13 @@ def _enrich_alert_status(rows: list[dict], title_key: str = "book_title", source
         [source] + titles,
     )
     alert_map: dict = {}
-    for r in (alert_rows or []):
+    for r in alert_rows or []:
         title = r["subject_title"]
         if title not in alert_map:
-            alert_map[title] = {"alert_status": r["status"], "topic_id": r.get("topic_id")}
+            alert_map[title] = {
+                "alert_status": r["status"],
+                "topic_id": r.get("topic_id"),
+            }
 
     for r in rows:
         info = alert_map.get(r[title_key], {})
