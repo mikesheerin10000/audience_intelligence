@@ -63,6 +63,7 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
         )}
       </div>
       {spikingCategories.length > 0 && (
+        <div className="table-scroll">
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", marginTop: "0.4rem" }}>
           <thead>
             <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
@@ -96,6 +97,7 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
             ))}
           </tbody>
         </table>
+        </div>
       )}
       {spikingCategories.length === 0 && details.category_name != null && (
         <div className="pill-row" style={{ marginTop: "0.25rem" }}>

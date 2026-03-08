@@ -1084,7 +1084,20 @@ textarea {
 }
 
 [data-theme="dark"] .sidebar {
-  background: rgba(20, 21, 24, 0.95);
+  background: rgba(20, 21, 24, 0.98);
+}
+
+[data-theme="dark"] .hamburger {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .hamburger-bar {
+  background: var(--ink);
+}
+
+[data-theme="dark"] .sidebar-overlay {
+  background: rgba(0, 0, 0, 0.55);
 }
 
 [data-theme="dark"] .nav-link.is-active {
@@ -1145,20 +1158,93 @@ textarea {
   color: var(--accent);
 }
 
+/* -- Hamburger button (hidden on desktop) -- */
+
+.hamburger {
+  display: none;
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 1100;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.55rem 0.5rem;
+  cursor: pointer;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+}
+
+.hamburger-bar {
+  display: block;
+  width: 20px;
+  height: 2px;
+  background: var(--ink);
+  border-radius: 2px;
+  transition: transform 0.25s ease, opacity 0.2s ease;
+}
+
+.hamburger-bar.open:nth-child(1) {
+  transform: translateY(6px) rotate(45deg);
+}
+
+.hamburger-bar.open:nth-child(2) {
+  opacity: 0;
+}
+
+.hamburger-bar.open:nth-child(3) {
+  transform: translateY(-6px) rotate(-45deg);
+}
+
+.sidebar-overlay {
+  display: none;
+}
+
+/* -- Tablet (sidebar collapses to drawer) -- */
+
 @media (max-width: 1100px) {
+  .hamburger {
+    display: flex;
+  }
+
   .app-shell {
     grid-template-columns: 1fr;
   }
 
   .sidebar {
-    position: relative;
-    height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 1000;
+    width: 280px;
+    height: 100vh;
+    transform: translateX(-100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.3s ease, visibility 0.3s ease;
+    overflow-y: auto;
+  }
+
+  .sidebar.is-open {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 999;
+    background: rgba(0, 0, 0, 0.35);
   }
 
   .main {
-    padding: 2rem;
+    padding: 3.5rem 2rem 4rem;
   }
 
   .grid-3 {
@@ -1179,6 +1265,8 @@ textarea {
   }
 }
 
+/* -- Small tablet / large phone -- */
+
 @media (max-width: 800px) {
   .grid-2,
   .grid-3,
@@ -1190,14 +1278,24 @@ textarea {
   .page-header {
     flex-direction: column;
     align-items: flex-start;
-  }
-
-  .sidebar {
     gap: 1rem;
   }
 
+  .main {
+    padding: 3.5rem 1.25rem 3rem;
+  }
+
+  .card {
+    padding: 1rem;
+    border-radius: 14px;
+  }
+
+  .metric {
+    font-size: 1.8rem;
+  }
+
   .source-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
   }
 
   .category-transfer {
@@ -1207,5 +1305,110 @@ textarea {
   .transfer-actions {
     grid-template-columns: 1fr 1fr;
     justify-items: stretch;
+  }
+
+  .button-row {
+    flex-wrap: wrap;
+  }
+
+  .row-between {
+    flex-wrap: wrap;
+  }
+
+  /* Horizontally scroll tables on narrow screens (opt-in via .table-scroll wrapper) */
+  .table-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tabs {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 0.4rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .tab {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .filters {
+    gap: 0.5rem;
+  }
+}
+
+/* -- Phone -- */
+
+@media (max-width: 480px) {
+  .main {
+    padding: 3.25rem 0.75rem 2rem;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+  }
+
+  .card {
+    padding: 0.75rem;
+    border-radius: 12px;
+  }
+
+  .metric {
+    font-size: 1.5rem;
+  }
+
+  .source-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .nav-link {
+    padding: 0.6rem 0.8rem;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .button {
+    min-height: 44px;
+    padding: 0.6rem 1rem;
+  }
+
+  .tab {
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .theme-toggle {
+    min-height: 44px;
+  }
+
+  .list-item {
+    min-height: 44px;
+  }
+
+  .chip {
+    padding: 0.3rem 0.6rem;
+  }
+
+  .page {
+    gap: 1.2rem;
+  }
+
+  .alert-card-block {
+    padding: 0.75rem;
+  }
+
+  .job-console-body {
+    font-size: 0.7rem;
+    max-height: 200px;
+  }
+}
+
+/* Touch device: disable hover lift on buttons */
+@media (hover: none) {
+  .button:hover {
+    transform: none;
   }
 }

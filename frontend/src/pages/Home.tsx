@@ -166,7 +166,7 @@ export default function Home() {
       ) : (
         <section>
           <h2 className="section-title">Tracked IPs</h2>
-          <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+          <div className="card table-scroll" style={{ padding: 0 }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
               <thead>
                 <tr style={{ borderBottom: "2px solid var(--border)", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--ink-muted)" }}>

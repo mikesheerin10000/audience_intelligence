@@ -1,5 +1,5 @@
-import { lazy, Suspense } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, useState, useCallback, useEffect } from "react";
+import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import Home from "./pages/Home";
 import DailyBrief from "./pages/DailyBrief";
@@ -45,10 +45,87 @@ const navSections = [
   },
 ];
 
+const MOBILE_MQ = `(max-width: 1100px)`;
+
+function useMobileMatch() {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia
+      ? window.matchMedia(MOBILE_MQ).matches
+      : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia(MOBILE_MQ);
+    setIsMobile(mq.matches);
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    if (mq.addEventListener) {
+      mq.addEventListener("change", handler);
+      return () => mq.removeEventListener("change", handler);
+    }
+    // Safari < 14 fallback
+    mq.addListener(handler);
+    return () => mq.removeListener(handler);
+  }, []);
+
+  return isMobile;
+}
+
 export default function App() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const location = useLocation();
+  const isMobile = useMobileMatch();
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  // Close drawer on route change
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  // Close drawer when leaving mobile viewport
+  useEffect(() => {
+    if (!isMobile) setMenuOpen(false);
+  }, [isMobile]);
+
+  // Escape key closes drawer
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [menuOpen]);
+
+  // Lock body scroll while drawer is open
+  useEffect(() => {
+    if (menuOpen) {
+      document.body.style.overflow = "hidden";
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => { document.body.style.overflow = ""; };
+  }, [menuOpen]);
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
+      <button
+        className="hamburger"
+        onClick={() => setMenuOpen((v) => !v)}
+        aria-label="Toggle navigation"
+        aria-expanded={menuOpen}
+        aria-controls="sidebar-nav"
+      >
+        <span className={`hamburger-bar${menuOpen ? " open" : ""}`} />
+        <span className={`hamburger-bar${menuOpen ? " open" : ""}`} />
+        <span className={`hamburger-bar${menuOpen ? " open" : ""}`} />
+      </button>
+
+      {menuOpen && <div className="sidebar-overlay" onClick={closeMenu} />}
+
+      <aside
+        id="sidebar-nav"
+        className={`sidebar${menuOpen ? " is-open" : ""}`}
+        aria-hidden={isMobile && !menuOpen ? true : undefined}
+      >
         <div className="brand">
           <div className="brand-icon">AI</div>
           <div>
@@ -69,6 +146,7 @@ export default function App() {
                   className={({ isActive }) =>
                     `nav-link${isActive ? " is-active" : ""}`
                   }
+                  onClick={closeMenu}
                 >
                   {item.label}
                 </NavLink>
@@ -83,7 +161,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="main">
+      <main className="main" {...(menuOpen ? { inert: "", "aria-hidden": true } : {})}>
         <Suspense fallback={<div style={{ padding: "2rem" }}>Loading...</div>}>
           <Routes>
             <Route path="/" element={<Home />} />
