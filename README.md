@@ -48,7 +48,7 @@ TikTokDiscovery           --> /api/operations/tiktok/scan --> scan + detect spik
 TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot table
 ```
 
-**Data flow**: Source scanners (Kindle, TikTok, Instagram) write raw data to source-specific tables, then spike detectors write to a unified `discovery_alert` inbox. When a user promotes an alert to a topic, AI resolves source identifiers and backfills historical data from 11 sources into `signal_snapshot`. A composite velocity score is computed across all sources.
+**Data flow**: Source scanners (Kindle, TikTok, Instagram) write raw data to source-specific tables, then spike detectors write to a unified `discovery_alert` inbox. When a user promotes an alert to a topic, AI resolves source identifiers and backfills historical data from 15 sources into `signal_snapshot`. A composite velocity score is computed across all sources.
 
 **Spike detection**: Both Kindle and TikTok detectors compare 7-day vs 30-day rolling averages. A spike fires when improvement >= 50% and velocity ratio >= 1.5x.
 
@@ -68,6 +68,9 @@ TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot tab
 | **Tumblr** | API v2: fandom tag post counts | Free |
 | **Bluesky** | Public API: post activity | Free |
 | **Open Library** | Reading stats API | Free |
+| **TMDB** | Movie/TV database API: popularity scores, vote counts | Free |
+| **Google Books** | Volumes API: search rank proxies | Free |
+| **Arctic Shift** | Reddit historical dumps: deep backfill for subreddit activity | Free |
 
 ## API Keys
 
@@ -89,7 +92,8 @@ Copy `.env.example` to `.env` and fill in what you have. Only `DATABASE_URL` is 
 | **Kindle** | `/` | BSR spike alerts. Select categories, run scans, triage spikes. |
 | **TikTok** | `/tiktok` | Hashtag discovery. Spiking books, trending books, group management. |
 | **Time Machine** | `/time-machine` | Replay Kindle spike detection at any historical date. |
-| **Topic Detail** | `/topics/:id` | Deep dive into a topic across all 12 sources with charts. |
+| **Instagram** | `/instagram` | Genre engagement heatmap, spike alerts, cross-platform TikTok signals. |
+| **Topic Detail** | `/topics/:id` | Deep dive into a topic across all 15 sources with charts. |
 | **Backtests** | `/backtests` | Research view of 12 backtested topics with full signal history. |
 | **Operations** | `/operations` | Run pipelines and backfills from a single console. |
 | **Source Health** | `/source-health` | Data freshness and coverage across all sources. |
