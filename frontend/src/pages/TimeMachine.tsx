@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { getJson } from "../lib/api";
+import { SOURCES, getChartMeta } from "../lib/sources";
 import type {
   TimeMachineTopic,
   TimeMachineContext,
@@ -12,18 +13,8 @@ import type {
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
 
-const SIGNAL_SOURCES = [
-  { id: "tiktok", label: "TikTok", color: "#010101", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
-  { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "dedicated_posts_per_day", "subscriber_count", "comments_per_post_avg"] },
-  { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
-  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views", "author_page_views"] },
-  { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
-  { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
-  { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
-  { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
-  { id: "bluesky", label: "Bluesky", color: "#0085FF", prefs: ["posts_per_day", "engagement_avg"] },
-  { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "ratings_count"] },
-] as const;
+// Exclude kindle and amazon_reviews (BSR handled separately above)
+const SIGNAL_SOURCES = SOURCES.filter((s) => s.id !== "kindle" && s.id !== "amazon_reviews");
 
 type MetricSeries = {
   metricName: string;
@@ -321,6 +312,7 @@ export default function TimeMachine() {
                   height={280}
                   yReverse
                   yLog
+                  yLabel="Amazon Rank"
                 />
               </ChartBoundary>
 
@@ -362,6 +354,7 @@ export default function TimeMachine() {
                               height={180}
                               yReverse
                               yLog
+                              yLabel="Amazon Rank"
                             />
                           </ChartBoundary>
                         </div>
@@ -385,6 +378,7 @@ export default function TimeMachine() {
                     borderColor: "#FF9900",
                   }]}
                   height={200}
+                  yLabel="Reviews"
                 />
               </ChartBoundary>
             </div>
@@ -488,6 +482,7 @@ export default function TimeMachine() {
                         borderColor: source.color,
                       }]}
                       height={240}
+                      yLabel={getChartMeta(source.id, series.metricName).yLabel}
                     />
                   </ChartBoundary>
                 </div>

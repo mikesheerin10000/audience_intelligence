@@ -1,0 +1,107 @@
+export type SourceDef = {
+  id: string;
+  label: string;
+  color: string;
+  prefs: readonly string[];
+};
+
+export const SOURCES: SourceDef[] = [
+  { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },
+  { id: "tiktok", label: "TikTok", color: "#010101", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
+  { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "dedicated_posts_per_day", "subscriber_count", "comments_per_post_avg"] },
+  { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
+  { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
+  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views", "author_page_views"] },
+  { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
+  { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
+  { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
+  { id: "amazon_reviews", label: "Amazon Reviews", color: "#FF9900", prefs: ["review_count"] },
+  { id: "bluesky", label: "Bluesky", color: "#0085FF", prefs: ["posts_per_day", "total_likes", "total_reposts"] },
+  { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "already_read_count"] },
+  { id: "tmdb", label: "TMDB", color: "#01B4E4", prefs: ["popularity", "vote_count", "vote_avg"] },
+  { id: "google_books", label: "Google Books", color: "#4285F4", prefs: ["ratings_count", "average_rating"] },
+  { id: "arctic_shift", label: "Arctic Shift", color: "#FF6B35", prefs: ["posts_per_day", "mention_posts_per_day", "comments_per_post_avg"] },
+];
+
+export const FRIENDLY_LABELS: Record<string, Record<string, string>> = {
+  google_trends: {
+    interest_over_time: "relative interest",
+    interest_7d_avg: "7-day avg interest",
+    related_rising_count: "rising queries",
+    breakout_flag: "breakout detected",
+  },
+  wikipedia: { page_views: "daily views", top_1000_flag: "top 1000 hit" },
+  ao3: { new_works: "new fan works" },
+  goodreads: { new_reviews_sampled: "new reviews", review_count: "total reviews" },
+  bluesky: { posts_per_day: "posts/day", total_likes: "total likes", total_reposts: "total reposts" },
+  openlibrary: {
+    want_to_read_count: "want to read",
+    currently_reading_count: "currently reading",
+    already_read_count: "already read",
+  },
+  tmdb: { popularity: "popularity score", vote_count: "vote count", vote_avg: "avg rating" },
+  google_books: { ratings_count: "total ratings", average_rating: "avg rating" },
+  arctic_shift: {
+    posts_per_day: "posts/day",
+    mention_posts_per_day: "mention posts/day",
+    comments_per_post_avg: "comments/post",
+  },
+  tumblr: { posts_per_day: "posts/day" },
+  tiktok: { posts_per_day: "posts/day", avg_views: "avg views", unique_creators: "unique creators" },
+};
+
+export const Y_LABELS: Record<string, Record<string, string>> = {
+  google_trends: { interest_over_time: "Relative Interest", interest_7d_avg: "7-day Avg Interest", related_rising_count: "Rising Queries" },
+  wikipedia: { page_views: "Daily Page Views" },
+  ao3: { new_works: "New Works" },
+  goodreads: { new_reviews_sampled: "Reviews", review_count: "Total Reviews" },
+  tumblr: { posts_per_day: "Posts per Day" },
+  bluesky: { posts_per_day: "Posts per Day", total_likes: "Likes", total_reposts: "Reposts" },
+  openlibrary: { want_to_read_count: "Want to Read", currently_reading_count: "Currently Reading", already_read_count: "Already Read" },
+  tmdb: { popularity: "TMDB Popularity", vote_count: "Vote Count", vote_avg: "Avg Rating (0\u201310)" },
+  google_books: { ratings_count: "Total Ratings", average_rating: "Avg Rating (0\u20135)" },
+  arctic_shift: { posts_per_day: "Posts per Day", mention_posts_per_day: "Mention Posts per Day", comments_per_post_avg: "Comments per Post" },
+  tiktok: { posts_per_day: "Posts per Day", avg_views: "Avg Views per Post", unique_creators: "Unique Creators" },
+  reddit: { posts_per_day_avg: "Posts per Day", dedicated_posts_per_day: "Posts per Day", subscriber_count: "Subscribers", comments_per_post_avg: "Comments per Post" },
+  kindle: { top10_churn_rate: "Churn Rate", ku_percentage_top20: "KU %", rising_author_count: "Authors", review_velocity: "Review Velocity" },
+};
+
+export const CHART_SUBTITLES: Record<string, Record<string, string>> = {
+  google_trends: {
+    interest_over_time: "Google\u2019s 0\u2013100 index: 100 = peak popularity in the time range, scaled relative to itself",
+  },
+  tmdb: {
+    popularity: "Composite score based on views, votes, and watchlist adds across TMDB",
+  },
+  kindle: {
+    top10_churn_rate: "Fraction of top-10 books that are new today (0 = no change, 1 = fully rotated)",
+  },
+};
+
+export type ChartMeta = { yLabel: string; subtitle?: string };
+
+export function getChartMeta(source: string, metricName: string): ChartMeta {
+  const yLabel = Y_LABELS[source]?.[metricName] ?? "";
+  const subtitle = CHART_SUBTITLES[source]?.[metricName];
+
+  if (source === "kindle" && metricName.startsWith("bsr"))
+    return { yLabel: "Amazon Rank", subtitle: "Lower rank = more sales. Scale is logarithmic." };
+  if (source === "kindle" && metricName.startsWith("review_count"))
+    return { yLabel: "Reviews" };
+  if (source === "kindle" && metricName.startsWith("rating"))
+    return { yLabel: "Star Rating" };
+
+  if (yLabel) return { yLabel, subtitle };
+
+  if (metricName.includes("count") || metricName.includes("views")) return { yLabel: "Count" };
+  return { yLabel: "" };
+}
+
+export function friendlyMetricLabel(source: string, name: string): string {
+  const sourceLabels = FRIENDLY_LABELS[source];
+  if (sourceLabels?.[name]) return sourceLabels[name];
+  if (name.startsWith("bsr")) return "BSR rank";
+  if (name.startsWith("review_count_")) return "review count";
+  if (name.startsWith("rating_")) return "rating";
+  return name.replace(/_/g, " ");
+}

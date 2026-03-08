@@ -3,25 +3,12 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
+import { SOURCES, friendlyMetricLabel, getChartMeta } from "../lib/sources";
 import type { MetricPoint, TopicDetail } from "../lib/types";
 import ChartBoundary from "../components/ChartBoundary";
 import JobConsole, { type JobStatus } from "../components/JobConsole";
 import LineChart from "../components/LineChart";
 
-const SOURCES = [
-  { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },
-  { id: "tiktok", label: "TikTok", color: "#010101", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
-  { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "subscriber_count", "comments_per_post_avg"] },
-  { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
-  { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
-  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views", "author_page_views"] },
-  { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
-  { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
-  { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
-  { id: "amazon_reviews", label: "Amazon Reviews", color: "#FF9900", prefs: ["review_count"] },
-  { id: "bluesky", label: "Bluesky", color: "#0085FF", prefs: ["posts_per_day", "engagement_avg"] },
-  { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "ratings_count"] },
-] as const;
 
 type MetricSeries = {
   metricName: string;
@@ -37,17 +24,10 @@ const REDDIT_COMMENT_METRICS = [
   "comments_per_post_avg", "dedicated_comments_per_post",
   "dedicated_comments_per_day", "broader_comments_per_day",
 ];
-const REDDIT_CHART_COLORS = {
-  posts: "#FF4500",
-  comments: "#CC5500",
-};
 
-function friendlyMetricLabel(source: string, name: string): string {
+function topicFriendlyLabel(source: string, name: string): string {
   if (source === "reddit") return redditMetricLabel(name);
-  if (name.startsWith("bsr ")) return "BSR rank";
-  if (name.startsWith("review_count_")) return "review count";
-  if (name.startsWith("rating_")) return "rating";
-  return name.replace(/_/g, " ");
+  return friendlyMetricLabel(source, name);
 }
 
 function redditMetricLabel(name: string): string {
@@ -91,6 +71,7 @@ const METRIC_SHORT_LABELS: Record<string, string> = {
   broader_comments_per_day: "comments/day",
   subscriber_count: "subscribers",
 };
+
 
 function RedditPanel({
   title,
@@ -138,6 +119,7 @@ function RedditPanel({
             })),
           ]}
           height={220}
+          yLabel={posts.length > 0 ? "Posts / Comments" : "Comments"}
         />
       </ChartBoundary>
     </div>
@@ -187,6 +169,7 @@ function KindleCharts({
       {bsrSeries.map(([, s]) => (
         <div key={s.metricName} className="card inner">
           <strong>Kindle BSR -- {kindleBsrLabel(s)}</strong>
+          <p className="muted" style={{ fontSize: "0.7rem", margin: "0.15rem 0 0.3rem" }}>Lower rank = more sales. Scale is logarithmic.</p>
           <ChartBoundary>
             <LineChart
               labels={s.labels}
@@ -198,26 +181,31 @@ function KindleCharts({
               height={220}
               yReverse
               yLog
+              yLabel="Amazon Rank"
             />
           </ChartBoundary>
         </div>
       ))}
-      {otherSeries.map(([, s]) => (
-        <div key={s.metricName} className="card inner">
-          <strong>Kindle -- {s.metricName.replace(/_/g, " ")}</strong>
-          <ChartBoundary>
-            <LineChart
-              labels={s.labels}
-              series={[{
-                label: s.metricName.replace(/_/g, " "),
-                data: s.values,
-                borderColor: "#FF9900",
-              }]}
-              height={220}
-            />
-          </ChartBoundary>
-        </div>
-      ))}
+      {otherSeries.map(([, s]) => {
+        const meta = getChartMeta("kindle", s.metricName);
+        return (
+          <div key={s.metricName} className="card inner">
+            <strong>Kindle -- {s.metricName.replace(/_/g, " ")}</strong>
+            <ChartBoundary>
+              <LineChart
+                labels={s.labels}
+                series={[{
+                  label: s.metricName.replace(/_/g, " "),
+                  data: s.values,
+                  borderColor: "#FF9900",
+                }]}
+                height={220}
+                yLabel={meta.yLabel}
+              />
+            </ChartBoundary>
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -278,6 +266,7 @@ function RedditCharts({
               borderColor: "#FF4500",
             }]}
             height={240}
+            yLabel={getChartMeta("reddit", fallback.metricName).yLabel}
           />
         </ChartBoundary>
       </div>
@@ -375,6 +364,8 @@ function TikTokCharts({
   const selectedPosts = keywordData.find((d) => d.snapshot_date === selectedDay)?.top_posts ?? [];
   const validPosts = selectedPosts.filter((p) => p.id && p.author);
 
+  const chartMeta = getChartMeta("tiktok", series.metricName);
+
   return (
     <div className="card inner">
       <strong>TikTok</strong>
@@ -387,6 +378,7 @@ function TikTokCharts({
             borderColor: "#010101",
           }]}
           height={240}
+          yLabel={chartMeta.yLabel}
         />
       </ChartBoundary>
       {keywordData.length > 0 && (
@@ -689,7 +681,7 @@ export default function TopicDetailPage() {
           const meta = latest?.metadata as Record<string, unknown> | null | undefined;
           const subs = (meta?.communities ?? meta?.subreddits) as string[] | undefined;
           const metricLabel = latest?.metric_name
-            ? friendlyMetricLabel(source.id, latest.metric_name)
+            ? topicFriendlyLabel(source.id, latest.metric_name)
             : null;
           const interp = interpretations[source.id];
           const interpColor = interp?.ratio_vs_30d
@@ -750,15 +742,19 @@ export default function TopicDetailPage() {
               );
             }
 
+            const chartMeta = getChartMeta(source.id, series.metricName);
             return (
               <div key={source.id} className="card inner">
                 <strong>{source.label}</strong>
+                {chartMeta.subtitle && (
+                  <p className="muted" style={{ fontSize: "0.7rem", margin: "0.15rem 0 0.3rem" }}>{chartMeta.subtitle}</p>
+                )}
                 <ChartBoundary>
                   <LineChart
                     labels={series.labels}
                     series={[
                       {
-                        label: series.metricName.replace(/_/g, " "),
+                        label: topicFriendlyLabel(source.id, series.metricName),
                         data: series.values,
                         borderColor: source.color,
                       },
@@ -766,6 +762,7 @@ export default function TopicDetailPage() {
                     height={240}
                     yReverse={series.metricName.startsWith("bsr")}
                     yLog={series.metricName.startsWith("bsr")}
+                    yLabel={chartMeta.yLabel}
                   />
                 </ChartBoundary>
               </div>
