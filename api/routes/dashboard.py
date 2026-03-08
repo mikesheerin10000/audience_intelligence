@@ -76,7 +76,7 @@ def dashboard_summary():
             "topics": [],
             "whats_new": [],
             "new_alert_count": 0,
-            "summary_line": "No topics on your watchlist yet.",
+            "summary_line": "No IPs tracked yet.",
         }
 
     topic_ids = [t["id"] for t in topics]
@@ -248,23 +248,39 @@ def dashboard_summary():
     whats_new = []
     for r in metric_changes:
         ratio = float(r["current_val"]) / float(r["prior_val"])
+        if ratio >= 5.0:
+            signal_level = "Breakout signal"
+        elif ratio >= 2.5:
+            signal_level = "Early but rising"
+        else:
+            signal_level = "Worth watching"
+        source_label = r["source"].replace("_", " ").title()
         whats_new.append(
             {
                 "topic_id": r["topic_id"],
                 "display_name": r["display_name"],
-                "headline": f"{r['display_name']}: {r['source'].replace('_', ' ').title()} is {ratio:.1f}x its level from last week",
+                "headline": f"{signal_level}: {r['display_name']} -- {source_label} is {ratio:.1f}x its level from last week",
                 "source": r["source"],
+                "signal_level": signal_level,
             }
         )
     for a in new_alerts[:5]:
         imp_val = a.get("improvement")
-        imp = f" (+{float(imp_val) * 100:.0f}%)" if imp_val else ""
+        imp_f = float(imp_val) if imp_val else 0
+        imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
+        if imp_f >= 2.0:
+            signal_level = "Breakout signal"
+        elif imp_f >= 0.5:
+            signal_level = "Early but rising"
+        else:
+            signal_level = "New signal"
         whats_new.append(
             {
                 "topic_id": a.get("topic_id"),
                 "display_name": a["subject_title"],
-                "headline": f"New {a['source']} spike: {a['subject_title']}{imp}",
+                "headline": f"{signal_level}: {a['subject_title']}{imp}",
                 "source": a["source"],
+                "signal_level": signal_level,
             }
         )
 
@@ -278,7 +294,7 @@ def dashboard_summary():
         for t in enriched
         if t["score_change_pct"] is not None and t["score_change_pct"] <= -0.2
     )
-    parts = [f"{len(enriched)} IPs tracked"]
+    parts = [f"Tracking {len(enriched)} IPs"]
     if surging:
         parts.append(f"{surging} heating up")
     if cooling:

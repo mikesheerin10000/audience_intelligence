@@ -947,7 +947,7 @@ export default function TikTokDiscovery() {
             1. <strong>Create hashtag groups</strong> -- bundle related TikTok hashtags (e.g., "Romance BookTok" with romancebooks, romancebooktok). Use "Hashtag ideas" for suggestions.<br />
             2. <strong>Warm up</strong> -- backfill 30 days of post data so the spike detector has a baseline.<br />
             3. <strong>Scan</strong> -- fetches recent posts via EnsembleData and runs spike detection (7d avg vs 30d avg).<br />
-            4. <strong>Review</strong> -- check the Alerts page for spikes, dismiss noise, promote winners to topics on your watchlist.
+            4. <strong>Review</strong> -- check the Alerts page for spikes, dismiss noise, and track the winners.
           </p>
         </div>
       )}

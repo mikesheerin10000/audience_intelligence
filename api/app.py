@@ -84,6 +84,29 @@ async def healthz():
     return {"status": "ok"}
 
 
+@app.get("/api/health/sources")
+def health_sources():
+    from api.helpers import _safe_query
+
+    rows = _safe_query(
+        """
+        SELECT source,
+               MAX(snapshot_date) AS last_date,
+               MAX(captured_at) AS last_capture
+        FROM signal_snapshot
+        GROUP BY source
+        ORDER BY source
+        """
+    )
+    sources = {}
+    for r in rows:
+        sources[r["source"]] = {
+            "last_date": str(r["last_date"]) if r.get("last_date") else None,
+            "last_capture": str(r["last_capture"]) if r.get("last_capture") else None,
+        }
+    return {"status": "ok", "sources": sources}
+
+
 app.include_router(topics.router)
 app.include_router(watchlist.router)
 app.include_router(daily_brief.router)

@@ -4,6 +4,7 @@ import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import Home from "./pages/Home";
 import DailyBrief from "./pages/DailyBrief";
 import ThemeToggle from "./components/ThemeToggle";
+import BackendStatus from "./components/BackendStatus";
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
 const Backtests = lazy(() => import("./pages/Backtests"));
@@ -78,13 +79,7 @@ export default function App() {
 
         <div className="sidebar-footer">
           <ThemeToggle />
-          <div className="status-pill">
-            <span className="status-dot" />
-            Backend connected
-          </div>
-          <p className="sidebar-note">
-            This is a demo version of the Audience Intelligence platform.
-          </p>
+          <BackendStatus />
         </div>
       </aside>
 

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getJson } from "../lib/api";
 
-type WatchlistTopic = {
+type TrackedTopic = {
   id: number;
   display_name: string;
   category: string | null;
@@ -22,10 +22,11 @@ type WhatsNewItem = {
   display_name: string;
   headline: string;
   source: string;
+  signal_level?: string;
 };
 
 type DashboardData = {
-  topics: WatchlistTopic[];
+  topics: TrackedTopic[];
   whats_new: WhatsNewItem[];
   new_alert_count: number;
   summary_line: string;
@@ -78,7 +79,7 @@ export default function Home() {
         <header className="page-header">
           <div>
             <h1>Dashboard</h1>
-            <p className="subtitle">Loading your watchlist...</p>
+            <p className="subtitle">Loading dashboard...</p>
           </div>
         </header>
         <div className="grid grid-4">
@@ -128,13 +129,13 @@ export default function Home() {
 
       {whatsNew.length > 0 && (
         <section>
-          <h2 className="section-title">What's New This Week</h2>
+          <h2 className="section-title">This Week's Signals</h2>
           <div className="alert-list" style={{ gap: "0.4rem" }}>
             {whatsNew.map((item, i) => (
               <div
                 key={i}
-                className="alert-card new_platform"
-                style={{ padding: "0.6rem 1rem", borderLeftColor: sourceColor(item.source) }}
+                className={`alert-card ${signalClass(item.signal_level)}`}
+                style={{ padding: "0.6rem 1rem" }}
               >
                 <span style={{ fontSize: "0.9rem" }}>
                   {item.topic_id ? (
@@ -153,9 +154,9 @@ export default function Home() {
 
       {topics.length === 0 ? (
         <div className="card" style={{ textAlign: "center", padding: "3rem" }}>
-          <h3>No IPs on your watchlist yet</h3>
+          <h3>No IPs tracked yet</h3>
           <p className="muted" style={{ marginBottom: "1rem" }}>
-            Start by running a Kindle scan or TikTok scan to discover trending books and IPs.
+            Start by running a Kindle scan or TikTok scan to discover trending books and IPs, then track them.
           </p>
           <div className="button-row" style={{ justifyContent: "center" }}>
             <Link to="/kindle" className="button" style={{ textDecoration: "none" }}>Kindle Discovery</Link>
@@ -164,7 +165,7 @@ export default function Home() {
         </div>
       ) : (
         <section>
-          <h2 className="section-title">Watchlist</h2>
+          <h2 className="section-title">Tracked IPs</h2>
           <div className="card" style={{ padding: 0, overflow: "hidden" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
               <thead>
@@ -277,15 +278,9 @@ export default function Home() {
   );
 }
 
-function sourceColor(source: string): string {
-  const colors: Record<string, string> = {
-    kindle: "#FF9900",
-    tiktok: "#010101",
-    instagram: "#e1306c",
-    google_trends: "#4285F4",
-    reddit: "#FF4500",
-    youtube: "#FF0000",
-    wikipedia: "#636466",
-  };
-  return colors[source] || "#2b9a8b";
+function signalClass(level?: string): string {
+  if (level === "Breakout signal") return "";
+  if (level === "Early but rising") return "breakout";
+  return "new_platform";
 }
+

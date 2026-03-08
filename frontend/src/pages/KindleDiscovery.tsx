@@ -212,7 +212,7 @@ export default function KindleDiscovery() {
         <div>
           <p className="eyebrow">Kindle Discovery</p>
           <h1>Detect organic BSR spikes and promote winners</h1>
-          <p className="subtitle">Triaging spikes is the fastest way to expand your watchlist.</p>
+          <p className="subtitle">Triaging spikes is the fastest way to find new IPs to track.</p>
         </div>
         <button className="button" onClick={handleScan}>
           Scan Kindle categories

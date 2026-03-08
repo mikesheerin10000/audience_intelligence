@@ -123,7 +123,7 @@ export default function DigestSettings() {
           <p className="eyebrow">Notifications</p>
           <h1>Daily Digest</h1>
           <p className="subtitle">
-            Get a daily or weekly summary of your watchlist delivered via email or Slack.
+            Get a daily or weekly summary of your tracked IPs delivered via email or Slack.
           </p>
         </div>
       </header>

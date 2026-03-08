@@ -10,9 +10,9 @@ import JobConsole from "../components/JobConsole";
 
 const TABS = [
   { id: "new", label: "New" },
-  { id: "investigating", label: "Investigating" },
+  { id: "investigating", label: "Reviewing" },
   { id: "dismissed", label: "Dismissed" },
-  { id: "watchlist", label: "Watchlist" },
+  { id: "watchlist", label: "Tracked" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -395,7 +395,7 @@ export default function DailyBrief() {
                     )}
                     {activeTab === "new" && (
                       <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating")}>
-                        Investigate
+                        Review
                       </button>
                     )}
                     {activeTab === "dismissed" ? (
@@ -430,13 +430,13 @@ export default function DailyBrief() {
       {activeTab === "watchlist" && (
         <div className="card">
           <div className="row-between">
-            <h3>Watchlist</h3>
+            <h3>Tracked IPs</h3>
             <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
               Refresh
             </button>
           </div>
-          <p className="muted">Topics you are tracking across sources.</p>
-          {!watchlist.length && <div className="empty">No tracked topics yet.</div>}
+          <p className="muted">IPs you are tracking across sources.</p>
+          {!watchlist.length && <div className="empty">No tracked IPs yet. Track an alert to start monitoring it.</div>}
           <div className="list">
             {watchlist.map((topic) => (
               <button
