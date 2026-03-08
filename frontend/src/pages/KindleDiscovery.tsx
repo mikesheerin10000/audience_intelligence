@@ -184,7 +184,7 @@ export default function KindleDiscovery() {
     try {
       await postJson(`/api/alerts/${alertId}/status`, { status });
     } catch (err) {
-      if (!(err instanceof Error && err.message.includes("404"))) throw err;
+      if (!((err as any).status === 404)) throw err;
     }
     setRefreshKey((k) => k + 1);
   };

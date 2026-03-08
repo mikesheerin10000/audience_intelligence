@@ -51,12 +51,15 @@ def _enrich_alert_status(
     if topic_ids:
         tid_list = list(topic_ids)
         tid_ph = ", ".join(["%s"] * len(tid_list))
-        wl_rows = _safe_query(
-            f"SELECT topic_id, is_active FROM topic_watchlist WHERE topic_id IN ({tid_ph})",
-            tid_list,
-        )
-        for wr in wl_rows or []:
-            watchlist_active[wr["topic_id"]] = bool(wr["is_active"])
+        try:
+            wl_rows = _safe_query(
+                f"SELECT topic_id, is_active FROM topic_watchlist WHERE topic_id IN ({tid_ph})",
+                tid_list,
+            )
+            for wr in wl_rows or []:
+                watchlist_active[wr["topic_id"]] = bool(wr["is_active"])
+        except Exception:
+            pass
 
     for r in rows:
         tid = r.get("topic_id")
