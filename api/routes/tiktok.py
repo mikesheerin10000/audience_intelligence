@@ -58,8 +58,9 @@ def _enrich_alert_status(
             )
             for wr in wl_rows or []:
                 watchlist_active[wr["topic_id"]] = bool(wr["is_active"])
-        except Exception:
-            pass
+        except HTTPException as exc:
+            if "relation" not in str(exc.detail).lower():
+                raise
 
     for r in rows:
         tid = r.get("topic_id")

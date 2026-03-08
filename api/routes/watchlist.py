@@ -151,6 +151,8 @@ def watchlist_archived():
 def watchlist_add(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
+    if not payload.topic_ids:
+        return {"ok": True}
     writes: list[tuple[str, list | None]] = []
     for topic_id in payload.topic_ids:
         writes.append(
