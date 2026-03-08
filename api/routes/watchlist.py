@@ -161,6 +161,14 @@ def watchlist_add(payload: WatchlistUpdate):
             """,
             [topic_id],
         )
+        _safe_write(
+            """
+            UPDATE discovery_alert
+            SET status = 'investigating', updated_at = NOW()
+            WHERE topic_id = %s AND status = 'dismissed'
+            """,
+            [topic_id],
+        )
     return {"ok": True}
 
 

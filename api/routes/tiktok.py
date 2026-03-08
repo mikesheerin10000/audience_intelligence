@@ -12,6 +12,34 @@ from api.helpers import PYTHON, _safe_query, _safe_write, start_job
 router = APIRouter()
 
 
+def _enrich_alert_status(rows: list[dict], title_key: str = "book_title", source: str = "tiktok_book"):
+    if not rows:
+        return
+    titles = [r[title_key] for r in rows]
+    placeholders = ", ".join(["%s"] * len(titles))
+    alert_rows = _safe_query(
+        f"""
+        SELECT subject_title, status, topic_id
+        FROM discovery_alert
+        WHERE source = %s
+          AND subject_title IN ({placeholders})
+        ORDER BY detected_date DESC
+        """,
+        [source] + titles,
+    )
+    alert_map: dict = {}
+    for r in (alert_rows or []):
+        title = r["subject_title"]
+        if title not in alert_map:
+            alert_map[title] = {"alert_status": r["status"], "topic_id": r.get("topic_id")}
+
+    for r in rows:
+        info = alert_map.get(r[title_key], {})
+        r["alert_status"] = info.get("alert_status")
+        if not r.get("topic_id"):
+            r["topic_id"] = info.get("topic_id")
+
+
 # --- Groups ---
 
 
@@ -184,30 +212,7 @@ def tiktok_books_trending(
         """.format("velocity" if sort == "velocity" else "last_seen"),
         [limit],
     )
-    if rows:
-        titles = [r["book_title"] for r in rows]
-        placeholders = ", ".join(["%s"] * len(titles))
-        alert_rows = _safe_query(
-            f"""
-            SELECT subject_title, status, topic_id
-            FROM discovery_alert
-            WHERE source = 'tiktok_book'
-              AND subject_title IN ({placeholders})
-            ORDER BY detected_date DESC
-            """,
-            titles,
-        )
-        alert_map = {}
-        for r in (alert_rows or []):
-            title = r["subject_title"]
-            if title not in alert_map:
-                alert_map[title] = {"alert_status": r["status"], "topic_id": r.get("topic_id")}
-
-        for r in rows:
-            info = alert_map.get(r["book_title"], {})
-            r["alert_status"] = info.get("alert_status")
-            if not r.get("topic_id"):
-                r["topic_id"] = info.get("topic_id")
+    _enrich_alert_status(rows)
 
     return {"items": rows}
 
@@ -218,29 +223,7 @@ def tiktok_books_spiking():
 
     results = detect_spiking_books()
 
-    if results:
-        titles = [r["book_title"] for r in results]
-        placeholders = ", ".join(["%s"] * len(titles))
-        alert_rows = _safe_query(
-            f"""
-            SELECT subject_title, status, topic_id
-            FROM discovery_alert
-            WHERE source = 'tiktok_book'
-              AND subject_title IN ({placeholders})
-            ORDER BY detected_date DESC
-            """,
-            titles,
-        )
-        alert_map = {}
-        for r in (alert_rows or []):
-            title = r["subject_title"]
-            if title not in alert_map:
-                alert_map[title] = {"alert_status": r["status"], "topic_id": r.get("topic_id")}
-
-        for r in results:
-            info = alert_map.get(r["book_title"], {})
-            r["alert_status"] = info.get("alert_status")
-            r["topic_id"] = info.get("topic_id")
+    _enrich_alert_status(results)
 
     return {"items": results}
 

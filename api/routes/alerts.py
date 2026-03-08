@@ -117,9 +117,18 @@ def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
             [alert_id],
         )
         if rows and rows[0].get("topic_id"):
+            topic_id = rows[0]["topic_id"]
             _safe_write(
                 "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
-                [rows[0]["topic_id"]],
+                [topic_id],
+            )
+            _safe_write(
+                """
+                UPDATE discovery_alert
+                SET status = 'dismissed', updated_at = NOW()
+                WHERE topic_id = %s AND id != %s AND status IN ('new', 'investigating')
+                """,
+                [topic_id, alert_id],
             )
     return {"ok": True}
 
