@@ -31,9 +31,11 @@ type LineChartProps = {
   height?: number;
   yReverse?: boolean;
   yLog?: boolean;
+  yLabel?: string;
+  formatValue?: (v: number) => string;
 };
 
-export default function LineChart({ labels, series, height = 260, yReverse, yLog }: LineChartProps) {
+export default function LineChart({ labels, series, height = 260, yReverse, yLog, yLabel, formatValue }: LineChartProps) {
   const theme = useTheme();
   const gridColor = theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.04)";
   const tickColor = theme === "dark" ? "#8b8f96" : "#61656b";
@@ -62,6 +64,19 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
     })),
   }), [labels, cleanedSeries]);
 
+  const fmtTick = useMemo(() => {
+    if (formatValue) return formatValue;
+    return (v: number) => {
+      if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+      if (Math.abs(v) >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+      if (Number.isInteger(v)) return v.toLocaleString();
+      const abs = Math.abs(v);
+      if (abs < 0.01) return v.toPrecision(2);
+      if (abs < 1) return v.toLocaleString(undefined, { maximumFractionDigits: 3 });
+      return v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    };
+  }, [formatValue]);
+
   const options = useMemo(() => ({
     responsive: true,
     maintainAspectRatio: false,
@@ -78,8 +93,20 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
       y: {
         reverse: Boolean(yReverse),
         type: canLog ? "logarithmic" as const : "linear" as const,
+        title: yLabel ? {
+          display: true,
+          text: yLabel,
+          color: tickColor,
+          font: { size: 11 },
+        } : undefined,
         ticks: {
           color: tickColor,
+          ...(canLog ? {} : {
+            callback: (_value: unknown, index: number, ticks: unknown[]) => {
+              const v = (ticks[index] as { value: number }).value;
+              return fmtTick(v);
+            },
+          }),
         },
         grid: {
           color: gridColor,
@@ -92,8 +119,18 @@ export default function LineChart({ labels, series, height = 260, yReverse, yLog
         position: "top" as const,
         labels: { color: tickColor },
       },
+      tooltip: {
+        callbacks: {
+          label: (ctx: { dataset: { label?: string }; parsed: { y: number | null } }) => {
+            const label = ctx.dataset.label ?? "";
+            const raw = ctx.parsed.y;
+            if (raw === null || raw === undefined) return label;
+            return `${label}: ${fmtTick(raw)}`;
+          },
+        },
+      },
     },
-  }), [yReverse, canLog, series.length, gridColor, tickColor]);
+  }), [yReverse, canLog, series.length, gridColor, tickColor, yLabel, fmtTick]);
 
   return (
     <div style={{ height }}>
