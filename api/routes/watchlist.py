@@ -152,25 +152,27 @@ def watchlist_add(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
     for topic_id in payload.topic_ids:
-        _safe_transaction([
-            (
-                """
+        _safe_transaction(
+            [
+                (
+                    """
                 INSERT INTO topic_watchlist (topic_id, is_active, added_at)
                 VALUES (%s, TRUE, NOW())
                 ON CONFLICT (topic_id) DO UPDATE
                 SET is_active = TRUE
                 """,
-                [topic_id],
-            ),
-            (
-                """
+                    [topic_id],
+                ),
+                (
+                    """
                 UPDATE discovery_alert
                 SET status = 'investigating', updated_at = NOW()
                 WHERE topic_id = %s AND status = 'dismissed'
                 """,
-                [topic_id],
-            ),
-        ])
+                    [topic_id],
+                ),
+            ]
+        )
     return {"ok": True}
 
 
@@ -179,20 +181,22 @@ def watchlist_remove(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
     if payload.topic_ids:
-        _safe_transaction([
-            (
-                "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
-                [payload.topic_ids],
-            ),
-            (
-                """
+        _safe_transaction(
+            [
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
+                    [payload.topic_ids],
+                ),
+                (
+                    """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
                 WHERE topic_id = ANY(%s) AND status IN ('new', 'investigating')
                 """,
-                [payload.topic_ids],
-            ),
-        ])
+                    [payload.topic_ids],
+                ),
+            ]
+        )
     return {"ok": True}
 
 
@@ -201,36 +205,40 @@ def watchlist_clear(payload: WatchlistUpdate):
     if not watchlist_supported():
         return {"ok": False}
     if payload.topic_ids:
-        _safe_transaction([
-            (
-                "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
-                [payload.topic_ids],
-            ),
-            (
-                """
+        _safe_transaction(
+            [
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = ANY(%s)",
+                    [payload.topic_ids],
+                ),
+                (
+                    """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
                 WHERE topic_id = ANY(%s) AND status IN ('new', 'investigating')
                 """,
-                [payload.topic_ids],
-            ),
-        ])
+                    [payload.topic_ids],
+                ),
+            ]
+        )
     else:
-        _safe_transaction([
-            (
-                "UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE",
-                None,
-            ),
-            (
-                """
+        _safe_transaction(
+            [
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE is_active = TRUE",
+                    None,
+                ),
+                (
+                    """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
                 WHERE status IN ('new', 'investigating')
                   AND topic_id IN (SELECT topic_id FROM topic_watchlist)
                 """,
-                None,
-            ),
-        ])
+                    None,
+                ),
+            ]
+        )
     return {"ok": True}
 
 

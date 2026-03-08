@@ -107,7 +107,9 @@ class AlertStatusUpdate(BaseModel):
 
 @router.post("/api/alerts/{alert_id}/status")
 def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
-    check = _safe_query("SELECT id, topic_id FROM discovery_alert WHERE id = %s", [alert_id])
+    check = _safe_query(
+        "SELECT id, topic_id FROM discovery_alert WHERE id = %s", [alert_id]
+    )
     if not check:
         raise HTTPException(status_code=404, detail="Alert not found")
     if payload.status == "dismissed":
@@ -119,18 +121,22 @@ def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
             ),
         ]
         if topic_id:
-            writes.append((
-                "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
-                [topic_id],
-            ))
-            writes.append((
-                """
+            writes.append(
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
+                    [topic_id],
+                )
+            )
+            writes.append(
+                (
+                    """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
                 WHERE topic_id = %s AND id != %s AND status IN ('new', 'investigating')
                 """,
-                [topic_id, alert_id],
-            ))
+                    [topic_id, alert_id],
+                )
+            )
         _safe_transaction(writes)
     else:
         _safe_write(
