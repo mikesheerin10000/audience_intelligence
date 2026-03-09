@@ -7,6 +7,7 @@ import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 from sources.config import already_measured_today, get_source_config
+from sources.retry import retry_on_transient
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,7 @@ def encode_title(title):
     return quote(title.replace(" ", "_"), safe="()_")
 
 
+@retry_on_transient()
 def fetch_pageviews(article, start_date, end_date):
     start = start_date.strftime("%Y%m%d") + "00"
     end = end_date.strftime("%Y%m%d") + "00"
@@ -38,6 +40,7 @@ def fetch_pageviews(article, start_date, end_date):
     return resp.json().get("items", [])
 
 
+@retry_on_transient()
 def fetch_top_pages(target_date):
     url = TOP_API.format(
         year=target_date.year, month=target_date.month, day=target_date.day

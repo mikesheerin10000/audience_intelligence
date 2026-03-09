@@ -8,6 +8,7 @@ import requests
 
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 from sources.config import already_measured_today, get_source_config
+from sources.retry import retry_on_transient
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,7 @@ def make_session(book_id):
     return session
 
 
+@retry_on_transient()
 def fetch_book_stats(session, book_id):
     url = BOOK_URL.format(book_id=book_id)
     resp = session.get(url, timeout=30)

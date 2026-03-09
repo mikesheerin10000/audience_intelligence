@@ -6,6 +6,7 @@ import requests
 from config.settings import KEEPA_API_KEY
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 from sources.config import already_measured_today, get_source_config
+from sources.retry import retry_on_transient
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,13 @@ def fetch_product(asin):
     return fetch_products([asin]).get(asin.upper())
 
 
+@retry_on_transient()
+def _keepa_request(params):
+    resp = requests.get(KEEPA_API, params=params, timeout=60)
+    resp.raise_for_status()
+    return resp.json()
+
+
 def fetch_products(asins):
     if not asins:
         return {}
@@ -48,9 +56,7 @@ def fetch_products(asins):
         "domain": 1,
         "asin": ",".join(asins),
     }
-    resp = requests.get(KEEPA_API, params=params, timeout=60)
-    resp.raise_for_status()
-    data = resp.json()
+    data = _keepa_request(params)
 
     tokens_left = data.get("tokensLeft", "?")
     logger.info(

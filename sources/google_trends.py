@@ -1,5 +1,6 @@
 import json
 import logging
+import random
 import time
 from datetime import date
 from typing import Optional
@@ -34,63 +35,102 @@ class GoogleTrendsSource(BaseSource):
     def _safe_trending_searches(
         self, pn: str = "united_states"
     ) -> Optional[pd.DataFrame]:
-        try:
-            self._throttle()
-            df = self._pytrends.trending_searches(pn=pn)
-            return df
-        except ResponseError as exc:
-            logger.warning("pytrends ResponseError in trending_searches: %s", exc)
-            return None
-        except Exception as exc:
-            logger.error(
-                "Unexpected error in trending_searches: %s", exc, exc_info=True
-            )
-            return None
+        for attempt in range(3):
+            try:
+                self._throttle()
+                df = self._pytrends.trending_searches(pn=pn)
+                return df
+            except ResponseError as exc:
+                if "429" in str(exc) and attempt < 2:
+                    wait = 60 * (attempt + 1) + random.uniform(0, 5)
+                    logger.warning(
+                        "pytrends 429 in trending_searches (attempt %d/3), retrying in %.0fs",
+                        attempt + 1,
+                        wait,
+                    )
+                    time.sleep(wait)
+                    continue
+                logger.warning("pytrends ResponseError in trending_searches: %s", exc)
+                return None
+            except Exception as exc:
+                logger.error(
+                    "Unexpected error in trending_searches: %s", exc, exc_info=True
+                )
+                return None
+        return None
 
     def _safe_related_queries(
         self, keyword: str, cat: int, timeframe: str = "now 7-d"
     ) -> Optional[dict]:
-        try:
-            self._throttle()
-            self._pytrends.build_payload(
-                [keyword], cat=cat, timeframe=timeframe, geo="US"
-            )
-            return self._pytrends.related_queries()
-        except ResponseError as exc:
-            logger.warning(
-                "pytrends ResponseError in related_queries for '%s': %s", keyword, exc
-            )
-            return None
-        except Exception as exc:
-            logger.error(
-                "Unexpected error in related_queries for '%s': %s",
-                keyword,
-                exc,
-                exc_info=True,
-            )
-            return None
+        for attempt in range(3):
+            try:
+                self._throttle()
+                self._pytrends.build_payload(
+                    [keyword], cat=cat, timeframe=timeframe, geo="US"
+                )
+                return self._pytrends.related_queries()
+            except ResponseError as exc:
+                if "429" in str(exc) and attempt < 2:
+                    wait = 60 * (attempt + 1) + random.uniform(0, 5)
+                    logger.warning(
+                        "pytrends 429 in related_queries for '%s' (attempt %d/3), retrying in %.0fs",
+                        keyword,
+                        attempt + 1,
+                        wait,
+                    )
+                    time.sleep(wait)
+                    continue
+                logger.warning(
+                    "pytrends ResponseError in related_queries for '%s': %s",
+                    keyword,
+                    exc,
+                )
+                return None
+            except Exception as exc:
+                logger.error(
+                    "Unexpected error in related_queries for '%s': %s",
+                    keyword,
+                    exc,
+                    exc_info=True,
+                )
+                return None
+        return None
 
     def _safe_interest_over_time(
         self, keywords: list[str], timeframe: str = "now 7-d"
     ) -> Optional[pd.DataFrame]:
-        try:
-            self._throttle()
-            self._pytrends.build_payload(keywords, timeframe=timeframe, geo="US")
-            df = self._pytrends.interest_over_time()
-            return df if not df.empty else None
-        except ResponseError as exc:
-            logger.warning(
-                "pytrends ResponseError in interest_over_time for %s: %s", keywords, exc
-            )
-            return None
-        except Exception as exc:
-            logger.error(
-                "Unexpected error in interest_over_time for %s: %s",
-                keywords,
-                exc,
-                exc_info=True,
-            )
-            return None
+        for attempt in range(3):
+            try:
+                self._throttle()
+                self._pytrends.build_payload(keywords, timeframe=timeframe, geo="US")
+                df = self._pytrends.interest_over_time()
+                return df if not df.empty else None
+            except ResponseError as exc:
+                if "429" in str(exc) and attempt < 2:
+                    wait = 60 * (attempt + 1) + random.uniform(0, 5)
+                    logger.warning(
+                        "pytrends 429 in interest_over_time for %s (attempt %d/3), retrying in %.0fs",
+                        keywords,
+                        attempt + 1,
+                        wait,
+                    )
+                    time.sleep(wait)
+                    continue
+                logger.warning(
+                    "pytrends ResponseError in interest_over_time for %s: %s",
+                    keywords,
+                    exc,
+                )
+                return None
+            except Exception as exc:
+                logger.error(
+                    "Unexpected error in interest_over_time for %s: %s",
+                    keywords,
+                    exc,
+                    exc_info=True,
+                )
+                return None
+        return None
 
     def _persist_discovery(
         self, result: DiscoveryResult, category_name: str, today: date

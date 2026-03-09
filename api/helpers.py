@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 import threading
@@ -14,19 +15,27 @@ from db.connection import execute_query, execute_write, get_cursor
 
 PYTHON = sys.executable
 
+logger = logging.getLogger(__name__)
+
 
 def _safe_query(sql: str, params=None):
     try:
         return execute_query(sql, params)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Database error: {exc}") from exc
+        logger.exception("Database query failed: %s", exc)
+        raise HTTPException(
+            status_code=500, detail="An internal error occurred."
+        ) from exc
 
 
 def _safe_write(sql: str, params=None):
     try:
         return execute_write(sql, params)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Database error: {exc}") from exc
+        logger.exception("Database write failed: %s", exc)
+        raise HTTPException(
+            status_code=500, detail="An internal error occurred."
+        ) from exc
 
 
 def _safe_transaction(writes: list[tuple[str, list | None]]):
@@ -35,7 +44,10 @@ def _safe_transaction(writes: list[tuple[str, list | None]]):
             for sql, params in writes:
                 cur.execute(sql, params)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Database error: {exc}") from exc
+        logger.exception("Database transaction failed: %s", exc)
+        raise HTTPException(
+            status_code=500, detail="An internal error occurred."
+        ) from exc
 
 
 # --- Job runner ---
