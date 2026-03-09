@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
 import type { BsrTimelinePoint, InstagramTimelinePoint, TikTokTimelinePoint, UnifiedAlert } from "../lib/types";
+import { bookSearchUrls } from "../lib/bookLinks";
 import ChartBoundary from "./ChartBoundary";
 import LineChart from "./LineChart";
 
@@ -488,6 +489,12 @@ export default function UnifiedAlertCard({
     ? `${alert.subject_title} -- ${alert.subject_author}`
     : alert.subject_title;
 
+  const showBookLinks = ["kindle", "tiktok_book"].includes(alert.source);
+  const asin = typeof alert.source_ref?.asin === "string" ? alert.source_ref.asin : null;
+  const links = showBookLinks
+    ? bookSearchUrls(alert.subject_title, alert.subject_author, asin)
+    : null;
+
   return (
     <div className="alert-card-block">
       <div className="row-between">
@@ -495,6 +502,19 @@ export default function UnifiedAlertCard({
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <span className="chip" style={{ fontSize: "0.7rem" }}>{sourceLabel}</span>
             <h4 style={{ margin: 0 }}>{displayTitle}</h4>
+            {links && (
+              <span style={{ display: "inline-flex", gap: "0.3rem", marginLeft: "0.2rem" }}>
+                <a href={links.google} target="_blank" rel="noopener noreferrer"
+                  aria-label={`Google search for ${alert.subject_title}`}
+                  style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Google</a>
+                <a href={links.amazon} target="_blank" rel="noopener noreferrer"
+                  aria-label={links.amazonLabel}
+                  style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Amazon</a>
+                <a href={links.goodreads} target="_blank" rel="noopener noreferrer"
+                  aria-label={`Goodreads search for ${alert.subject_title}`}
+                  style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>GR</a>
+              </span>
+            )}
           </div>
           <p className="muted">
             <strong>{signalLabel}</strong>

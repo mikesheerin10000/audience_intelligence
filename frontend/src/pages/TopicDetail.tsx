@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
+import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
 import { SOURCES, friendlyMetricLabel, getChartMeta } from "../lib/sources";
 import type { MetricPoint, TopicDetail } from "../lib/types";
@@ -457,6 +458,18 @@ export default function TopicDetailPage() {
   const [settingUp, setSettingUp] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
+  const topicLinks = useMemo(() => {
+    if (!topic?.display_name) return null;
+    const cfg = topic.source_config as Record<string, Record<string, unknown>> | null;
+    const asins = cfg?.keepa?.asins;
+    const asin = asins && typeof asins === "object" && !Array.isArray(asins)
+      ? Object.keys(asins)[0] ?? null                       // dict: { ASIN: title }
+      : Array.isArray(asins) && typeof asins[0] === "string"
+        ? asins[0]                                           // legacy list
+        : null;
+    return bookSearchUrls(topic.display_name, null, asin);
+  }, [topic?.display_name, topic?.source_config]);
+
   const fetchData = useCallback(async () => {
     if (!topicId) return;
     try {
@@ -613,7 +626,22 @@ export default function TopicDetailPage() {
             Back
           </button>
           <p className="eyebrow">Topic Detail</p>
-          <h1>{topic?.display_name ?? "Loading..."}</h1>
+          <div style={{ display: "flex", alignItems: "baseline", gap: "0.5rem" }}>
+            <h1 style={{ margin: 0 }}>{topic?.display_name ?? "Loading..."}</h1>
+            {topicLinks && (
+              <span style={{ display: "inline-flex", gap: "0.3rem" }}>
+                <a href={topicLinks.google} target="_blank" rel="noopener noreferrer"
+                  aria-label={`Google search for ${topic!.display_name}`}
+                  style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Google</a>
+                <a href={topicLinks.amazon} target="_blank" rel="noopener noreferrer"
+                  aria-label={topicLinks.amazonLabel}
+                  style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Amazon</a>
+                <a href={topicLinks.goodreads} target="_blank" rel="noopener noreferrer"
+                  aria-label={`Goodreads search for ${topic!.display_name}`}
+                  style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>GR</a>
+              </span>
+            )}
+          </div>
           <p className="subtitle">Corroborate Kindle with other signals.</p>
         </div>
         <div className="button-row">

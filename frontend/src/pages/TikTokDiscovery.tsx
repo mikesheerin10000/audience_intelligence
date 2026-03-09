@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
+import { bookSearchUrls } from "../lib/bookLinks";
 import type {
   TikTokBookMention,
   TikTokCreator,
@@ -297,25 +298,22 @@ export default function TikTokDiscovery() {
 
   const hasTimelineData = timeline.length > 1 || Object.keys(hashtagTimeline).length > 0;
 
-  const bookSearchUrl = (title: string, author?: string | null) => {
-    const q = encodeURIComponent(`${title}${author ? ` ${author}` : ""} book`);
-    return `https://www.google.com/search?q=${q}`;
+  const renderBookLinks = (title: string, author?: string | null) => {
+    const urls = bookSearchUrls(title, author);
+    return (
+      <span style={{ display: "inline-flex", gap: "0.3rem", marginLeft: "0.4rem" }}>
+        <a href={urls.google} target="_blank" rel="noopener noreferrer"
+          aria-label={`Google search for ${title}`}
+          style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Google</a>
+        <a href={urls.amazon} target="_blank" rel="noopener noreferrer"
+          aria-label={urls.amazonLabel}
+          style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Amazon</a>
+        <a href={urls.goodreads} target="_blank" rel="noopener noreferrer"
+          aria-label={`Goodreads search for ${title}`}
+          style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>GR</a>
+      </span>
+    );
   };
-  const amazonSearchUrl = (title: string) =>
-    `https://www.amazon.com/s?k=${encodeURIComponent(title)}&i=digital-text`;
-  const goodreadsSearchUrl = (title: string) =>
-    `https://www.goodreads.com/search?q=${encodeURIComponent(title)}`;
-
-  const renderBookLinks = (title: string, author?: string | null) => (
-    <span style={{ display: "inline-flex", gap: "0.3rem", marginLeft: "0.4rem" }}>
-      <a href={bookSearchUrl(title, author)} target="_blank" rel="noopener noreferrer"
-        style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Google</a>
-      <a href={amazonSearchUrl(title)} target="_blank" rel="noopener noreferrer"
-        style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>Amazon</a>
-      <a href={goodreadsSearchUrl(title)} target="_blank" rel="noopener noreferrer"
-        style={{ fontSize: "0.75rem", color: "var(--muted, #666)" }}>GR</a>
-    </span>
-  );
 
   return (
     <section className="page">
