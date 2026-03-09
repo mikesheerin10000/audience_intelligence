@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
+import { bookSearchUrls } from "../lib/bookLinks";
 import type {
   TikTokBookDetailResponse,
   KindleBookMatch,
@@ -58,6 +59,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
   };
 
   const mention = data?.mention;
+  const mentionUrls = mention ? bookSearchUrls(bookTitle, mention.book_author) : null;
   const posts = data?.posts ?? [];
   const kindleSignals = data?.kindle_signals ?? [];
   const kindleMatches = data?.kindle_matches ?? [];
@@ -101,33 +103,21 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
 
       {!loading && data && (
         <>
-          {mention && (
+          {mention && mentionUrls && (
             <div style={{ marginBottom: "1rem" }}>
               <p className="muted" style={{ margin: "0 0 0.25rem" }}>
                 {mention.book_author ? `by ${mention.book_author}` : ""}
               </p>
               <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem" }}>
-                <a
-                  href={`https://www.google.com/search?q=${encodeURIComponent(`${bookTitle}${mention.book_author ? ` ${mention.book_author}` : ""} book`)}`}
-                  target="_blank" rel="noopener noreferrer"
-                  style={{ fontSize: "0.8rem" }}
-                >
-                  Google
-                </a>
-                <a
-                  href={`https://www.amazon.com/s?k=${encodeURIComponent(bookTitle)}&i=digital-text`}
-                  target="_blank" rel="noopener noreferrer"
-                  style={{ fontSize: "0.8rem" }}
-                >
-                  Amazon
-                </a>
-                <a
-                  href={`https://www.goodreads.com/search?q=${encodeURIComponent(bookTitle)}`}
-                  target="_blank" rel="noopener noreferrer"
-                  style={{ fontSize: "0.8rem" }}
-                >
-                  Goodreads
-                </a>
+                <a href={mentionUrls.google} target="_blank" rel="noopener noreferrer"
+                  aria-label={`Google search for ${bookTitle}`}
+                  style={{ fontSize: "0.8rem" }}>Google</a>
+                <a href={mentionUrls.amazon} target="_blank" rel="noopener noreferrer"
+                  aria-label={mentionUrls.amazonLabel}
+                  style={{ fontSize: "0.8rem" }}>Amazon</a>
+                <a href={mentionUrls.goodreads} target="_blank" rel="noopener noreferrer"
+                  aria-label={`Goodreads search for ${bookTitle}`}
+                  style={{ fontSize: "0.8rem" }}>Goodreads</a>
               </div>
             </div>
           )}
