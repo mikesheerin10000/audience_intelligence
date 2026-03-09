@@ -17,6 +17,7 @@ const TikTokDiscovery = lazy(() => import("./pages/TikTokDiscovery"));
 const InstagramDiscovery = lazy(() => import("./pages/InstagramDiscovery"));
 
 const DigestSettings = lazy(() => import("./pages/DigestSettings"));
+const AboutTheData = lazy(() => import("./pages/AboutTheData"));
 
 const navSections = [
   {
@@ -42,6 +43,10 @@ const navSections = [
       { path: "/source-health", label: "Source Health" },
       { path: "/digest", label: "Digest" },
     ],
+  },
+  {
+    label: "Reference",
+    items: [{ path: "/about-the-data", label: "About the Data" }],
   },
 ];
 
@@ -177,6 +182,7 @@ export default function App() {
             <Route path="/source-config" element={<SourceConfig />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/digest" element={<DigestSettings />} />
+            <Route path="/about-the-data" element={<AboutTheData />} />
           </Routes>
         </Suspense>
       </main>
