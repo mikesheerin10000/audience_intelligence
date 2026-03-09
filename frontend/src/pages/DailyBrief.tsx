@@ -19,20 +19,8 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 const ALERT_TABS = new Set<TabId>(["new", "investigating", "dismissed"]);
 
-const SOURCE_OPTIONS = [
-  { value: "", label: "All sources" },
-  { value: "kindle", label: "Kindle BSR" },
-  { value: "tiktok_group", label: "TikTok Group" },
-  { value: "tiktok_book", label: "TikTok Book" },
-  { value: "instagram_group", label: "Instagram" },
-] as const;
+const SOURCE_FILTER = "kindle";
 
-const SUBJECT_OPTIONS = [
-  { value: "", label: "All types" },
-  { value: "book", label: "Books" },
-  { value: "hashtag_group", label: "Hashtag Groups" },
-  { value: "concept", label: "Concepts" },
-] as const;
 
 const AGE_OPTIONS = [
   { value: 7, label: "Last 7 days" },
@@ -72,8 +60,7 @@ export default function DailyBrief() {
   const [catRefreshKey, setCatRefreshKey] = useState(0);
 
   // Alert filters
-  const [sourceFilter, setSourceFilter] = useState("");
-  const [subjectFilter, setSubjectFilter] = useState("");
+  const sourceFilter = SOURCE_FILTER;
   const [maxAgeDays, setMaxAgeDays] = useState(30);
   const [sortOrder, setSortOrder] = useState("newest");
   const [page, setPage] = useState(1);
@@ -90,7 +77,7 @@ export default function DailyBrief() {
 
   const ageParam = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
   const sourceParam = sourceFilter ? `&source=${sourceFilter}` : "";
-  const subjectParam = subjectFilter ? `&subject_type=${subjectFilter}` : "";
+  const subjectParam = "";
 
   useEffect(() => {
     getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageParam}${sourceParam}`)
@@ -175,7 +162,7 @@ export default function DailyBrief() {
     setCatRefreshKey((k) => k + 1);
   };
 
-  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, sourceFilter, subjectFilter, refreshKey]);
+  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, refreshKey]);
 
   const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
   const paginatedAlerts = alerts;
@@ -342,24 +329,6 @@ export default function DailyBrief() {
           <div className="row-between">
             <h3>Signals</h3>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-              <select
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value)}
-                style={{ fontSize: "0.85rem" }}
-              >
-                {SOURCE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-              <select
-                value={subjectFilter}
-                onChange={(e) => setSubjectFilter(e.target.value)}
-                style={{ fontSize: "0.85rem" }}
-              >
-                {SUBJECT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
               <select
                 value={maxAgeDays}
                 onChange={(e) => setMaxAgeDays(Number(e.target.value))}
