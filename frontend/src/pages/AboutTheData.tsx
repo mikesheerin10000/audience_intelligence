@@ -140,6 +140,42 @@ const sections: FaqSection[] = [
     ],
   },
   {
+    id: "ai",
+    title: "Role of AI in the Pipeline",
+    items: [
+      {
+        id: "ai-overview",
+        question: "Where does AI (Claude) fit into this?",
+        answer:
+          "We use Claude as a research assistant at several points in the pipeline. It is not reading books or making editorial judgments \u2014 it handles pattern-matching and discovery tasks that would be tedious to do manually across thousands of IPs.",
+      },
+      {
+        id: "ai-communities",
+        question: "How does the system find related subreddits, hashtags, and fandoms?",
+        answer:
+          "Given a book title and author, Claude suggests relevant subreddits, TikTok/Instagram hashtags, AO3 fandom tags, and Wikipedia article names. These suggestions are then validated \u2014 if a suggested subreddit doesn't exist or has no activity, it gets dropped. This works well for IPs with distinctive titles or well-known fandoms, but may miss niche communities that use unexpected naming conventions.",
+      },
+      {
+        id: "ai-book-extraction",
+        question: "How are book mentions identified in TikTok captions?",
+        answer:
+          "TikTok captions are often abbreviated, full of slang, and use emojis in place of words. An LLM parses these captions to extract which book or IP is being discussed. This works reliably for distinctive titles but is less accurate for books with common or generic names.",
+      },
+      {
+        id: "ai-generic-titles",
+        question: "What happens with generic book titles?",
+        answer:
+          "A book called \"The Home Edit\" or \"Salt\" will match Reddit posts, TikTok captions, and hashtags that have nothing to do with the book itself. For generic-titled IPs, signal-to-noise is lower and false positives are expected. The system flags matches, but a human review step is needed to filter out coincidental keyword overlap from genuine audience activity.",
+      },
+      {
+        id: "ai-corroboration",
+        question: "How does cross-platform corroboration work with AI?",
+        answer:
+          "When a Kindle BSR spike is detected, the system checks whether other platforms show concurrent activity for the same IP. Claude helps map the IP to the right identifiers on each platform (subreddit name, hashtag, fandom tag). The corroboration is only as good as that mapping \u2014 for well-known IPs it's very reliable, for obscure or generically-named ones there may be false matches.",
+      },
+    ],
+  },
+  {
     id: "general",
     title: "General",
     items: [
