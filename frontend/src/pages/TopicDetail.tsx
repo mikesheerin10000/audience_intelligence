@@ -107,7 +107,8 @@ function RedditPanel({
       const row = latestRows.find((r) => r.metric_name === m);
       const meta = row?.metadata as Record<string, unknown> | undefined;
       if (meta?.top_posts && Array.isArray(meta.top_posts)) {
-        return (meta.top_posts as Record<string, unknown>[])
+        return (meta.top_posts as unknown[])
+          .filter((p): p is Record<string, unknown> => p != null && typeof p === "object")
           .filter((p) => typeof p.permalink === "string" && p.permalink.startsWith("/r/"))
           .map((p) => ({
             title: String(p.title || ""),

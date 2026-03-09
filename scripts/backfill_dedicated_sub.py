@@ -14,15 +14,22 @@ logger = logging.getLogger(__name__)
 TOP_N = 5
 
 
+def _safe_int(val, default=0):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def _get_top_posts(posts, n=TOP_N):
-    scored = heapq.nlargest(n, posts, key=lambda p: int(p.get("score") or 0))
+    scored = heapq.nlargest(n, posts, key=lambda p: _safe_int(p.get("score")))
     return [
         {
             "title": (p.get("title") or "")[:200],
             "permalink": p.get("permalink") or "",
             "subreddit": p.get("subreddit") or "",
-            "score": int(p.get("score") or 0),
-            "num_comments": int(p.get("num_comments") or 0),
+            "score": _safe_int(p.get("score")),
+            "num_comments": _safe_int(p.get("num_comments")),
         }
         for p in scored
     ]
