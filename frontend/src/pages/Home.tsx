@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { getJson } from "../lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { getJson, postJson } from "../lib/api";
 
 type TrackedTopic = {
   id: number;
@@ -62,16 +62,40 @@ function scoreBar(score: number | null): React.ReactNode {
 }
 
 export default function Home() {
+  const navigate = useNavigate();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [archived, setArchived] = useState<{ id: number; display_name: string; category: string | null }[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     getJson<DashboardData>("/api/dashboard/summary")
-      .then(setData)
+      .then((d) => { setData(d); setError(null); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [refreshKey]);
+
+  useEffect(() => {
+    getJson<{ items: typeof archived }>("/api/watchlist/archived")
+      .then((resp) => setArchived(resp.items))
+      .catch(() => setArchived([]));
+  }, [refreshKey]);
+
+  const [rewatching, setRewatching] = useState<number | null>(null);
+
+  const handleRewatch = useCallback(async (topicId: number) => {
+    if (rewatching !== null) return;
+    setRewatching(topicId);
+    try {
+      await postJson(`/api/topics/${topicId}/watchlist`, { active: true });
+      setRefreshKey((k) => k + 1);
+    } catch {
+      setError("Failed to re-watch topic. Try again.");
+    } finally {
+      setRewatching(null);
+    }
+  }, [rewatching]);
 
   if (loading) {
     return (
@@ -248,6 +272,42 @@ export default function Home() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </section>
+      )}
+
+      {archived.length > 0 && (
+        <section style={{ marginTop: "1rem" }}>
+          <h2 className="section-title">Archived IPs</h2>
+          <div className="card">
+            <p className="muted" style={{ marginBottom: "0.75rem" }}>
+              Previously tracked IPs. Re-watch to resume monitoring.
+            </p>
+            <div className="list">
+              {archived.map((topic) => (
+                <div key={topic.id} className="list-item" style={{ cursor: "default" }}>
+                  <div>
+                    <div className="list-title">{topic.display_name}</div>
+                    <div className="list-subtitle">{topic.category ?? "Uncategorized"}</div>
+                  </div>
+                  <div className="button-row">
+                    <button
+                      className="button ghost"
+                      onClick={() => navigate(`/topics/${topic.id}`)}
+                    >
+                      View
+                    </button>
+                    <button
+                      className="button"
+                      onClick={() => handleRewatch(topic.id)}
+                      disabled={rewatching !== null}
+                    >
+                      {rewatching === topic.id ? "Re-watching..." : "Re-watch"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       )}

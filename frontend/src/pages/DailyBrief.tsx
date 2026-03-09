@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
-import type { KindleCategory, Topic, UnifiedAlert } from "../lib/types";
+import type { KindleCategory, UnifiedAlert } from "../lib/types";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
@@ -12,27 +12,9 @@ const TABS = [
   { id: "new", label: "New" },
   { id: "investigating", label: "Reviewing" },
   { id: "dismissed", label: "Dismissed" },
-  { id: "watchlist", label: "Tracked" },
-  { id: "archived", label: "Archived" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
-const ALERT_TABS = new Set<TabId>(["new", "investigating", "dismissed"]);
-
-const SOURCE_OPTIONS = [
-  { value: "", label: "All sources" },
-  { value: "kindle", label: "Kindle BSR" },
-  { value: "tiktok_group", label: "TikTok Group" },
-  { value: "tiktok_book", label: "TikTok Book" },
-  { value: "instagram_group", label: "Instagram" },
-] as const;
-
-const SUBJECT_OPTIONS = [
-  { value: "", label: "All types" },
-  { value: "book", label: "Books" },
-  { value: "hashtag_group", label: "Hashtag Groups" },
-  { value: "concept", label: "Concepts" },
-] as const;
 
 const AGE_OPTIONS = [
   { value: 7, label: "Last 7 days" },
@@ -57,8 +39,6 @@ export default function DailyBrief() {
   const [activeTab, setActiveTab] = useState<TabId>("new");
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
-  const [watchlist, setWatchlist] = useState<Topic[]>([]);
-  const [archived, setArchived] = useState<Topic[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -72,13 +52,12 @@ export default function DailyBrief() {
   const [catRefreshKey, setCatRefreshKey] = useState(0);
 
   // Alert filters
-  const [sourceFilter, setSourceFilter] = useState("");
-  const [subjectFilter, setSubjectFilter] = useState("");
   const [maxAgeDays, setMaxAgeDays] = useState(30);
   const [sortOrder, setSortOrder] = useState("newest");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
 
+  const addCategoryRef = useRef<HTMLSelectElement>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
 
@@ -89,42 +68,27 @@ export default function DailyBrief() {
   }, [catRefreshKey]);
 
   const ageParam = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
-  const sourceParam = sourceFilter ? `&source=${sourceFilter}` : "";
-  const subjectParam = subjectFilter ? `&subject_type=${subjectFilter}` : "";
 
   useEffect(() => {
-    getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageParam}${sourceParam}`)
+    getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageParam}&source=kindle`)
       .then((resp) => setCounts(resp))
       .catch(() => null);
-  }, [refreshKey, ageParam, sourceParam]);
+  }, [refreshKey, ageParam]);
 
   const [alertTotal, setAlertTotal] = useState(0);
 
   useEffect(() => {
-    if (!ALERT_TABS.has(activeTab)) return;
     setError(null);
     const offsetParam = `&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
     getJson<{ items: UnifiedAlert[]; total: number }>(
-      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}${sourceParam}${subjectParam}${offsetParam}&_=${refreshKey}`
+      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}&source=kindle${offsetParam}&_=${refreshKey}`
     )
       .then((resp) => {
         setAlerts(resp.items);
         setAlertTotal(resp.total);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"));
-  }, [activeTab, refreshKey, sortOrder, ageParam, sourceParam, subjectParam, page]);
-
-  useEffect(() => {
-    getJson<{ items: Topic[] }>("/api/watchlist/topics?kindle_only=false")
-      .then((resp) => setWatchlist(resp.items))
-      .catch(() => setWatchlist([]));
-  }, [refreshKey]);
-
-  useEffect(() => {
-    getJson<{ items: Topic[] }>("/api/watchlist/archived")
-      .then((resp) => setArchived(resp.items))
-      .catch(() => setArchived([]));
-  }, [refreshKey]);
+  }, [activeTab, refreshKey, sortOrder, ageParam, page]);
 
   const handleScan = async () => {
     if (trackedCategories.length === 0) return;
@@ -172,16 +136,16 @@ export default function DailyBrief() {
 
   const handleUntrackCategory = async (categoryId: number) => {
     await postJson("/api/kindle/categories/set-tracked", { track_ids: [], untrack_ids: [categoryId] });
+    if (selectedCategoryId === categoryId) setSelectedCategoryId(null);
     setCatRefreshKey((k) => k + 1);
   };
 
-  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, sourceFilter, subjectFilter, refreshKey]);
+  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, refreshKey]);
 
   const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
   const paginatedAlerts = alerts;
 
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
-  const isAlertTab = ALERT_TABS.has(activeTab);
 
   return (
     <section className="page">
@@ -267,7 +231,7 @@ export default function DailyBrief() {
               </div>
               {untrackedCategories.length > 0 && (
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
-                  <select id="add-category-select" defaultValue="">
+                  <select ref={addCategoryRef} defaultValue="">
                     <option value="" disabled>Add a category...</option>
                     {untrackedCategories.map((cat) => (
                       <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
@@ -277,7 +241,7 @@ export default function DailyBrief() {
                     className="button ghost"
                     style={{ fontSize: "0.85rem" }}
                     onClick={() => {
-                      const el = document.getElementById("add-category-select") as HTMLSelectElement;
+                      const el = addCategoryRef.current;
                       if (el?.value) {
                         handleTrackCategory(Number(el.value));
                         el.value = "";
@@ -324,42 +288,15 @@ export default function DailyBrief() {
             onClick={() => setActiveTab(tab.id)}
           >
             {tab.label}
-            {tab.id !== "watchlist" && tab.id !== "archived" && (
-              <span className="chip muted">{counts[tab.id] ?? 0}</span>
-            )}
-            {tab.id === "watchlist" && (
-              <span className="chip muted">{watchlist.length}</span>
-            )}
-            {tab.id === "archived" && (
-              <span className="chip muted">{archived.length}</span>
-            )}
+            <span className="chip muted">{counts[tab.id] ?? 0}</span>
           </button>
         ))}
       </div>
 
-      {isAlertTab && (
-        <div className="card">
+      <div className="card">
           <div className="row-between">
             <h3>Signals</h3>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-              <select
-                value={sourceFilter}
-                onChange={(e) => setSourceFilter(e.target.value)}
-                style={{ fontSize: "0.85rem" }}
-              >
-                {SOURCE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-              <select
-                value={subjectFilter}
-                onChange={(e) => setSubjectFilter(e.target.value)}
-                style={{ fontSize: "0.85rem" }}
-              >
-                {SUBJECT_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
               <select
                 value={maxAgeDays}
                 onChange={(e) => setMaxAgeDays(Number(e.target.value))}
@@ -440,77 +377,6 @@ export default function DailyBrief() {
             </div>
           )}
         </div>
-      )}
-
-      {activeTab === "watchlist" && (
-        <div className="card">
-          <div className="row-between">
-            <h3>Tracked IPs</h3>
-            <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
-              Refresh
-            </button>
-          </div>
-          <p className="muted">IPs you are tracking across sources.</p>
-          {!watchlist.length && <div className="empty">No tracked IPs yet. Track an alert to start monitoring it.</div>}
-          <div className="list">
-            {watchlist.map((topic) => (
-              <button
-                key={topic.id}
-                className="list-item"
-                onClick={() => navigate(`/topics/${topic.id}`)}
-              >
-                <div>
-                  <div className="list-title">{topic.display_name}</div>
-                  <div className="list-subtitle">{topic.category ?? "Uncategorized"}</div>
-                </div>
-                <span className={topic.has_signals ? "chip" : "chip muted"}>
-                  {topic.has_signals ? "Signals" : "Quiet"}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === "archived" && (
-        <div className="card">
-          <div className="row-between">
-            <h3>Archived IPs</h3>
-            <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
-              Refresh
-            </button>
-          </div>
-          <p className="muted">Previously tracked IPs. Re-watch to start monitoring again.</p>
-          {!archived.length && <div className="empty">No archived IPs.</div>}
-          <div className="list">
-            {archived.map((topic) => (
-              <div key={topic.id} className="list-item" style={{ cursor: "default" }}>
-                <div>
-                  <div className="list-title">{topic.display_name}</div>
-                  <div className="list-subtitle">{topic.category ?? "Uncategorized"}</div>
-                </div>
-                <div className="button-row">
-                  <button
-                    className="button ghost"
-                    onClick={() => navigate(`/topics/${topic.id}`)}
-                  >
-                    View
-                  </button>
-                  <button
-                    className="button"
-                    onClick={async () => {
-                      await postJson(`/api/topics/${topic.id}/watchlist`, { active: true });
-                      setRefreshKey((k) => k + 1);
-                    }}
-                  >
-                    Re-watch
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </section>
   );
 }
