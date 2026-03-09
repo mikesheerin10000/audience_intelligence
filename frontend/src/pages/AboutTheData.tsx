@@ -1,0 +1,294 @@
+import { useState } from "react";
+
+type FaqItem = {
+  id: string;
+  question: string;
+  answer: string;
+};
+
+type FaqSection = {
+  id: string;
+  title: string;
+  items: FaqItem[];
+};
+
+const sections: FaqSection[] = [
+  {
+    id: "kindle",
+    title: "Kindle / Amazon",
+    items: [
+      {
+        id: "kindle-what",
+        question: "What exactly is the Kindle data? Is it sales figures?",
+        answer:
+          "No. Amazon doesn't publish sales numbers. We track Best Seller Rank (BSR) via Keepa, which is a relative ranking within categories. A BSR of 500 means it's the 500th best-selling book in that category. Lower is better. BSR updates every few hours and reflects recent sales velocity, not lifetime sales.",
+      },
+      {
+        id: "kindle-ku",
+        question: "Is this just Kindle Unlimited, or all digital books?",
+        answer:
+          "BSR covers all Kindle purchases for that ASIN \u2014 both outright purchases and Kindle Unlimited borrows count toward rank. We track the Kindle edition specifically, not physical. A book can have different BSRs for Kindle vs. paperback vs. hardcover.",
+      },
+      {
+        id: "kindle-physical",
+        question: "Does this capture physical book sales?",
+        answer:
+          "No. Physical editions have separate ASINs and BSRs. We focus on Kindle because digital sales data updates faster and is a better leading indicator of rising interest \u2014 people impulse-buy digitally before ordering physical copies.",
+      },
+      {
+        id: "kindle-niche",
+        question: "I only care about niche books. How do you filter out the obvious bestsellers?",
+        answer:
+          "The spike detector compares a book's current BSR against its own historical average, not against other books. A niche romance going from BSR 50,000 to 5,000 is a much stronger signal than a perennial bestseller hovering at 200. The system surfaces acceleration, not absolute popularity.",
+      },
+      {
+        id: "kindle-promo",
+        question: 'What does the "likely promo" flag mean?',
+        answer:
+          "When a BSR spike coincides with a price drop, we flag it. A book jumping to #500 because Amazon put it on a $1.99 deal is less interesting than one jumping because of organic word-of-mouth. You generally want to focus on organic spikes.",
+      },
+    ],
+  },
+  {
+    id: "tiktok",
+    title: "TikTok",
+    items: [
+      {
+        id: "tiktok-what",
+        question: "What TikTok data do we track?",
+        answer:
+          "We track hashtag volumes (post counts, total views, likes, shares, comments, unique creators) and individual post engagement. We also extract book and IP mentions from post captions using AI. Data comes from EnsembleData's API, not TikTok directly.",
+      },
+      {
+        id: "tiktok-history",
+        question: "How far back does TikTok data go?",
+        answer:
+          "Only 7\u201330 days per API call. We accumulate daily snapshots over time, but we can't backfill years of historical TikTok data. This makes TikTok great for detecting current momentum, not for historical analysis.",
+      },
+      {
+        id: "tiktok-creators",
+        question: "Can you tell me which creators are driving a trend?",
+        answer:
+          "Partially. We track unique creator counts per hashtag and store individual creator profiles (follower counts, post history). But we can't definitively attribute why something is trending to a specific creator without manual investigation.",
+      },
+    ],
+  },
+  {
+    id: "instagram",
+    title: "Instagram",
+    items: [
+      {
+        id: "instagram-what",
+        question: "What Instagram data do we have?",
+        answer:
+          "Hashtag post counts, engagement on recent posts (likes, comments), and unique creator counts. Similar structure to TikTok but with an important limitation below.",
+      },
+      {
+        id: "instagram-less-rich",
+        question: "Why is the Instagram data less rich than TikTok?",
+        answer:
+          "Instagram's API is far more locked down. We can't get hashtag trending or velocity data natively \u2014 we only see total media count (all-time posts with that hashtag) and a sample of recent posts. There's no equivalent of TikTok's \"views per hashtag\" metric. We rely on engagement rate changes on sampled posts as a proxy for momentum.",
+      },
+    ],
+  },
+  {
+    id: "reddit",
+    title: "Reddit & Community Signals",
+    items: [
+      {
+        id: "reddit-what",
+        question: "What does Reddit tell us that social media doesn't?",
+        answer:
+          "Reddit shows depth of engagement \u2014 long-form discussion, fan theories, recommendation threads. A book with an active 10,000-member subreddit where people write paragraphs is a stronger adaptation signal than one with 10M TikTok views of 15-second clips. We track subscriber growth, posting frequency, and comment depth.",
+      },
+      {
+        id: "reddit-history",
+        question: "How far back does Reddit data go?",
+        answer:
+          "The live API only goes back weeks for large subreddits. For historical data, we use Arctic Shift, which has years of archived Reddit data. This lets us see community growth curves over time \u2014 crucial for distinguishing lasting fandoms from flash-in-the-pan trends.",
+      },
+    ],
+  },
+  {
+    id: "other",
+    title: "Other Sources",
+    items: [
+      {
+        id: "wikipedia",
+        question: "What does Wikipedia pageview data tell us?",
+        answer:
+          "Wikipedia tracks general public awareness. A spike in pageviews for a book or author's Wikipedia page often coincides with a news event (adaptation announcement, author interview, award nomination). It's more of a lagging indicator of mainstream crossover than an early discovery signal. Data goes back to July 2015.",
+      },
+      {
+        id: "ao3",
+        question: "What is AO3 and why does it matter?",
+        answer:
+          "Archive of Our Own is the largest fanfiction platform. High fanfic output means the audience is actively creating in the world, not just consuming. This is the strongest signal of an IP with built-in adaptation demand \u2014 these fans will watch, discuss, and evangelize a show. We track monthly new work counts per fandom.",
+      },
+      {
+        id: "goodreads",
+        question: "What about Goodreads?",
+        answer:
+          "We track total ratings, review counts, and average ratings. Goodreads is useful for gauging the size of a book's readership, but the data updates slowly and the platform's scraping protections make it less reliable than other sources.",
+      },
+      {
+        id: "trade-press",
+        question: "Do you track trade press (Variety, Deadline, THR)?",
+        answer:
+          "Yes. We monitor RSS feeds for adaptation-related keywords (optioned, greenlit, ordered to series, etc.). This tells you what's already in the pipeline \u2014 useful context, but by definition not early discovery.",
+      },
+    ],
+  },
+  {
+    id: "general",
+    title: "General",
+    items: [
+      {
+        id: "freshness",
+        question: "How fresh is the data?",
+        answer:
+          "Most sources update daily via scheduled scans. AO3 is monthly. Google Trends has a 1-day lag. Kindle BSR, TikTok, Instagram, and Reddit are all scanned once per day.",
+      },
+      {
+        id: "spike-vs-trend",
+        question: 'What\'s the difference between a "spike" and a "trend"?',
+        answer:
+          "A spike is a sudden short-term jump in a metric (e.g., BSR drops 90% in 2 days). A trend is sustained directional movement over weeks. Spikes get your attention; trends confirm the signal is real. The platform detects both.",
+      },
+      {
+        id: "false-positives",
+        question: "How do you avoid false positives?",
+        answer:
+          "Cross-platform corroboration. A BSR spike alone could be a promo. But a BSR spike combined with Reddit subscriber growth, rising AO3 output, and TikTok hashtag acceleration is a real signal. The system flags corroborating evidence alongside each alert.",
+      },
+      {
+        id: "early-detection",
+        question: "How early can we realistically detect something?",
+        answer:
+          "It depends on the source. Reddit community formation and AO3 fanfic output can signal years before mainstream awareness. TikTok viral moments give days to weeks of lead time. Kindle BSR acceleration typically gives weeks to months. The platform layers these timescales to catch signals at different stages.",
+      },
+      {
+        id: "genres",
+        question: "What genres or categories work best?",
+        answer:
+          "The platform works best for IP with active online fandoms \u2014 romance, fantasy, sci-fi, YA, true crime, food/lifestyle. Literary fiction or older catalog titles with smaller digital footprints generate fewer signals, making them harder to track but potentially higher-value finds when signals do appear.",
+      },
+    ],
+  },
+  {
+    id: "limitations",
+    title: "Limitations",
+    items: [
+      {
+        id: "cant-tell",
+        question: "What can't this platform tell me?",
+        answer:
+          "Several important things: whether the story is actually adaptable (rights availability, narrative structure, visual potential); who holds the rights or what deals are in progress; audience demographics beyond platform usage patterns; and whether a competing studio is already pursuing the same IP.",
+      },
+      {
+        id: "international",
+        question: "What about international or non-English content?",
+        answer:
+          "Most of our data sources are English-centric. Reddit, Goodreads, and AO3 skew heavily toward English-language content. TikTok and Instagram have international reach, but our keyword and hashtag tracking is configured for English terms. Non-English IP with crossover potential may show up, but we'll likely detect them later than native-language tools would.",
+      },
+    ],
+  },
+];
+
+function AccordionItem({ item }: { item: FaqItem }) {
+  const [open, setOpen] = useState(false);
+  const panelId = `faq-panel-${item.id}`;
+  const buttonId = `faq-btn-${item.id}`;
+  return (
+    <div style={{ borderBottom: "1px solid var(--border)" }}>
+      <h3 style={{ margin: 0 }}>
+        <button
+          type="button"
+          id={buttonId}
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((v) => !v)}
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            width: "100%",
+            padding: "1rem 0",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            textAlign: "left",
+            color: "var(--ink)",
+            fontSize: "0.95rem",
+            fontWeight: 600,
+            gap: "1rem",
+          }}
+        >
+          <span>{item.question}</span>
+          <span
+            aria-hidden="true"
+            style={{
+              flexShrink: 0,
+              fontSize: "1.2rem",
+              lineHeight: 1,
+              color: "var(--ink-muted)",
+              transition: "transform 0.2s",
+              transform: open ? "rotate(45deg)" : "rotate(0deg)",
+            }}
+          >
+            +
+          </span>
+        </button>
+      </h3>
+      {open && (
+        <div
+          id={panelId}
+          role="region"
+          aria-labelledby={buttonId}
+          style={{
+            padding: "0 0 1rem 0",
+            color: "var(--ink-muted)",
+            fontSize: "0.9rem",
+            lineHeight: 1.6,
+          }}
+        >
+          {item.answer}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function AboutTheData() {
+  return (
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <h1>About the Data</h1>
+          <p className="subtitle">
+            How each data source works, what it measures, and what it can't tell
+            you
+          </p>
+        </div>
+      </header>
+
+      <div style={{ maxWidth: 760 }}>
+        {sections.map((section) => (
+          <section key={section.id} style={{ marginBottom: "2rem" }}>
+            <h2
+              className="section-title"
+              style={{ marginBottom: "0.25rem" }}
+            >
+              {section.title}
+            </h2>
+            <div>
+              {section.items.map((item) => (
+                <AccordionItem key={item.id} item={item} />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
