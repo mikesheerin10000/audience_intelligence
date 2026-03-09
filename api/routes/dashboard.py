@@ -114,47 +114,33 @@ def dashboard_summary():
     )
     score_map = {r["topic_id"]: r for r in scores}
 
-    bsr_now = _safe_query(
+    signal_aggs = _safe_query(
         """
-        SELECT topic_id, MIN(metric_value) AS best_bsr
-        FROM signal_snapshot
-        WHERE topic_id = ANY(%s)
-          AND source = 'kindle'
-          AND (metric_name = 'bsr' OR metric_name LIKE 'bsr_%%')
-          AND metric_name NOT LIKE '%%_cat_%%'
-          AND snapshot_date >= %s
-        GROUP BY topic_id
-        """,
-        [topic_ids, today - timedelta(days=3)],
-    )
-    bsr_map = {
-        r["topic_id"]: float(r["best_bsr"])
-        for r in bsr_now
-        if r.get("best_bsr") is not None
-    }
-
-    last_updated = _safe_query(
-        """
-        SELECT topic_id, MAX(snapshot_date) AS max_date
+        SELECT topic_id,
+               MAX(snapshot_date) AS max_date,
+               COUNT(DISTINCT source) FILTER (WHERE snapshot_date >= %s) AS active_sources,
+               MIN(metric_value) FILTER (
+                   WHERE source = 'kindle'
+                     AND (metric_name = 'bsr' OR metric_name LIKE 'bsr_%%')
+                     AND metric_name NOT LIKE '%%_cat_%%'
+                     AND snapshot_date >= %s
+               ) AS best_bsr
         FROM signal_snapshot
         WHERE topic_id = ANY(%s)
         GROUP BY topic_id
         """,
-        [topic_ids],
+        [today - timedelta(days=14), today - timedelta(days=3), topic_ids],
     )
-    updated_map = {r["topic_id"]: str(r["max_date"]) for r in last_updated}
-
-    active_sources = _safe_query(
-        """
-        SELECT topic_id, COUNT(DISTINCT source) AS n
-        FROM signal_snapshot
-        WHERE topic_id = ANY(%s)
-          AND snapshot_date >= %s
-        GROUP BY topic_id
-        """,
-        [topic_ids, today - timedelta(days=14)],
-    )
-    source_count_map = {r["topic_id"]: int(r["n"]) for r in active_sources}
+    bsr_map = {}
+    updated_map = {}
+    source_count_map = {}
+    for r in signal_aggs:
+        tid = r["topic_id"]
+        if r.get("best_bsr") is not None:
+            bsr_map[tid] = float(r["best_bsr"])
+        if r.get("max_date"):
+            updated_map[tid] = str(r["max_date"])
+        source_count_map[tid] = int(r.get("active_sources") or 0)
 
     enriched = []
     for t in topics:

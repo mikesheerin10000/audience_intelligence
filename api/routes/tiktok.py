@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import copy
+import threading
+import time
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -10,6 +13,10 @@ from rapidfuzz import process as fuzz_process
 from api.helpers import PYTHON, _safe_query, _safe_write, start_job
 
 router = APIRouter()
+
+_spiking_cache: tuple[list | None, float] = (None, 0)
+_spiking_lock = threading.Lock()
+SPIKING_CACHE_TTL = 300  # 5 minutes
 
 
 def _enrich_alert_status(
@@ -75,8 +82,13 @@ def tiktok_groups():
     rows = _safe_query(
         """
         SELECT g.*,
-               (SELECT COUNT(DISTINCT snapshot_date) FROM tiktok_hashtag_daily WHERE group_id = g.id) as days_with_data
+               COALESCE(d.days_with_data, 0) as days_with_data
         FROM tiktok_hashtag_group g
+        LEFT JOIN (
+            SELECT group_id, COUNT(DISTINCT snapshot_date) as days_with_data
+            FROM tiktok_hashtag_daily
+            GROUP BY group_id
+        ) d ON d.group_id = g.id
         ORDER BY g.name
         """
     )
@@ -246,9 +258,20 @@ def tiktok_books_trending(
 
 @router.get("/api/tiktok/books/spiking")
 def tiktok_books_spiking():
-    from engine.tiktok_book_detector import detect_spiking_books
+    global _spiking_cache
+    cached_results, cached_ts = _spiking_cache
+    if cached_results is not None and time.time() - cached_ts < SPIKING_CACHE_TTL:
+        results = copy.deepcopy(cached_results)
+    else:
+        with _spiking_lock:
+            cached_results, cached_ts = _spiking_cache
+            if cached_results is not None and time.time() - cached_ts < SPIKING_CACHE_TTL:
+                results = copy.deepcopy(cached_results)
+            else:
+                from engine.tiktok_book_detector import detect_spiking_books
 
-    results = detect_spiking_books()
+                results = detect_spiking_books()
+                _spiking_cache = (copy.deepcopy(results), time.time())
 
     _enrich_alert_status(results)
 
