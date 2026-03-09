@@ -71,7 +71,7 @@ export default function Home() {
 
   useEffect(() => {
     getJson<DashboardData>("/api/dashboard/summary")
-      .then(setData)
+      .then((d) => { setData(d); setError(null); })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [refreshKey]);
@@ -82,10 +82,20 @@ export default function Home() {
       .catch(() => setArchived([]));
   }, [refreshKey]);
 
+  const [rewatching, setRewatching] = useState<number | null>(null);
+
   const handleRewatch = useCallback(async (topicId: number) => {
-    await postJson(`/api/topics/${topicId}/watchlist`, { active: true });
-    setRefreshKey((k) => k + 1);
-  }, []);
+    if (rewatching !== null) return;
+    setRewatching(topicId);
+    try {
+      await postJson(`/api/topics/${topicId}/watchlist`, { active: true });
+      setRefreshKey((k) => k + 1);
+    } catch {
+      setError("Failed to re-watch topic. Try again.");
+    } finally {
+      setRewatching(null);
+    }
+  }, [rewatching]);
 
   if (loading) {
     return (
@@ -290,8 +300,9 @@ export default function Home() {
                     <button
                       className="button"
                       onClick={() => handleRewatch(topic.id)}
+                      disabled={rewatching !== null}
                     >
-                      Re-watch
+                      {rewatching === topic.id ? "Re-watching..." : "Re-watch"}
                     </button>
                   </div>
                 </div>

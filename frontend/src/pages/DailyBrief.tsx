@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
@@ -57,6 +57,7 @@ export default function DailyBrief() {
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
 
+  const addCategoryRef = useRef<HTMLSelectElement>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
 
@@ -229,7 +230,7 @@ export default function DailyBrief() {
               </div>
               {untrackedCategories.length > 0 && (
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
-                  <select id="add-category-select" defaultValue="">
+                  <select ref={addCategoryRef} defaultValue="">
                     <option value="" disabled>Add a category...</option>
                     {untrackedCategories.map((cat) => (
                       <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
@@ -239,7 +240,7 @@ export default function DailyBrief() {
                     className="button ghost"
                     style={{ fontSize: "0.85rem" }}
                     onClick={() => {
-                      const el = document.getElementById("add-category-select") as HTMLSelectElement;
+                      const el = addCategoryRef.current;
                       if (el?.value) {
                         handleTrackCategory(Number(el.value));
                         el.value = "";
