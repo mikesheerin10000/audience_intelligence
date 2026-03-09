@@ -22,7 +22,6 @@ def _mean(values):
     return sum(values) / len(values)
 
 
-
 def _corroborate_kindle(title, author=None, as_of_date=None):
     if as_of_date is None:
         as_of_date = date.today()

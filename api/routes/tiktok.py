@@ -265,7 +265,10 @@ def tiktok_books_spiking():
     else:
         with _spiking_lock:
             cached_results, cached_ts = _spiking_cache
-            if cached_results is not None and time.time() - cached_ts < SPIKING_CACHE_TTL:
+            if (
+                cached_results is not None
+                and time.time() - cached_ts < SPIKING_CACHE_TTL
+            ):
                 results = copy.deepcopy(cached_results)
             else:
                 from engine.tiktok_book_detector import detect_spiking_books
