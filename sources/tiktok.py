@@ -542,7 +542,9 @@ _POST_UPSERT_SQL = """
 """
 
 
-def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=TIKTOK_STORED_POSTS_LIMIT):
+def _upsert_posts(
+    group_id, hashtag, posts, snapshot_date, limit=TIKTOK_STORED_POSTS_LIMIT
+):
     scored = []
     for p in posts:
         stats = p.get("stats") or p.get("statistics") or {}
@@ -664,7 +666,9 @@ def _fetch_daily_comments(group_id, posts_per_group=None):
         return
 
     for row in rows:
-        comments = fetch_post_comments(row["tiktok_id"], max_comments=TIKTOK_COMMENT_MAX_PER_POST)
+        comments = fetch_post_comments(
+            row["tiktok_id"], max_comments=TIKTOK_COMMENT_MAX_PER_POST
+        )
         if not comments:
             continue
         analysis = analyze_comments(comments)
@@ -738,7 +742,9 @@ class TikTokSource(BaseSource):
                 try:
                     _fetch_daily_comments(group["id"])
                 except Exception as e:
-                    logger.error("Comment fetch failed for group %d: %s", group["id"], e)
+                    logger.error(
+                        "Comment fetch failed for group %d: %s", group["id"], e
+                    )
 
                 results.append(
                     DiscoveryResult(

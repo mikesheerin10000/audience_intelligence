@@ -368,7 +368,9 @@ class InstagramSource(BaseSource):
     def __init__(self, mode=None):
         resolved = mode if mode is not None else INSTAGRAM_MODE
         if resolved not in _VALID_IG_MODES:
-            logger.warning("Unknown INSTAGRAM_MODE '%s', falling back to keyword_only", resolved)
+            logger.warning(
+                "Unknown INSTAGRAM_MODE '%s', falling back to keyword_only", resolved
+            )
             resolved = "keyword_only"
         self.mode = resolved
 
