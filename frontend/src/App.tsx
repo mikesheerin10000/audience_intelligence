@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 import DailyBrief from "./pages/DailyBrief";
 import ThemeToggle from "./components/ThemeToggle";
 import BackendStatus from "./components/BackendStatus";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
 const Backtests = lazy(() => import("./pages/Backtests"));
@@ -167,24 +168,26 @@ export default function App() {
       </aside>
 
       <main className="main" {...(menuOpen ? { inert: "", "aria-hidden": true } : {})}>
-        <Suspense fallback={<div style={{ padding: "2rem" }}>Loading...</div>}>
-          <Routes>
-            <Route path="/" element={<Home />} />
-            <Route path="/kindle" element={<DailyBrief />} />
-            <Route path="/topics" element={<Navigate to="/kindle" replace />} />
-            <Route path="/topics/:topicId" element={<TopicDetail />} />
-            <Route path="/tiktok" element={<TikTokDiscovery />} />
-            <Route path="/instagram" element={<InstagramDiscovery />} />
-            <Route path="/time-machine" element={<TimeMachine />} />
-            <Route path="/backtests" element={<Backtests />} />
-            <Route path="/operations" element={<Operations />} />
-            <Route path="/source-health" element={<SourceHealth />} />
-            <Route path="/source-config" element={<SourceConfig />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/digest" element={<DigestSettings />} />
-            <Route path="/about-the-data" element={<AboutTheData />} />
-          </Routes>
-        </Suspense>
+        <ErrorBoundary key={location.pathname}>
+          <Suspense fallback={<div style={{ padding: "2rem" }}>Loading...</div>}>
+            <Routes>
+              <Route path="/" element={<Home />} />
+              <Route path="/kindle" element={<DailyBrief />} />
+              <Route path="/topics" element={<Navigate to="/kindle" replace />} />
+              <Route path="/topics/:topicId" element={<TopicDetail />} />
+              <Route path="/tiktok" element={<TikTokDiscovery />} />
+              <Route path="/instagram" element={<InstagramDiscovery />} />
+              <Route path="/time-machine" element={<TimeMachine />} />
+              <Route path="/backtests" element={<Backtests />} />
+              <Route path="/operations" element={<Operations />} />
+              <Route path="/source-health" element={<SourceHealth />} />
+              <Route path="/source-config" element={<SourceConfig />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/digest" element={<DigestSettings />} />
+              <Route path="/about-the-data" element={<AboutTheData />} />
+            </Routes>
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   );

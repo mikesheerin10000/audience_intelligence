@@ -150,6 +150,14 @@ digest:
 test:
     uv run pytest tests/ -v
 
+# Delete old data rows (dry run by default, pass --execute to actually delete)
+cleanup days="365":
+    uv run python -m scripts.retention_cleanup --days {{ days }}
+
+# Delete old data rows (actually deletes)
+cleanup-execute days="365":
+    uv run python -m scripts.retention_cleanup --days {{ days }} --execute
+
 # Run ruff linter and formatter check
 lint:
     uv run ruff check $(git ls-files '*.py')
