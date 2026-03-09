@@ -32,9 +32,7 @@ def count_old_rows(table: str, date_col: str, days: int) -> int:
 
 def delete_old_rows(table: str, date_col: str, days: int) -> int:
     with get_cursor(commit=True) as cur:
-        cur.execute(
-            f"DELETE FROM {table} WHERE {date_col} < CURRENT_DATE - %s", [days]
-        )
+        cur.execute(f"DELETE FROM {table} WHERE {date_col} < CURRENT_DATE - %s", [days])
         return cur.rowcount
 
 
