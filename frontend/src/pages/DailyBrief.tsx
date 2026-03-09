@@ -136,6 +136,7 @@ export default function DailyBrief() {
 
   const handleUntrackCategory = async (categoryId: number) => {
     await postJson("/api/kindle/categories/set-tracked", { track_ids: [], untrack_ids: [categoryId] });
+    if (selectedCategoryId === categoryId) setSelectedCategoryId(null);
     setCatRefreshKey((k) => k + 1);
   };
 
