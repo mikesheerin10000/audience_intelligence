@@ -12,7 +12,7 @@ from ensembledata.api.errors import (
     EDError,
 )
 
-from config.settings import ENSEMBLEDATA_API_TOKEN
+from config.settings import ENSEMBLEDATA_API_TOKEN, INSTAGRAM_MODE
 from db.connection import execute_query, execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
@@ -361,78 +361,27 @@ def _extract_hashtag_metrics(hashtag, search_results):
     return None
 
 
+_VALID_IG_MODES = {"keyword_only", "disabled"}
+
+
 class InstagramSource(BaseSource):
+    def __init__(self, mode=None):
+        resolved = mode if mode is not None else INSTAGRAM_MODE
+        if resolved not in _VALID_IG_MODES:
+            logger.warning("Unknown INSTAGRAM_MODE '%s', falling back to keyword_only", resolved)
+            resolved = "keyword_only"
+        self.mode = resolved
+
     def discover(self) -> list[DiscoveryResult]:
+        if self.mode == "disabled":
+            logger.info("Instagram mode=disabled, skipping discover")
+            return []
+
         groups = _get_tracked_groups()
         today = date.today()
         results = []
 
         for group in groups:
-            if _already_fetched_today(
-                group["id"], today, expected_hashtags=group["hashtags"]
-            ):
-                logger.info(
-                    "IG group '%s' already fetched today, skipping", group["name"]
-                )
-                continue
-
-            for hashtag in group["hashtags"]:
-                logger.info(
-                    "Searching IG hashtag #%s for group '%s'", hashtag, group["name"]
-                )
-                try:
-                    search_data = fetch_hashtag_recent_posts(hashtag)
-                    ht_metrics = _extract_hashtag_metrics(hashtag, search_data)
-                    media_count = ht_metrics["media_count"] if ht_metrics else 0
-
-                    # Sample user posts filtered to this hashtag
-                    all_posts = _sample_posts_from_search(search_data)
-
-                    if all_posts:
-                        daily = aggregate_posts_by_date(all_posts)
-                        for dt, day_stats in daily.items():
-                            day_stats["media_count"] = media_count
-                            _upsert_daily(group["id"], hashtag, day_stats, dt)
-                        logger.info(
-                            "  #%s: media_count=%d, %d posts sampled -> %d daily rows",
-                            hashtag,
-                            media_count,
-                            len(all_posts),
-                            len(daily),
-                        )
-                    elif media_count:
-                        # No post samples but we have the hashtag volume metric
-                        _upsert_daily(
-                            group["id"],
-                            hashtag,
-                            {
-                                "media_count": media_count,
-                                "post_count": 0,
-                                "total_likes": 0,
-                                "total_comments": 0,
-                                "unique_creators": 0,
-                                "avg_likes": 0,
-                                "avg_comments": 0,
-                            },
-                            today,
-                        )
-                        logger.info(
-                            "  #%s: media_count=%d (no post samples)",
-                            hashtag,
-                            media_count,
-                        )
-                    else:
-                        logger.info("  #%s: no data found", hashtag)
-
-                except EDError as e:
-                    if e.status_code in RATE_LIMIT_CODES:
-                        logger.warning("IG rate limited, stopping discover early")
-                        return results
-                    logger.error("Failed to search IG #%s: %s", hashtag, e)
-                except Exception as e:
-                    logger.error("Failed to search IG #%s: %s", hashtag, e)
-                _ed_sleep(1.0)
-
             results.append(
                 DiscoveryResult(
                     source="instagram",
@@ -458,47 +407,29 @@ class InstagramSource(BaseSource):
                     try:
                         kw_results = fetch_keyword_posts(keyword)
                         if kw_results:
-                            kw_posts = _sample_posts_from_search(kw_results)
-                            if kw_posts:
-                                kw_daily = aggregate_posts_by_date(kw_posts)
-                                for dt, stats in kw_daily.items():
-                                    top = get_top_posts(
-                                        [p for p in kw_posts if _post_date(p) == dt],
-                                        n=3,
-                                    )
-                                    _upsert_keyword_daily(
-                                        topic_id, keyword, stats, dt, top_posts=top
-                                    )
-                                logger.info(
-                                    "  keyword '%s': %d posts -> %d daily rows",
-                                    keyword,
-                                    len(kw_posts),
-                                    len(kw_daily),
-                                )
-                            else:
-                                users_found = sum(
-                                    1
-                                    for item in kw_results
-                                    if (item.get("user") or {}).get("username")
-                                )
-                                _upsert_keyword_daily(
-                                    topic_id,
-                                    keyword,
-                                    {
-                                        "post_count": len(kw_results),
-                                        "total_likes": 0,
-                                        "total_comments": 0,
-                                        "unique_creators": users_found,
-                                        "avg_likes": 0,
-                                        "avg_comments": 0,
-                                    },
-                                    today,
-                                )
-                                logger.info(
-                                    "  keyword '%s': %d search results",
-                                    keyword,
-                                    len(kw_results),
-                                )
+                            users_found = sum(
+                                1
+                                for item in kw_results
+                                if (item.get("user") or {}).get("username")
+                            )
+                            _upsert_keyword_daily(
+                                topic_id,
+                                keyword,
+                                {
+                                    "post_count": len(kw_results),
+                                    "total_likes": 0,
+                                    "total_comments": 0,
+                                    "unique_creators": users_found,
+                                    "avg_likes": 0,
+                                    "avg_comments": 0,
+                                },
+                                today,
+                            )
+                            logger.info(
+                                "  keyword '%s': %d search results (keyword-only)",
+                                keyword,
+                                len(kw_results),
+                            )
                     except EDError as e:
                         if e.status_code in RATE_LIMIT_CODES:
                             logger.warning("IG rate limited, stopping discover early")
@@ -517,6 +448,8 @@ class InstagramSource(BaseSource):
     def measure(
         self, topic_id: int, topic_slug: str, aliases: list[str]
     ) -> list[MetricResult]:
+        if self.mode in ("keyword_only", "disabled"):
+            return []
         rows = execute_query(
             """
             SELECT ihg.id, ihg.name, ihg.hashtags

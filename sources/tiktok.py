@@ -7,7 +7,13 @@ from datetime import date, datetime, timezone
 
 from ensembledata.api import EDClient
 
-from config.settings import ENSEMBLEDATA_API_TOKEN
+from config.settings import (
+    ENSEMBLEDATA_API_TOKEN,
+    TIKTOK_COMMENT_MAX_PER_POST,
+    TIKTOK_COMMENT_POSTS_PER_GROUP,
+    TIKTOK_HASHTAG_MAX_CURSOR,
+    TIKTOK_STORED_POSTS_LIMIT,
+)
 from db.connection import execute_batch, execute_query, execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 
@@ -266,7 +272,7 @@ def _keyword_already_fetched_today(topic_id, snapshot_date):
     return bool(rows)
 
 
-DEFAULT_MAX_CURSOR = 50  # ~1000 posts, costs 5 units per hashtag
+DEFAULT_MAX_CURSOR = TIKTOK_HASHTAG_MAX_CURSOR
 
 
 def _normalize_post(raw):
@@ -536,7 +542,7 @@ _POST_UPSERT_SQL = """
 """
 
 
-def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=50):
+def _upsert_posts(group_id, hashtag, posts, snapshot_date, limit=TIKTOK_STORED_POSTS_LIMIT):
     scored = []
     for p in posts:
         stats = p.get("stats") or p.get("statistics") or {}
@@ -633,6 +639,45 @@ def _run_book_extraction(group_id: int, posts: list[dict]):
         logger.error("Book extraction failed for group_id=%d: %s", group_id, e)
 
 
+def _fetch_daily_comments(group_id, posts_per_group=None):
+    from engine.comment_analyzer import analyze_comments, save_comment_signal
+
+    if posts_per_group is None:
+        posts_per_group = TIKTOK_COMMENT_POSTS_PER_GROUP
+
+    # Prioritize recent posts (last 30 days) with high views that haven't been analyzed yet
+    rows = execute_query(
+        """
+        SELECT p.id, p.tiktok_id, p.book_title
+        FROM tiktok_post p
+        LEFT JOIN tiktok_comment_signal cs ON cs.post_id = p.id
+        WHERE p.group_id = %s
+          AND p.book_title IS NOT NULL
+          AND cs.post_id IS NULL
+          AND p.post_date >= CURRENT_DATE - 30
+        ORDER BY p.play_count DESC
+        LIMIT %s
+        """,
+        [group_id, posts_per_group],
+    )
+    if not rows:
+        return
+
+    for row in rows:
+        comments = fetch_post_comments(row["tiktok_id"], max_comments=TIKTOK_COMMENT_MAX_PER_POST)
+        if not comments:
+            continue
+        analysis = analyze_comments(comments)
+        save_comment_signal(row["id"], analysis)
+        logger.info(
+            "  comments for post %s: %d analyzed, buzz=%s%%",
+            row["tiktok_id"],
+            analysis["total_comments_analyzed"],
+            analysis["adaptation_buzz_score"],
+        )
+        time.sleep(1)
+
+
 class TikTokSource(BaseSource):
     def __init__(self, skip_extraction: bool = False):
         self.skip_extraction = skip_extraction
@@ -689,6 +734,11 @@ class TikTokSource(BaseSource):
             if total_posts > 0:
                 if not self.skip_extraction:
                     _run_book_extraction(group["id"], all_posts)
+
+                try:
+                    _fetch_daily_comments(group["id"])
+                except Exception as e:
+                    logger.error("Comment fetch failed for group %d: %s", group["id"], e)
 
                 results.append(
                     DiscoveryResult(
