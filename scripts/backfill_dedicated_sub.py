@@ -1,14 +1,42 @@
 import argparse
+import heapq
 import json
 import logging
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from db.connection import execute_write
-from scripts.common import UPSERT_SQL_NO_UPDATE as UPSERT_SQL
+from scripts.common import UPSERT_SQL
 from sources.reddit import RedditSource
 
 logger = logging.getLogger(__name__)
+
+TOP_N = 5
+
+
+def _safe_int(val, default=0):
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            return int(float(val))
+        except (TypeError, ValueError, OverflowError):
+            return default
+
+
+def _get_top_posts(posts, n=TOP_N):
+    scored = heapq.nlargest(n, posts, key=lambda p: _safe_int(p.get("score")))
+    return [
+        {
+            "title": (p.get("title") or "")[:200],
+            "permalink": p.get("permalink") or "",
+            "subreddit": p.get("subreddit") or "",
+            "score": _safe_int(p.get("score")),
+            "num_comments": _safe_int(p.get("num_comments")),
+        }
+        for p in scored
+    ]
+
 
 TOPIC_SUBS = {
     636: ["heatedrivalry", "HeatedRivalryTVShow"],
@@ -67,7 +95,9 @@ def backfill_dedicated(topic_id: int, subreddits: list[str]):
 
     logger.info("Total unique posts across dedicated subs: %d", len(all_posts))
 
-    daily = defaultdict(lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0})
+    daily = defaultdict(
+        lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "posts": []}
+    )
     for p in all_posts.values():
         created_utc = p.get("created_utc")
         if not created_utc:
@@ -77,6 +107,7 @@ def backfill_dedicated(topic_id: int, subreddits: list[str]):
         day["post_count"] += 1
         day["comment_sum"] += p.get("num_comments", 0)
         day["score_sum"] += p.get("score", 0)
+        day["posts"].append(p)
 
     if not daily:
         logger.warning("No posts with timestamps found")
@@ -114,19 +145,26 @@ def backfill_dedicated(topic_id: int, subreddits: list[str]):
             round(window_score / window_posts, 4) if window_posts > 0 else 0.0
         )
 
-        meta = json.dumps(
-            {
-                "subreddits": subreddits,
-                "backfilled": True,
-                "dedicated": True,
-                "window_posts": window_posts,
-            }
-        )
+        window_all_posts = []
+        for d in range(7):
+            check_date = window_start + timedelta(days=d)
+            if check_date in daily:
+                window_all_posts.extend(daily[check_date]["posts"])
+        top_posts = _get_top_posts(window_all_posts)
 
-        for metric_name, metric_value in [
-            ("dedicated_posts_per_day", posts_per_day),
-            ("dedicated_comments_per_post", comments_per_post),
-            ("dedicated_score_per_post", score_per_post),
+        base_meta = {
+            "subreddits": subreddits,
+            "backfilled": True,
+            "dedicated": True,
+            "window_posts": window_posts,
+        }
+        meta_with_posts = json.dumps({**base_meta, "top_posts": top_posts})
+        meta_plain = json.dumps(base_meta)
+
+        for metric_name, metric_value, meta in [
+            ("dedicated_posts_per_day", posts_per_day, meta_with_posts),
+            ("dedicated_comments_per_post", comments_per_post, meta_plain),
+            ("dedicated_score_per_post", score_per_post, meta_plain),
         ]:
             execute_write(
                 UPSERT_SQL,

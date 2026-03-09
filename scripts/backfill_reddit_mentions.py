@@ -1,4 +1,5 @@
 import argparse
+import heapq
 import json
 import logging
 from collections import defaultdict
@@ -6,10 +7,36 @@ from datetime import date, datetime, timedelta, timezone
 
 from db.connection import execute_query, execute_write
 from engine.cross_platform import compute_composite_score, save_scores
-from scripts.common import UPSERT_SQL_NO_UPDATE as UPSERT_SQL
+from scripts.common import UPSERT_SQL
 from sources.reddit import RedditSource
 
 logger = logging.getLogger(__name__)
+
+TOP_N = 5
+
+
+def _safe_int(val, default=0):
+    try:
+        return int(val)
+    except (TypeError, ValueError, OverflowError):
+        try:
+            return int(float(val))
+        except (TypeError, ValueError, OverflowError):
+            return default
+
+
+def _get_top_posts(posts, n=TOP_N):
+    scored = heapq.nlargest(n, posts, key=lambda p: _safe_int(p.get("score")))
+    return [
+        {
+            "title": (p.get("title") or "")[:200],
+            "permalink": p.get("permalink") or "",
+            "subreddit": p.get("subreddit") or "",
+            "score": _safe_int(p.get("score")),
+            "num_comments": _safe_int(p.get("num_comments")),
+        }
+        for p in scored
+    ]
 
 
 def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str]):
@@ -28,7 +55,13 @@ def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str])
     logger.info("Total unique posts: %d", len(all_posts))
 
     daily = defaultdict(
-        lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set()}
+        lambda: {
+            "post_count": 0,
+            "comment_sum": 0,
+            "score_sum": 0,
+            "subs": set(),
+            "posts": [],
+        }
     )
     for p in all_posts.values():
         created_utc = p.get("created_utc")
@@ -40,6 +73,7 @@ def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str])
         day["comment_sum"] += p.get("num_comments", 0)
         day["score_sum"] += p.get("score", 0)
         day["subs"].add(p.get("subreddit", ""))
+        day["posts"].append(p)
 
     if not daily:
         logger.warning("No posts with timestamps found")
@@ -75,19 +109,26 @@ def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str])
         )
         community_count = len(window_subs)
 
-        meta = json.dumps(
-            {
-                "subreddits": sorted(window_subs),
-                "keywords": keywords,
-                "backfilled": True,
-                "window_posts": window_posts,
-            }
-        )
+        window_all_posts = []
+        for d in range(7):
+            check_date = window_start + timedelta(days=d)
+            if check_date in daily:
+                window_all_posts.extend(daily[check_date]["posts"])
+        top_posts = _get_top_posts(window_all_posts)
 
-        for metric_name, metric_value in [
-            ("posts_per_day_avg", posts_per_day),
-            ("comments_per_post_avg", comments_per_post),
-            ("community_count", float(community_count)),
+        base_meta = {
+            "subreddits": sorted(window_subs),
+            "keywords": keywords,
+            "backfilled": True,
+            "window_posts": window_posts,
+        }
+        meta_with_posts = json.dumps({**base_meta, "top_posts": top_posts})
+        meta_plain = json.dumps(base_meta)
+
+        for metric_name, metric_value, meta in [
+            ("posts_per_day_avg", posts_per_day, meta_with_posts),
+            ("comments_per_post_avg", comments_per_post, meta_plain),
+            ("community_count", float(community_count), meta_plain),
         ]:
             execute_write(
                 UPSERT_SQL,
