@@ -79,11 +79,13 @@ function RedditPanel({
   byMetric,
   postMetrics,
   commentMetrics,
+  latestRows,
 }: {
   title: string;
   byMetric: Record<string, MetricSeries>;
   postMetrics: string[];
   commentMetrics: string[];
+  latestRows: MetricPoint[];
 }) {
   const posts = postMetrics
     .filter((m) => byMetric[m] && byMetric[m].labels.length >= 2)
@@ -99,6 +101,25 @@ function RedditPanel({
     (best, s) => (s.labels.length > best.length ? s.labels : best),
     [] as string[],
   );
+
+  const topPosts: RedditPost[] = (() => {
+    for (const m of postMetrics) {
+      const row = latestRows.find((r) => r.metric_name === m);
+      const meta = row?.metadata as Record<string, unknown> | undefined;
+      if (meta?.top_posts && Array.isArray(meta.top_posts)) {
+        return (meta.top_posts as Record<string, unknown>[])
+          .filter((p) => typeof p.permalink === "string" && p.permalink.startsWith("/r/"))
+          .map((p) => ({
+            title: String(p.title || ""),
+            permalink: String(p.permalink),
+            subreddit: String(p.subreddit || ""),
+            score: Number(p.score) || 0,
+            num_comments: Number(p.num_comments) || 0,
+          }));
+      }
+    }
+    return [];
+  })();
 
   return (
     <div className="card inner">
@@ -123,6 +144,26 @@ function RedditPanel({
           yLabel={posts.length > 0 ? "Posts / Comments" : "Comments"}
         />
       </ChartBoundary>
+      {topPosts.length > 0 && (
+        <div style={{ marginTop: "0.4rem" }}>
+          <strong style={{ fontSize: "0.85rem" }}>Recent top posts</strong>
+          {topPosts.map((p, i) => (
+            <div key={p.permalink || i} style={{ padding: "0.3rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.85rem" }}>
+              <a
+                href={`https://www.reddit.com${p.permalink}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ fontWeight: 600 }}
+              >
+                {p.title || "(untitled)"}
+              </a>
+              <span className="muted" style={{ marginLeft: "0.5rem" }}>r/{p.subreddit}</span>
+              <span className="muted" style={{ marginLeft: "0.5rem" }}>{p.score} pts</span>
+              <span className="muted" style={{ marginLeft: "0.5rem" }}>{p.num_comments} comments</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -282,12 +323,14 @@ function RedditCharts({
           byMetric={byMetric}
           postMetrics={DEDICATED_POST_METRICS}
           commentMetrics={DEDICATED_COMMENT_METRICS}
+          latestRows={latestRows}
         />
         <RedditPanel
           title={broaderTitle}
           byMetric={byMetric}
           postMetrics={BROADER_POST_METRICS}
           commentMetrics={BROADER_COMMENT_METRICS}
+          latestRows={latestRows}
         />
       </>
     );
@@ -299,6 +342,7 @@ function RedditCharts({
       byMetric={byMetric}
       postMetrics={DEDICATED_POST_METRICS}
       commentMetrics={DEDICATED_COMMENT_METRICS}
+      latestRows={latestRows}
     />
   ) : (
     <RedditPanel
@@ -306,9 +350,12 @@ function RedditCharts({
       byMetric={byMetric}
       postMetrics={BROADER_POST_METRICS}
       commentMetrics={BROADER_COMMENT_METRICS}
+      latestRows={latestRows}
     />
   );
 }
+
+type RedditPost = { title: string; permalink: string; subreddit: string; score: number; num_comments: number };
 
 type TikTokPost = { id: string; author: string; desc: string; views: number; likes: number };
 type KeywordDay = {
