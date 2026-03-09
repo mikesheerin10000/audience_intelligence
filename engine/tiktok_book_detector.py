@@ -149,26 +149,25 @@ def _bulk_daily_activity(as_of_date, days=90):
 
 
 def _bulk_books_and_groups():
-    rows = execute_query(
+    books = execute_query(
         """
-        SELECT bm.book_title,
-               MAX(bm.book_author) AS book_author,
-               ARRAY_AGG(DISTINCT g.id) FILTER (WHERE g.id IS NOT NULL) AS group_ids,
-               ARRAY_AGG(DISTINCT g.name) FILTER (WHERE g.name IS NOT NULL) AS group_names
-        FROM tiktok_book_mention bm
-        LEFT JOIN tiktok_hashtag_group g ON g.id = bm.group_id
-        GROUP BY bm.book_title
+        SELECT book_title, MAX(book_author) AS book_author
+        FROM tiktok_book_mention
+        GROUP BY book_title
         """
     )
-    books = []
+    group_rows = execute_query(
+        """
+        SELECT DISTINCT bm.book_title, g.id, g.name
+        FROM tiktok_book_mention bm
+        JOIN tiktok_hashtag_group g ON g.id = bm.group_id
+        """
+    )
     group_map: dict[str, list[dict]] = {}
-    for r in rows:
-        books.append({"book_title": r["book_title"], "book_author": r["book_author"]})
-        gids = r["group_ids"] or []
-        gnames = r["group_names"] or []
-        group_map[r["book_title"]] = [
-            {"id": gid, "name": gname} for gid, gname in zip(gids, gnames)
-        ]
+    for r in group_rows:
+        group_map.setdefault(r["book_title"], []).append(
+            {"id": r["id"], "name": r["name"]}
+        )
     return books, group_map
 
 
