@@ -157,11 +157,12 @@ def run_daily_pipeline(target_date=None, quick=False):
             results["tiktok"] = {"status": "error"}
 
         # Step 3c: Instagram hashtag discovery
-        if settings.INSTAGRAM_DISCOVERY_ENABLED:
+        ig_mode = settings.INSTAGRAM_MODE
+        if ig_mode != "disabled":
             try:
                 step_start = time.time()
-                logger.info("Step 3c: Instagram discovery")
-                ig_source = InstagramSource()
+                logger.info("Step 3c: Instagram discovery (mode=%s)", ig_mode)
+                ig_source = InstagramSource(mode=ig_mode)
                 ig_discoveries = ig_source.discover()
                 store_discoveries(ig_discoveries)
                 elapsed = time.time() - step_start
@@ -179,9 +180,7 @@ def run_daily_pipeline(target_date=None, quick=False):
                 logger.exception("Step 3c failed: Instagram discovery")
                 results["instagram"] = {"status": "error"}
         else:
-            logger.info(
-                "Step 3c: Instagram discovery disabled (INSTAGRAM_DISCOVERY_ENABLED=false)"
-            )
+            logger.info("Step 3c: Instagram discovery disabled")
 
         # Step 4: Topic resolution
         try:
