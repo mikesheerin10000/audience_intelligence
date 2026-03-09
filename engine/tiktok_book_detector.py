@@ -22,27 +22,6 @@ def _mean(values):
     return sum(values) / len(values)
 
 
-def get_book_daily_activity(book_title, as_of_date, days=90):
-    start_date = as_of_date - timedelta(days=days)
-    rows = execute_query(
-        """
-        SELECT post_date as snapshot_date,
-               COUNT(*) as post_count,
-               SUM(play_count) as total_views,
-               AVG(play_count) as avg_views,
-               AVG(digg_count) as avg_likes
-        FROM tiktok_post
-        WHERE book_title = %s
-          AND post_date <= %s
-          AND post_date >= %s
-        GROUP BY post_date
-        ORDER BY post_date ASC
-        """,
-        (book_title, as_of_date, start_date),
-    )
-    return rows
-
-
 def _corroborate_kindle(title, author=None, as_of_date=None):
     if as_of_date is None:
         as_of_date = date.today()
@@ -146,23 +125,65 @@ def corroborate_tiktok_book(title, author, as_of_date=None):
     return results
 
 
-def detect_spiking_books(as_of_date=None, store_alerts=False):
-    if as_of_date is None:
-        as_of_date = date.today()
+def _bulk_daily_activity(as_of_date, days=90):
+    start_date = as_of_date - timedelta(days=days)
+    rows = execute_query(
+        """
+        SELECT book_title, post_date as snapshot_date,
+               COUNT(*) as post_count,
+               SUM(play_count) as total_views,
+               AVG(play_count) as avg_views,
+               AVG(digg_count) as avg_likes
+        FROM tiktok_post
+        WHERE book_title IS NOT NULL
+          AND post_date BETWEEN %s AND %s
+        GROUP BY book_title, post_date
+        ORDER BY book_title, post_date ASC
+        """,
+        (start_date, as_of_date),
+    )
+    by_title: dict[str, list] = {}
+    for r in rows:
+        by_title.setdefault(r["book_title"], []).append(r)
+    return by_title
 
+
+def _bulk_books_and_groups():
     books = execute_query(
         """
-        SELECT DISTINCT book_title, MAX(book_author) as book_author
+        SELECT book_title, MAX(book_author) AS book_author
         FROM tiktok_book_mention
         GROUP BY book_title
         """
     )
+    group_rows = execute_query(
+        """
+        SELECT DISTINCT bm.book_title, g.id, g.name
+        FROM tiktok_book_mention bm
+        JOIN tiktok_hashtag_group g ON g.id = bm.group_id
+        """
+    )
+    group_map: dict[str, list[dict]] = {}
+    for r in group_rows:
+        group_map.setdefault(r["book_title"], []).append(
+            {"id": r["id"], "name": r["name"]}
+        )
+    return books, group_map
+
+
+def detect_spiking_books(as_of_date=None, store_alerts=False):
+    if as_of_date is None:
+        as_of_date = date.today()
+
+    books, group_map = _bulk_books_and_groups()
+
+    activity_map = _bulk_daily_activity(as_of_date)
 
     spiking = []
 
     for book in books:
         title = book["book_title"]
-        history = get_book_daily_activity(title, as_of_date)
+        history = activity_map.get(title, [])
         if len(history) < 3:
             continue
 
@@ -201,15 +222,7 @@ def detect_spiking_books(as_of_date=None, store_alerts=False):
             if velocity_ratio < MIN_VELOCITY_RATIO:
                 continue
 
-            groups = execute_query(
-                """
-                SELECT DISTINCT g.id, g.name
-                FROM tiktok_book_mention bm
-                JOIN tiktok_hashtag_group g ON g.id = bm.group_id
-                WHERE bm.book_title = %s
-                """,
-                [title],
-            )
+            groups = group_map.get(title, [])
             group_names = [g["name"] for g in groups]
             group_ids = [g["id"] for g in groups]
 
