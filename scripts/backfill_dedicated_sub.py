@@ -18,7 +18,10 @@ def _safe_int(val, default=0):
     try:
         return int(val)
     except (TypeError, ValueError):
-        return default
+        try:
+            return int(float(val))
+        except (TypeError, ValueError):
+            return default
 
 
 def _get_top_posts(posts, n=TOP_N):
