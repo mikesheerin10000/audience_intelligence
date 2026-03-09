@@ -52,7 +52,13 @@ def backfill_mentions(topic_id: int, keywords: list[str], subreddits: list[str])
     logger.info("Total unique posts: %d", len(all_posts))
 
     daily = defaultdict(
-        lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "subs": set(), "posts": []}
+        lambda: {
+            "post_count": 0,
+            "comment_sum": 0,
+            "score_sum": 0,
+            "subs": set(),
+            "posts": [],
+        }
     )
     for p in all_posts.values():
         created_utc = p.get("created_utc")

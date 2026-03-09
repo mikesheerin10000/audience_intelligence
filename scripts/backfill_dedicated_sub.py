@@ -92,7 +92,9 @@ def backfill_dedicated(topic_id: int, subreddits: list[str]):
 
     logger.info("Total unique posts across dedicated subs: %d", len(all_posts))
 
-    daily = defaultdict(lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "posts": []})
+    daily = defaultdict(
+        lambda: {"post_count": 0, "comment_sum": 0, "score_sum": 0, "posts": []}
+    )
     for p in all_posts.values():
         created_utc = p.get("created_utc")
         if not created_utc:
