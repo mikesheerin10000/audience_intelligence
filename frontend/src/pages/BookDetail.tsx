@@ -35,9 +35,15 @@ export default function BookDetail() {
     if (!data || acting) return;
     setActing(true);
     try {
-      if (data.alert) {
-        const res = await postJson<{ topic_id: number }>(`/api/alerts/${data.alert.id}/promote`, { auto_setup: true });
-        navigate(`/topics/${res.topic_id}`);
+      if (data.alert?.topic_id) {
+        navigate(`/topics/${data.alert.topic_id}`);
+      } else if (data.alert) {
+        const res = await postJson<{ topic_id: number; job_id?: string | null }>(
+          `/api/alerts/${data.alert.id}/promote`,
+          { auto_setup: true }
+        );
+        const params = res.job_id ? `?job_id=${res.job_id}` : "";
+        navigate(`/topics/${res.topic_id}${params}`);
       } else {
         const res = await postJson<{ topic_id: number }>("/api/topics", { title: data.book.title, category: "Books" });
         navigate(`/topics/${res.topic_id}`);
@@ -54,7 +60,14 @@ export default function BookDetail() {
     setActing(true);
     try {
       await postJson(`/api/alerts/${data.alert.id}/status`, { status: "dismissed" });
-      navigate(-1);
+      setData((prev) => (
+        prev
+          ? {
+            ...prev,
+            alert: prev.alert ? { ...prev.alert, status: "dismissed" } : prev.alert,
+          }
+          : prev
+      ));
     } catch (err: any) {
       setError(err.message || "Dismiss action failed");
     } finally {
@@ -99,13 +112,14 @@ export default function BookDetail() {
       {/* Actions */}
       <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.5rem" }}>
         <button className="button" onClick={handleTrack} disabled={acting}>
-          {acting ? "Working..." : "Track"}
+          {acting ? "Working..." : alert?.topic_id ? "Open Topic" : "Track"}
         </button>
-        {alert && (
+        {alert && alert.status !== "dismissed" && (
           <button className="button ghost" onClick={handleDismiss} disabled={acting}>
             Dismiss
           </button>
         )}
+        {alert?.status === "dismissed" && <span className="chip muted">Dismissed</span>}
       </div>
 
       {/* BSR Charts */}

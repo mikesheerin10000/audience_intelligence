@@ -1,11 +1,114 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
+
+import requests
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.helpers import _safe_query, _safe_write
 
 router = APIRouter()
+
+KEEPA_API_BASE = "https://api.keepa.com"
+CORROBORATION_CACHE_TTL = timedelta(hours=6)
+MAX_CORROBORATION_CACHE_ITEMS = 500
+_corroboration_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
+    cached = _corroboration_cache.get(asin)
+    if not cached:
+        return None
+    expires_at, payload = cached
+    if expires_at <= _utcnow():
+        _corroboration_cache.pop(asin, None)
+        return None
+    return payload
+
+
+def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> None:
+    for key, (expires_at, _) in list(_corroboration_cache.items()):
+        if expires_at <= _utcnow():
+            _corroboration_cache.pop(key, None)
+    if len(_corroboration_cache) >= MAX_CORROBORATION_CACHE_ITEMS:
+        oldest_key = next(iter(_corroboration_cache))
+        _corroboration_cache.pop(oldest_key, None)
+    _corroboration_cache[asin] = (_utcnow() + CORROBORATION_CACHE_TTL, payload or {})
+
+
+def _keepa_json(path: str, params: dict[str, object], timeout: int) -> dict[str, object]:
+    try:
+        response = requests.get(f"{KEEPA_API_BASE}/{path}", params=params, timeout=timeout)
+        response.raise_for_status()
+    except requests.Timeout as exc:
+        raise HTTPException(status_code=504, detail="Keepa request timed out") from exc
+    except requests.HTTPError as exc:
+        status_code = exc.response.status_code if exc.response is not None else "unknown"
+        raise HTTPException(
+            status_code=502, detail=f"Keepa returned HTTP {status_code}"
+        ) from exc
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail="Failed to connect to Keepa") from exc
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="Keepa returned invalid JSON") from exc
+
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="Keepa returned an invalid payload")
+    return data
+
+
+def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
+    rows = _safe_query(
+        """
+        SELECT
+            kc.id AS category_id,
+            kc.category_name,
+            kr.snapshot_date,
+            kr.bsr,
+            kr.price
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kr.book_id = %s AND kr.bsr IS NOT NULL
+        ORDER BY kc.category_name ASC, kr.snapshot_date ASC
+        """,
+        [book_id],
+    )
+
+    grouped: dict[int, dict[str, object]] = {}
+    for row in rows:
+        cat_id = row["category_id"]
+        category = grouped.get(cat_id)
+        if category is None:
+            category = {
+                "category_id": cat_id,
+                "category_name": row["category_name"],
+                "data_points": 0,
+                "timeline": [],
+            }
+            grouped[cat_id] = category
+
+        category["data_points"] = int(category["data_points"]) + 1
+        timeline = category["timeline"]
+        if not isinstance(timeline, list):
+            timeline = []
+            category["timeline"] = timeline
+        timeline.append(
+            {
+                "snapshot_date": row["snapshot_date"],
+                "bsr": row["bsr"],
+                "price": row["price"],
+            }
+        )
+
+    return list(grouped.values())
 
 
 @router.get("/api/kindle/search")
@@ -261,16 +364,14 @@ def kindle_search_keepa(
     q: str = Query(..., min_length=2),
     limit: int = Query(10, ge=1, le=50),
 ):
-    import requests
-
     from config.settings import KEEPA_API_KEY
 
     if not KEEPA_API_KEY:
         raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
 
-    search_resp = requests.get(
-        "https://api.keepa.com/search",
-        params={
+    search_data = _keepa_json(
+        "search",
+        {
             "key": KEEPA_API_KEY,
             "domain": 1,
             "type": "product",
@@ -280,14 +381,18 @@ def kindle_search_keepa(
         },
         timeout=30,
     )
-    search_resp.raise_for_status()
-    asin_list = search_resp.json().get("asinList", [])
+    asin_list = search_data.get("asinList", [])
+    if isinstance(asin_list, list):
+        asin_list = [str(asin) for asin in asin_list if asin][:limit]
+    else:
+        asin_list = []
+    asin_list = list(dict.fromkeys(asin_list))
     if not asin_list:
         return {"items": []}
 
-    prod_resp = requests.get(
-        "https://api.keepa.com/product",
-        params={
+    product_data = _keepa_json(
+        "product",
+        {
             "key": KEEPA_API_KEY,
             "domain": 1,
             "asin": ",".join(asin_list),
@@ -296,11 +401,14 @@ def kindle_search_keepa(
         },
         timeout=30,
     )
-    prod_resp.raise_for_status()
-    products = prod_resp.json().get("products", [])
+    products = product_data.get("products", [])
+    if not isinstance(products, list):
+        products = []
 
     items = []
     for p in products:
+        if not isinstance(p, dict):
+            continue
         images_csv = p.get("imagesCSV", "")
         image_url = None
         if images_csv:
@@ -318,31 +426,11 @@ def kindle_search_keepa(
 
 
 @router.get("/api/kindle/book/{asin}/full")
-def kindle_book_full(asin: str):
-    import requests
-
+def kindle_book_full(asin: str, refresh: bool = Query(False)):
     from config.settings import KEEPA_API_KEY
 
     if not KEEPA_API_KEY:
         raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
-
-    resp = requests.get(
-        "https://api.keepa.com/product",
-        params={
-            "key": KEEPA_API_KEY,
-            "domain": 1,
-            "asin": asin,
-            "history": 1,
-            "rating": 1,
-        },
-        timeout=60,
-    )
-    resp.raise_for_status()
-    products = resp.json().get("products", [])
-    if not products:
-        raise HTTPException(status_code=404, detail="Product not found on Keepa")
-
-    product = products[0]
 
     from scripts.scan_kindle_categories import (
         _get_or_create_category,
@@ -351,53 +439,82 @@ def kindle_book_full(asin: str):
         upsert_book,
     )
 
-    price = extract_current_price(product)
-    book_id = upsert_book(product, price)
-    if book_id is None:
-        raise HTTPException(status_code=500, detail="Failed to upsert book")
-
-    primary_cat_id = _get_or_create_category("133140", "Kindle Store")
-    store_bsr_history(product, book_id, primary_cat_id)
-
-    cat_rows = _safe_query(
+    existing_rows = _safe_query(
         """
-        SELECT DISTINCT kc.id AS category_id, kc.category_name
-        FROM kindle_ranking kr
-        JOIN kindle_category kc ON kc.id = kr.category_id
-        WHERE kr.book_id = %s AND kr.bsr IS NOT NULL
+        SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count
+        FROM kindle_book
+        WHERE asin = %s
+        """,
+        [asin],
+    )
+    book_row = existing_rows[0] if existing_rows else None
+    book_id = book_row["id"] if book_row else None
+
+    latest_snapshot = None
+    if book_id is not None:
+        latest_rows = _safe_query(
+            """
+            SELECT MAX(snapshot_date) AS latest_snapshot
+            FROM kindle_ranking
+            WHERE book_id = %s AND bsr IS NOT NULL
+            """,
+            [book_id],
+        )
+        latest_snapshot = latest_rows[0]["latest_snapshot"] if latest_rows else None
+
+    should_refresh_keepa = (
+        refresh
+        or book_id is None
+        or latest_snapshot is None
+        or latest_snapshot < date.today()
+    )
+
+    product = None
+    if should_refresh_keepa:
+        keepa_data = _keepa_json(
+            "product",
+            {
+                "key": KEEPA_API_KEY,
+                "domain": 1,
+                "asin": asin,
+                "history": 1,
+                "rating": 1,
+            },
+            timeout=60,
+        )
+        products = keepa_data.get("products", [])
+        if not isinstance(products, list) or not products:
+            raise HTTPException(status_code=404, detail="Product not found on Keepa")
+        product = products[0]
+        if not isinstance(product, dict):
+            raise HTTPException(status_code=502, detail="Keepa returned invalid product data")
+
+        price = extract_current_price(product)
+        book_id = upsert_book(product, price)
+        if book_id is None:
+            raise HTTPException(status_code=500, detail="Failed to upsert book")
+
+        primary_cat_id = _get_or_create_category("133140", "Kindle Store")
+        store_bsr_history(product, book_id, primary_cat_id)
+
+    if book_id is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    categories = _book_categories_with_timeline(book_id)
+
+    book_rows = _safe_query(
+        """
+        SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count
+        FROM kindle_book
+        WHERE id = %s
         """,
         [book_id],
     )
-
-    categories = []
-    for cr in cat_rows:
-        timeline_rows = _safe_query(
-            """
-            SELECT snapshot_date, bsr, price
-            FROM kindle_ranking
-            WHERE book_id = %s AND category_id = %s AND bsr IS NOT NULL
-            ORDER BY snapshot_date ASC
-            """,
-            [book_id, cr["category_id"]],
-        )
-        categories.append(
-            {
-                "category_id": cr["category_id"],
-                "category_name": cr["category_name"],
-                "data_points": len(timeline_rows),
-                "timeline": timeline_rows,
-            }
-        )
-
-    from engine.bsr_detector import corroborate_spike
-
-    title = product.get("title", "")
-    author = product.get("author", "")
-    corroboration = corroborate_spike(asin, title, author)
+    book = book_rows[0] if book_rows else {}
 
     alert_rows = _safe_query(
         """
-        SELECT id, status, topic_id
+        SELECT id, status, topic_id, corroboration
         FROM discovery_alert
         WHERE source = 'kindle' AND source_ref->>'asin' = %s
         ORDER BY detected_date DESC
@@ -405,19 +522,37 @@ def kindle_book_full(asin: str):
         """,
         [asin],
     )
+
     alert = None
+    alert_corroboration = None
     if alert_rows:
         alert = {
             "id": alert_rows[0]["id"],
             "status": alert_rows[0]["status"],
             "topic_id": alert_rows[0]["topic_id"],
         }
+        if isinstance(alert_rows[0].get("corroboration"), dict):
+            alert_corroboration = alert_rows[0]["corroboration"]
 
-    book_row = _safe_query(
-        "SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count FROM kindle_book WHERE id = %s",
-        [book_id],
-    )
-    book = book_row[0] if book_row else {}
+    cached_corroboration = None if refresh else _get_cached_corroboration(asin)
+    if cached_corroboration is not None:
+        corroboration = cached_corroboration
+    elif alert_corroboration is not None:
+        corroboration = alert_corroboration
+        _set_cached_corroboration(asin, corroboration)
+    else:
+        from engine.bsr_detector import corroborate_spike
+
+        if product is not None:
+            title = str(product.get("title", ""))
+            author = str(product.get("author", ""))
+        else:
+            title = str(book.get("title", ""))
+            author = str(book.get("author", ""))
+        corroboration = corroborate_spike(asin, title, author)
+        if not isinstance(corroboration, dict):
+            corroboration = {}
+        _set_cached_corroboration(asin, corroboration)
 
     return {
         "book": book,
@@ -429,17 +564,7 @@ def kindle_book_full(asin: str):
 
 @router.get("/api/kindle/book/{book_id}/all-categories")
 def kindle_book_all_categories(book_id: int):
-    rows = _safe_query(
-        """
-        SELECT DISTINCT kc.id AS category_id, kc.category_name
-        FROM kindle_ranking kr
-        JOIN kindle_category kc ON kc.id = kr.category_id
-        WHERE kr.book_id = %s AND kr.bsr IS NOT NULL
-        ORDER BY kc.category_name
-        """,
-        [book_id],
-    )
-    return {"items": rows}
+    return {"items": _book_categories_with_timeline(book_id)}
 
 
 @router.post("/api/discoveries/youtube/track")

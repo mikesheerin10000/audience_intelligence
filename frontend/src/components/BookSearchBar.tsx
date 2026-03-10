@@ -54,44 +54,84 @@ export default function BookSearchBar({
   const containerRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const localAbortRef = useRef<AbortController | null>(null);
+  const keepaAbortRef = useRef<AbortController | null>(null);
+  const localReqRef = useRef(0);
+  const keepaReqRef = useRef(0);
+  const keepaCacheRef = useRef<Record<string, KeepaSearchResult[]>>({});
 
   const doSearch = useCallback((q: string) => {
-    if (q.trim().length < 2) {
+    const term = q.trim();
+    if (term.length < 2) {
+      localAbortRef.current?.abort();
+      setLoading(false);
       setResults([]);
       setOpen(false);
       return;
     }
+
+    localAbortRef.current?.abort();
+    const controller = new AbortController();
+    localAbortRef.current = controller;
+    const requestId = ++localReqRef.current;
     setLoading(true);
     getJson<{ items: KindleSearchResult[] }>(
-      `/api/kindle/search?q=${encodeURIComponent(q.trim())}&limit=20`
+      `/api/kindle/search?q=${encodeURIComponent(term)}&limit=20`,
+      { signal: controller.signal }
     )
       .then((resp) => {
+        if (requestId !== localReqRef.current) return;
         setResults(resp.items);
         setOpen(true);
       })
-      .catch(() => {
+      .catch((err) => {
+        if ((err as Error).name === "AbortError" || requestId !== localReqRef.current) return;
         setResults([]);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (requestId === localReqRef.current) setLoading(false);
+      });
   }, []);
 
   const doKeepaSearch = useCallback((q: string) => {
-    if (q.trim().length < 3) {
+    const term = q.trim();
+    if (term.length < 3) {
+      keepaAbortRef.current?.abort();
+      setKeepaLoading(false);
       setKeepaResults([]);
       return;
     }
+
+    const cacheKey = term.toLowerCase();
+    const cached = keepaCacheRef.current[cacheKey];
+    if (cached) {
+      setKeepaResults(cached);
+      setOpen(true);
+      return;
+    }
+
+    keepaAbortRef.current?.abort();
+    const controller = new AbortController();
+    keepaAbortRef.current = controller;
+    const requestId = ++keepaReqRef.current;
     setKeepaLoading(true);
     getJson<{ items: KeepaSearchResult[] }>(
-      `/api/kindle/search-keepa?q=${encodeURIComponent(q.trim())}&limit=10`
+      `/api/kindle/search-keepa?q=${encodeURIComponent(term)}&limit=10`,
+      { signal: controller.signal }
     )
       .then((resp) => {
+        if (requestId !== keepaReqRef.current) return;
+        keepaCacheRef.current[cacheKey] = resp.items;
         setKeepaResults(resp.items);
         setOpen(true);
       })
-      .catch(() => {
+      .catch((err) => {
+        if ((err as Error).name === "AbortError" || requestId !== keepaReqRef.current) return;
         setKeepaResults([]);
       })
-      .finally(() => setKeepaLoading(false));
+      .finally(() => {
+        if (requestId === keepaReqRef.current) setKeepaLoading(false);
+      });
   }, []);
 
   useEffect(() => {
@@ -120,6 +160,13 @@ export default function BookSearchBar({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      localAbortRef.current?.abort();
+      keepaAbortRef.current?.abort();
+    };
+  }, []);
+
   const goToTopic = (topicId: number) => {
     setOpen(false);
     setQuery("");
@@ -129,6 +176,13 @@ export default function BookSearchBar({
     } else {
       navigate(`/topics/${topicId}`);
     }
+  };
+
+  const goToBook = (asin: string) => {
+    setOpen(false);
+    setQuery("");
+    setKeepaResults([]);
+    navigate(`/book/${asin}`);
   };
 
   const handleRewatch = async (topicId: number) => {
@@ -233,16 +287,16 @@ export default function BookSearchBar({
                       </div>
                     </div>
                     <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
-                      {hasTopicId && !isUnwatched && (
+                      {r.asin && (
                         <button
                           className="button ghost"
                           style={{ fontSize: "0.8rem", padding: "0.2rem 0.5rem" }}
-                          onClick={() => goToTopic(r.topic_id!)}
+                          onClick={() => goToBook(r.asin!)}
                         >
-                          Open Topic
+                          View
                         </button>
                       )}
-                      {isUnwatched && (
+                      {!r.asin && isUnwatched && (
                         <button
                           className="button"
                           style={{ fontSize: "0.8rem", padding: "0.2rem 0.5rem" }}
@@ -251,7 +305,16 @@ export default function BookSearchBar({
                           Re-watch
                         </button>
                       )}
-                      {!hasTopicId && (
+                      {!r.asin && hasTopicId && !isUnwatched && (
+                        <button
+                          className="button ghost"
+                          style={{ fontSize: "0.8rem", padding: "0.2rem 0.5rem" }}
+                          onClick={() => goToTopic(r.topic_id!)}
+                        >
+                          Open Topic
+                        </button>
+                      )}
+                      {!r.asin && !hasTopicId && (
                         <button
                           className="button"
                           style={{ fontSize: "0.8rem", padding: "0.2rem 0.5rem" }}
@@ -300,12 +363,7 @@ export default function BookSearchBar({
                     <button
                       className="button ghost"
                       style={{ fontSize: "0.8rem", padding: "0.2rem 0.5rem" }}
-                      onClick={() => {
-                        setOpen(false);
-                        setQuery("");
-                        setKeepaResults([]);
-                        navigate(`/book/${r.asin}`);
-                      }}
+                      onClick={() => goToBook(r.asin)}
                     >
                       View
                     </button>

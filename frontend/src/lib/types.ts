@@ -397,6 +397,8 @@ export type BookFullResponse = {
 export type BookCategorySummary = {
   category_id: number;
   category_name: string;
+  data_points: number;
+  timeline: BsrTimelinePoint[];
 };
 
 export type UnifiedAlert = {
