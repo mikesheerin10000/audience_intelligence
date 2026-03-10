@@ -489,7 +489,11 @@ def kindle_search_keepa(
     tokens_left = last_search_data.get("tokensLeft")
     refill_in = last_search_data.get("refillIn")
 
-    if not asin_list and isinstance(tokens_left, (int, float)) and int(tokens_left) <= 0:
+    if (
+        not asin_list
+        and isinstance(tokens_left, (int, float))
+        and int(tokens_left) <= 0
+    ):
         raise HTTPException(
             status_code=429,
             detail=f"Keepa tokens exhausted. Refill in {refill_in} minutes.",
@@ -531,7 +535,10 @@ def kindle_search_keepa(
         title = p.get("title")
         author = p.get("author")
         score, matched_count, strong_match = _keepa_relevance(
-            query_tokens, query_phrase, str(title) if title is not None else None, str(author) if author is not None else None
+            query_tokens,
+            query_phrase,
+            str(title) if title is not None else None,
+            str(author) if author is not None else None,
         )
 
         images_csv = p.get("imagesCSV", "")
