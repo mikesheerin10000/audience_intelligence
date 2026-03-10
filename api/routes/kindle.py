@@ -41,24 +41,34 @@ def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> N
     _corroboration_cache[asin] = (_utcnow() + CORROBORATION_CACHE_TTL, payload or {})
 
 
-def _keepa_json(path: str, params: dict[str, object], timeout: int) -> dict[str, object]:
+def _keepa_json(
+    path: str, params: dict[str, object], timeout: int
+) -> dict[str, object]:
     try:
-        response = requests.get(f"{KEEPA_API_BASE}/{path}", params=params, timeout=timeout)
+        response = requests.get(
+            f"{KEEPA_API_BASE}/{path}", params=params, timeout=timeout
+        )
         response.raise_for_status()
     except requests.Timeout as exc:
         raise HTTPException(status_code=504, detail="Keepa request timed out") from exc
     except requests.HTTPError as exc:
-        status_code = exc.response.status_code if exc.response is not None else "unknown"
+        status_code = (
+            exc.response.status_code if exc.response is not None else "unknown"
+        )
         raise HTTPException(
             status_code=502, detail=f"Keepa returned HTTP {status_code}"
         ) from exc
     except requests.RequestException as exc:
-        raise HTTPException(status_code=502, detail="Failed to connect to Keepa") from exc
+        raise HTTPException(
+            status_code=502, detail="Failed to connect to Keepa"
+        ) from exc
 
     try:
         data = response.json()
     except ValueError as exc:
-        raise HTTPException(status_code=502, detail="Keepa returned invalid JSON") from exc
+        raise HTTPException(
+            status_code=502, detail="Keepa returned invalid JSON"
+        ) from exc
 
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="Keepa returned an invalid payload")
@@ -487,7 +497,9 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
             raise HTTPException(status_code=404, detail="Product not found on Keepa")
         product = products[0]
         if not isinstance(product, dict):
-            raise HTTPException(status_code=502, detail="Keepa returned invalid product data")
+            raise HTTPException(
+                status_code=502, detail="Keepa returned invalid product data"
+            )
 
         price = extract_current_price(product)
         book_id = upsert_book(product, price)
