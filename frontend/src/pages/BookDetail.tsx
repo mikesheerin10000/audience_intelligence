@@ -1,0 +1,204 @@
+import { useState, useEffect } from "react";
+import { useParams, useNavigate } from "react-router-dom";
+import { getJson, postJson } from "../lib/api";
+import type { BookFullResponse } from "../lib/types";
+import LineChart from "../components/LineChart";
+import ChartBoundary from "../components/ChartBoundary";
+
+const CORR_SOURCE_LABELS: Record<string, string> = {
+  google_trends: "Google Trends",
+  wikipedia: "Wikipedia",
+  reddit: "Reddit",
+  tiktok: "TikTok",
+  kindle: "Kindle BSR",
+};
+
+export default function BookDetail() {
+  const { asin } = useParams<{ asin: string }>();
+  const navigate = useNavigate();
+  const [data, setData] = useState<BookFullResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [acting, setActing] = useState(false);
+
+  useEffect(() => {
+    if (!asin) return;
+    setLoading(true);
+    setError(null);
+    getJson<BookFullResponse>(`/api/kindle/book/${asin}/full`)
+      .then(setData)
+      .catch((err) => setError(err.message || "Failed to load book details"))
+      .finally(() => setLoading(false));
+  }, [asin]);
+
+  async function handleTrack() {
+    if (!data || acting) return;
+    setActing(true);
+    try {
+      if (data.alert) {
+        const res = await postJson<{ topic_id: number }>(`/api/alerts/${data.alert.id}/promote`, { auto_setup: true });
+        navigate(`/topics/${res.topic_id}`);
+      } else {
+        const res = await postJson<{ topic_id: number }>("/api/topics", { title: data.book.title, category: "Books" });
+        navigate(`/topics/${res.topic_id}`);
+      }
+    } catch (err: any) {
+      setError(err.message || "Track action failed");
+    } finally {
+      setActing(false);
+    }
+  }
+
+  async function handleDismiss() {
+    if (!data?.alert || acting) return;
+    setActing(true);
+    try {
+      await postJson(`/api/alerts/${data.alert.id}/status`, { status: "dismissed" });
+      navigate(-1);
+    } catch (err: any) {
+      setError(err.message || "Dismiss action failed");
+    } finally {
+      setActing(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div style={{ padding: "2rem" }}>
+        <h2>Loading book details...</h2>
+        <p className="muted">This may take 5-10 seconds while we gather data from multiple sources.</p>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div style={{ padding: "2rem" }}>
+        <h2>Error</h2>
+        <p style={{ color: "var(--color-danger, #e53e3e)" }}>{error || "Book not found"}</p>
+        <button className="button ghost" onClick={() => navigate(-1)}>Go back</button>
+      </div>
+    );
+  }
+
+  const { book, categories, corroboration, alert } = data;
+
+  return (
+    <div style={{ padding: "1.5rem", maxWidth: 960 }}>
+      {/* Header */}
+      <h2 style={{ marginBottom: "0.25rem" }}>{book.title}</h2>
+      {book.author && <p className="muted" style={{ margin: "0 0 0.75rem" }}>{book.author}</p>}
+
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "1rem" }}>
+        {book.price != null && <span className="chip">${book.price.toFixed(2)}</span>}
+        {book.kindle_unlimited && <span className="chip" style={{ background: "#FF9900", color: "#000" }}>KU</span>}
+        {book.star_rating != null && <span className="chip">{book.star_rating.toFixed(1)} stars</span>}
+        {book.review_count != null && <span className="chip">{book.review_count.toLocaleString()} reviews</span>}
+      </div>
+
+      {/* Actions */}
+      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.5rem" }}>
+        <button className="button" onClick={handleTrack} disabled={acting}>
+          {acting ? "Working..." : "Track"}
+        </button>
+        {alert && (
+          <button className="button ghost" onClick={handleDismiss} disabled={acting}>
+            Dismiss
+          </button>
+        )}
+      </div>
+
+      {/* BSR Charts */}
+      {categories.length > 0 && (
+        <div style={{ marginBottom: "1.5rem" }}>
+          <h3 style={{ marginBottom: "0.75rem" }}>BSR by Category</h3>
+          <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+            {categories.map((cat) => {
+              const labels = cat.timeline.map((p) => p.snapshot_date);
+              const values = cat.timeline.map((p) => p.bsr);
+              const allPositive = values.every((v) => v > 0);
+              return (
+                <div className="card" key={cat.category_id} style={{ padding: "1rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "0.5rem" }}>
+                    <strong>{cat.category_name}</strong>
+                    <span className="muted" style={{ fontSize: "0.8rem" }}>{cat.data_points} data points</span>
+                  </div>
+                  <ChartBoundary>
+                    <LineChart
+                      labels={labels}
+                      series={[{ label: "BSR", data: values, borderColor: "#FF9900" }]}
+                      yReverse
+                      yLog={allPositive}
+                      height={220}
+                    />
+                  </ChartBoundary>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Corroboration */}
+      {corroboration && Object.keys(corroboration).length > 0 && (
+        <CorroborationSection corroboration={corroboration} />
+      )}
+    </div>
+  );
+}
+
+function CorroborationSection({ corroboration }: { corroboration: Record<string, unknown> }) {
+  const sources = Object.entries(corroboration).filter(([key]) => key !== "spiking_categories");
+  if (sources.length === 0) return null;
+
+  return (
+    <details style={{ marginBottom: "1.5rem" }}>
+      <summary style={{ cursor: "pointer", fontWeight: 600, marginBottom: "0.5rem" }}>
+        Corroboration ({sources.length} {sources.length === 1 ? "source" : "sources"})
+      </summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+        {sources.map(([key, val]) => {
+          const label = CORR_SOURCE_LABELS[key] || key;
+          const d = val as Record<string, unknown>;
+          return (
+            <div key={key} className="card" style={{ padding: "0.5rem 0.75rem" }}>
+              <strong style={{ fontSize: "0.85rem" }}>{label}</strong>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.2rem", fontSize: "0.85rem" }}>
+                {key === "google_trends" && (
+                  <>
+                    {d.recent_avg != null && <span>Recent avg: <strong>{Number(d.recent_avg).toFixed(0)}</strong></span>}
+                    {d.data_points != null && <span className="muted">{String(d.data_points)} data points</span>}
+                  </>
+                )}
+                {key === "wikipedia" && (
+                  <>
+                    {d.avg_daily_views != null && <span>Avg daily views: <strong>{Number(d.avg_daily_views).toLocaleString()}</strong></span>}
+                    {d.total_views != null && <span>Total (30d): <strong>{Number(d.total_views).toLocaleString()}</strong></span>}
+                  </>
+                )}
+                {key === "reddit" && (
+                  <>
+                    {d.recent_posts != null && <span>Recent posts: <strong>{String(d.recent_posts)}</strong></span>}
+                    {d.unique_subreddits != null && <span>Subreddits: <strong>{String(d.unique_subreddits)}</strong></span>}
+                  </>
+                )}
+                {key === "tiktok" && (
+                  <>
+                    {d.recent_posts != null && <span>Recent posts: <strong>{String(d.recent_posts)}</strong></span>}
+                    {d.total_views != null && <span>Total views: <strong>{Number(d.total_views).toLocaleString()}</strong></span>}
+                    {d.unique_creators != null && <span>Creators: <strong>{String(d.unique_creators)}</strong></span>}
+                  </>
+                )}
+                {!["google_trends", "wikipedia", "reddit", "tiktok", "kindle"].includes(key) && (
+                  <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
+                    {JSON.stringify(d, null, 2)}
+                  </pre>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
+}

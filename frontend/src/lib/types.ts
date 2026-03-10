@@ -360,6 +360,45 @@ export type KindleSearchResult = {
   post_count: number | null;
 };
 
+export type KeepaSearchResult = {
+  asin: string;
+  title: string;
+  author: string;
+  image_url: string | null;
+};
+
+export type BookCategory = {
+  category_id: number;
+  category_name: string;
+  data_points: number;
+  timeline: BsrTimelinePoint[];
+};
+
+export type BookFullResponse = {
+  book: {
+    id: number;
+    asin: string;
+    title: string;
+    author: string;
+    price: number | null;
+    kindle_unlimited: boolean | null;
+    star_rating: number | null;
+    review_count: number | null;
+  };
+  categories: BookCategory[];
+  corroboration: Record<string, unknown> | null;
+  alert: {
+    id: number;
+    status: string;
+    topic_id: number | null;
+  } | null;
+};
+
+export type BookCategorySummary = {
+  category_id: number;
+  category_name: string;
+};
+
 export type UnifiedAlert = {
   id: number;
   source: string;

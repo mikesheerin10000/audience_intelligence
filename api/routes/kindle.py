@@ -256,6 +256,192 @@ def track_google_trends(payload: DiscoveryTrackRequest):
     return {"topic_id": topic_id}
 
 
+@router.get("/api/kindle/search-keepa")
+def kindle_search_keepa(
+    q: str = Query(..., min_length=2),
+    limit: int = Query(10, ge=1, le=50),
+):
+    import requests
+
+    from config.settings import KEEPA_API_KEY
+
+    if not KEEPA_API_KEY:
+        raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
+
+    search_resp = requests.get(
+        "https://api.keepa.com/search",
+        params={
+            "key": KEEPA_API_KEY,
+            "domain": 1,
+            "type": "product",
+            "term": q,
+            "page": 0,
+            "perPage": limit,
+        },
+        timeout=30,
+    )
+    search_resp.raise_for_status()
+    asin_list = search_resp.json().get("asinList", [])
+    if not asin_list:
+        return {"items": []}
+
+    prod_resp = requests.get(
+        "https://api.keepa.com/product",
+        params={
+            "key": KEEPA_API_KEY,
+            "domain": 1,
+            "asin": ",".join(asin_list),
+            "history": 0,
+            "rating": 0,
+        },
+        timeout=30,
+    )
+    prod_resp.raise_for_status()
+    products = prod_resp.json().get("products", [])
+
+    items = []
+    for p in products:
+        images_csv = p.get("imagesCSV", "")
+        image_url = None
+        if images_csv:
+            first_img = images_csv.split(",")[0]
+            image_url = f"https://images-na.ssl-images-amazon.com/images/I/{first_img}"
+        items.append(
+            {
+                "asin": p.get("asin"),
+                "title": p.get("title"),
+                "author": p.get("author"),
+                "image_url": image_url,
+            }
+        )
+    return {"items": items}
+
+
+@router.get("/api/kindle/book/{asin}/full")
+def kindle_book_full(asin: str):
+    import requests
+
+    from config.settings import KEEPA_API_KEY
+
+    if not KEEPA_API_KEY:
+        raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
+
+    resp = requests.get(
+        "https://api.keepa.com/product",
+        params={
+            "key": KEEPA_API_KEY,
+            "domain": 1,
+            "asin": asin,
+            "history": 1,
+            "rating": 1,
+        },
+        timeout=60,
+    )
+    resp.raise_for_status()
+    products = resp.json().get("products", [])
+    if not products:
+        raise HTTPException(status_code=404, detail="Product not found on Keepa")
+
+    product = products[0]
+
+    from scripts.scan_kindle_categories import (
+        _get_or_create_category,
+        extract_current_price,
+        store_bsr_history,
+        upsert_book,
+    )
+
+    price = extract_current_price(product)
+    book_id = upsert_book(product, price)
+    if book_id is None:
+        raise HTTPException(status_code=500, detail="Failed to upsert book")
+
+    primary_cat_id = _get_or_create_category("133140", "Kindle Store")
+    store_bsr_history(product, book_id, primary_cat_id)
+
+    cat_rows = _safe_query(
+        """
+        SELECT DISTINCT kc.id AS category_id, kc.category_name
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kr.book_id = %s AND kr.bsr IS NOT NULL
+        """,
+        [book_id],
+    )
+
+    categories = []
+    for cr in cat_rows:
+        timeline_rows = _safe_query(
+            """
+            SELECT snapshot_date, bsr, price
+            FROM kindle_ranking
+            WHERE book_id = %s AND category_id = %s AND bsr IS NOT NULL
+            ORDER BY snapshot_date ASC
+            """,
+            [book_id, cr["category_id"]],
+        )
+        categories.append(
+            {
+                "category_id": cr["category_id"],
+                "category_name": cr["category_name"],
+                "data_points": len(timeline_rows),
+                "timeline": timeline_rows,
+            }
+        )
+
+    from engine.bsr_detector import corroborate_spike
+
+    title = product.get("title", "")
+    author = product.get("author", "")
+    corroboration = corroborate_spike(asin, title, author)
+
+    alert_rows = _safe_query(
+        """
+        SELECT id, status, topic_id
+        FROM discovery_alert
+        WHERE source = 'kindle' AND source_ref->>'asin' = %s
+        ORDER BY detected_date DESC
+        LIMIT 1
+        """,
+        [asin],
+    )
+    alert = None
+    if alert_rows:
+        alert = {
+            "id": alert_rows[0]["id"],
+            "status": alert_rows[0]["status"],
+            "topic_id": alert_rows[0]["topic_id"],
+        }
+
+    book_row = _safe_query(
+        "SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count FROM kindle_book WHERE id = %s",
+        [book_id],
+    )
+    book = book_row[0] if book_row else {}
+
+    return {
+        "book": book,
+        "categories": categories,
+        "corroboration": corroboration,
+        "alert": alert,
+    }
+
+
+@router.get("/api/kindle/book/{book_id}/all-categories")
+def kindle_book_all_categories(book_id: int):
+    rows = _safe_query(
+        """
+        SELECT DISTINCT kc.id AS category_id, kc.category_name
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kr.book_id = %s AND kr.bsr IS NOT NULL
+        ORDER BY kc.category_name
+        """,
+        [book_id],
+    )
+    return {"items": rows}
+
+
 @router.post("/api/discoveries/youtube/track")
 def track_youtube(payload: DiscoveryTrackRequest):
     from engine.topic_resolver import create_topic as create_topic_impl
