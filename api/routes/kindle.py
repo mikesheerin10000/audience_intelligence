@@ -1,11 +1,205 @@
 from __future__ import annotations
 
+import re
+from datetime import date, datetime, timedelta, timezone
+
+import requests
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.helpers import _safe_query, _safe_write
 
 router = APIRouter()
+
+KEEPA_API_BASE = "https://api.keepa.com"
+CORROBORATION_CACHE_TTL = timedelta(hours=6)
+MAX_CORROBORATION_CACHE_ITEMS = 500
+_corroboration_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
+    cached = _corroboration_cache.get(asin)
+    if not cached:
+        return None
+    expires_at, payload = cached
+    if expires_at <= _utcnow():
+        _corroboration_cache.pop(asin, None)
+        return None
+    return payload
+
+
+def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> None:
+    for key, (expires_at, _) in list(_corroboration_cache.items()):
+        if expires_at <= _utcnow():
+            _corroboration_cache.pop(key, None)
+    if len(_corroboration_cache) >= MAX_CORROBORATION_CACHE_ITEMS:
+        oldest_key = next(iter(_corroboration_cache))
+        _corroboration_cache.pop(oldest_key, None)
+    _corroboration_cache[asin] = (_utcnow() + CORROBORATION_CACHE_TTL, payload or {})
+
+
+def _keepa_json(
+    path: str, params: dict[str, object], timeout: int
+) -> dict[str, object]:
+    try:
+        response = requests.get(
+            f"{KEEPA_API_BASE}/{path}", params=params, timeout=timeout
+        )
+        response.raise_for_status()
+    except requests.Timeout as exc:
+        raise HTTPException(status_code=504, detail="Keepa request timed out") from exc
+    except requests.HTTPError as exc:
+        status_code = (
+            exc.response.status_code if exc.response is not None else "unknown"
+        )
+        raise HTTPException(
+            status_code=502, detail=f"Keepa returned HTTP {status_code}"
+        ) from exc
+    except requests.RequestException as exc:
+        raise HTTPException(
+            status_code=502, detail="Failed to connect to Keepa"
+        ) from exc
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=502, detail="Keepa returned invalid JSON"
+        ) from exc
+
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="Keepa returned an invalid payload")
+    return data
+
+
+def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
+    rows = _safe_query(
+        """
+        SELECT
+            kc.id AS category_id,
+            kc.category_name,
+            kr.snapshot_date,
+            kr.bsr,
+            kr.price
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kr.book_id = %s AND kr.bsr IS NOT NULL
+        ORDER BY kc.category_name ASC, kr.snapshot_date ASC
+        """,
+        [book_id],
+    )
+
+    grouped: dict[int, dict[str, object]] = {}
+    for row in rows:
+        cat_id = row["category_id"]
+        category = grouped.get(cat_id)
+        if category is None:
+            category = {
+                "category_id": cat_id,
+                "category_name": row["category_name"],
+                "data_points": 0,
+                "timeline": [],
+            }
+            grouped[cat_id] = category
+
+        category["data_points"] = int(category["data_points"]) + 1
+        timeline = category["timeline"]
+        if not isinstance(timeline, list):
+            timeline = []
+            category["timeline"] = timeline
+        timeline.append(
+            {
+                "snapshot_date": row["snapshot_date"],
+                "bsr": row["bsr"],
+                "price": row["price"],
+            }
+        )
+
+    return list(grouped.values())
+
+
+def _extract_keepa_asins(payload: dict[str, object]) -> list[str]:
+    candidates: list[str] = []
+
+    def collect(raw: object) -> None:
+        if isinstance(raw, list):
+            for value in raw:
+                if isinstance(value, str) and value:
+                    candidates.append(value)
+                elif isinstance(value, dict):
+                    asin_value = value.get("asin")
+                    if isinstance(asin_value, str) and asin_value:
+                        candidates.append(asin_value)
+
+    collect(payload.get("asinList"))
+    collect(payload.get("asin_list"))
+
+    for key in ("searchResult", "result", "data"):
+        nested = payload.get(key)
+        if isinstance(nested, dict):
+            collect(nested.get("asinList"))
+            collect(nested.get("asin_list"))
+            collect(nested.get("items"))
+
+    collect(payload.get("products"))
+    collect(payload.get("items"))
+    return candidates
+
+
+_SEARCH_STOP_WORDS = {
+    "a",
+    "an",
+    "and",
+    "book",
+    "edition",
+    "for",
+    "in",
+    "of",
+    "on",
+    "series",
+    "set",
+    "the",
+    "to",
+    "vol",
+    "volume",
+}
+
+
+def _tokenize_query(text: str) -> list[str]:
+    raw_tokens = re.findall(r"[a-z0-9]+", (text or "").lower())
+    filtered = [t for t in raw_tokens if t not in _SEARCH_STOP_WORDS and len(t) >= 2]
+    return filtered or raw_tokens
+
+
+def _keepa_relevance(
+    query_tokens: list[str], phrase: str, title: str | None, author: str | None
+) -> tuple[int, int, bool]:
+    title_text = (title or "").lower()
+    author_text = (author or "").lower()
+    haystack = f"{title_text} {author_text}".strip()
+    if not haystack:
+        return (0, 0, False)
+
+    matched = sum(1 for token in query_tokens if token and token in haystack)
+    strong_phrase_match = bool(phrase and (phrase in title_text or phrase in haystack))
+
+    score = matched * 20
+    if query_tokens:
+        coverage = matched / len(query_tokens)
+        score += int(coverage * 40)
+
+    if strong_phrase_match:
+        score += 80
+    if phrase and title_text.startswith(phrase):
+        score += 15
+    if query_tokens and all(token in title_text for token in query_tokens):
+        score += 25
+
+    return (score, matched, strong_phrase_match)
 
 
 @router.get("/api/kindle/search")
@@ -254,6 +448,294 @@ def track_google_trends(payload: DiscoveryTrackRequest):
         [topic_id, payload.title],
     )
     return {"topic_id": topic_id}
+
+
+@router.get("/api/kindle/search-keepa")
+def kindle_search_keepa(
+    q: str = Query(..., min_length=2),
+    limit: int = Query(10, ge=1, le=50),
+):
+    from config.settings import KEEPA_API_KEY
+
+    if not KEEPA_API_KEY:
+        raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
+
+    base_search_params = {
+        "key": KEEPA_API_KEY,
+        "domain": 1,
+        "type": "product",
+        "page": 0,
+        "perPage": limit,
+    }
+    attempts = [
+        {"term": q},
+        {"term": q, "category": "133140"},
+        {"term": f'"{q}"', "category": "133140"},
+    ]
+
+    asin_list: list[str] = []
+    last_search_data: dict[str, object] = {}
+    for attempt in attempts:
+        params = {**base_search_params, **attempt}
+        search_data = _keepa_json("search", params, timeout=30)
+        last_search_data = search_data
+        extracted = _extract_keepa_asins(search_data)
+        if extracted:
+            asin_list = extracted
+            break
+
+    asin_list = [asin for asin in asin_list if asin][:limit]
+    asin_list = list(dict.fromkeys(asin_list))
+    tokens_left = last_search_data.get("tokensLeft")
+    refill_in = last_search_data.get("refillIn")
+
+    if (
+        not asin_list
+        and isinstance(tokens_left, (int, float))
+        and int(tokens_left) <= 0
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail=f"Keepa tokens exhausted. Refill in {refill_in} minutes.",
+        )
+    if not asin_list:
+        return {
+            "items": [],
+            "meta": {
+                "tokens_left": tokens_left,
+                "refill_in": refill_in,
+                "reason": "No matching products from Keepa search",
+            },
+        }
+
+    product_data = _keepa_json(
+        "product",
+        {
+            "key": KEEPA_API_KEY,
+            "domain": 1,
+            "asin": ",".join(asin_list),
+            "history": 0,
+            "rating": 0,
+        },
+        timeout=30,
+    )
+    products = product_data.get("products", [])
+    if not isinstance(products, list):
+        products = []
+
+    query_tokens = _tokenize_query(q)
+    query_phrase = " ".join(query_tokens).strip()
+    min_match_count = 1 if len(query_tokens) <= 2 else max(2, len(query_tokens) // 2)
+
+    ranked_items = []
+    for p in products:
+        if not isinstance(p, dict):
+            continue
+
+        title = p.get("title")
+        author = p.get("author")
+        score, matched_count, strong_match = _keepa_relevance(
+            query_tokens,
+            query_phrase,
+            str(title) if title is not None else None,
+            str(author) if author is not None else None,
+        )
+
+        images_csv = p.get("imagesCSV", "")
+        image_url = None
+        if images_csv:
+            first_img = images_csv.split(",")[0]
+            image_url = f"https://images-na.ssl-images-amazon.com/images/I/{first_img}"
+        ranked_items.append(
+            {
+                "asin": p.get("asin"),
+                "title": title,
+                "author": author,
+                "image_url": image_url,
+                "_score": score,
+                "_matched": matched_count,
+                "_strong": strong_match,
+            }
+        )
+
+    filtered = [
+        item
+        for item in ranked_items
+        if item["_strong"] or item["_matched"] >= min_match_count
+    ]
+    candidates = filtered if filtered else ranked_items
+    candidates.sort(
+        key=lambda item: (
+            int(item["_score"]),
+            int(item["_matched"]),
+            len(str(item.get("title") or "")) * -1,
+        ),
+        reverse=True,
+    )
+
+    items = [
+        {
+            "asin": item.get("asin"),
+            "title": item.get("title"),
+            "author": item.get("author"),
+            "image_url": item.get("image_url"),
+        }
+        for item in candidates[:limit]
+    ]
+
+    return {
+        "items": items,
+        "meta": {
+            "tokens_left": product_data.get("tokensLeft", tokens_left),
+            "refill_in": product_data.get("refillIn", refill_in),
+            "candidate_count": len(ranked_items),
+            "filtered_out": max(0, len(ranked_items) - len(candidates)),
+        },
+    }
+
+
+@router.get("/api/kindle/book/{asin}/full")
+def kindle_book_full(asin: str, refresh: bool = Query(False)):
+    from config.settings import KEEPA_API_KEY
+
+    if not KEEPA_API_KEY:
+        raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
+
+    from scripts.scan_kindle_categories import (
+        _get_or_create_category,
+        extract_current_price,
+        store_bsr_history,
+        upsert_book,
+    )
+
+    existing_rows = _safe_query(
+        """
+        SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count
+        FROM kindle_book
+        WHERE asin = %s
+        """,
+        [asin],
+    )
+    book_row = existing_rows[0] if existing_rows else None
+    book_id = book_row["id"] if book_row else None
+
+    latest_snapshot = None
+    if book_id is not None:
+        latest_rows = _safe_query(
+            """
+            SELECT MAX(snapshot_date) AS latest_snapshot
+            FROM kindle_ranking
+            WHERE book_id = %s AND bsr IS NOT NULL
+            """,
+            [book_id],
+        )
+        latest_snapshot = latest_rows[0]["latest_snapshot"] if latest_rows else None
+
+    should_refresh_keepa = (
+        refresh
+        or book_id is None
+        or latest_snapshot is None
+        or latest_snapshot < date.today()
+    )
+
+    product = None
+    if should_refresh_keepa:
+        keepa_data = _keepa_json(
+            "product",
+            {
+                "key": KEEPA_API_KEY,
+                "domain": 1,
+                "asin": asin,
+                "history": 1,
+                "rating": 1,
+            },
+            timeout=60,
+        )
+        products = keepa_data.get("products", [])
+        if not isinstance(products, list) or not products:
+            raise HTTPException(status_code=404, detail="Product not found on Keepa")
+        product = products[0]
+        if not isinstance(product, dict):
+            raise HTTPException(
+                status_code=502, detail="Keepa returned invalid product data"
+            )
+
+        price = extract_current_price(product)
+        book_id = upsert_book(product, price)
+        if book_id is None:
+            raise HTTPException(status_code=500, detail="Failed to upsert book")
+
+        primary_cat_id = _get_or_create_category("133140", "Kindle Store")
+        store_bsr_history(product, book_id, primary_cat_id)
+
+    if book_id is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    categories = _book_categories_with_timeline(book_id)
+
+    book_rows = _safe_query(
+        """
+        SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count
+        FROM kindle_book
+        WHERE id = %s
+        """,
+        [book_id],
+    )
+    book = book_rows[0] if book_rows else {}
+
+    alert_rows = _safe_query(
+        """
+        SELECT id, status, topic_id, corroboration
+        FROM discovery_alert
+        WHERE source = 'kindle' AND source_ref->>'asin' = %s
+        ORDER BY detected_date DESC
+        LIMIT 1
+        """,
+        [asin],
+    )
+
+    alert = None
+    alert_corroboration = None
+    if alert_rows:
+        alert = {
+            "id": alert_rows[0]["id"],
+            "status": alert_rows[0]["status"],
+            "topic_id": alert_rows[0]["topic_id"],
+        }
+        if isinstance(alert_rows[0].get("corroboration"), dict):
+            alert_corroboration = alert_rows[0]["corroboration"]
+
+    cached_corroboration = None if refresh else _get_cached_corroboration(asin)
+    if cached_corroboration is not None:
+        corroboration = cached_corroboration
+    elif alert_corroboration is not None:
+        corroboration = alert_corroboration
+        _set_cached_corroboration(asin, corroboration)
+    else:
+        from engine.bsr_detector import corroborate_spike
+
+        if product is not None:
+            title = str(product.get("title", ""))
+            author = str(product.get("author", ""))
+        else:
+            title = str(book.get("title", ""))
+            author = str(book.get("author", ""))
+        corroboration = corroborate_spike(asin, title, author)
+        if not isinstance(corroboration, dict):
+            corroboration = {}
+        _set_cached_corroboration(asin, corroboration)
+
+    return {
+        "book": book,
+        "categories": categories,
+        "corroboration": corroboration,
+        "alert": alert,
+    }
+
+
+@router.get("/api/kindle/book/{book_id}/all-categories")
+def kindle_book_all_categories(book_id: int):
+    return {"items": _book_categories_with_timeline(book_id)}
 
 
 @router.post("/api/discoveries/youtube/track")

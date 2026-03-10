@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 import { getJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
@@ -31,10 +32,20 @@ const SOURCE_LABELS: Record<string, string> = {
   reddit: "Reddit",
 };
 
+type CategoryWithTimeline = {
+  category_id: number;
+  category_name: string;
+  data_points: number;
+  timeline: BsrTimelinePoint[];
+};
+
 function KindleDetails({ alert }: { alert: UnifiedAlert }) {
   const [timeline, setTimeline] = useState<BsrTimelinePoint[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
+  const [otherCats, setOtherCats] = useState<CategoryWithTimeline[]>([]);
+  const [timelineByCategoryId, setTimelineByCategoryId] = useState<Record<number, BsrTimelinePoint[]>>({});
+  const [otherLoading, setOtherLoading] = useState(false);
   const ref = alert.source_ref;
   const details = alert.details || {};
 
@@ -42,16 +53,49 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
     category: string; category_id?: number; improvement: string; bsr: number; type: string;
   }>;
 
+  const spikingCatIds = new Set(spikingCategories.map(c => c.category_id).filter(Boolean));
+
+  function loadOtherCategories() {
+    if (otherCats.length > 0 || !ref.book_id) return;
+    setOtherLoading(true);
+    getJson<{ items: CategoryWithTimeline[] }>(
+      `/api/kindle/book/${ref.book_id}/all-categories`
+    )
+      .then((resp) => {
+        setTimelineByCategoryId((prev) => {
+          const next = { ...prev };
+          for (const cat of resp.items) {
+            next[cat.category_id] = cat.timeline || [];
+          }
+          return next;
+        });
+        setOtherCats(resp.items.filter((c) => !spikingCatIds.has(c.category_id)));
+      })
+      .catch(() => {})
+      .finally(() => setOtherLoading(false));
+  }
+
   const chartCatId = selectedCatId ?? ref.category_id;
+  const cachedTimeline = chartCatId != null ? timelineByCategoryId[Number(chartCatId)] : undefined;
   const chartCatName = spikingCategories.find((c) => c.category_id === chartCatId)?.category
+    || otherCats.find((c) => c.category_id === chartCatId)?.category_name
     || String(details.category_name || "Selected category");
 
   useEffect(() => {
     if (!expanded || !ref.book_id || !chartCatId) return;
+    if (cachedTimeline && cachedTimeline.length > 0) {
+      setTimeline(cachedTimeline);
+      return;
+    }
     getJson<{ items: BsrTimelinePoint[] }>(
       `/api/kindle/bsr-timeline?book_id=${ref.book_id}&category_id=${chartCatId}`
-    ).then((resp) => setTimeline(resp.items));
-  }, [expanded, ref.book_id, chartCatId]);
+    )
+      .then((resp) => {
+        setTimeline(resp.items);
+        setTimelineByCategoryId((prev) => ({ ...prev, [Number(chartCatId)]: resp.items }));
+      })
+      .catch(() => setTimeline([]));
+  }, [expanded, ref.book_id, chartCatId, cachedTimeline]);
 
   const hasOnlyPositive = timeline.length > 0 && timeline.every((r) => r.bsr > 0);
 
@@ -105,6 +149,44 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
           <span className="chip muted">{String(details.category_name)}</span>
         </div>
       )}
+      {ref.book_id && (
+        <details
+          style={{ marginTop: "0.25rem" }}
+          onToggle={(e) => {
+            if ((e.target as HTMLDetailsElement).open) loadOtherCategories();
+          }}
+        >
+          <summary className="muted" style={{ cursor: "pointer", fontSize: "0.8rem" }}>
+            Other categories {otherLoading ? "(loading...)" : otherCats.length > 0 ? `(${otherCats.length})` : ""}
+          </summary>
+          {otherCats.length > 0 && (
+            <div className="table-scroll">
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", marginTop: "0.25rem" }}>
+              <thead>
+                <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                  <th style={{ padding: "0.2rem 0.4rem" }}>Category</th>
+                </tr>
+              </thead>
+              <tbody>
+                {otherCats.map((cat) => (
+                  <tr
+                    key={cat.category_id}
+                    style={{
+                      borderBottom: "1px solid var(--border, #eee)",
+                      cursor: "pointer",
+                      background: cat.category_id === chartCatId ? "var(--bg-highlight, rgba(37, 99, 235, 0.06))" : undefined,
+                    }}
+                    onClick={() => { setSelectedCatId(cat.category_id); setExpanded(true); }}
+                  >
+                    <td style={{ padding: "0.2rem 0.4rem" }}>{cat.category_name}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
+          )}
+        </details>
+      )}
       <button className="button ghost" onClick={() => setExpanded((v) => !v)} style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
         {expanded ? "Hide chart" : "BSR chart"}
       </button>
@@ -127,6 +209,14 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
             />
           </ChartBoundary>
         </div>
+      )}
+      {ref.asin && (
+        <Link
+          to={`/book/${ref.asin}`}
+          style={{ fontSize: "0.8rem", marginTop: "0.25rem", display: "inline-block" }}
+        >
+          View full details
+        </Link>
       )}
     </>
   );
