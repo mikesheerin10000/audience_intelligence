@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
+import { ApiError } from "../lib/api";
 import type { KindleSearchResult, KeepaSearchResult } from "../lib/types";
 
 function statusBadge(result: KindleSearchResult): { label: string; className: string } {
@@ -51,6 +52,7 @@ export default function BookSearchBar({
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [keepaLoading, setKeepaLoading] = useState(false);
+  const [keepaError, setKeepaError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -98,6 +100,7 @@ export default function BookSearchBar({
     if (term.length < 3) {
       keepaAbortRef.current?.abort();
       setKeepaLoading(false);
+      setKeepaError(null);
       setKeepaResults([]);
       return;
     }
@@ -105,6 +108,7 @@ export default function BookSearchBar({
     const cacheKey = term.toLowerCase();
     const cached = keepaCacheRef.current[cacheKey];
     if (cached) {
+      setKeepaError(null);
       setKeepaResults(cached);
       setOpen(true);
       return;
@@ -114,6 +118,7 @@ export default function BookSearchBar({
     const controller = new AbortController();
     keepaAbortRef.current = controller;
     const requestId = ++keepaReqRef.current;
+    setKeepaError(null);
     setKeepaLoading(true);
     getJson<{ items: KeepaSearchResult[] }>(
       `/api/kindle/search-keepa?q=${encodeURIComponent(term)}&limit=10`,
@@ -128,6 +133,14 @@ export default function BookSearchBar({
       .catch((err) => {
         if ((err as Error).name === "AbortError" || requestId !== keepaReqRef.current) return;
         setKeepaResults([]);
+        if (err instanceof ApiError) {
+          const msg = err.message.toLowerCase().includes("token")
+            ? "Amazon search temporarily unavailable (Keepa tokens exhausted)."
+            : `Amazon search error (${err.status}).`;
+          setKeepaError(msg);
+        } else {
+          setKeepaError("Amazon search is currently unavailable.");
+        }
       })
       .finally(() => {
         if (requestId === keepaReqRef.current) setKeepaLoading(false);
@@ -171,6 +184,7 @@ export default function BookSearchBar({
     setOpen(false);
     setQuery("");
     setKeepaResults([]);
+    setKeepaError(null);
     if (onNavigate) {
       onNavigate(topicId);
     } else {
@@ -182,6 +196,7 @@ export default function BookSearchBar({
     setOpen(false);
     setQuery("");
     setKeepaResults([]);
+    setKeepaError(null);
     navigate(`/book/${asin}`);
   };
 
@@ -208,7 +223,7 @@ export default function BookSearchBar({
 
   const hasLocalResults = results.length > 0;
   const hasKeepaResults = keepaResults.length > 0;
-  const showDropdown = open && (hasLocalResults || hasKeepaResults || keepaLoading);
+  const showDropdown = open && (hasLocalResults || hasKeepaResults || keepaLoading || !!keepaError);
 
   return (
     <div ref={containerRef} style={{ position: "relative", marginBottom: "1rem" }}>
@@ -329,9 +344,14 @@ export default function BookSearchBar({
               })}
             </>
           )}
-          {(hasKeepaResults || keepaLoading) && (
+          {(hasKeepaResults || keepaLoading || !!keepaError) && (
             <>
               <div style={sectionHeaderStyle}>Search Amazon</div>
+              {keepaError && !keepaLoading && (
+                <div style={{ padding: "0.5rem 0.75rem" }}>
+                  <span style={{ fontSize: "0.8rem", color: "var(--danger, #dc2626)" }}>{keepaError}</span>
+                </div>
+              )}
               {keepaLoading && !hasKeepaResults && (
                 <div style={{ padding: "0.5rem 0.75rem" }}>
                   <span className="muted" style={{ fontSize: "0.8rem" }}>searching Amazon...</span>
@@ -374,7 +394,7 @@ export default function BookSearchBar({
           )}
         </div>
       )}
-      {open && query.trim().length >= 2 && !hasLocalResults && !hasKeepaResults && !loading && !keepaLoading && (
+      {open && query.trim().length >= 2 && !hasLocalResults && !hasKeepaResults && !loading && !keepaLoading && !keepaError && (
         <div
           className="card"
           style={{
