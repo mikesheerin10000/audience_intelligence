@@ -47,6 +47,38 @@ function parseIntParam(value: string | null): number | null {
   return n;
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tagName = target.tagName.toUpperCase();
+  return tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT";
+}
+
+function toEpochMs(timestamp: number): number {
+  return timestamp > 1_000_000_000_000 ? timestamp : timestamp * 1000;
+}
+
+function formatElapsed(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0s";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${secs}s`;
+  return `${secs}s`;
+}
+
+function inferScanStage(latestLine: string | null): string {
+  const line = (latestLine ?? "").toLowerCase();
+  if (!line) return "Starting scan";
+  if (line.includes("rate limit") || line.includes("429")) return "Waiting for rate limits";
+  if (line.includes("keepa") || line.includes("kindle")) return "Pulling Kindle rankings";
+  if (line.includes("organic") || line.includes("spike")) return "Detecting organic spikes";
+  if (line.includes("google")) return "Running Google corroboration";
+  if (line.includes("store") || line.includes("write")) return "Saving results";
+  return "Processing";
+}
+
 function catLabel(cat: KindleCategory): string {
   const path = cat.category_path?.replace(/^Kindle Store\s*>\s*/, "");
   if (path && path !== cat.category_name) return path;
@@ -69,6 +101,8 @@ export default function DailyBrief() {
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [scanStatus, setScanStatus] = useState<JobStatus | null>(null);
+  const [scanLatestLine, setScanLatestLine] = useState<string | null>(null);
 
   // Kindle scan settings
   const [scanOpen, setScanOpen] = useState(false);
@@ -95,9 +129,13 @@ export default function DailyBrief() {
     alertId: number;
     previousStatus: TabId;
   } | null>(null);
+  const [selectedAlertIds, setSelectedAlertIds] = useState<Set<number>>(new Set());
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [focusedAlertId, setFocusedAlertId] = useState<number | null>(null);
   const pageResetReadyRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addCategoryRef = useRef<HTMLSelectElement>(null);
+  const alertRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
 
@@ -175,6 +213,8 @@ export default function DailyBrief() {
     if (trackedCategories.length === 0 || isScanning || !!jobId) return;
     try {
       setIsScanning(true);
+      setScanStatus(null);
+      setScanLatestLine(null);
       const payload: { category_id?: number; top_n: number } = { top_n: topN };
       if (selectedCategoryId !== null) {
         payload.category_id = selectedCategoryId;
@@ -189,8 +229,16 @@ export default function DailyBrief() {
     }
   };
 
+  const handleScanUpdate = useCallback((status: JobStatus) => {
+    setScanStatus(status);
+    if (status.lines.length > 0) {
+      setScanLatestLine(status.lines[status.lines.length - 1]);
+    }
+  }, []);
+
   const handleScanDone = useCallback((status: JobStatus) => {
     setJobId(null);
+    setScanStatus(status);
     setRefreshKey((k) => k + 1);
     if (status.status === "complete") {
       showToast("Kindle scan complete.");
@@ -199,25 +247,35 @@ export default function DailyBrief() {
     }
   }, [showToast]);
 
-  const handlePromote = async (alertId: number) => {
+  const updateAlertStatus = useCallback(async (alertId: number, nextStatus: string) => {
+    try {
+      await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
+    } catch (err) {
+      if (!((err as any).status === 404)) throw err;
+    }
+  }, []);
+
+  const handlePromote = useCallback(async (alertId: number) => {
     const resp = await postJson<{ topic_id: number; job_id: string | null }>(
       `/api/alerts/${alertId}/promote`,
       { auto_setup: true },
     );
     const params = resp.job_id ? `?job_id=${resp.job_id}` : "";
     navigate(`/topics/${resp.topic_id}${params}`);
-  };
+  }, [navigate]);
 
-  const handleStatus = async (alertId: number, nextStatus: string) => {
+  const handleStatus = useCallback(async (alertId: number, nextStatus: string) => {
     const currentStatusRaw = alerts.find((a) => a.id === alertId)?.status ?? activeTab;
     const currentStatus: TabId = TAB_IDS.includes(currentStatusRaw as TabId)
       ? (currentStatusRaw as TabId)
       : activeTab;
-    try {
-      await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
-    } catch (err) {
-      if (!((err as any).status === 404)) throw err;
-    }
+    await updateAlertStatus(alertId, nextStatus);
+    setSelectedAlertIds((prev) => {
+      if (!prev.has(alertId)) return prev;
+      const next = new Set(prev);
+      next.delete(alertId);
+      return next;
+    });
     setRefreshKey((k) => k + 1);
     const actionLabel =
       nextStatus === "dismissed"
@@ -233,7 +291,58 @@ export default function DailyBrief() {
         ? { alertId, previousStatus: currentStatus }
         : null
     );
-  };
+  }, [activeTab, alerts, showToast, updateAlertStatus]);
+
+  const handleToggleSelection = useCallback((alertId: number) => {
+    setSelectedAlertIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(alertId)) next.delete(alertId);
+      else next.add(alertId);
+      return next;
+    });
+    setFocusedAlertId(alertId);
+  }, []);
+
+  const handleSelectPage = useCallback((nextChecked: boolean, idsOnPage: number[]) => {
+    setSelectedAlertIds((prev) => {
+      if (nextChecked) return new Set(idsOnPage);
+      if (prev.size === 0) return prev;
+      return new Set<number>();
+    });
+  }, []);
+
+  const handleBulkStatus = useCallback(async (
+    selectedIds: number[],
+    nextStatus: "new" | "dismissed" | "investigating"
+  ) => {
+    if (selectedIds.length === 0 || bulkUpdating) return;
+    setBulkUpdating(true);
+    try {
+      const results = await Promise.allSettled(
+        selectedIds.map((alertId) => updateAlertStatus(alertId, nextStatus))
+      );
+      const successCount = results.filter((res) => res.status === "fulfilled").length;
+      const failCount = results.length - successCount;
+      setSelectedAlertIds(new Set());
+      setRefreshKey((k) => k + 1);
+      if (successCount > 0 && failCount === 0) {
+        showToast(
+          `${successCount} alert${successCount === 1 ? "" : "s"} updated to ${nextStatus === "investigating" ? "Reviewing" : nextStatus === "dismissed" ? "Dismissed" : "New"}.`
+        );
+      } else if (successCount > 0) {
+        showToast(
+          `${successCount} updated, ${failCount} failed.`
+        );
+      } else {
+        showToast("Bulk update failed. Please retry.");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk update failed");
+      showToast("Bulk update failed. Please retry.");
+    } finally {
+      setBulkUpdating(false);
+    }
+  }, [bulkUpdating, showToast, updateAlertStatus]);
 
   const handleTrackCategory = async (categoryId: number) => {
     try {
@@ -272,6 +381,79 @@ export default function DailyBrief() {
   }, [undoState, showToast]);
 
   useEffect(() => {
+    const idsOnPage = new Set(alerts.map((alert) => alert.id));
+    setSelectedAlertIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set<number>();
+      for (const id of prev) {
+        if (idsOnPage.has(id)) next.add(id);
+      }
+      return next.size === prev.size ? prev : next;
+    });
+    setFocusedAlertId((prev) => {
+      if (alerts.length === 0) return null;
+      if (prev != null && idsOnPage.has(prev)) return prev;
+      return alerts[0].id;
+    });
+  }, [alerts]);
+
+  useEffect(() => {
+    if (focusedAlertId == null) return;
+    const node = alertRowRefs.current[focusedAlertId];
+    if (node) node.scrollIntoView({ block: "nearest" });
+  }, [focusedAlertId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (isEditableTarget(event.target)) return;
+      const key = event.key.toLowerCase();
+
+      if (key === "u") {
+        if (undoState) {
+          event.preventDefault();
+          void handleUndoStatus();
+        }
+        return;
+      }
+
+      if (key === "j" || key === "k") {
+        if (alerts.length === 0) return;
+        event.preventDefault();
+        const currentIndex = focusedAlertId != null
+          ? alerts.findIndex((alert) => alert.id === focusedAlertId)
+          : 0;
+        const safeIndex = currentIndex >= 0 ? currentIndex : 0;
+        const nextIndex = key === "j"
+          ? Math.min(safeIndex + 1, alerts.length - 1)
+          : Math.max(safeIndex - 1, 0);
+        setFocusedAlertId(alerts[nextIndex].id);
+        return;
+      }
+
+      const activeAlert = focusedAlertId != null
+        ? alerts.find((alert) => alert.id === focusedAlertId) ?? alerts[0]
+        : alerts[0];
+      if (!activeAlert) return;
+
+      if (key === "r") {
+        event.preventDefault();
+        void handleStatus(activeAlert.id, "investigating");
+      } else if (key === "d") {
+        event.preventDefault();
+        void handleStatus(activeAlert.id, "dismissed");
+      } else if (key === "t") {
+        event.preventDefault();
+        if (activeAlert.topic_id) navigate(`/topics/${activeAlert.topic_id}`);
+        else void handlePromote(activeAlert.id);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [alerts, focusedAlertId, handlePromote, handleStatus, handleUndoStatus, navigate, undoState]);
+
+  useEffect(() => {
     if (!pageResetReadyRef.current) {
       pageResetReadyRef.current = true;
       return;
@@ -281,8 +463,19 @@ export default function DailyBrief() {
 
   const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
   const paginatedAlerts = alerts;
+  const idsOnPage = paginatedAlerts.map((alert) => alert.id);
+  const selectedIds = paginatedAlerts
+    .filter((alert) => selectedAlertIds.has(alert.id))
+    .map((alert) => alert.id);
+  const selectedCount = selectedIds.length;
+  const allSelectedOnPage = paginatedAlerts.length > 0 && selectedCount === paginatedAlerts.length;
 
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
+  const scanStartedAtMs = scanStatus?.started_at != null ? toEpochMs(scanStatus.started_at) : null;
+  const scanElapsedSeconds = scanStartedAtMs != null
+    ? Math.max(0, Math.floor((Date.now() - scanStartedAtMs) / 1000))
+    : null;
+  const scanStage = inferScanStage(scanLatestLine);
 
   return (
     <section className="page">
@@ -406,6 +599,35 @@ export default function DailyBrief() {
         </div>
       )}
 
+      {(isScanning || !!jobId) && (
+        <div
+          className="callout"
+          style={{
+            marginBottom: "1rem",
+            borderColor: "rgba(43, 154, 139, 0.35)",
+            background: "var(--accent-soft)",
+            gap: "0.5rem",
+          }}
+        >
+          <div className="row-between" style={{ alignItems: "center" }}>
+            <strong>{scanStage}</strong>
+            <span className={`status-tag ${scanStatus?.status ?? ""}`}>
+              {scanStatus?.status ?? (isScanning ? "starting" : "running")}
+            </span>
+          </div>
+          <span className="muted" style={{ fontSize: "0.85rem" }}>
+            {scanStatus
+              ? `${scanStatus.line_count.toLocaleString()} log lines${scanElapsedSeconds != null ? ` • ${formatElapsed(scanElapsedSeconds)} elapsed` : ""}`
+              : "Launching scan job..."}
+          </span>
+          {scanLatestLine && (
+            <code style={{ fontSize: "0.75rem", opacity: 0.85 }}>
+              {scanLatestLine}
+            </code>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="callout error">
           <strong>Backend unavailable.</strong>
@@ -440,7 +662,7 @@ export default function DailyBrief() {
         </div>
       )}
 
-      <JobConsole jobId={jobId} onDone={handleScanDone} />
+      <JobConsole jobId={jobId} onDone={handleScanDone} onUpdate={handleScanUpdate} />
 
       <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
 
@@ -456,6 +678,9 @@ export default function DailyBrief() {
           </button>
         ))}
       </div>
+      <p className="muted" style={{ fontSize: "0.8rem", marginTop: "-1rem" }}>
+        Shortcuts: j/k move, r review, d dismiss, t track/open, u undo.
+      </p>
 
       <div className="card">
           <div className="row-between">
@@ -493,39 +718,117 @@ export default function DailyBrief() {
             </p>
           )}
 
+          {paginatedAlerts.length > 0 && (
+            <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={allSelectedOnPage}
+                      onChange={(e) => handleSelectPage(e.target.checked, idsOnPage)}
+                    />
+                    Select page
+                  </label>
+                  <span className="muted" style={{ fontSize: "0.85rem" }}>
+                    {selectedCount} selected
+                  </span>
+                </div>
+                <div className="button-row" style={{ flexWrap: "wrap" }}>
+                  {activeTab === "new" && (
+                    <button
+                      className="button ghost"
+                      onClick={() => handleBulkStatus(selectedIds, "investigating")}
+                      disabled={selectedCount === 0 || bulkUpdating}
+                    >
+                      {bulkUpdating ? "Applying..." : "Review selected"}
+                    </button>
+                  )}
+                  {activeTab === "dismissed" ? (
+                    <button
+                      className="button ghost"
+                      onClick={() => handleBulkStatus(selectedIds, "new")}
+                      disabled={selectedCount === 0 || bulkUpdating}
+                    >
+                      {bulkUpdating ? "Applying..." : "Restore selected"}
+                    </button>
+                  ) : (
+                    <button
+                      className="button ghost"
+                      onClick={() => handleBulkStatus(selectedIds, "dismissed")}
+                      disabled={selectedCount === 0 || bulkUpdating}
+                    >
+                      {bulkUpdating ? "Applying..." : "Dismiss selected"}
+                    </button>
+                  )}
+                  <button
+                    className="button ghost"
+                    onClick={() => setSelectedAlertIds(new Set())}
+                    disabled={selectedCount === 0 || bulkUpdating}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="alert-list">
             {paginatedAlerts.map((alert) => (
-              <UnifiedAlertCard
+              <div
                 key={alert.id}
-                alert={alert}
-                actions={
-                  <>
-                    {alert.topic_id ? (
-                      <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
-                        Open topic
-                      </button>
-                    ) : (
-                      <button className="button" onClick={() => handlePromote(alert.id)}>
-                        Track
-                      </button>
-                    )}
-                    {activeTab === "new" && (
-                      <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating")}>
-                        Review
-                      </button>
-                    )}
-                    {activeTab === "dismissed" ? (
-                      <button className="button ghost" onClick={() => handleStatus(alert.id, "new")}>
-                        Restore
-                      </button>
-                    ) : (
-                      <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed")}>
-                        Dismiss
-                      </button>
-                    )}
-                  </>
-                }
-              />
+                ref={(node) => {
+                  alertRowRefs.current[alert.id] = node;
+                }}
+                onMouseEnter={() => setFocusedAlertId(alert.id)}
+                onClickCapture={() => setFocusedAlertId(alert.id)}
+                style={{
+                  borderRadius: "18px",
+                  outline: focusedAlertId === alert.id ? "2px solid var(--accent)" : "2px solid transparent",
+                  outlineOffset: "1px",
+                  transition: "outline-color 140ms ease",
+                }}
+              >
+                <UnifiedAlertCard
+                  alert={alert}
+                  actions={
+                    <>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem", opacity: 0.9 }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedAlertIds.has(alert.id)}
+                          onChange={() => handleToggleSelection(alert.id)}
+                          aria-label={`Select alert ${alert.id}`}
+                        />
+                        Select
+                      </label>
+                      {alert.topic_id ? (
+                        <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
+                          Open topic
+                        </button>
+                      ) : (
+                        <button className="button" onClick={() => handlePromote(alert.id)}>
+                          Track
+                        </button>
+                      )}
+                      {activeTab === "new" && (
+                        <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating")}>
+                          Review
+                        </button>
+                      )}
+                      {activeTab === "dismissed" ? (
+                        <button className="button ghost" onClick={() => handleStatus(alert.id, "new")}>
+                          Restore
+                        </button>
+                      ) : (
+                        <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed")}>
+                          Dismiss
+                        </button>
+                      )}
+                    </>
+                  }
+                />
+              </div>
             ))}
           </div>
 

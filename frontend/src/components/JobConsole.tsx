@@ -16,11 +16,12 @@ export type JobStatus = {
 type JobConsoleProps = {
   jobId: string | null;
   onDone?: (status: JobStatus) => void;
+  onUpdate?: (status: JobStatus) => void;
 };
 
 const TERMINAL_STATUSES = ["complete", "error", "cancelled"];
 
-export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
+export default function JobConsole({ jobId, onDone, onUpdate }: JobConsoleProps) {
   const [lines, setLines] = useState<string[]>([]);
   const [status, setStatus] = useState<JobStatus | null>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -49,6 +50,7 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
           delay = 1000;
         }
         setStatus(resp);
+        onUpdate?.(resp);
         if (TERMINAL_STATUSES.includes(resp.status)) {
           onDone?.(resp);
           return;
@@ -64,7 +66,7 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
     return () => {
       active = false;
     };
-  }, [jobId, onDone]);
+  }, [jobId, onDone, onUpdate]);
 
   const handleCancel = async () => {
     if (!jobId) return;
