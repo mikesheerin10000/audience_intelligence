@@ -16,15 +16,26 @@ export type JobStatus = {
 type JobConsoleProps = {
   jobId: string | null;
   onDone?: (status: JobStatus) => void;
+  onUpdate?: (status: JobStatus) => void;
 };
 
 const TERMINAL_STATUSES = ["complete", "error", "cancelled"];
 
-export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
+export default function JobConsole({ jobId, onDone, onUpdate }: JobConsoleProps) {
   const [lines, setLines] = useState<string[]>([]);
   const [status, setStatus] = useState<JobStatus | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const cursorRef = useRef(0);
+  const onDoneRef = useRef(onDone);
+  const onUpdateRef = useRef(onUpdate);
+
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
+
+  useEffect(() => {
+    onUpdateRef.current = onUpdate;
+  }, [onUpdate]);
 
   useEffect(() => {
     if (!jobId) return;
@@ -49,8 +60,9 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
           delay = 1000;
         }
         setStatus(resp);
+        onUpdateRef.current?.(resp);
         if (TERMINAL_STATUSES.includes(resp.status)) {
-          onDone?.(resp);
+          onDoneRef.current?.(resp);
           return;
         }
       } catch {
@@ -64,7 +76,7 @@ export default function JobConsole({ jobId, onDone }: JobConsoleProps) {
     return () => {
       active = false;
     };
-  }, [jobId, onDone]);
+  }, [jobId]);
 
   const handleCancel = async () => {
     if (!jobId) return;
