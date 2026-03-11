@@ -81,10 +81,22 @@ def alert_counts(
         """,
         params or None,
     )
-    last_row = _safe_query(
-        f"SELECT MAX(detected_date) as last_scan FROM discovery_alert {where}",
-        params or None,
-    )
+    if source == "kindle":
+        # "Last scan" for Kindle should reflect raw Keepa ingest freshness,
+        # not whether spike alerts were generated.
+        last_row = _safe_query(
+            """
+            SELECT MAX(kr.snapshot_date) AS last_scan
+            FROM kindle_ranking kr
+            JOIN kindle_category kc ON kc.id = kr.category_id
+            WHERE kc.tracked = TRUE
+            """
+        )
+    else:
+        last_row = _safe_query(
+            f"SELECT MAX(detected_date) as last_scan FROM discovery_alert {where}",
+            params or None,
+        )
     result = {r["status"]: r["count"] for r in rows}
     result["_last_scan_date"] = last_row[0]["last_scan"] if last_row else None
     return result
