@@ -165,14 +165,11 @@ def _cleanup_old_checkpoints(retention_days: int = 45) -> int:
 
 def _final_pipeline_status(results: dict[str, Any]) -> str:
     statuses = [
-        (results.get(phase) or {}).get("status")
-        for phase in PIPELINE_PHASE_ORDER
+        (results.get(phase) or {}).get("status") for phase in PIPELINE_PHASE_ORDER
     ]
     if any(status == "error" for status in statuses):
         return "complete_with_errors"
-    if all(
-        status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses
-    ):
+    if all(status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses):
         return "complete"
     return "partial"
 
@@ -453,9 +450,7 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
             logger.info("Step 3c: Instagram discovery disabled")
             if (results.get("instagram") or {}).get("status") != "ok":
                 results["instagram"] = {"status": "skipped", "reason": "disabled"}
-                _save_checkpoint(
-                    checkpoint_key, checkpoint, results, status="running"
-                )
+                _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
 
         _run_phase(
             "topic_resolution",
