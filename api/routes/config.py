@@ -36,18 +36,50 @@ def source_health():
         "threads",
     ]
     stats = {}
-    for source in sources:
-        rows = _safe_query(
-            """
+    raw_sql: dict[str, str] = {
+        "kindle": """
             SELECT
-                COUNT(*) FILTER (WHERE snapshot_date = %s) AS records_today,
-                COUNT(*) FILTER (WHERE snapshot_date = %s) AS records_yesterday,
-                MAX(captured_at) AS last_capture
-            FROM signal_snapshot
-            WHERE source = %s AND snapshot_date >= %s
-            """,
-            [today, yesterday, source, yesterday],
-        )
+                COUNT(*) FILTER (WHERE kr.snapshot_date = %s) AS records_today,
+                COUNT(*) FILTER (WHERE kr.snapshot_date = %s) AS records_yesterday,
+                MAX(kr.captured_at) AS last_capture
+            FROM kindle_ranking kr
+            JOIN kindle_category kc ON kc.id = kr.category_id
+            WHERE kc.tracked = TRUE AND kr.snapshot_date >= %s
+        """,
+        "tiktok": """
+            SELECT
+                COUNT(*) FILTER (WHERE d.snapshot_date = %s) AS records_today,
+                COUNT(*) FILTER (WHERE d.snapshot_date = %s) AS records_yesterday,
+                MAX(d.captured_at) AS last_capture
+            FROM tiktok_hashtag_daily d
+            JOIN tiktok_hashtag_group g ON g.id = d.group_id
+            WHERE g.tracked = TRUE AND d.snapshot_date >= %s
+        """,
+        "instagram": """
+            SELECT
+                COUNT(*) FILTER (WHERE d.snapshot_date = %s) AS records_today,
+                COUNT(*) FILTER (WHERE d.snapshot_date = %s) AS records_yesterday,
+                MAX(d.captured_at) AS last_capture
+            FROM instagram_hashtag_daily d
+            JOIN instagram_hashtag_group g ON g.id = d.group_id
+            WHERE g.tracked = TRUE AND d.snapshot_date >= %s
+        """,
+    }
+    for source in sources:
+        if source in raw_sql:
+            rows = _safe_query(raw_sql[source], [today, yesterday, yesterday])
+        else:
+            rows = _safe_query(
+                """
+                SELECT
+                    COUNT(*) FILTER (WHERE snapshot_date = %s) AS records_today,
+                    COUNT(*) FILTER (WHERE snapshot_date = %s) AS records_yesterday,
+                    MAX(captured_at) AS last_capture
+                FROM signal_snapshot
+                WHERE source = %s AND snapshot_date >= %s
+                """,
+                [today, yesterday, source, yesterday],
+            )
         r = rows[0] if rows else {}
         stats[source] = {
             "records_today": r.get("records_today") or 0,

@@ -104,6 +104,45 @@ def health_sources():
             "last_date": str(r["last_date"]) if r.get("last_date") else None,
             "last_capture": str(r["last_capture"]) if r.get("last_capture") else None,
         }
+
+    # Raw ingest freshness can be newer than signal_snapshot for scanner-first sources.
+    raw_overrides = {
+        "kindle": _safe_query(
+            """
+            SELECT MAX(kr.snapshot_date) AS last_date,
+                   MAX(kr.captured_at) AS last_capture
+            FROM kindle_ranking kr
+            JOIN kindle_category kc ON kc.id = kr.category_id
+            WHERE kc.tracked = TRUE
+            """
+        ),
+        "tiktok": _safe_query(
+            """
+            SELECT MAX(d.snapshot_date) AS last_date,
+                   MAX(d.captured_at) AS last_capture
+            FROM tiktok_hashtag_daily d
+            JOIN tiktok_hashtag_group g ON g.id = d.group_id
+            WHERE g.tracked = TRUE
+            """
+        ),
+        "instagram": _safe_query(
+            """
+            SELECT MAX(d.snapshot_date) AS last_date,
+                   MAX(d.captured_at) AS last_capture
+            FROM instagram_hashtag_daily d
+            JOIN instagram_hashtag_group g ON g.id = d.group_id
+            WHERE g.tracked = TRUE
+            """
+        ),
+    }
+    for source, rows in raw_overrides.items():
+        row = rows[0] if rows else {}
+        sources[source] = {
+            "last_date": str(row["last_date"]) if row and row.get("last_date") else None,
+            "last_capture": str(row["last_capture"])
+            if row and row.get("last_capture")
+            else None,
+        }
     return {"status": "ok", "sources": sources}
 
 
