@@ -7,7 +7,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 
 from config import settings
-from db.app_config import record_kindle_keepa_success, set_json_config, get_json_config
+from db.app_config import get_json_config, record_kindle_keepa_success, set_json_config
 from db.connection import execute_query, execute_write
 from engine import cross_platform, topic_resolver
 from sources.ao3 import AO3Source
@@ -127,14 +127,11 @@ def _save_checkpoint(
 
 def _final_pipeline_status(results: dict[str, Any]) -> str:
     statuses = [
-        (results.get(phase) or {}).get("status")
-        for phase in PIPELINE_PHASE_ORDER
+        (results.get(phase) or {}).get("status") for phase in PIPELINE_PHASE_ORDER
     ]
     if any(status == "error" for status in statuses):
         return "complete_with_errors"
-    if all(
-        status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses
-    ):
+    if all(status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses):
         return "complete"
     return "partial"
 
@@ -358,7 +355,9 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
 
     restored = None if force else get_json_config(checkpoint_key)
     if force and restored:
-        logger.info("Force mode enabled; ignoring existing checkpoint '%s'", checkpoint_key)
+        logger.info(
+            "Force mode enabled; ignoring existing checkpoint '%s'", checkpoint_key
+        )
 
     checkpoint = restored if isinstance(restored, dict) else {}
     if checkpoint:
@@ -423,9 +422,7 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
             logger.info("Step 3c: Instagram discovery disabled")
             if (results.get("instagram") or {}).get("status") != "ok":
                 results["instagram"] = {"status": "skipped", "reason": "disabled"}
-                _save_checkpoint(
-                    checkpoint_key, checkpoint, results, status="running"
-                )
+                _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
 
         _run_phase(
             "topic_resolution",

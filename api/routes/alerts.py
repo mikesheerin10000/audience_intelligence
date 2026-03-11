@@ -5,8 +5,8 @@ import json
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from db.app_config import get_kindle_keepa_last_success_date
 from api.helpers import PYTHON, _safe_query, _safe_transaction, _safe_write, start_job
+from db.app_config import get_kindle_keepa_last_success_date
 
 router = APIRouter()
 
@@ -102,7 +102,9 @@ def alert_counts(
             WHERE kc.tracked = TRUE
             """
         )
-        ranking_last_scan = _to_iso_date_str(last_row[0]["last_scan"]) if last_row else None
+        ranking_last_scan = (
+            _to_iso_date_str(last_row[0]["last_scan"]) if last_row else None
+        )
         checkpoint_last_scan = get_kindle_keepa_last_success_date()
         last_scan = max(
             [d for d in (ranking_last_scan, checkpoint_last_scan) if d],
