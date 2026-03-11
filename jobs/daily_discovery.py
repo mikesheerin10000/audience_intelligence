@@ -4,8 +4,10 @@ import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime
+from typing import Any, Callable
 
 from config import settings
+from db.app_config import record_kindle_keepa_success, set_json_config, get_json_config
 from db.connection import execute_query, execute_write
 from engine import cross_platform, topic_resolver
 from sources.ao3 import AO3Source
@@ -32,6 +34,18 @@ from sources.wikipedia import WikipediaSource
 
 logger = logging.getLogger(__name__)
 
+PIPELINE_CHECKPOINT_PREFIX = "daily_pipeline_checkpoint"
+PIPELINE_PHASE_ORDER = [
+    "kindle",
+    "google_trends",
+    "reddit",
+    "tiktok",
+    "instagram",
+    "topic_resolution",
+    "measurement",
+    "scoring",
+]
+
 
 def get_topics_with_signals():
     rows = execute_query(
@@ -47,281 +61,411 @@ def get_topics_with_signals():
     return [dict(row) for row in rows]
 
 
-def run_daily_pipeline(target_date=None, quick=False):
-    target_date = target_date or date.today()
-    pipeline_start = time.time()
-    logger.info(
-        "Starting %s pipeline for %s", "quick" if quick else "full", target_date
-    )
+def _utc_now_iso() -> str:
+    return datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
 
-    results = {
+
+def _checkpoint_key(target_date: date, quick: bool) -> str:
+    mode = "quick" if quick else "full"
+    return f"{PIPELINE_CHECKPOINT_PREFIX}:{target_date.isoformat()}:{mode}"
+
+
+def _fresh_results(target_date: date, quick: bool) -> dict[str, Any]:
+    results: dict[str, Any] = {
         "target_date": str(target_date),
         "mode": "quick" if quick else "full",
-        "google_trends": {"status": "skipped"},
-        "kindle": {"status": "skipped"},
-        "reddit": {"status": "skipped"},
-        "tiktok": {"status": "skipped"},
-        "instagram": {"status": "skipped"},
-        "topic_resolution": {"status": "skipped"},
-        "measurement": {"status": "skipped"},
-        "scoring": {"status": "skipped"},
+        "kindle": {"status": "pending"},
+        "google_trends": {"status": "pending"},
+        "reddit": {"status": "pending"},
+        "tiktok": {"status": "pending"},
+        "instagram": {"status": "pending"},
+        "topic_resolution": {"status": "pending"},
+        "measurement": {"status": "pending"},
+        "scoring": {"status": "pending"},
     }
+    if quick:
+        for key in (
+            "kindle",
+            "google_trends",
+            "reddit",
+            "tiktok",
+            "instagram",
+            "topic_resolution",
+        ):
+            results[key] = {"status": "skipped_quick_mode"}
+    return results
 
-    if not quick:
-        # Step 1: Kindle bestseller discovery (primary)
-        try:
-            step_start = time.time()
-            logger.info("Step 1: Kindle discovery")
-            kindle_source = KindleSource()
-            kindle_discoveries = kindle_source.discover()
-            store_discoveries(kindle_discoveries)
-            elapsed = time.time() - step_start
-            results["kindle"] = {
-                "status": "ok",
-                "count": len(kindle_discoveries),
-                "elapsed_sec": round(elapsed, 2),
-            }
-            logger.info(
-                "Step 1 complete: %d discoveries in %.1fs",
-                len(kindle_discoveries),
-                elapsed,
-            )
-        except Exception:
-            logger.exception("Step 1 failed: Kindle discovery")
-            results["kindle"] = {"status": "error"}
 
-        # Step 2: Google Trends discovery (supplementary)
-        try:
-            step_start = time.time()
-            logger.info("Step 2: Google Trends discovery")
-            gt_source = GoogleTrendsSource()
-            gt_discoveries = gt_source.discover()
-            store_discoveries(gt_discoveries)
-            elapsed = time.time() - step_start
-            results["google_trends"] = {
-                "status": "ok",
-                "count": len(gt_discoveries),
-                "elapsed_sec": round(elapsed, 2),
-            }
-            logger.info(
-                "Step 2 complete: %d discoveries in %.1fs",
-                len(gt_discoveries),
-                elapsed,
-            )
-        except Exception:
-            logger.exception("Step 2 failed: Google Trends discovery")
-            results["google_trends"] = {"status": "error"}
+def _merge_results(
+    defaults: dict[str, Any], restored: dict[str, Any] | None
+) -> dict[str, Any]:
+    if not isinstance(restored, dict):
+        return defaults
 
-        # Step 3: Reddit community discovery (supplementary)
-        try:
-            step_start = time.time()
-            logger.info("Step 3: Reddit discovery")
-            reddit_source = RedditSource()
-            reddit_discoveries = reddit_source.discover()
-            store_discoveries(reddit_discoveries)
-            elapsed = time.time() - step_start
-            results["reddit"] = {
-                "status": "ok",
-                "count": len(reddit_discoveries),
-                "elapsed_sec": round(elapsed, 2),
-            }
-            logger.info(
-                "Step 3 complete: %d discoveries in %.1fs",
-                len(reddit_discoveries),
-                elapsed,
-            )
-        except Exception:
-            logger.exception("Step 3 failed: Reddit discovery")
-            results["reddit"] = {"status": "error"}
+    merged = dict(defaults)
+    for key, value in restored.items():
+        if key in {"target_date", "mode"}:
+            continue
+        merged[key] = value
+    return merged
 
-        # Step 3b: TikTok hashtag discovery
-        try:
-            step_start = time.time()
-            logger.info("Step 3b: TikTok discovery")
-            tiktok_source = TikTokSource()
-            tiktok_discoveries = tiktok_source.discover()
-            store_discoveries(tiktok_discoveries)
-            elapsed = time.time() - step_start
-            results["tiktok"] = {
-                "status": "ok",
-                "count": len(tiktok_discoveries),
-                "elapsed_sec": round(elapsed, 2),
-            }
-            logger.info(
-                "Step 3b complete: %d discoveries in %.1fs",
-                len(tiktok_discoveries),
-                elapsed,
-            )
-        except Exception:
-            logger.exception("Step 3b failed: TikTok discovery")
-            results["tiktok"] = {"status": "error"}
 
-        # Step 3c: Instagram hashtag discovery
-        ig_mode = settings.INSTAGRAM_MODE
-        if ig_mode != "disabled":
-            try:
-                step_start = time.time()
-                logger.info("Step 3c: Instagram discovery (mode=%s)", ig_mode)
-                ig_source = InstagramSource(mode=ig_mode)
-                ig_discoveries = ig_source.discover()
-                store_discoveries(ig_discoveries)
-                elapsed = time.time() - step_start
-                results["instagram"] = {
-                    "status": "ok",
-                    "count": len(ig_discoveries),
-                    "elapsed_sec": round(elapsed, 2),
-                }
-                logger.info(
-                    "Step 3c complete: %d discoveries in %.1fs",
-                    len(ig_discoveries),
-                    elapsed,
-                )
-            except Exception:
-                logger.exception("Step 3c failed: Instagram discovery")
-                results["instagram"] = {"status": "error"}
-        else:
-            logger.info("Step 3c: Instagram discovery disabled")
-
-        # Step 4: Topic resolution
-        try:
-            step_start = time.time()
-            logger.info("Step 4: Topic resolution")
-            resolved = topic_resolver.resolve_all_pending()
-            elapsed = time.time() - step_start
-            results["topic_resolution"] = {
-                "status": "ok",
-                "resolved": resolved
-                if isinstance(resolved, int)
-                else len(resolved)
-                if resolved
-                else 0,
-                "elapsed_sec": round(elapsed, 2),
-            }
-            logger.info("Step 4 complete in %.1fs", elapsed)
-        except Exception:
-            logger.exception("Step 4 failed: Topic resolution")
-            results["topic_resolution"] = {"status": "error"}
-
-    # Step 5: Measurement pass
+def _save_checkpoint(
+    checkpoint_key: str,
+    checkpoint: dict[str, Any],
+    results: dict[str, Any],
+    status: str,
+) -> None:
+    checkpoint["results"] = results
+    checkpoint["status"] = status
+    checkpoint["updated_at"] = _utc_now_iso()
     try:
-        step_start = time.time()
-        logger.info("Step 5: Measurement pass")
-        if quick:
-            active_topics = get_topics_with_signals()
-            logger.info(
-                "Quick mode: measuring %d topics with existing signals",
-                len(active_topics),
-            )
-        else:
-            active_topics = get_active_topics()
-        # Sources grouped by concurrency safety:
-        # - rate_limited: share API quotas, run one-topic-at-a-time
-        # - fast: DB-only or generous APIs, safe to parallelize across topics
-        rate_limited_sources = [
-            GoogleTrendsSource(),
-            RedditSource(),
-            AO3Source(),
-            GoodreadsSource(),
-            KeepaBsrSource(),
-            ThreadsSource(),
-        ]
-        fast_sources = [
-            KindleSource(),
-            # TODO: re-enable YouTubeSource() once scoring weights are active
-            WikipediaSource(),
-            BlueskySource(),
-            TumblrSource(),
-            OpenLibrarySource(),
-            TikTokSource(),
-            InstagramSource(),
-            ArcticShiftSource(),
-            TMDBSource(),
-            GoogleBooksSource(),
-        ]
-        total_metrics = 0
+        set_json_config(checkpoint_key, checkpoint)
+    except Exception:
+        logger.exception("Failed to persist checkpoint key '%s'", checkpoint_key)
 
-        def measure_topic(topic, sources_list):
-            topic_id = topic["id"]
-            topic_slug = topic["slug"]
-            aliases = topic.get("aliases") or []
-            count = 0
-            for source in sources_list:
-                source_name = source.__class__.__name__
-                try:
-                    metrics = source.measure(topic_id, topic_slug, aliases)
-                    if metrics:
-                        store_metrics(metrics)
-                        count += len(metrics)
-                except Exception:
-                    logger.exception(
-                        "Measurement failed for topic %s on %s",
-                        topic_slug,
-                        source_name,
-                    )
-            return count
 
-        # Run rate-limited sources sequentially per topic
-        for topic in active_topics:
-            total_metrics += measure_topic(topic, rate_limited_sources)
+def _final_pipeline_status(results: dict[str, Any]) -> str:
+    statuses = [
+        (results.get(phase) or {}).get("status")
+        for phase in PIPELINE_PHASE_ORDER
+    ]
+    if any(status == "error" for status in statuses):
+        return "complete_with_errors"
+    if all(
+        status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses
+    ):
+        return "complete"
+    return "partial"
 
-        # Run fast sources in parallel across topics (max 4 threads)
-        with ThreadPoolExecutor(max_workers=4) as executor:
-            futures = {
-                executor.submit(measure_topic, topic, fast_sources): topic
-                for topic in active_topics
-            }
-            for future in as_completed(futures):
-                topic = futures[future]
-                try:
-                    total_metrics += future.result()
-                except Exception:
-                    logger.exception(
-                        "Parallel measurement failed for topic %s",
-                        topic.get("slug", "?"),
-                    )
 
-        elapsed = time.time() - step_start
-        results["measurement"] = {
-            "status": "ok",
-            "topics_measured": len(active_topics),
-            "metrics_stored": total_metrics,
-            "elapsed_sec": round(elapsed, 2),
-        }
-        logger.info(
-            "Step 5 complete: %d metrics for %d topics in %.1fs",
-            total_metrics,
-            len(active_topics),
-            elapsed,
+def _count_tracked_kindle_rows(scan_date: date) -> int:
+    rows = execute_query(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kc.tracked = TRUE AND kr.snapshot_date = %s
+        """,
+        [scan_date],
+    )
+    if not rows:
+        return 0
+    return int(rows[0].get("cnt") or 0)
+
+
+def _mark_kindle_keepa_success_if_present(source: str) -> None:
+    scan_date = date.today()
+    tracked_rows = _count_tracked_kindle_rows(scan_date)
+    if tracked_rows <= 0:
+        logger.warning(
+            "Keepa phase succeeded but found 0 tracked kindle_ranking rows for %s",
+            scan_date,
         )
-    except Exception:
-        logger.exception("Step 5 failed: Measurement pass")
-        results["measurement"] = {"status": "error"}
-
-    # Step 6: Scoring
-    try:
-        step_start = time.time()
-        logger.info("Step 6: Daily scoring")
-        cross_platform.run_daily_scoring(target_date)
-        elapsed = time.time() - step_start
-        results["scoring"] = {
-            "status": "ok",
-            "elapsed_sec": round(elapsed, 2),
-        }
-        logger.info("Step 6 complete in %.1fs", elapsed)
-    except Exception:
-        logger.exception("Step 6 failed: Scoring")
-        results["scoring"] = {"status": "error"}
-
-    # Log pipeline results
-    total_elapsed = time.time() - pipeline_start
-    results["total_elapsed_sec"] = round(total_elapsed, 2)
+        return
+    record_kindle_keepa_success(
+        scan_date=scan_date,
+        source=source,
+        metadata={"tracked_rows_for_date": tracked_rows},
+    )
     logger.info(
-        "Daily pipeline for %s finished in %.1fs | results=%s",
-        target_date,
-        total_elapsed,
-        json.dumps(results),
+        "Recorded Keepa success checkpoint for %s (%d tracked rows)",
+        scan_date,
+        tracked_rows,
     )
 
+
+def run_kindle_discovery_phase() -> dict[str, Any]:
+    kindle_source = KindleSource()
+    kindle_discoveries = kindle_source.discover()
+    store_discoveries(kindle_discoveries)
+    return {"count": len(kindle_discoveries)}
+
+
+def run_google_trends_discovery_phase() -> dict[str, Any]:
+    gt_source = GoogleTrendsSource()
+    gt_discoveries = gt_source.discover()
+    store_discoveries(gt_discoveries)
+    return {"count": len(gt_discoveries)}
+
+
+def run_reddit_discovery_phase() -> dict[str, Any]:
+    reddit_source = RedditSource()
+    reddit_discoveries = reddit_source.discover()
+    store_discoveries(reddit_discoveries)
+    return {"count": len(reddit_discoveries)}
+
+
+def run_tiktok_discovery_phase() -> dict[str, Any]:
+    tiktok_source = TikTokSource()
+    tiktok_discoveries = tiktok_source.discover()
+    store_discoveries(tiktok_discoveries)
+    return {"count": len(tiktok_discoveries)}
+
+
+def run_instagram_discovery_phase(ig_mode: str) -> dict[str, Any]:
+    ig_source = InstagramSource(mode=ig_mode)
+    ig_discoveries = ig_source.discover()
+    store_discoveries(ig_discoveries)
+    return {"count": len(ig_discoveries)}
+
+
+def run_topic_resolution_phase() -> dict[str, Any]:
+    resolved = topic_resolver.resolve_all_pending()
+    resolved_count = (
+        resolved if isinstance(resolved, int) else len(resolved) if resolved else 0
+    )
+    return {"resolved": resolved_count}
+
+
+def run_measurement_phase(quick: bool) -> dict[str, Any]:
+    if quick:
+        active_topics = get_topics_with_signals()
+        logger.info(
+            "Quick mode: measuring %d topics with existing signals",
+            len(active_topics),
+        )
+    else:
+        active_topics = get_active_topics()
+
+    # Sources grouped by concurrency safety:
+    # - rate_limited: share API quotas, run one-topic-at-a-time
+    # - fast: DB-only or generous APIs, safe to parallelize across topics
+    rate_limited_sources = [
+        GoogleTrendsSource(),
+        RedditSource(),
+        AO3Source(),
+        GoodreadsSource(),
+        KeepaBsrSource(),
+        ThreadsSource(),
+    ]
+    fast_sources = [
+        KindleSource(),
+        # TODO: re-enable YouTubeSource() once scoring weights are active
+        WikipediaSource(),
+        BlueskySource(),
+        TumblrSource(),
+        OpenLibrarySource(),
+        TikTokSource(),
+        InstagramSource(),
+        ArcticShiftSource(),
+        TMDBSource(),
+        GoogleBooksSource(),
+    ]
+    total_metrics = 0
+
+    def measure_topic(topic, sources_list):
+        topic_id = topic["id"]
+        topic_slug = topic["slug"]
+        aliases = topic.get("aliases") or []
+        count = 0
+        for source in sources_list:
+            source_name = source.__class__.__name__
+            try:
+                metrics = source.measure(topic_id, topic_slug, aliases)
+                if metrics:
+                    store_metrics(metrics)
+                    count += len(metrics)
+            except Exception:
+                logger.exception(
+                    "Measurement failed for topic %s on %s",
+                    topic_slug,
+                    source_name,
+                )
+        return count
+
+    # Run rate-limited sources sequentially per topic
+    for topic in active_topics:
+        total_metrics += measure_topic(topic, rate_limited_sources)
+
+    # Run fast sources in parallel across topics (max 4 threads)
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        futures = {
+            executor.submit(measure_topic, topic, fast_sources): topic
+            for topic in active_topics
+        }
+        for future in as_completed(futures):
+            topic = futures[future]
+            try:
+                total_metrics += future.result()
+            except Exception:
+                logger.exception(
+                    "Parallel measurement failed for topic %s",
+                    topic.get("slug", "?"),
+                )
+
+    return {
+        "topics_measured": len(active_topics),
+        "metrics_stored": total_metrics,
+    }
+
+
+def run_scoring_phase(target_date: date) -> dict[str, Any]:
+    cross_platform.run_daily_scoring(target_date)
+    return {}
+
+
+def _run_phase(
+    phase_key: str,
+    phase_label: str,
+    results: dict[str, Any],
+    checkpoint_key: str,
+    checkpoint: dict[str, Any],
+    phase_fn: Callable[[], dict[str, Any]],
+    on_success: Callable[[dict[str, Any]], None] | None = None,
+) -> None:
+    current_status = (results.get(phase_key) or {}).get("status")
+    if current_status in {"ok", "skipped", "skipped_quick_mode"}:
+        logger.info(
+            "%s skipped (checkpoint status=%s)",
+            phase_label,
+            current_status,
+        )
+        return
+
+    step_start = time.time()
+    logger.info("%s", phase_label)
+    results[phase_key] = {"status": "running"}
+    _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
+
+    try:
+        payload = phase_fn() or {}
+        elapsed = time.time() - step_start
+        phase_result = {"status": "ok", "elapsed_sec": round(elapsed, 2)}
+        if isinstance(payload, dict):
+            phase_result.update(payload)
+        results[phase_key] = phase_result
+        if on_success:
+            try:
+                on_success(phase_result)
+            except Exception:
+                logger.exception("Post-success hook failed for phase '%s'", phase_key)
+        logger.info("%s complete in %.1fs", phase_label, elapsed)
+    except Exception:
+        logger.exception("%s failed", phase_label)
+        results[phase_key] = {"status": "error"}
+
+    _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
+
+
+def run_daily_pipeline(target_date=None, quick=False, force=False):
+    target_date = target_date or date.today()
+    pipeline_start = time.time()
+    mode = "quick" if quick else "full"
+    checkpoint_key = _checkpoint_key(target_date, quick)
+
+    logger.info("Starting %s pipeline for %s", mode, target_date)
+
+    restored = None if force else get_json_config(checkpoint_key)
+    if force and restored:
+        logger.info("Force mode enabled; ignoring existing checkpoint '%s'", checkpoint_key)
+
+    checkpoint = restored if isinstance(restored, dict) else {}
+    if checkpoint:
+        logger.info("Resuming pipeline from checkpoint '%s'", checkpoint_key)
+
+    checkpoint["target_date"] = str(target_date)
+    checkpoint["mode"] = mode
+    checkpoint.setdefault("started_at", _utc_now_iso())
+
+    defaults = _fresh_results(target_date, quick)
+    results = _merge_results(defaults, checkpoint.get("results"))
+    _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
+
+    if not quick:
+        _run_phase(
+            "kindle",
+            "Step 1: Kindle discovery",
+            results,
+            checkpoint_key,
+            checkpoint,
+            run_kindle_discovery_phase,
+            on_success=lambda _: _mark_kindle_keepa_success_if_present(
+                "jobs.daily_discovery"
+            ),
+        )
+        _run_phase(
+            "google_trends",
+            "Step 2: Google Trends discovery",
+            results,
+            checkpoint_key,
+            checkpoint,
+            run_google_trends_discovery_phase,
+        )
+        _run_phase(
+            "reddit",
+            "Step 3: Reddit discovery",
+            results,
+            checkpoint_key,
+            checkpoint,
+            run_reddit_discovery_phase,
+        )
+        _run_phase(
+            "tiktok",
+            "Step 3b: TikTok discovery",
+            results,
+            checkpoint_key,
+            checkpoint,
+            run_tiktok_discovery_phase,
+        )
+
+        ig_mode = settings.INSTAGRAM_MODE
+        if ig_mode != "disabled":
+            _run_phase(
+                "instagram",
+                f"Step 3c: Instagram discovery (mode={ig_mode})",
+                results,
+                checkpoint_key,
+                checkpoint,
+                lambda: run_instagram_discovery_phase(ig_mode),
+            )
+        else:
+            logger.info("Step 3c: Instagram discovery disabled")
+            if (results.get("instagram") or {}).get("status") != "ok":
+                results["instagram"] = {"status": "skipped", "reason": "disabled"}
+                _save_checkpoint(
+                    checkpoint_key, checkpoint, results, status="running"
+                )
+
+        _run_phase(
+            "topic_resolution",
+            "Step 4: Topic resolution",
+            results,
+            checkpoint_key,
+            checkpoint,
+            run_topic_resolution_phase,
+        )
+
+    _run_phase(
+        "measurement",
+        "Step 5: Measurement pass",
+        results,
+        checkpoint_key,
+        checkpoint,
+        lambda: run_measurement_phase(quick=quick),
+    )
+    _run_phase(
+        "scoring",
+        "Step 6: Daily scoring",
+        results,
+        checkpoint_key,
+        checkpoint,
+        lambda: run_scoring_phase(target_date=target_date),
+    )
+
+    total_elapsed = time.time() - pipeline_start
+    results["total_elapsed_sec"] = round(total_elapsed, 2)
+    final_status = _final_pipeline_status(results)
+    checkpoint["finished_at"] = _utc_now_iso()
+    _save_checkpoint(checkpoint_key, checkpoint, results, status=final_status)
+
+    logger.info(
+        "Daily pipeline for %s finished in %.1fs | status=%s | results=%s",
+        target_date,
+        total_elapsed,
+        final_status,
+        json.dumps(results),
+    )
     return results
 
 
@@ -444,13 +588,18 @@ def main():
         action="store_true",
         help="Skip discovery, only measure topics with existing signals + score",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Ignore existing checkpoint for this date/mode and rerun all phases",
+    )
     args = parser.parse_args()
 
     target = None
     if args.date:
         target = datetime.strptime(args.date, "%Y-%m-%d").date()
 
-    run_daily_pipeline(target_date=target, quick=args.quick)
+    run_daily_pipeline(target_date=target, quick=args.quick, force=args.force)
 
 
 if __name__ == "__main__":

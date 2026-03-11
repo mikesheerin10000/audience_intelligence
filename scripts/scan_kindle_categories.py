@@ -6,6 +6,7 @@ from datetime import date, datetime, timezone
 import requests
 
 from config.settings import KEEPA_API_KEY
+from db.app_config import record_kindle_keepa_success
 from db.connection import execute_batch, execute_query, execute_write
 from scripts.backfill_keepa import (
     CSV_AMAZON_PRICE,
@@ -28,6 +29,36 @@ KEEPA_API = "https://api.keepa.com"
 def get_tracked_categories():
     return execute_query(
         "SELECT id, amazon_node_id, category_name FROM kindle_category WHERE tracked = TRUE"
+    )
+
+
+def mark_keepa_success_if_present(source: str):
+    today = date.today()
+    rows = execute_query(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kc.tracked = TRUE AND kr.snapshot_date = %s
+        """,
+        [today],
+    )
+    tracked_rows = int(rows[0]["cnt"] if rows else 0)
+    if tracked_rows <= 0:
+        logger.warning(
+            "Keepa scan finished but found 0 tracked kindle_ranking rows for %s",
+            today,
+        )
+        return
+    record_kindle_keepa_success(
+        scan_date=today,
+        source=source,
+        metadata={"tracked_rows_for_date": tracked_rows},
+    )
+    logger.info(
+        "Recorded Keepa success checkpoint for %s (%d tracked rows)",
+        today,
+        tracked_rows,
     )
 
 
@@ -439,6 +470,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             print(f"  {cat['category_name']}: {rows_stored} rows")
             grand_total += rows_stored
             time.sleep(2)
+        mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
         print(f"\nDone. {grand_total} total rows across {len(categories)} categories.")
     elif args.category_id:
         cats = execute_query(
@@ -456,6 +488,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             args.top_n,
             today_only=args.today_only,
         )
+        mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
     else:
         cats = execute_query(
@@ -473,4 +506,5 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             args.top_n,
             today_only=args.today_only,
         )
+        mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
