@@ -32,6 +32,14 @@ type SortOrder = (typeof SORT_OPTIONS)[number]["value"];
 const SORT_IDS = SORT_OPTIONS.map((opt) => opt.value) as readonly SortOrder[];
 const AGE_VALUES = AGE_OPTIONS.map((opt) => opt.value) as readonly number[];
 
+function isTabId(value: string | null): value is TabId {
+  return value != null && (TAB_IDS as readonly string[]).includes(value);
+}
+
+function isSortOrder(value: string | null): value is SortOrder {
+  return value != null && (SORT_IDS as readonly string[]).includes(value);
+}
+
 function parseIntParam(value: string | null): number | null {
   if (value == null || value.trim() === "") return null;
   const n = Number(value);
@@ -54,7 +62,7 @@ export default function DailyBrief() {
   const pageParam = parseIntParam(searchParams.get("page"));
 
   const [activeTab, setActiveTab] = useState<TabId>(
-    tabParam && TAB_IDS.includes(tabParam as TabId) ? (tabParam as TabId) : "new"
+    isTabId(tabParam) ? tabParam : "new"
   );
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
@@ -75,9 +83,7 @@ export default function DailyBrief() {
     ageParam != null && AGE_VALUES.includes(ageParam) ? ageParam : 30
   );
   const [sortOrder, setSortOrder] = useState<SortOrder>(
-    sortParam && SORT_IDS.includes(sortParam as SortOrder)
-      ? (sortParam as SortOrder)
-      : "newest"
+    isSortOrder(sortParam) ? sortParam : "newest"
   );
   const [page, setPage] = useState<number>(
     pageParam != null && pageParam >= 1 ? pageParam : 1
@@ -257,11 +263,11 @@ export default function DailyBrief() {
         status: undoState.previousStatus,
       });
       setRefreshKey((k) => k + 1);
-      setToastMessage(null);
-      setUndoState(null);
       showToast("Action undone.");
     } catch (err) {
+      setUndoState(null);
       setError(err instanceof Error ? err.message : "Failed to undo action");
+      showToast("Unable to undo. Please retry.");
     }
   }, [undoState, showToast]);
 
@@ -271,7 +277,7 @@ export default function DailyBrief() {
       return;
     }
     setPage(1);
-  }, [activeTab, sortOrder, maxAgeDays, refreshKey]);
+  }, [activeTab, sortOrder, maxAgeDays]);
 
   const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
   const paginatedAlerts = alerts;
@@ -410,6 +416,9 @@ export default function DailyBrief() {
       {toastMessage && (
         <div
           className="callout"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
           style={{
             marginBottom: "1rem",
             display: "flex",

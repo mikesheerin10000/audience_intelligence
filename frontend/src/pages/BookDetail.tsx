@@ -24,12 +24,20 @@ export default function BookDetail() {
 
   const navState = (location.state as { returnTo?: string; returnLabel?: string } | null) ?? null;
   const backLabel = navState?.returnLabel ?? "Back";
+  const isSafeReturnTo = (value: string | undefined): value is string =>
+    !!value && value.startsWith("/") && !value.startsWith("//");
   const goBack = () => {
-    if (navState?.returnTo) {
+    // returnTo is passed internally from in-app navigation state.
+    // Guard anyway to ensure we only navigate to same-origin app routes.
+    if (isSafeReturnTo(navState?.returnTo)) {
       navigate(navState.returnTo);
       return;
     }
-    navigate(-1);
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      navigate(-1);
+      return;
+    }
+    navigate("/kindle");
   };
 
   useEffect(() => {
