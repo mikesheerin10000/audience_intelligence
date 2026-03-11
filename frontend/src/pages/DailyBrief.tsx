@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
 import type { KindleCategory, UnifiedAlert } from "../lib/types";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
-import JobConsole from "../components/JobConsole";
+import JobConsole, { type JobStatus } from "../components/JobConsole";
 
 const TABS = [
   { id: "new", label: "New" },
@@ -15,6 +15,7 @@ const TABS = [
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
+const TAB_IDS = TABS.map((t) => t.id) as readonly TabId[];
 
 const AGE_OPTIONS = [
   { value: 7, label: "Last 7 days" },
@@ -27,6 +28,24 @@ const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
   { value: "biggest", label: "Biggest spike" },
 ] as const;
+type SortOrder = (typeof SORT_OPTIONS)[number]["value"];
+const SORT_IDS = SORT_OPTIONS.map((opt) => opt.value) as readonly SortOrder[];
+const AGE_VALUES = AGE_OPTIONS.map((opt) => opt.value) as readonly number[];
+
+function isTabId(value: string | null): value is TabId {
+  return value != null && (TAB_IDS as readonly string[]).includes(value);
+}
+
+function isSortOrder(value: string | null): value is SortOrder {
+  return value != null && (SORT_IDS as readonly string[]).includes(value);
+}
+
+function parseIntParam(value: string | null): number | null {
+  if (value == null || value.trim() === "") return null;
+  const n = Number(value);
+  if (!Number.isInteger(n)) return null;
+  return n;
+}
 
 function catLabel(cat: KindleCategory): string {
   const path = cat.category_path?.replace(/^Kindle Store\s*>\s*/, "");
@@ -35,8 +54,16 @@ function catLabel(cat: KindleCategory): string {
 }
 
 export default function DailyBrief() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<TabId>("new");
+  const tabParam = searchParams.get("tab");
+  const sortParam = searchParams.get("sort");
+  const ageParam = parseIntParam(searchParams.get("age"));
+  const pageParam = parseIntParam(searchParams.get("page"));
+
+  const [activeTab, setActiveTab] = useState<TabId>(
+    isTabId(tabParam) ? tabParam : "new"
+  );
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -52,14 +79,49 @@ export default function DailyBrief() {
   const [catRefreshKey, setCatRefreshKey] = useState(0);
 
   // Alert filters
-  const [maxAgeDays, setMaxAgeDays] = useState(30);
-  const [sortOrder, setSortOrder] = useState("newest");
-  const [page, setPage] = useState(1);
+  const [maxAgeDays, setMaxAgeDays] = useState<number>(
+    ageParam != null && AGE_VALUES.includes(ageParam) ? ageParam : 30
+  );
+  const [sortOrder, setSortOrder] = useState<SortOrder>(
+    isSortOrder(sortParam) ? sortParam : "newest"
+  );
+  const [page, setPage] = useState<number>(
+    pageParam != null && pageParam >= 1 ? pageParam : 1
+  );
   const PAGE_SIZE = 20;
 
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [undoState, setUndoState] = useState<{
+    alertId: number;
+    previousStatus: TabId;
+  } | null>(null);
+  const pageResetReadyRef = useRef(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addCategoryRef = useRef<HTMLSelectElement>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
+
+  const showToast = useCallback(
+    (
+      message: string,
+      undo?: { alertId: number; previousStatus: TabId } | null
+    ) => {
+      setToastMessage(message);
+      setUndoState(undo ?? null);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => {
+        setToastMessage(null);
+        setUndoState(null);
+      }, 7000);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
@@ -67,13 +129,32 @@ export default function DailyBrief() {
       .catch(() => null);
   }, [catRefreshKey]);
 
-  const ageParam = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
+  const ageQuery = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
 
   useEffect(() => {
-    getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageParam}&source=kindle`)
+    const next = new URLSearchParams(searchParams);
+    if (activeTab === "new") next.delete("tab");
+    else next.set("tab", activeTab);
+
+    if (sortOrder === "newest") next.delete("sort");
+    else next.set("sort", sortOrder);
+
+    if (maxAgeDays === 30) next.delete("age");
+    else next.set("age", String(maxAgeDays));
+
+    if (page <= 1) next.delete("page");
+    else next.set("page", String(page));
+
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [activeTab, maxAgeDays, sortOrder, page, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageQuery}&source=kindle`)
       .then((resp) => setCounts(resp))
       .catch(() => null);
-  }, [refreshKey, ageParam]);
+  }, [refreshKey, ageQuery]);
 
   const [alertTotal, setAlertTotal] = useState(0);
 
@@ -81,17 +162,17 @@ export default function DailyBrief() {
     setError(null);
     const offsetParam = `&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
     getJson<{ items: UnifiedAlert[]; total: number }>(
-      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageParam}&source=kindle${offsetParam}&_=${refreshKey}`
+      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageQuery}&source=kindle${offsetParam}&_=${refreshKey}`
     )
       .then((resp) => {
         setAlerts(resp.items);
         setAlertTotal(resp.total);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"));
-  }, [activeTab, refreshKey, sortOrder, ageParam, page]);
+  }, [activeTab, refreshKey, sortOrder, ageQuery, page]);
 
   const handleScan = async () => {
-    if (trackedCategories.length === 0) return;
+    if (trackedCategories.length === 0 || isScanning || !!jobId) return;
     try {
       setIsScanning(true);
       const payload: { category_id?: number; top_n: number } = { top_n: topN };
@@ -100,6 +181,7 @@ export default function DailyBrief() {
       }
       const resp = await postJson<{ job_id: string }>("/api/operations/kindle/scan", payload);
       setJobId(resp.job_id);
+      showToast("Kindle scan started. You can keep triaging while it runs.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start scan");
     } finally {
@@ -107,9 +189,15 @@ export default function DailyBrief() {
     }
   };
 
-  const handleScanDone = useCallback(() => {
+  const handleScanDone = useCallback((status: JobStatus) => {
+    setJobId(null);
     setRefreshKey((k) => k + 1);
-  }, []);
+    if (status.status === "complete") {
+      showToast("Kindle scan complete.");
+    } else if (status.status === "error") {
+      showToast("Kindle scan finished with errors. Check job output for details.");
+    }
+  }, [showToast]);
 
   const handlePromote = async (alertId: number) => {
     const resp = await postJson<{ topic_id: number; job_id: string | null }>(
@@ -121,26 +209,75 @@ export default function DailyBrief() {
   };
 
   const handleStatus = async (alertId: number, nextStatus: string) => {
+    const currentStatusRaw = alerts.find((a) => a.id === alertId)?.status ?? activeTab;
+    const currentStatus: TabId = TAB_IDS.includes(currentStatusRaw as TabId)
+      ? (currentStatusRaw as TabId)
+      : activeTab;
     try {
       await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
     } catch (err) {
       if (!((err as any).status === 404)) throw err;
     }
     setRefreshKey((k) => k + 1);
+    const actionLabel =
+      nextStatus === "dismissed"
+        ? "Dismissed"
+        : nextStatus === "investigating"
+          ? "Moved to Reviewing"
+          : nextStatus === "new"
+            ? "Restored to New"
+            : `Moved to ${nextStatus}`;
+    showToast(
+      actionLabel,
+      nextStatus !== currentStatus
+        ? { alertId, previousStatus: currentStatus }
+        : null
+    );
   };
 
   const handleTrackCategory = async (categoryId: number) => {
-    await postJson("/api/kindle/categories/set-tracked", { track_ids: [categoryId], untrack_ids: [] });
-    setCatRefreshKey((k) => k + 1);
+    try {
+      await postJson("/api/kindle/categories/set-tracked", { track_ids: [categoryId], untrack_ids: [] });
+      setCatRefreshKey((k) => k + 1);
+      showToast("Category tracked.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to track category");
+    }
   };
 
   const handleUntrackCategory = async (categoryId: number) => {
-    await postJson("/api/kindle/categories/set-tracked", { track_ids: [], untrack_ids: [categoryId] });
-    if (selectedCategoryId === categoryId) setSelectedCategoryId(null);
-    setCatRefreshKey((k) => k + 1);
+    try {
+      await postJson("/api/kindle/categories/set-tracked", { track_ids: [], untrack_ids: [categoryId] });
+      if (selectedCategoryId === categoryId) setSelectedCategoryId(null);
+      setCatRefreshKey((k) => k + 1);
+      showToast("Category untracked.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to untrack category");
+    }
   };
 
-  useEffect(() => setPage(1), [activeTab, sortOrder, maxAgeDays, refreshKey]);
+  const handleUndoStatus = useCallback(async () => {
+    if (!undoState) return;
+    try {
+      await postJson(`/api/alerts/${undoState.alertId}/status`, {
+        status: undoState.previousStatus,
+      });
+      setRefreshKey((k) => k + 1);
+      showToast("Action undone.");
+    } catch (err) {
+      setUndoState(null);
+      setError(err instanceof Error ? err.message : "Failed to undo action");
+      showToast("Unable to undo. Please retry.");
+    }
+  }, [undoState, showToast]);
+
+  useEffect(() => {
+    if (!pageResetReadyRef.current) {
+      pageResetReadyRef.current = true;
+      return;
+    }
+    setPage(1);
+  }, [activeTab, sortOrder, maxAgeDays]);
 
   const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
   const paginatedAlerts = alerts;
@@ -167,9 +304,9 @@ export default function DailyBrief() {
           <button
             className="button"
             onClick={handleScan}
-            disabled={isScanning || trackedCategories.length === 0}
+            disabled={isScanning || !!jobId || trackedCategories.length === 0}
           >
-            {isScanning ? "Scanning..." : "Run Kindle scan"}
+            {jobId ? "Scan running..." : isScanning ? "Starting..." : "Run Kindle scan"}
           </button>
         </div>
       </header>
@@ -276,6 +413,33 @@ export default function DailyBrief() {
         </div>
       )}
 
+      {toastMessage && (
+        <div
+          className="callout"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          style={{
+            marginBottom: "1rem",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.75rem",
+          }}
+        >
+          <span>{toastMessage}</span>
+          {undoState && (
+            <button
+              className="button ghost"
+              style={{ fontSize: "0.85rem" }}
+              onClick={handleUndoStatus}
+            >
+              Undo
+            </button>
+          )}
+        </div>
+      )}
+
       <JobConsole jobId={jobId} onDone={handleScanDone} />
 
       <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
@@ -308,7 +472,7 @@ export default function DailyBrief() {
               </select>
               <select
                 value={sortOrder}
-                onChange={(e) => setSortOrder(e.target.value)}
+                onChange={(e) => setSortOrder(e.target.value as SortOrder)}
                 style={{ fontSize: "0.85rem" }}
               >
                 {SORT_OPTIONS.map((opt) => (
