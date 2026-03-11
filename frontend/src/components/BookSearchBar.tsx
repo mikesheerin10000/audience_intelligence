@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { ApiError } from "../lib/api";
@@ -46,6 +46,7 @@ export default function BookSearchBar({
   onNavigate?: (topicId: number) => void;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<KindleSearchResult[]>([]);
   const [keepaResults, setKeepaResults] = useState<KeepaSearchResult[]>([]);
@@ -197,7 +198,12 @@ export default function BookSearchBar({
     setQuery("");
     setKeepaResults([]);
     setKeepaError(null);
-    navigate(`/book/${asin}`);
+    navigate(`/book/${asin}`, {
+      state: {
+        returnTo: `${location.pathname}${location.search}`,
+        returnLabel: "Back to results",
+      },
+    });
   };
 
   const handleRewatch = async (topicId: number) => {

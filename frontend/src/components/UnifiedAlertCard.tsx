@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { getJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
@@ -39,7 +39,13 @@ type CategoryWithTimeline = {
   timeline: BsrTimelinePoint[];
 };
 
-function KindleDetails({ alert }: { alert: UnifiedAlert }) {
+function KindleDetails({
+  alert,
+  returnTo,
+}: {
+  alert: UnifiedAlert;
+  returnTo: string;
+}) {
   const [timeline, setTimeline] = useState<BsrTimelinePoint[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
@@ -213,6 +219,7 @@ function KindleDetails({ alert }: { alert: UnifiedAlert }) {
       {ref.asin && (
         <Link
           to={`/book/${ref.asin}`}
+          state={{ returnTo, returnLabel: "Back to Kindle" }}
           style={{ fontSize: "0.8rem", marginTop: "0.25rem", display: "inline-block" }}
         >
           View full details
@@ -569,6 +576,8 @@ export default function UnifiedAlertCard({
   alert: UnifiedAlert;
   actions: ReactNode;
 }) {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}`;
   const sourceLabel = SOURCE_LABELS[alert.source] || alert.source;
   const metricLabel = alert.spike_metric ? (METRIC_LABELS[alert.spike_metric] || alert.spike_metric) : "";
   const improvementPct = alert.improvement != null ? `${(alert.improvement * 100).toFixed(0)}%` : null;
@@ -643,7 +652,7 @@ export default function UnifiedAlertCard({
         </div>
       </div>
 
-      {alert.source === "kindle" && <KindleDetails alert={alert} />}
+      {alert.source === "kindle" && <KindleDetails alert={alert} returnTo={returnTo} />}
       {alert.source === "tiktok_group" && <TikTokGroupDetails alert={alert} />}
       {alert.source === "tiktok_book" && <TikTokBookDetails alert={alert} />}
       {alert.source === "instagram_group" && <InstagramGroupDetails alert={alert} />}
