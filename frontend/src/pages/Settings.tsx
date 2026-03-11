@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
 
-const STATUS_OPTIONS = ["active", "watching", "archived", "already_tv"];
+const STATUS_OPTIONS = ["active", "watching", "paused", "archived", "draft"] as const;
 
 export default function Settings() {
   const [tab, setTab] = useState<"weights" | "topics" | "categories">("weights");
@@ -12,6 +12,7 @@ export default function Settings() {
   const [categories, setCategories] = useState<any>(null);
   const [queries, setQueries] = useState<string[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     getJson<{ source_weights: Record<string, number>; breadth_multipliers: Record<string, number> }>(
@@ -30,14 +31,24 @@ export default function Settings() {
   }, [refreshKey]);
 
   const updateStatus = async (topicId: number, status: string) => {
-    await postJson(`/api/topics/${topicId}/status`, { status });
-    setRefreshKey((k) => k + 1);
+    try {
+      setError(null);
+      await postJson(`/api/topics/${topicId}/status`, { status });
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update status");
+    }
   };
 
   const addAlias = async (topicId: number, alias: string) => {
     if (!alias.trim()) return;
-    await postJson(`/api/topics/${topicId}/aliases`, { alias });
-    setRefreshKey((k) => k + 1);
+    try {
+      setError(null);
+      await postJson(`/api/topics/${topicId}/aliases`, { alias });
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to add alias");
+    }
   };
 
   return (
@@ -49,6 +60,13 @@ export default function Settings() {
           <p className="subtitle">Adjust scoring weights, manage topics, and review configured categories.</p>
         </div>
       </header>
+
+      {error && (
+        <div className="callout error">
+          <strong>Update failed.</strong>
+          <span>{error}</span>
+        </div>
+      )}
 
       <div className="tabs">
         <button className={`tab${tab === "weights" ? " is-active" : ""}`} onClick={() => setTab("weights")}>

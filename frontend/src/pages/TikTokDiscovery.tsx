@@ -315,6 +315,59 @@ export default function TikTokDiscovery() {
     );
   };
 
+  const renderBookStatus = (book: {
+    watchlist_active?: boolean;
+    topic_id?: number | null;
+    alert_status?: string | null;
+  }) => {
+    if (book.watchlist_active && book.topic_id) {
+      return (
+        <button
+          className="chip"
+          style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
+          onClick={() => navigate(`/topics/${book.topic_id}`)}
+        >
+          Tracked
+        </button>
+      );
+    }
+    if (book.alert_status === "promoted" && book.topic_id) {
+      return (
+        <button
+          className="chip"
+          style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
+          onClick={() => navigate(`/topics/${book.topic_id}`)}
+        >
+          Tracked
+        </button>
+      );
+    }
+    if (book.alert_status === "dismissed") {
+      return <span className="chip muted">Dismissed</span>;
+    }
+    if (book.alert_status === "investigating") {
+      return (
+        <span
+          className="chip"
+          style={{ background: "rgba(37,99,235,0.1)", color: "var(--link, #2563eb)" }}
+        >
+          Reviewing
+        </span>
+      );
+    }
+    if (book.alert_status === "new") {
+      return (
+        <span
+          className="chip"
+          style={{ background: "rgba(37,99,235,0.1)", color: "var(--link, #2563eb)" }}
+        >
+          New
+        </span>
+      );
+    }
+    return null;
+  };
+
   return (
     <section className="page">
       <header className="page-header">
@@ -429,19 +482,7 @@ export default function TikTokDiscovery() {
                       <span className="muted" title={b.group_names.join(", ")}>{b.group_names.join(", ")}</span>
                     </td>
                     <td style={{ padding: "0.4rem 0.5rem" }}>
-                      {b.watchlist_active && b.topic_id ? (
-                        <button
-                          className="chip"
-                          style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
-                          onClick={() => navigate(`/topics/${b.topic_id}`)}
-                        >
-                          Tracked
-                        </button>
-                      ) : b.alert_status === "dismissed" ? (
-                        <span className="chip muted">Dismissed</span>
-                      ) : b.alert_status && b.alert_status !== "promoted" ? (
-                        <span className="chip" style={{ background: "rgba(37,99,235,0.1)", color: "var(--link, #2563eb)" }}>New</span>
-                      ) : null}
+                      {renderBookStatus(b)}
                     </td>
                   </tr>
                 ))}
@@ -528,19 +569,7 @@ export default function TikTokDiscovery() {
                     </span>
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
-                    {b.watchlist_active && b.topic_id ? (
-                      <button
-                        className="chip"
-                        style={{ cursor: "pointer", border: "none", background: "rgba(39,174,96,0.12)", color: "#27ae60" }}
-                        onClick={() => navigate(`/topics/${b.topic_id}`)}
-                      >
-                        Tracked
-                      </button>
-                    ) : b.alert_status === "dismissed" ? (
-                      <span className="chip muted">Dismissed</span>
-                    ) : b.alert_status && b.alert_status !== "promoted" ? (
-                      <span className="chip" style={{ background: "rgba(37,99,235,0.1)", color: "var(--link, #2563eb)" }}>New</span>
-                    ) : null}
+                    {renderBookStatus(b)}
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>{b.first_seen}</td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>{b.last_seen}</td>
@@ -893,23 +922,31 @@ export default function TikTokDiscovery() {
               {topPosts.map((p) => (
                 <tr key={p.tiktok_id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
-                    <a
-                      href={`https://www.tiktok.com/@${p.author_id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      style={{ fontWeight: 600 }}
-                    >
-                      @{p.author_id || p.author_name}
-                    </a>
+                    {p.author_id ? (
+                      <a
+                        href={`https://www.tiktok.com/@${p.author_id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ fontWeight: 600 }}
+                      >
+                        @{p.author_id}
+                      </a>
+                    ) : (
+                      <span style={{ fontWeight: 600 }}>@{p.author_name || "unknown"}</span>
+                    )}
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem", maxWidth: "20rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    <a
-                      href={`https://www.tiktok.com/@${p.author_id}/video/${p.tiktok_id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {p.description || "(no description)"}
-                    </a>
+                    {p.author_id ? (
+                      <a
+                        href={`https://www.tiktok.com/@${p.author_id}/video/${p.tiktok_id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {p.description || "(no description)"}
+                      </a>
+                    ) : (
+                      <span>{p.description || "(no description)"}</span>
+                    )}
                   </td>
                   <td style={{ padding: "0.4rem 0.5rem" }}>
                     {p.book_title && (
