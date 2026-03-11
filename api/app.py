@@ -138,7 +138,9 @@ def health_sources():
     for source, rows in raw_overrides.items():
         row = rows[0] if rows else {}
         sources[source] = {
-            "last_date": str(row["last_date"]) if row and row.get("last_date") else None,
+            "last_date": str(row["last_date"])
+            if row and row.get("last_date")
+            else None,
             "last_capture": str(row["last_capture"])
             if row and row.get("last_capture")
             else None,
