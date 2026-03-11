@@ -3,11 +3,16 @@ import json
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
 from config import settings
-from db.app_config import record_kindle_keepa_success, set_json_config, get_json_config
+from db.app_config import (
+    count_tracked_kindle_rows,
+    get_json_config,
+    record_kindle_keepa_success,
+    set_json_config,
+)
 from db.connection import execute_query, execute_write
 from engine import cross_platform, topic_resolver
 from sources.ao3 import AO3Source
@@ -62,7 +67,12 @@ def get_topics_with_signals():
 
 
 def _utc_now_iso() -> str:
-    return datetime.utcnow().replace(microsecond=0).isoformat() + "Z"
+    return (
+        datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
 
 
 def _checkpoint_key(target_date: date, quick: bool) -> str:
@@ -106,7 +116,8 @@ def _merge_results(
     for key, value in restored.items():
         if key in {"target_date", "mode"}:
             continue
-        merged[key] = value
+        if key in defaults:
+            merged[key] = value
     return merged
 
 
@@ -125,6 +136,33 @@ def _save_checkpoint(
         logger.exception("Failed to persist checkpoint key '%s'", checkpoint_key)
 
 
+def _cleanup_old_checkpoints(retention_days: int = 45) -> int:
+    cutoff_date = date.today() - timedelta(days=retention_days)
+    rows = execute_query(
+        """
+        SELECT config_key
+        FROM app_config
+        WHERE config_key LIKE %s
+        """,
+        [f"{PIPELINE_CHECKPOINT_PREFIX}:%"],
+    )
+    deleted = 0
+    for row in rows:
+        key = str(row.get("config_key") or "")
+        parts = key.split(":")
+        if len(parts) < 3:
+            continue
+        date_part = parts[1]
+        try:
+            checkpoint_date = datetime.strptime(date_part, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if checkpoint_date < cutoff_date:
+            execute_write("DELETE FROM app_config WHERE config_key = %s", [key])
+            deleted += 1
+    return deleted
+
+
 def _final_pipeline_status(results: dict[str, Any]) -> str:
     statuses = [
         (results.get(phase) or {}).get("status")
@@ -139,24 +177,9 @@ def _final_pipeline_status(results: dict[str, Any]) -> str:
     return "partial"
 
 
-def _count_tracked_kindle_rows(scan_date: date) -> int:
-    rows = execute_query(
-        """
-        SELECT COUNT(*) AS cnt
-        FROM kindle_ranking kr
-        JOIN kindle_category kc ON kc.id = kr.category_id
-        WHERE kc.tracked = TRUE AND kr.snapshot_date = %s
-        """,
-        [scan_date],
-    )
-    if not rows:
-        return 0
-    return int(rows[0].get("cnt") or 0)
-
-
 def _mark_kindle_keepa_success_if_present(source: str) -> None:
     scan_date = date.today()
-    tracked_rows = _count_tracked_kindle_rows(scan_date)
+    tracked_rows = count_tracked_kindle_rows(scan_date)
     if tracked_rows <= 0:
         logger.warning(
             "Keepa phase succeeded but found 0 tracked kindle_ranking rows for %s",
@@ -339,6 +362,8 @@ def _run_phase(
             try:
                 on_success(phase_result)
             except Exception:
+                # Best-effort hooks (e.g. freshness markers) should not fail the main phase.
+                phase_result["warning"] = "post_success_hook_failed"
                 logger.exception("Post-success hook failed for phase '%s'", phase_key)
         logger.info("%s complete in %.1fs", phase_label, elapsed)
     except Exception:
@@ -356,9 +381,14 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
 
     logger.info("Starting %s pipeline for %s", mode, target_date)
 
-    restored = None if force else get_json_config(checkpoint_key)
-    if force and restored:
-        logger.info("Force mode enabled; ignoring existing checkpoint '%s'", checkpoint_key)
+    restored = get_json_config(checkpoint_key)
+    if force:
+        if restored:
+            logger.info(
+                "Force mode enabled; ignoring existing checkpoint '%s'",
+                checkpoint_key,
+            )
+        restored = None
 
     checkpoint = restored if isinstance(restored, dict) else {}
     if checkpoint:
@@ -466,6 +496,15 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
         final_status,
         json.dumps(results),
     )
+    try:
+        deleted = _cleanup_old_checkpoints()
+        if deleted:
+            logger.info(
+                "Checkpoint cleanup removed %d stale key(s) older than retention window",
+                deleted,
+            )
+    except Exception:
+        logger.exception("Checkpoint cleanup failed")
     return results
 
 

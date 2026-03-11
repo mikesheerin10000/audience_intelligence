@@ -104,6 +104,7 @@ def alert_counts(
         )
         ranking_last_scan = _to_iso_date_str(last_row[0]["last_scan"]) if last_row else None
         checkpoint_last_scan = get_kindle_keepa_last_success_date()
+        # ISO date strings sort lexicographically, so max(...) gives newest date.
         last_scan = max(
             [d for d in (ranking_last_scan, checkpoint_last_scan) if d],
             default=None,

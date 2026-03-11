@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import date, datetime, timezone
+import threading
 from typing import Any
 
 from db.connection import execute_query, execute_write
@@ -10,24 +11,33 @@ from db.connection import execute_query, execute_write
 logger = logging.getLogger(__name__)
 
 KINDLE_KEEPA_LAST_SUCCESS_KEY = "kindle_keepa_last_success"
+_table_ensured = False
+_table_ensure_lock = threading.Lock()
 
 
 def _json_default(value: Any) -> str:
     if isinstance(value, (date, datetime)):
         return value.isoformat()
-    return str(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
 def ensure_app_config_table() -> None:
-    execute_write(
-        """
-        CREATE TABLE IF NOT EXISTS app_config (
-            config_key TEXT PRIMARY KEY,
-            config_value TEXT NOT NULL,
-            updated_at TIMESTAMPTZ DEFAULT NOW()
+    global _table_ensured
+    if _table_ensured:
+        return
+    with _table_ensure_lock:
+        if _table_ensured:
+            return
+        execute_write(
+            """
+            CREATE TABLE IF NOT EXISTS app_config (
+                config_key TEXT PRIMARY KEY,
+                config_value TEXT NOT NULL,
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+            """
         )
-        """
-    )
+        _table_ensured = True
 
 
 def set_json_config(config_key: str, payload: dict[str, Any]) -> None:
@@ -106,3 +116,18 @@ def get_kindle_keepa_last_success_date() -> str | None:
         return by_ts[:10]
 
     return None
+
+
+def count_tracked_kindle_rows(scan_date: date) -> int:
+    rows = execute_query(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kc.tracked = TRUE AND kr.snapshot_date = %s
+        """,
+        [scan_date],
+    )
+    if not rows:
+        return 0
+    return int(rows[0].get("cnt") or 0)

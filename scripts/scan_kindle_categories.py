@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 import requests
 
 from config.settings import KEEPA_API_KEY
-from db.app_config import record_kindle_keepa_success
+from db.app_config import count_tracked_kindle_rows, record_kindle_keepa_success
 from db.connection import execute_batch, execute_query, execute_write
 from scripts.backfill_keepa import (
     CSV_AMAZON_PRICE,
@@ -34,16 +34,9 @@ def get_tracked_categories():
 
 def mark_keepa_success_if_present(source: str):
     today = date.today()
-    rows = execute_query(
-        """
-        SELECT COUNT(*) AS cnt
-        FROM kindle_ranking kr
-        JOIN kindle_category kc ON kc.id = kr.category_id
-        WHERE kc.tracked = TRUE AND kr.snapshot_date = %s
-        """,
-        [today],
-    )
-    tracked_rows = int(rows[0]["cnt"] if rows else 0)
+    # This is intentionally a global freshness marker for tracked Kindle ingest.
+    # Even single-category runs improve freshness vs. stale data.
+    tracked_rows = count_tracked_kindle_rows(today)
     if tracked_rows <= 0:
         logger.warning(
             "Keepa scan finished but found 0 tracked kindle_ranking rows for %s",
