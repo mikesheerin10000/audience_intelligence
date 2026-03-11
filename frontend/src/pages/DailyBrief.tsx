@@ -68,6 +68,7 @@ function formatElapsed(seconds: number): string {
   return `${secs}s`;
 }
 
+// Heuristic only: this infers a friendly stage from logs and falls back safely.
 function inferScanStage(latestLine: string | null): string {
   const line = (latestLine ?? "").toLowerCase();
   if (!line) return "Starting scan";
@@ -103,6 +104,7 @@ export default function DailyBrief() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [scanStatus, setScanStatus] = useState<JobStatus | null>(null);
   const [scanLatestLine, setScanLatestLine] = useState<string | null>(null);
+  const [scanNowMs, setScanNowMs] = useState<number>(() => Date.now());
 
   // Kindle scan settings
   const [scanOpen, setScanOpen] = useState(false);
@@ -136,6 +138,12 @@ export default function DailyBrief() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addCategoryRef = useRef<HTMLSelectElement>(null);
   const alertRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const alertsRef = useRef<UnifiedAlert[]>([]);
+  const focusedAlertIdRef = useRef<number | null>(null);
+  const undoStateRef = useRef<{
+    alertId: number;
+    previousStatus: TabId;
+  } | null>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
 
@@ -160,6 +168,13 @@ export default function DailyBrief() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!(isScanning || !!jobId)) return;
+    setScanNowMs(Date.now());
+    const intervalId = window.setInterval(() => setScanNowMs(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, [isScanning, jobId]);
 
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
@@ -264,11 +279,13 @@ export default function DailyBrief() {
     navigate(`/topics/${resp.topic_id}${params}`);
   }, [navigate]);
 
-  const handleStatus = useCallback(async (alertId: number, nextStatus: string) => {
-    const currentStatusRaw = alerts.find((a) => a.id === alertId)?.status ?? activeTab;
-    const currentStatus: TabId = TAB_IDS.includes(currentStatusRaw as TabId)
-      ? (currentStatusRaw as TabId)
-      : activeTab;
+  const handleStatus = useCallback(async (
+    alertId: number,
+    nextStatus: string,
+    previousStatusRaw?: string
+  ) => {
+    const currentStatusRaw = previousStatusRaw ?? activeTab;
+    const currentStatus: TabId = isTabId(currentStatusRaw) ? currentStatusRaw : activeTab;
     await updateAlertStatus(alertId, nextStatus);
     setSelectedAlertIds((prev) => {
       if (!prev.has(alertId)) return prev;
@@ -291,7 +308,7 @@ export default function DailyBrief() {
         ? { alertId, previousStatus: currentStatus }
         : null
     );
-  }, [activeTab, alerts, showToast, updateAlertStatus]);
+  }, [activeTab, showToast, updateAlertStatus]);
 
   const handleToggleSelection = useCallback((alertId: number) => {
     setSelectedAlertIds((prev) => {
@@ -318,11 +335,16 @@ export default function DailyBrief() {
     if (selectedIds.length === 0 || bulkUpdating) return;
     setBulkUpdating(true);
     try {
-      const results = await Promise.allSettled(
-        selectedIds.map((alertId) => updateAlertStatus(alertId, nextStatus))
-      );
-      const successCount = results.filter((res) => res.status === "fulfilled").length;
-      const failCount = results.length - successCount;
+      let successCount = 0;
+      for (const alertId of selectedIds) {
+        try {
+          await updateAlertStatus(alertId, nextStatus);
+          successCount += 1;
+        } catch {
+          // Continue applying updates even if one alert fails.
+        }
+      }
+      const failCount = selectedIds.length - successCount;
       setSelectedAlertIds(new Set());
       setRefreshKey((k) => k + 1);
       if (successCount > 0 && failCount === 0) {
@@ -366,10 +388,11 @@ export default function DailyBrief() {
   };
 
   const handleUndoStatus = useCallback(async () => {
-    if (!undoState) return;
+    const pendingUndo = undoStateRef.current;
+    if (!pendingUndo) return;
     try {
-      await postJson(`/api/alerts/${undoState.alertId}/status`, {
-        status: undoState.previousStatus,
+      await postJson(`/api/alerts/${pendingUndo.alertId}/status`, {
+        status: pendingUndo.previousStatus,
       });
       setRefreshKey((k) => k + 1);
       showToast("Action undone.");
@@ -378,10 +401,26 @@ export default function DailyBrief() {
       setError(err instanceof Error ? err.message : "Failed to undo action");
       showToast("Unable to undo. Please retry.");
     }
-  }, [undoState, showToast]);
+  }, [showToast]);
+
+  useEffect(() => {
+    alertsRef.current = alerts;
+  }, [alerts]);
+
+  useEffect(() => {
+    focusedAlertIdRef.current = focusedAlertId;
+  }, [focusedAlertId]);
+
+  useEffect(() => {
+    undoStateRef.current = undoState;
+  }, [undoState]);
 
   useEffect(() => {
     const idsOnPage = new Set(alerts.map((alert) => alert.id));
+    for (const key of Object.keys(alertRowRefs.current)) {
+      const alertId = Number(key);
+      if (!idsOnPage.has(alertId)) delete alertRowRefs.current[alertId];
+    }
     setSelectedAlertIds((prev) => {
       if (prev.size === 0) return prev;
       const next = new Set<number>();
@@ -408,9 +447,11 @@ export default function DailyBrief() {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       if (isEditableTarget(event.target)) return;
       const key = event.key.toLowerCase();
+      const currentAlerts = alertsRef.current;
+      const currentFocusedAlertId = focusedAlertIdRef.current;
 
       if (key === "u") {
-        if (undoState) {
+        if (undoStateRef.current) {
           event.preventDefault();
           void handleUndoStatus();
         }
@@ -418,30 +459,34 @@ export default function DailyBrief() {
       }
 
       if (key === "j" || key === "k") {
-        if (alerts.length === 0) return;
+        if (currentAlerts.length === 0) return;
         event.preventDefault();
-        const currentIndex = focusedAlertId != null
-          ? alerts.findIndex((alert) => alert.id === focusedAlertId)
+        const currentIndex = currentFocusedAlertId != null
+          ? currentAlerts.findIndex((alert) => alert.id === currentFocusedAlertId)
           : 0;
         const safeIndex = currentIndex >= 0 ? currentIndex : 0;
         const nextIndex = key === "j"
-          ? Math.min(safeIndex + 1, alerts.length - 1)
+          ? Math.min(safeIndex + 1, currentAlerts.length - 1)
           : Math.max(safeIndex - 1, 0);
-        setFocusedAlertId(alerts[nextIndex].id);
+        setFocusedAlertId(currentAlerts[nextIndex].id);
         return;
       }
 
-      const activeAlert = focusedAlertId != null
-        ? alerts.find((alert) => alert.id === focusedAlertId) ?? alerts[0]
-        : alerts[0];
+      const activeAlert = currentFocusedAlertId != null
+        ? currentAlerts.find((alert) => alert.id === currentFocusedAlertId) ?? currentAlerts[0]
+        : currentAlerts[0];
       if (!activeAlert) return;
 
-      if (key === "r") {
+      if (key === "x") {
         event.preventDefault();
-        void handleStatus(activeAlert.id, "investigating");
+        handleToggleSelection(activeAlert.id);
+      } else if (key === "r") {
+        event.preventDefault();
+        void handleStatus(activeAlert.id, "investigating", activeAlert.status);
       } else if (key === "d") {
         event.preventDefault();
-        void handleStatus(activeAlert.id, "dismissed");
+        const nextStatus = activeTab === "dismissed" ? "new" : "dismissed";
+        void handleStatus(activeAlert.id, nextStatus, activeAlert.status);
       } else if (key === "t") {
         event.preventDefault();
         if (activeAlert.topic_id) navigate(`/topics/${activeAlert.topic_id}`);
@@ -451,7 +496,7 @@ export default function DailyBrief() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [alerts, focusedAlertId, handlePromote, handleStatus, handleUndoStatus, navigate, undoState]);
+  }, [activeTab, handlePromote, handleStatus, handleToggleSelection, handleUndoStatus, navigate]);
 
   useEffect(() => {
     if (!pageResetReadyRef.current) {
@@ -473,9 +518,10 @@ export default function DailyBrief() {
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
   const scanStartedAtMs = scanStatus?.started_at != null ? toEpochMs(scanStatus.started_at) : null;
   const scanElapsedSeconds = scanStartedAtMs != null
-    ? Math.max(0, Math.floor((Date.now() - scanStartedAtMs) / 1000))
+    ? Math.max(0, Math.floor((scanNowMs - scanStartedAtMs) / 1000))
     : null;
   const scanStage = inferScanStage(scanLatestLine);
+  const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
 
   return (
     <section className="page">
@@ -679,7 +725,7 @@ export default function DailyBrief() {
         ))}
       </div>
       <p className="muted" style={{ fontSize: "0.8rem", marginTop: "-1rem" }}>
-        Shortcuts: j/k move, r review, d dismiss, t track/open, u undo.
+        Shortcuts: j/k move, x select, r review, {keyboardHintDismissAction}, t track/open, u undo.
       </p>
 
       <div className="card">
@@ -778,7 +824,8 @@ export default function DailyBrief() {
               <div
                 key={alert.id}
                 ref={(node) => {
-                  alertRowRefs.current[alert.id] = node;
+                  if (node) alertRowRefs.current[alert.id] = node;
+                  else delete alertRowRefs.current[alert.id];
                 }}
                 onMouseEnter={() => setFocusedAlertId(alert.id)}
                 onClickCapture={() => setFocusedAlertId(alert.id)}
@@ -812,16 +859,16 @@ export default function DailyBrief() {
                         </button>
                       )}
                       {activeTab === "new" && (
-                        <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating")}>
+                        <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating", alert.status)}>
                           Review
                         </button>
                       )}
                       {activeTab === "dismissed" ? (
-                        <button className="button ghost" onClick={() => handleStatus(alert.id, "new")}>
+                        <button className="button ghost" onClick={() => handleStatus(alert.id, "new", alert.status)}>
                           Restore
                         </button>
                       ) : (
-                        <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed")}>
+                        <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed", alert.status)}>
                           Dismiss
                         </button>
                       )}
