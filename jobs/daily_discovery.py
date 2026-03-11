@@ -9,6 +9,7 @@ from typing import Any, Callable
 from config import settings
 from db.app_config import (
     count_tracked_kindle_rows,
+    ensure_app_config_table,
     get_json_config,
     record_kindle_keepa_success,
     set_json_config,
@@ -137,6 +138,7 @@ def _save_checkpoint(
 
 
 def _cleanup_old_checkpoints(retention_days: int = 45) -> int:
+    ensure_app_config_table()
     cutoff_date = date.today() - timedelta(days=retention_days)
     rows = execute_query(
         """
@@ -146,7 +148,7 @@ def _cleanup_old_checkpoints(retention_days: int = 45) -> int:
         """,
         [f"{PIPELINE_CHECKPOINT_PREFIX}:%"],
     )
-    deleted = 0
+    stale_keys: list[str] = []
     for row in rows:
         key = str(row.get("config_key") or "")
         parts = key.split(":")
@@ -158,9 +160,15 @@ def _cleanup_old_checkpoints(retention_days: int = 45) -> int:
         except ValueError:
             continue
         if checkpoint_date < cutoff_date:
-            execute_write("DELETE FROM app_config WHERE config_key = %s", [key])
-            deleted += 1
-    return deleted
+            stale_keys.append(key)
+
+    if stale_keys:
+        execute_write(
+            "DELETE FROM app_config WHERE config_key = ANY(%s)",
+            [stale_keys],
+        )
+
+    return len(stale_keys)
 
 
 def _final_pipeline_status(results: dict[str, Any]) -> str:
