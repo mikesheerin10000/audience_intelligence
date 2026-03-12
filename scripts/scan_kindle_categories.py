@@ -1,5 +1,6 @@
 import argparse
 import logging
+import math
 import time
 from datetime import date, datetime, timezone
 
@@ -19,12 +20,13 @@ from scripts.backfill_keepa import (
     parse_interleaved,
 )
 from scripts.progress import emit_job_progress
+from sources.keepa_client import KeepaClient
 
 logger = logging.getLogger(__name__)
 
 _category_name_cache: dict[str, str] = {}
 
-KEEPA_API = "https://api.keepa.com"
+KEEPA_CLIENT = KeepaClient(api_key=KEEPA_API_KEY, raise_on_error=True)
 
 
 def get_tracked_categories():
@@ -33,10 +35,12 @@ def get_tracked_categories():
     )
 
 
-def mark_keepa_success_if_present(source: str):
+def mark_keepa_success_if_present(
+    source: str,
+    category_details: dict[str, int] | None = None,
+    grand_total: int | None = None,
+):
     today = date.today()
-    # This is intentionally a global freshness marker for tracked Kindle ingest.
-    # Even single-category runs improve freshness vs. stale data.
     tracked_rows = count_tracked_kindle_rows(today)
     if tracked_rows <= 0:
         logger.warning(
@@ -44,10 +48,15 @@ def mark_keepa_success_if_present(source: str):
             today,
         )
         return
+    metadata: dict = {"tracked_rows_for_date": tracked_rows}
+    if category_details is not None:
+        metadata["categories"] = category_details
+    if grand_total is not None:
+        metadata["grand_total"] = grand_total
     record_kindle_keepa_success(
         scan_date=today,
         source=source,
-        metadata={"tracked_rows_for_date": tracked_rows},
+        metadata=metadata,
     )
     logger.info(
         "Recorded Keepa success checkpoint for %s (%d tracked rows)",
@@ -57,39 +66,11 @@ def mark_keepa_success_if_present(source: str):
 
 
 def fetch_best_sellers(node_id):
-    resp = requests.get(
-        f"{KEEPA_API}/bestsellers",
-        params={
-            "key": KEEPA_API_KEY,
-            "domain": 1,
-            "category": node_id,
-        },
-        timeout=30,
-    )
-    resp.raise_for_status()
-    data = resp.json()
-    logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
-    best_sellers = data.get("bestSellersList", {})
-    asins = best_sellers.get("asinList", [])
-    return asins
+    return KEEPA_CLIENT.fetch_bestsellers(node_id)
 
 
 def fetch_products_batch(asins):
-    resp = requests.get(
-        f"{KEEPA_API}/product",
-        params={
-            "key": KEEPA_API_KEY,
-            "domain": 1,
-            "asin": ",".join(asins),
-            "history": 1,
-            "rating": 1,
-        },
-        timeout=60,
-    )
-    resp.raise_for_status()
-    data = resp.json()
-    logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
-    return data.get("products", [])
+    return KEEPA_CLIENT.fetch_products(asins)
 
 
 def keepa_minutes_to_date(keepa_min):
@@ -251,6 +232,10 @@ def _get_history_counts(book_id, category_ids):
     return {r["category_id"]: r["cnt"] for r in rows}
 
 
+def _completion_threshold(top_n: int) -> int:
+    return max(1, math.ceil(top_n * 0.8))
+
+
 def store_bsr_history(product, book_id, category_db_id, today_only=False):
     csv_data = product.get("csv", [])
     today = date.today()
@@ -320,27 +305,33 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
     return 0
 
 
-def scan_category(category_db_id, node_id, category_name, top_n=50, today_only=False):
+def scan_category(
+    category_db_id, node_id, category_name, top_n=50, today_only=False, force=False
+):
     logger.info(
-        "Scanning category: %s (node %s, top %d, today_only=%s)",
+        "Scanning category: %s (node %s, top %d, today_only=%s, force=%s)",
         category_name,
         node_id,
         top_n,
         today_only,
+        force,
     )
 
     today = date.today()
-    existing = execute_query(
-        "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
-        (category_db_id, today),
-    )
-    if existing and existing[0]["cnt"] > 0:
-        logger.info(
-            "  Category '%s' already has %d rankings for today, skipping Keepa API calls",
-            category_name,
-            existing[0]["cnt"],
+    if not force:
+        existing = execute_query(
+            "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
+            (category_db_id, today),
         )
-        return 0
+        threshold = _completion_threshold(top_n)
+        if existing and existing[0]["cnt"] >= threshold:
+            logger.info(
+                "  Category '%s' already has %d rankings for today (>= %d threshold), skipping",
+                category_name,
+                existing[0]["cnt"],
+                threshold,
+            )
+            return 0
 
     asins = fetch_best_sellers(node_id)
     if not asins:
@@ -441,6 +432,11 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
         action="store_true",
         help="Only store today's BSR snapshot (skip re-writing full history)",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Bypass skip check and re-scan even if category already has data for today",
+    )
     args = parser.parse_args()
 
     if not args.category_id and not args.node_id and not args.all:
@@ -459,31 +455,146 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             progress_total=total_categories,
             message=f"Starting Keepa scan for {total_categories} categories",
         )
-        grand_total = 0
+
+        today = date.today()
+
+        # -- Pass 1: Collect ASINs per category, skipping already-complete ones --
+        category_asins: dict[int, list[str]] = {}
+        category_meta: dict[int, dict] = {}
+        all_unique_asins: set[str] = set()
+        total_slots = 0
+
         for idx, cat in enumerate(categories, start=1):
+            cat_id = cat["id"]
+            node_id = cat["amazon_node_id"]
+            cat_name = cat["category_name"]
+
             emit_job_progress(
-                stage="Pulling Kindle rankings",
+                stage="Collecting bestseller lists",
                 progress_current=idx - 1,
                 progress_total=total_categories,
-                message=f"Scanning {cat['category_name']}",
+                message=f"Fetching bestsellers for {cat_name}",
             )
-            rows_stored = scan_category(
-                cat["id"],
-                cat["amazon_node_id"],
-                cat["category_name"],
-                args.top_n,
-                today_only=args.today_only,
+
+            if not args.force:
+                existing = execute_query(
+                    "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
+                    (cat_id, today),
+                )
+                threshold = _completion_threshold(args.top_n)
+                if existing and existing[0]["cnt"] >= threshold:
+                    logger.info(
+                        "  Category '%s' already has %d rankings (>= %d), skipping",
+                        cat_name,
+                        existing[0]["cnt"],
+                        threshold,
+                    )
+                    continue
+
+            asins = fetch_best_sellers(node_id)
+            if not asins:
+                logger.warning("  No best sellers returned for %s", cat_name)
+                continue
+            asins = asins[: args.top_n]
+            category_asins[cat_id] = asins
+            category_meta[cat_id] = cat
+            total_slots += len(asins)
+            all_unique_asins.update(asins)
+            time.sleep(1)
+
+        unique_count = len(all_unique_asins)
+        saved_pct = round((1 - unique_count / max(total_slots, 1)) * 100, 1)
+        logger.info(
+            "Dedup: %d unique ASINs from %d category slots (%.1f%% saved)",
+            unique_count,
+            total_slots,
+            saved_pct,
+        )
+
+        # -- Pass 2: Batch-fetch all unique ASINs --
+        emit_job_progress(
+            stage="Fetching product data",
+            progress_current=0,
+            progress_total=unique_count,
+            message=f"Fetching {unique_count} unique products from Keepa",
+        )
+        products_by_asin: dict[str, dict] = {}
+        asin_list = sorted(all_unique_asins)
+        batch_size = 20
+        for i in range(0, len(asin_list), batch_size):
+            batch = asin_list[i : i + batch_size]
+            logger.info(
+                "  Fetching product batch %d-%d of %d",
+                i + 1,
+                i + len(batch),
+                len(asin_list),
             )
-            print(f"  {cat['category_name']}: {rows_stored} rows")
-            grand_total += rows_stored
+            try:
+                products = fetch_products_batch(batch)
+                for p in products:
+                    asin = p.get("asin", "")
+                    if asin:
+                        products_by_asin[asin] = p
+            except Exception as e:
+                logger.error("  Failed to fetch batch: %s", e)
             emit_job_progress(
-                stage="Pulling Kindle rankings",
-                progress_current=idx,
-                progress_total=total_categories,
-                message=f"Finished {cat['category_name']}",
+                stage="Fetching product data",
+                progress_current=min(i + len(batch), unique_count),
+                progress_total=unique_count,
+                message=f"Fetched {min(i + len(batch), unique_count)}/{unique_count} products",
             )
-            time.sleep(2)
-        mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
+            time.sleep(1)
+
+        # -- Pass 3: Store per-category rankings from cached products --
+        grand_total = 0
+        category_rows: dict[str, int] = {}
+        for idx, (cat_id, asins) in enumerate(category_asins.items(), start=1):
+            cat = category_meta[cat_id]
+            cat_name = cat["category_name"]
+            emit_job_progress(
+                stage="Storing rankings",
+                progress_current=idx - 1,
+                progress_total=len(category_asins),
+                message=f"Storing {cat_name}",
+            )
+
+            cat_total = 0
+            for rank_pos, asin in enumerate(asins, start=1):
+                product = products_by_asin.get(asin)
+                if not product:
+                    continue
+                price = extract_current_price(product)
+                csv_data = product.get("csv", [])
+                bsr = None
+                if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
+                    pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
+                    if pairs:
+                        _, bsr = pairs[-1]
+
+                book_id = upsert_book(product, price)
+                if book_id is None:
+                    continue
+                insert_ranking(book_id, cat_id, rank_pos, bsr, price, today)
+                history_rows = store_bsr_history(
+                    product, book_id, cat_id, today_only=args.today_only
+                )
+                cat_total += history_rows + 1
+
+            category_rows[cat_name] = cat_total
+            grand_total += cat_total
+            print(f"  {cat_name}: {cat_total} rows")
+            emit_job_progress(
+                stage="Storing rankings",
+                progress_current=idx,
+                progress_total=len(category_asins),
+                message=f"Finished {cat_name}",
+            )
+
+        mark_keepa_success_if_present(
+            source="scripts.scan_kindle_categories",
+            category_details=category_rows,
+            grand_total=grand_total,
+        )
         emit_job_progress(
             stage="Pulling Kindle rankings",
             progress_current=total_categories,
@@ -512,6 +623,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             cat["category_name"],
             args.top_n,
             today_only=args.today_only,
+            force=args.force,
         )
         mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
         emit_job_progress(
@@ -542,6 +654,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             cat["category_name"],
             args.top_n,
             today_only=args.today_only,
+            force=args.force,
         )
         mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
         emit_job_progress(

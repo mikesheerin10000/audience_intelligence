@@ -1,4 +1,5 @@
 import logging
+import math
 import time
 from datetime import date
 
@@ -15,6 +16,7 @@ from scripts.backfill_keepa import (
     parse_interleaved,
 )
 from sources.base import BaseSource, DiscoveryResult, MetricResult
+from sources.keepa_client import KeepaClient
 
 logger = logging.getLogger(__name__)
 
@@ -33,27 +35,16 @@ BESTSELLER_LIMIT = 100
 class KindleSource(BaseSource):
     def __init__(self):
         self._api_key = KEEPA_API_KEY
+        self._keepa = KeepaClient(api_key=self._api_key, raise_on_error=True)
         self._request_count = 0
         self._tokens_left = None
         self._errors = []
 
     def _fetch_bestseller_asins(self, node_id):
-        self._request_count += 1
         try:
-            resp = requests.get(
-                f"{KEEPA_API}/bestsellers",
-                params={
-                    "key": self._api_key,
-                    "domain": 1,
-                    "category": node_id,
-                },
-                timeout=30,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            self._tokens_left = data.get("tokensLeft")
-            best_sellers = data.get("bestSellersList", {})
-            asins = best_sellers.get("asinList", [])
+            asins = self._keepa.fetch_bestsellers(node_id)
+            self._tokens_left = self._keepa.tokens_left
+            self._request_count = self._keepa.request_count
             logger.info(
                 "Keepa bestsellers for node %s: %d ASINs (tokens left: %s)",
                 node_id,
@@ -69,23 +60,11 @@ class KindleSource(BaseSource):
             return None
 
     def _fetch_products(self, asins):
-        self._request_count += 1
         try:
-            resp = requests.get(
-                f"{KEEPA_API}/product",
-                params={
-                    "key": self._api_key,
-                    "domain": 1,
-                    "asin": ",".join(asins),
-                    "history": 1,
-                    "rating": 1,
-                },
-                timeout=60,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            self._tokens_left = data.get("tokensLeft")
-            return data.get("products", [])
+            products = self._keepa.fetch_products(asins)
+            self._tokens_left = self._keepa.tokens_left
+            self._request_count = self._keepa.request_count
+            return products
         except requests.RequestException as exc:
             self._errors.append({"asins": asins[:3], "error": str(exc)})
             logger.error("Keepa product request failed: %s", exc)
@@ -202,11 +181,13 @@ class KindleSource(BaseSource):
                 "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
                 (cat_id, today),
             )
-            if existing and existing[0]["cnt"] > 0:
+            threshold = max(1, math.ceil(BESTSELLER_LIMIT * 0.8))
+            if existing and existing[0]["cnt"] >= threshold:
                 logger.info(
-                    "Category '%s' already fetched today (%d rankings), skipping",
+                    "Category '%s' already has %d rankings (>= %d threshold), skipping",
                     cat_name,
                     existing[0]["cnt"],
+                    threshold,
                 )
                 continue
 

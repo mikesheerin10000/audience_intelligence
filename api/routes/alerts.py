@@ -29,6 +29,12 @@ def list_alerts(
     sort: str = Query("newest"),
     limit: int = Query(500, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    spike_type: str = Query(None),
+    category_id: int = Query(None),
+    min_improvement: float = Query(None),
+    max_bsr: int = Query(None),
+    tracked_only: bool = Query(False),
+    kindle_unlimited: bool = Query(None),
 ):
     clauses = ["status = %s"]
     params: list = [status]
@@ -41,6 +47,34 @@ def list_alerts(
     if max_age_days is not None:
         clauses.append("detected_date >= CURRENT_DATE - %s * interval '1 day'")
         params.append(max_age_days)
+    if spike_type:
+        clauses.append("details->>'spike_type' = %s")
+        params.append(spike_type)
+    if category_id is not None:
+        clauses.append("source_ref->>'category_id' = %s")
+        params.append(str(category_id))
+    if min_improvement is not None:
+        clauses.append("improvement >= %s")
+        params.append(min_improvement)
+    if max_bsr is not None:
+        clauses.append("current_value <= %s")
+        params.append(max_bsr)
+    if tracked_only:
+        clauses.append(
+            "EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)"
+        )
+    if kindle_unlimited is not None:
+        clauses.append(
+            """
+            EXISTS (
+                SELECT 1
+                FROM kindle_book kb
+                WHERE kb.asin = discovery_alert.source_ref->>'asin'
+                  AND kb.kindle_unlimited = %s
+            )
+            """
+        )
+        params.append(kindle_unlimited)
 
     order = "improvement DESC" if sort == "biggest" else "detected_date DESC"
     where = " AND ".join(clauses)
