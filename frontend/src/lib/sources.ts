@@ -104,11 +104,11 @@ export function getChartMeta(source: string, metricName: string): ChartMeta {
   return { yLabel: "" };
 }
 
-export function resolveSourceColor(source: SourceDef): string {
+export function resolveSourceColor(source: SourceDef, isDark?: boolean): string {
   if (!source.darkColor) return source.color;
-  const isDark = typeof document !== "undefined" &&
-    document.documentElement.getAttribute("data-theme") === "dark";
-  return isDark ? source.darkColor : source.color;
+  const dark = isDark ?? (typeof document !== "undefined" &&
+    document.documentElement.getAttribute("data-theme") === "dark");
+  return dark ? source.darkColor : source.color;
 }
 
 export function friendlyMetricLabel(source: string, name: string): string {

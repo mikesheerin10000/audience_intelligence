@@ -6,6 +6,7 @@ import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
 import { fmtNum } from "../lib/format";
 import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "../lib/sources";
+import { useIsDark } from "../lib/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
 import ChartBoundary from "../components/ChartBoundary";
@@ -375,6 +376,7 @@ function TikTokCharts({
   topicId: string;
   metricsBySource: Record<string, Record<string, MetricSeries>>;
 }) {
+  const isDark = useIsDark();
   const [keywordData, setKeywordData] = useState<KeywordDay[]>([]);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
@@ -420,7 +422,7 @@ function TikTokCharts({
           series={[{
             label: series.metricName.replace(/_/g, " "),
             data: series.values,
-            borderColor: resolveSourceColor(SOURCES.find((s) => s.id === "tiktok")!),
+            borderColor: resolveSourceColor(SOURCES.find((s) => s.id === "tiktok")!, isDark),
           }]}
           height={240}
           yLabel={chartMeta.yLabel}
@@ -491,6 +493,7 @@ type Interpretation = {
 export default function TopicDetailPage() {
   const { topicId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
+  const isDark = useIsDark();
   const [topic, setTopic] = useState<TopicDetail | null>(null);
   const [metrics, setMetrics] = useState<MetricPoint[]>([]);
   const [latestSignals, setLatestSignals] = useState<MetricPoint[]>([]);
@@ -828,7 +831,7 @@ export default function TopicDetailPage() {
                       {
                         label: topicFriendlyLabel(source.id, series.metricName),
                         data: series.values,
-                        borderColor: resolveSourceColor(source),
+                        borderColor: resolveSourceColor(source, isDark),
                       },
                     ]}
                     height={240}

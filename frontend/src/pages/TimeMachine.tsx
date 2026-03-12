@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { getJson } from "../lib/api";
 import { SOURCES, resolveSourceColor, getChartMeta } from "../lib/sources";
+import { useIsDark } from "../lib/useTheme";
 import type {
   TimeMachineTopic,
   TimeMachineContext,
@@ -25,6 +26,7 @@ type MetricSeries = {
 
 export default function TimeMachine() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const isDark = useIsDark();
 
   const [topics, setTopics] = useState<TimeMachineTopic[]>([]);
   const [selectedTopicId, setSelectedTopicId] = useState<number | null>(null);
@@ -476,7 +478,7 @@ export default function TimeMachine() {
                       series={[{
                         label: series.metricName.replace(/_/g, " "),
                         data: series.values,
-                        borderColor: resolveSourceColor(source),
+                        borderColor: resolveSourceColor(source, isDark),
                       }]}
                       height={240}
                       yLabel={getChartMeta(source.id, series.metricName).yLabel}

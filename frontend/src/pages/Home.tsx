@@ -58,9 +58,9 @@ const TOPIC_COLUMNS = [
     key: "name",
     header: "IP",
     render: (t: TrackedTopic) => (
-      <Link to={`/topics/${t.id}`} style={{ color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
+      <span style={{ color: "var(--accent)", fontWeight: 600 }}>
         {t.display_name}
-      </Link>
+      </span>
     ),
   },
   {
