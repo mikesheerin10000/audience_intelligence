@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Query
 
 from api.helpers import WatchlistUpdate, _safe_query, _safe_transaction, _safe_write
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -12,6 +16,7 @@ def watchlist_supported() -> bool:
         _ = _safe_query("SELECT 1 FROM topic_watchlist LIMIT 1")
         return True
     except Exception:
+        logger.debug("topic_watchlist table not available", exc_info=True)
         return False
 
 
@@ -25,6 +30,9 @@ def bootstrap_watchlist_from_kindle_topics():
         if existing and int(existing[0].get("n") or 0) > 0:
             return
     except Exception:
+        logger.warning(
+            "Failed to check watchlist count during bootstrap", exc_info=True
+        )
         return
 
     try:
@@ -55,6 +63,9 @@ def bootstrap_watchlist_from_kindle_topics():
                 [r["id"]],
             )
     except Exception:
+        logger.warning(
+            "Failed to bootstrap watchlist from Kindle topics", exc_info=True
+        )
         return
 
 

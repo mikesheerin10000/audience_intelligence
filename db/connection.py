@@ -8,6 +8,7 @@ except ModuleNotFoundError as e:
     ) from e
 import json
 import logging
+import os
 from contextlib import contextmanager
 
 from config.settings import DATABASE_URL
@@ -16,25 +17,32 @@ logger = logging.getLogger(__name__)
 
 _pool = None
 
+_POOL_MIN = int(os.getenv("DB_POOL_MIN", "1"))
+_POOL_MAX = int(os.getenv("DB_POOL_MAX", "10"))
+
 
 def _get_pool():
     global _pool
     if _pool is None:
         from psycopg2.pool import ThreadedConnectionPool
 
-        _pool = ThreadedConnectionPool(1, 10, DATABASE_URL)
+        _pool = ThreadedConnectionPool(_POOL_MIN, _POOL_MAX, DATABASE_URL)
     return _pool
 
 
 def get_connection():
     conn = _get_pool().getconn()
+    if conn.closed:
+        logger.warning("Got closed connection from pool, replacing.")
+        _get_pool().putconn(conn, close=True)
+        conn = _get_pool().getconn()
     try:
         from psycopg2.extras import register_default_json, register_default_jsonb
 
         register_default_json(conn, loads=json.loads)
         register_default_jsonb(conn, loads=json.loads)
     except Exception:
-        pass
+        logger.debug("JSON handler registration skipped (already registered).")
     return conn
 
 
@@ -42,6 +50,7 @@ def _return_connection(conn):
     try:
         _get_pool().putconn(conn)
     except Exception:
+        logger.warning("Failed to return connection to pool, closing it.")
         try:
             conn.close()
         except Exception:

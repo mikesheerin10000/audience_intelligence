@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
 from api.helpers import _safe_query
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -113,7 +116,7 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
             )
             alerted_topics.add(b["topic_id"])
     except Exception:
-        pass
+        logger.warning("Failed to query breakout signals", exc_info=True)
 
     for tid, bsr_now in kindle_now_map.items():
         bsr_prev = kindle_prior_map.get(tid)
@@ -134,7 +137,7 @@ def build_metric_alerts(latest_rows, prior_rows, kindle_now, kindle_prior):
 
 @router.get("/api/daily-brief/metrics")
 def daily_brief_metrics(topic_ids: str, days: int = Query(7, ge=1, le=30)):
-    ids = [int(x) for x in topic_ids.split(",") if x.strip().isdigit()]
+    ids = [int(x) for x in topic_ids.split(",") if x.strip().isdigit()][:100]
     if not ids:
         return {
             "latest_metrics": [],

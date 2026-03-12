@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from api.helpers import PYTHON, _safe_query, _safe_transaction, _safe_write, start_job
 from db.app_config import get_kindle_keepa_last_success_date
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -248,7 +251,9 @@ def _backfill_tiktok_signals(topic_id: int, group_ids: list):
                     [topic_id, metric, row["snapshot_date"], float(val)],
                 )
     except Exception:
-        pass
+        logger.warning(
+            "Failed to backfill TikTok signals for topic %s", topic_id, exc_info=True
+        )
 
 
 class PromoteRequest(BaseModel):
@@ -404,7 +409,11 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
             [topic_id],
         )
     except Exception:
-        pass
+        logger.warning(
+            "Failed to auto-add topic %s to watchlist during promote",
+            topic_id,
+            exc_info=True,
+        )
 
     _safe_write(
         "UPDATE discovery_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",

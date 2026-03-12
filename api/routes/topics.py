@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import date, timedelta
 from typing import Optional
 
@@ -14,6 +15,8 @@ from api.helpers import (
     start_job,
 )
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 
@@ -26,6 +29,8 @@ class CreateTopicRequest(BaseModel):
 def list_topics(
     status: Optional[str] = Query("active"),
     q: Optional[str] = Query(None),
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ):
     where = []
     params = []
@@ -37,6 +42,7 @@ def list_topics(
         params.extend([f"%{q}%", f"%{q}%"])
 
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
+    params.extend([limit, offset])
     sql = f"""
         SELECT t.id,
                t.slug,
@@ -49,6 +55,7 @@ def list_topics(
         FROM topic t
         {where_sql}
         ORDER BY t.display_name ASC
+        LIMIT %s OFFSET %s
     """
     return {"items": _safe_query(sql, params)}
 
@@ -72,7 +79,9 @@ def create_topic(payload: CreateTopicRequest):
             [topic_id],
         )
     except Exception:
-        pass
+        logger.warning(
+            "Failed to auto-add topic %s to watchlist", topic_id, exc_info=True
+        )
     return {"topic_id": topic_id}
 
 

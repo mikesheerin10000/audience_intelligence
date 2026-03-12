@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import os
 import smtplib
 from datetime import date, timedelta
@@ -13,6 +14,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from api.helpers import _safe_query, _safe_write
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -51,6 +54,9 @@ def get_digest_config():
     try:
         cfg = _get_config()
     except Exception:
+        logger.warning(
+            "Failed to load digest config, returning defaults", exc_info=True
+        )
         cfg = {}
     db_url = cfg.get("slack_webhook_url", "")
     env_url = os.getenv("SLACK_WEBHOOK_URL", "")
@@ -77,6 +83,7 @@ def update_digest_config(payload: DigestConfigUpdate):
     try:
         existing = _get_config()
     except Exception:
+        logger.warning("Failed to load existing digest config for merge", exc_info=True)
         existing = {}
     webhook = new_cfg.get("slack_webhook_url")
     if webhook is None:
@@ -93,6 +100,10 @@ def update_digest_config(payload: DigestConfigUpdate):
     try:
         _save_config(new_cfg)
     except Exception:
+        logger.warning(
+            "Config save failed, ensuring app_config table exists and retrying",
+            exc_info=True,
+        )
         _safe_write(
             """
             CREATE TABLE IF NOT EXISTS app_config (
@@ -344,6 +355,9 @@ def send_digest_now(force: bool = False):
     try:
         cfg = _get_config()
     except Exception:
+        logger.warning(
+            "Failed to load digest config for send, using defaults", exc_info=True
+        )
         cfg = {}
 
     frequency = cfg.get("frequency", "daily")
