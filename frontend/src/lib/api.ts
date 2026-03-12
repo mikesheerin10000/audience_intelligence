@@ -15,7 +15,25 @@ function withBase(path: string) {
   return `${API_BASE}${path}`;
 }
 
+const _cache = new Map<string, { data: unknown; ts: number }>();
+const STALE_MS = 30_000;
+
+export function invalidateCache(pathPrefix?: string) {
+  if (!pathPrefix) {
+    _cache.clear();
+    return;
+  }
+  for (const key of _cache.keys()) {
+    if (key.startsWith(pathPrefix)) _cache.delete(key);
+  }
+}
+
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const cached = _cache.get(path);
+  if (cached && Date.now() - cached.ts < STALE_MS) {
+    return cached.data as T;
+  }
+
   const resp = await fetch(withBase(path), {
     ...init,
     headers: {
@@ -29,7 +47,9 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
   }
 
-  return resp.json() as Promise<T>;
+  const data = (await resp.json()) as T;
+  _cache.set(path, { data, ts: Date.now() });
+  return data;
 }
 
 export async function postJson<T>(path: string, body?: unknown): Promise<T> {
@@ -46,6 +66,7 @@ export async function postJson<T>(path: string, body?: unknown): Promise<T> {
     throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
   }
 
+  invalidateCache();
   return resp.json() as Promise<T>;
 }
 
@@ -63,6 +84,7 @@ export async function putJson<T>(path: string, body?: unknown): Promise<T> {
     throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
   }
 
+  invalidateCache();
   return resp.json() as Promise<T>;
 }
 
@@ -79,5 +101,6 @@ export async function deleteJson<T>(path: string): Promise<T> {
     throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
   }
 
+  invalidateCache();
   return resp.json() as Promise<T>;
 }

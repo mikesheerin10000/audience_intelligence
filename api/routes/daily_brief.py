@@ -198,20 +198,9 @@ def daily_brief_metrics(topic_ids: str, days: int = Query(7, ge=1, le=30)):
             FROM topic_score
             WHERE topic_id = ANY(%s)
             ORDER BY topic_id, score_date DESC
-        ),
-        prior AS (
-            SELECT l.topic_id,
-                   (
-                     SELECT ts.composite_score
-                     FROM topic_score ts
-                     WHERE ts.topic_id = l.topic_id
-                       AND ts.score_date <= l.score_date - (%s * INTERVAL '1 day')
-                     ORDER BY ts.score_date DESC
-                     LIMIT 1
-                   ) AS score_prior
-            FROM latest l
         )
-        SELECT l.*, p.score_prior,
+        SELECT l.topic_id, l.score_date, l.composite_score, l.composite_rank,
+               l.platform_count, p.score_prior,
                CASE
                  WHEN p.score_prior IS NULL THEN NULL
                  ELSE (l.composite_score - p.score_prior)
@@ -221,7 +210,14 @@ def daily_brief_metrics(topic_ids: str, days: int = Query(7, ge=1, le=30)):
                  ELSE (l.composite_score - p.score_prior) / p.score_prior
                END AS score_change_pct
         FROM latest l
-        JOIN prior p ON p.topic_id = l.topic_id
+        LEFT JOIN LATERAL (
+            SELECT ts.composite_score AS score_prior
+            FROM topic_score ts
+            WHERE ts.topic_id = l.topic_id
+              AND ts.score_date <= l.score_date - (%s * INTERVAL '1 day')
+            ORDER BY ts.score_date DESC
+            LIMIT 1
+        ) p ON TRUE
         """,
         [ids, days],
     )

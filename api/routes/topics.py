@@ -189,14 +189,17 @@ def topic_data_range(topic_id: int):
 def topic_reddit_communities(topic_id: int):
     rows = _safe_query(
         """
+        WITH latest_snap AS (
+            SELECT DISTINCT ON (community_id)
+                   community_id, subscribers, active_users,
+                   posts_24h, comments_24h, avg_post_score, snapshot_date
+            FROM reddit_snapshot
+            ORDER BY community_id, snapshot_date DESC
+        )
         SELECT rc.subreddit, rs.subscribers, rs.active_users,
                rs.posts_24h, rs.comments_24h, rs.avg_post_score, rs.snapshot_date
         FROM reddit_community rc
-        LEFT JOIN LATERAL (
-            SELECT * FROM reddit_snapshot
-            WHERE community_id = rc.id
-            ORDER BY snapshot_date DESC LIMIT 1
-        ) rs ON TRUE
+        LEFT JOIN latest_snap rs ON rs.community_id = rc.id
         WHERE rc.topic_id = %s AND rc.tracked = TRUE
         ORDER BY rs.subscribers DESC NULLS LAST
         """,

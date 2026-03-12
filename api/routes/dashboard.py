@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import date, timedelta
 
 from fastapi import APIRouter
@@ -7,6 +8,19 @@ from fastapi import APIRouter
 from api.helpers import _safe_query
 
 router = APIRouter()
+
+_cache: dict[str, tuple[float, object]] = {}
+_CACHE_TTL = 30
+
+
+def _cached(key: str, ttl: int, fn):
+    now = time.monotonic()
+    entry = _cache.get(key)
+    if entry and now - entry[0] < ttl:
+        return entry[1]
+    result = fn()
+    _cache[key] = (now, result)
+    return result
 
 
 def _momentum_label(change_pct: float | None) -> str:
@@ -42,11 +56,11 @@ def _bsr_label(bsr: float | None) -> str:
     return f"#{bsr:,} -- Deep catalog"
 
 
-@router.get("/api/dashboard/summary")
-def dashboard_summary():
+def _build_summary():
     today = date.today()
     week_ago = today - timedelta(days=7)
 
+    # Single query: topics + latest kindle category (subquery instead of LATERAL)
     topics = _safe_query(
         """
         SELECT tw.topic_id AS id,
@@ -57,14 +71,13 @@ def dashboard_summary():
                tw.last_seen_at
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
-        LEFT JOIN LATERAL (
-            SELECT da.details->>'category_name' AS category_name
-            FROM discovery_alert da
-            WHERE da.source = 'kindle'
-              AND da.topic_id = t.id
-            ORDER BY da.detected_date DESC
-            LIMIT 1
-        ) kc ON TRUE
+        LEFT JOIN (
+            SELECT DISTINCT ON (topic_id)
+                   topic_id, details->>'category_name' AS category_name
+            FROM discovery_alert
+            WHERE source = 'kindle'
+            ORDER BY topic_id, detected_date DESC
+        ) kc ON kc.topic_id = t.id
         WHERE tw.is_active = TRUE
           AND t.status IN ('active', 'watching')
         ORDER BY tw.sort_order ASC, t.display_name ASC
@@ -81,25 +94,18 @@ def dashboard_summary():
 
     topic_ids = [t["id"] for t in topics]
 
+    # Scores: get latest per topic, then find prior score anchored to each
+    # topic's own latest score_date (not a global cutoff).
+    # Uses a LATERAL join only on the small latest-per-topic result set (N rows,
+    # not the full topic_score table), so this is N index seeks, not a scan.
     scores = _safe_query(
         """
         WITH latest AS (
             SELECT DISTINCT ON (topic_id)
-                   topic_id, score_date, composite_score, platform_count
+                   topic_id, composite_score, platform_count, score_date
             FROM topic_score
             WHERE topic_id = ANY(%s)
             ORDER BY topic_id, score_date DESC
-        ),
-        prior AS (
-            SELECT l.topic_id,
-                   (SELECT ts.composite_score
-                    FROM topic_score ts
-                    WHERE ts.topic_id = l.topic_id
-                      AND ts.score_date <= l.score_date - INTERVAL '7 days'
-                    ORDER BY ts.score_date DESC
-                    LIMIT 1
-                   ) AS score_prior
-            FROM latest l
         )
         SELECT l.topic_id, l.composite_score, l.platform_count, l.score_date,
                p.score_prior,
@@ -108,7 +114,14 @@ def dashboard_summary():
                     ELSE NULL
                END AS change_pct
         FROM latest l
-        LEFT JOIN prior p ON p.topic_id = l.topic_id
+        LEFT JOIN LATERAL (
+            SELECT ts.composite_score AS score_prior
+            FROM topic_score ts
+            WHERE ts.topic_id = l.topic_id
+              AND ts.score_date <= l.score_date - INTERVAL '7 days'
+            ORDER BY ts.score_date DESC
+            LIMIT 1
+        ) p ON TRUE
         """,
         [topic_ids],
     )
@@ -189,6 +202,10 @@ def dashboard_summary():
         [week_ago],
     )
 
+    # Metric changes: compare latest snapshot vs latest snapshot at or before
+    # week_ago. Uses two DISTINCT ON passes (same semantics as original) but
+    # benefits from the new composite index on (topic_id, source, metric_name,
+    # snapshot_date DESC).
     metric_changes = _safe_query(
         """
         WITH latest AS (
@@ -295,3 +312,8 @@ def dashboard_summary():
         "new_alert_count": len(new_alerts),
         "summary_line": summary_line,
     }
+
+
+@router.get("/api/dashboard/summary")
+def dashboard_summary():
+    return _cached("dashboard_summary", _CACHE_TTL, _build_summary)
