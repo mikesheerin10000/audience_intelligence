@@ -5,9 +5,9 @@ import { getJson, postJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
 import { SOURCES, friendlyMetricLabel, getChartMeta } from "../lib/sources";
-import type { MetricPoint, TopicDetail } from "../lib/types";
+import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import ChartBoundary from "../components/ChartBoundary";
-import JobConsole, { type JobStatus } from "../components/JobConsole";
+import JobConsole from "../components/JobConsole";
 import LineChart from "../components/LineChart";
 
 

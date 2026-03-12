@@ -1,33 +1,12 @@
 import argparse
-import json
 import logging
 from datetime import date, datetime
 
 from db.connection import execute_query
 from engine.bsr_detector import run_detection
+from scripts.progress import emit_job_progress
 
 logger = logging.getLogger(__name__)
-JOB_PROGRESS_PREFIX = "__JOB_PROGRESS__"
-
-
-def emit_job_progress(
-    *,
-    stage: str,
-    progress_current: int | None = None,
-    progress_total: int | None = None,
-    message: str | None = None,
-    eta_seconds: int | None = None,
-) -> None:
-    payload: dict[str, object] = {"stage": stage}
-    if progress_current is not None:
-        payload["progress_current"] = progress_current
-    if progress_total is not None:
-        payload["progress_total"] = progress_total
-    if message is not None:
-        payload["message"] = message
-    if eta_seconds is not None:
-        payload["eta_seconds"] = eta_seconds
-    print(f"{JOB_PROGRESS_PREFIX}{json.dumps(payload)}", flush=True)
 
 
 def _parse_date(s: str) -> date:

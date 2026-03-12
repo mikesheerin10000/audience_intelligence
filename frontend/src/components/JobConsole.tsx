@@ -1,24 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
-
-export type JobStatus = {
-  id: string;
-  label: string;
-  status: string;
-  returncode: number | null;
-  started_at: number;
-  ended_at: number | null;
-  lines: string[];
-  line_count: number;
-  command_index: number;
-  command_total: number;
-  stage: string | null;
-  progress_current: number | null;
-  progress_total: number | null;
-  progress_message: string | null;
-  eta_seconds: number | null;
-};
+import type { JobStatus } from "../lib/types";
 
 type JobConsoleProps = {
   jobId: string | null;

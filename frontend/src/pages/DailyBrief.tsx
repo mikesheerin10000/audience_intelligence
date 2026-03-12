@@ -3,10 +3,10 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
-import type { KindleCategory, UnifiedAlert } from "../lib/types";
+import type { JobStatus, KindleCategory, UnifiedAlert } from "../lib/types";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
-import JobConsole, { type JobStatus } from "../components/JobConsole";
+import JobConsole from "../components/JobConsole";
 
 const TABS = [
   { id: "new", label: "New" },

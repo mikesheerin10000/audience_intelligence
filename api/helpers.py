@@ -78,6 +78,7 @@ class Job:
         self.progress_total: Optional[int] = None
         self.progress_message: Optional[str] = None
         self.eta_seconds: Optional[int] = None
+        self._stage_started_at = self.started_at
         self._lock = threading.Lock()
         self._cancelled = False
         self._current_proc: Optional[subprocess.Popen] = None
@@ -100,6 +101,7 @@ class Job:
     def _set_stage(self, stage: str, message: Optional[str] = None):
         with self._lock:
             self.stage = stage
+            self._stage_started_at = time.time()
             if message is not None:
                 self.progress_message = message
             self.progress_current = None
@@ -126,6 +128,8 @@ class Job:
         with self._lock:
             stage = payload.get("stage")
             if isinstance(stage, str) and stage:
+                if stage != self.stage:
+                    self._stage_started_at = time.time()
                 self.stage = stage
             if "progress_current" in payload:
                 self.progress_current = current
@@ -142,7 +146,7 @@ class Job:
                 and self.progress_current > 0
                 and self.progress_total > self.progress_current
             ):
-                elapsed = max(0.0, time.time() - self.started_at)
+                elapsed = max(0.0, time.time() - self._stage_started_at)
                 remaining_units = self.progress_total - self.progress_current
                 self.eta_seconds = int(
                     (elapsed / self.progress_current) * remaining_units
