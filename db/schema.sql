@@ -42,6 +42,7 @@ CREATE TABLE signal_snapshot (
 );
 
 CREATE INDEX idx_signal_topic_source ON signal_snapshot(topic_id, source, snapshot_date);
+CREATE INDEX idx_signal_snapshot_topic_source_metric_date ON signal_snapshot(topic_id, source, metric_name, snapshot_date DESC);
 CREATE INDEX idx_signal_date ON signal_snapshot(snapshot_date DESC);
 CREATE INDEX idx_signal_source ON signal_snapshot(source);
 

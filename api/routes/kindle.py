@@ -227,17 +227,17 @@ def kindle_search(
             la.topic_id AS alert_topic_id,
             tw.is_active AS watchlist_active
         FROM kindle_book kb
-        LEFT JOIN LATERAL (
-            SELECT da.id, da.status, da.detected_date,
-                   da.current_value AS bsr_current,
-                   da.improvement AS bsr_improvement,
-                   da.topic_id
-            FROM discovery_alert da
-            WHERE da.source = 'kindle'
-              AND da.source_ref->>'asin' = kb.asin
-            ORDER BY da.detected_date DESC
-            LIMIT 1
-        ) la ON TRUE
+        LEFT JOIN (
+            SELECT DISTINCT ON (source_ref->>'asin')
+                   id, status, detected_date,
+                   current_value AS bsr_current,
+                   improvement AS bsr_improvement,
+                   topic_id,
+                   source_ref->>'asin' AS asin
+            FROM discovery_alert
+            WHERE source = 'kindle'
+            ORDER BY source_ref->>'asin', detected_date DESC
+        ) la ON la.asin = kb.asin
         LEFT JOIN topic_watchlist tw
             ON tw.topic_id = la.topic_id AND la.topic_id IS NOT NULL
         WHERE kb.title ILIKE %s

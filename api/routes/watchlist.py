@@ -110,14 +110,13 @@ def watchlist_topics(kindle_only: bool = Query(True)):
                tw.last_seen_at
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
-        LEFT JOIN LATERAL (
-            SELECT da.details->>'category_name' AS category_name
-            FROM discovery_alert da
-            WHERE da.source = 'kindle'
-              AND da.topic_id = t.id
-            ORDER BY da.detected_date DESC
-            LIMIT 1
-        ) kc ON TRUE
+        LEFT JOIN (
+            SELECT DISTINCT ON (topic_id)
+                   topic_id, details->>'category_name' AS category_name
+            FROM discovery_alert
+            WHERE source = 'kindle'
+            ORDER BY topic_id, detected_date DESC
+        ) kc ON kc.topic_id = t.id
         WHERE tw.is_active = TRUE
           AND t.status IN ('active', 'watching')
           {where_kindle}
@@ -142,14 +141,13 @@ def watchlist_archived():
                EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
-        LEFT JOIN LATERAL (
-            SELECT da.details->>'category_name' AS category_name
-            FROM discovery_alert da
-            WHERE da.source = 'kindle'
-              AND da.topic_id = t.id
-            ORDER BY da.detected_date DESC
-            LIMIT 1
-        ) kc ON TRUE
+        LEFT JOIN (
+            SELECT DISTINCT ON (topic_id)
+                   topic_id, details->>'category_name' AS category_name
+            FROM discovery_alert
+            WHERE source = 'kindle'
+            ORDER BY topic_id, detected_date DESC
+        ) kc ON kc.topic_id = t.id
         WHERE tw.is_active = FALSE
           AND t.status IN ('active', 'watching')
         ORDER BY t.display_name ASC
