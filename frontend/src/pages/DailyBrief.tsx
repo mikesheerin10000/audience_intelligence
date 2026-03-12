@@ -99,6 +99,7 @@ export default function DailyBrief() {
   );
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
+  const [trackedIpCount, setTrackedIpCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -208,6 +209,20 @@ export default function DailyBrief() {
       .then((resp) => setCounts(resp))
       .catch(() => null);
   }, [refreshKey, ageQuery]);
+
+  useEffect(() => {
+    let cancelled = false;
+    getJson<{ items: { id: number }[] }>("/api/watchlist/topics?kindle_only=true")
+      .then((resp) => {
+        if (!cancelled) setTrackedIpCount(resp.items.length);
+      })
+      .catch(() => {
+        if (!cancelled) setTrackedIpCount(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
 
   const [alertTotal, setAlertTotal] = useState(0);
 
@@ -458,14 +473,16 @@ export default function DailyBrief() {
         return;
       }
 
-      if (key === "j" || key === "k") {
+      const isMoveDown = key === "j" || key === "arrowdown";
+      const isMoveUp = key === "k" || key === "arrowup";
+      if (isMoveDown || isMoveUp) {
         if (currentAlerts.length === 0) return;
         event.preventDefault();
         const currentIndex = currentFocusedAlertId != null
           ? currentAlerts.findIndex((alert) => alert.id === currentFocusedAlertId)
           : 0;
         const safeIndex = currentIndex >= 0 ? currentIndex : 0;
-        const nextIndex = key === "j"
+        const nextIndex = isMoveDown
           ? Math.min(safeIndex + 1, currentAlerts.length - 1)
           : Math.max(safeIndex - 1, 0);
         setFocusedAlertId(currentAlerts[nextIndex].id);
@@ -737,20 +754,25 @@ export default function DailyBrief() {
 
       <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
 
-      <div className="tabs">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            className={`tab${activeTab === tab.id ? " is-active" : ""}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-            <span className="chip muted">{counts[tab.id] ?? 0}</span>
-          </button>
-        ))}
+      <div className="row-between" style={{ alignItems: "center", gap: "0.75rem" }}>
+        <div className="tabs">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              className={`tab${activeTab === tab.id ? " is-active" : ""}`}
+              onClick={() => setActiveTab(tab.id)}
+            >
+              {tab.label}
+              <span className="chip muted">{counts[tab.id] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <span className="chip muted" style={{ whiteSpace: "nowrap" }}>
+          Tracked IPs: {trackedIpCount != null ? trackedIpCount.toLocaleString() : "--"}
+        </span>
       </div>
       <p className="muted" style={{ fontSize: "0.8rem", marginTop: "-1rem" }}>
-        Shortcuts: j/k move, x select, r review, {keyboardHintDismissAction}, t track/open, u undo.
+        Shortcuts: ↑/↓ (or j/k) move, x select, r review, {keyboardHintDismissAction}, t track/open, u undo.
       </p>
 
       <div className="card">
@@ -865,15 +887,6 @@ export default function DailyBrief() {
                   alert={alert}
                   actions={
                     <>
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem", opacity: 0.9 }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedAlertIds.has(alert.id)}
-                          onChange={() => handleToggleSelection(alert.id)}
-                          aria-label={`Select alert ${alert.id}`}
-                        />
-                        Select
-                      </label>
                       {alert.topic_id ? (
                         <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
                           Open topic
@@ -897,6 +910,15 @@ export default function DailyBrief() {
                           Dismiss
                         </button>
                       )}
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem", opacity: 0.85 }}>
+                        <input
+                          type="checkbox"
+                          checked={selectedAlertIds.has(alert.id)}
+                          onChange={() => handleToggleSelection(alert.id)}
+                          aria-label={`Select alert ${alert.id}`}
+                        />
+                        Select
+                      </label>
                     </>
                   }
                 />
