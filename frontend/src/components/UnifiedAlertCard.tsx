@@ -572,9 +572,11 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
 export default function UnifiedAlertCard({
   alert,
   actions,
+  headerControl,
 }: {
   alert: UnifiedAlert;
   actions: ReactNode;
+  headerControl?: ReactNode;
 }) {
   const location = useLocation();
   const returnTo = `${location.pathname}${location.search}`;
@@ -598,7 +600,8 @@ export default function UnifiedAlertCard({
     <div className="alert-card-block">
       <div className="row-between">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+            {headerControl}
             <span className="chip" style={{ fontSize: "0.7rem" }}>{sourceLabel}</span>
             <h4 style={{ margin: 0 }}>{displayTitle}</h4>
             {links && (
