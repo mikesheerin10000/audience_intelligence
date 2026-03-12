@@ -144,7 +144,9 @@ class Job:
             ):
                 elapsed = max(0.0, time.time() - self.started_at)
                 remaining_units = self.progress_total - self.progress_current
-                self.eta_seconds = int((elapsed / self.progress_current) * remaining_units)
+                self.eta_seconds = int(
+                    (elapsed / self.progress_current) * remaining_units
+                )
 
     def _consume_progress_line(self, line: str) -> bool:
         if not line.startswith(JOB_PROGRESS_PREFIX):
