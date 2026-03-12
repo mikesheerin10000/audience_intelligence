@@ -47,6 +47,12 @@ function parseIntParam(value: string | null): number | null {
   return n;
 }
 
+function errorStatusCode(err: unknown): number | null {
+  if (typeof err !== "object" || err == null || !("status" in err)) return null;
+  const status = (err as { status?: unknown }).status;
+  return typeof status === "number" ? status : null;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
@@ -126,6 +132,7 @@ export default function DailyBrief() {
     pageParam != null && pageParam >= 1 ? pageParam : 1
   );
   const PAGE_SIZE = 20;
+  const BULK_TRACK_CONCURRENCY = 4;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [undoState, setUndoState] = useState<{
@@ -282,7 +289,7 @@ export default function DailyBrief() {
     try {
       await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
     } catch (err) {
-      if (!((err as any).status === 404)) throw err;
+      if (errorStatusCode(err) !== 404) throw err;
     }
   }, []);
 
@@ -293,7 +300,7 @@ export default function DailyBrief() {
         { auto_setup: autoSetup },
       );
     } catch (err) {
-      if (!((err as any).status === 404)) throw err;
+      if (errorStatusCode(err) !== 404) throw err;
       return null;
     }
   }, []);
@@ -404,18 +411,32 @@ export default function DailyBrief() {
       }
 
       let successCount = 0;
-      for (const alert of trackableAlerts) {
-        try {
-          const resp = await promoteAlert(alert.id, false);
-          if (resp) successCount += 1;
-        } catch {
-          // Continue tracking remaining selections even if one alert fails.
-        }
+      const failedAlertIds: number[] = [];
+
+      for (let offset = 0; offset < trackableAlerts.length; offset += BULK_TRACK_CONCURRENCY) {
+        const batch = trackableAlerts.slice(offset, offset + BULK_TRACK_CONCURRENCY);
+        const settled = await Promise.allSettled(
+          batch.map((alert) => promoteAlert(alert.id, false))
+        );
+        settled.forEach((result, index) => {
+          const alertId = batch[index].id;
+          if (result.status === "fulfilled" && result.value) {
+            successCount += 1;
+            return;
+          }
+          failedAlertIds.push(alertId);
+        });
       }
 
-      const failCount = trackableAlerts.length - successCount;
-      setSelectedAlertIds(new Set());
-      setRefreshKey((k) => k + 1);
+      const failCount = failedAlertIds.length;
+      if (successCount > 0) {
+        setRefreshKey((k) => k + 1);
+      }
+      if (failCount === 0) {
+        setSelectedAlertIds(new Set());
+      } else {
+        setSelectedAlertIds(new Set(failedAlertIds));
+      }
 
       if (successCount > 0 && failCount === 0) {
         const skippedSuffix = alreadyTrackedCount > 0
@@ -428,9 +449,14 @@ export default function DailyBrief() {
         const skippedSuffix = alreadyTrackedCount > 0
           ? `, ${alreadyTrackedCount} already tracked`
           : "";
-        showToast(`${successCount} tracked, ${failCount} failed${skippedSuffix}.`);
+        showToast(
+          `${successCount} tracked, ${failCount} failed${skippedSuffix}. Failed alerts remain selected.`
+        );
       } else {
-        showToast("Tracking selected alerts failed. Please retry.");
+        const skippedSuffix = alreadyTrackedCount > 0
+          ? ` ${alreadyTrackedCount} were already tracked.`
+          : "";
+        showToast(`Tracking selected alerts failed. Please retry.${skippedSuffix}`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Bulk track failed");
@@ -438,7 +464,7 @@ export default function DailyBrief() {
     } finally {
       setBulkTracking(false);
     }
-  }, [bulkTracking, bulkUpdating, promoteAlert, showToast]);
+  }, [BULK_TRACK_CONCURRENCY, bulkTracking, bulkUpdating, promoteAlert, showToast]);
 
   const handleTrackCategory = async (categoryId: number) => {
     try {
