@@ -59,7 +59,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         cutoff = now - 60
         _rate_buckets[client_ip] = window = [t for t in window if t > cutoff]
         if len(window) >= _RATE_LIMIT_RPM:
-            return Response(status_code=429, content="Rate limit exceeded. Try again shortly.")
+            return Response(
+                status_code=429, content="Rate limit exceeded. Try again shortly."
+            )
         window.append(now)
         return await call_next(request)
 

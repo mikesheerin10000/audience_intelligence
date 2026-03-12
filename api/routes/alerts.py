@@ -251,7 +251,9 @@ def _backfill_tiktok_signals(topic_id: int, group_ids: list):
                     [topic_id, metric, row["snapshot_date"], float(val)],
                 )
     except Exception:
-        logger.warning("Failed to backfill TikTok signals for topic %s", topic_id, exc_info=True)
+        logger.warning(
+            "Failed to backfill TikTok signals for topic %s", topic_id, exc_info=True
+        )
 
 
 class PromoteRequest(BaseModel):
@@ -407,7 +409,11 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
             [topic_id],
         )
     except Exception:
-        logger.warning("Failed to auto-add topic %s to watchlist during promote", topic_id, exc_info=True)
+        logger.warning(
+            "Failed to auto-add topic %s to watchlist during promote",
+            topic_id,
+            exc_info=True,
+        )
 
     _safe_write(
         "UPDATE discovery_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",

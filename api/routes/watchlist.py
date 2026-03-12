@@ -30,7 +30,9 @@ def bootstrap_watchlist_from_kindle_topics():
         if existing and int(existing[0].get("n") or 0) > 0:
             return
     except Exception:
-        logger.warning("Failed to check watchlist count during bootstrap", exc_info=True)
+        logger.warning(
+            "Failed to check watchlist count during bootstrap", exc_info=True
+        )
         return
 
     try:
@@ -61,7 +63,9 @@ def bootstrap_watchlist_from_kindle_topics():
                 [r["id"]],
             )
     except Exception:
-        logger.warning("Failed to bootstrap watchlist from Kindle topics", exc_info=True)
+        logger.warning(
+            "Failed to bootstrap watchlist from Kindle topics", exc_info=True
+        )
         return
 
 

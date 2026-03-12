@@ -79,7 +79,9 @@ def create_topic(payload: CreateTopicRequest):
             [topic_id],
         )
     except Exception:
-        logger.warning("Failed to auto-add topic %s to watchlist", topic_id, exc_info=True)
+        logger.warning(
+            "Failed to auto-add topic %s to watchlist", topic_id, exc_info=True
+        )
     return {"topic_id": topic_id}
 
 
