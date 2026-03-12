@@ -30,25 +30,10 @@ def _get_pool():
     return _pool
 
 
-def _validate_connection(conn):
-    try:
-        conn.isolation_level
-        cur = conn.cursor()
-        cur.execute("SELECT 1")
-        cur.close()
-        return True
-    except Exception:
-        return False
-
-
 def get_connection():
     conn = _get_pool().getconn()
-    if conn.closed or not _validate_connection(conn):
-        logger.warning("Stale DB connection detected, replacing.")
-        try:
-            conn.close()
-        except Exception:
-            pass
+    if conn.closed:
+        logger.warning("Got closed connection from pool, replacing.")
         _get_pool().putconn(conn, close=True)
         conn = _get_pool().getconn()
     try:
