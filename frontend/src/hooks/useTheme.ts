@@ -33,3 +33,7 @@ function subscribe(callback: () => void) {
 export function useTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribe, getTheme, () => "light");
 }
+
+export function useIsDark(): boolean {
+  return useTheme() === "dark";
+}

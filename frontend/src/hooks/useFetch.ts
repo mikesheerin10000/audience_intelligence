@@ -3,7 +3,7 @@ import { getJson } from "../lib/api";
 
 export function useFetch<T>(
   path: string | null,
-  deps: any[] = [],
+  deps: readonly unknown[] = [],
 ): { data: T | null; loading: boolean; error: string | null; refetch: () => void } {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(!!path);
