@@ -1,6 +1,5 @@
-const viteEnv = (import.meta as any).env ?? {};
 const API_BASE =
-  viteEnv.VITE_API_ORIGIN ?? (viteEnv.DEV ? "http://127.0.0.1:8000" : "");
+  import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
 
 export class ApiError extends Error {
   status: number;
@@ -20,7 +19,7 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(withBase(path), {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      Accept: "application/json",
       ...(init?.headers ?? {}),
     },
   });

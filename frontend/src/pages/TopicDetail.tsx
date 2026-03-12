@@ -6,7 +6,7 @@ import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
 import { fmtNum } from "../lib/format";
 import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "../lib/sources";
-import { useIsDark } from "../lib/useTheme";
+import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
 import ChartBoundary from "../components/ChartBoundary";

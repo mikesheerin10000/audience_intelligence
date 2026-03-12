@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { getJson } from "../lib/api";
 import { SOURCES, resolveSourceColor, getChartMeta } from "../lib/sources";
-import { useIsDark } from "../lib/useTheme";
+import { useIsDark } from "../hooks/useTheme";
 import type {
   TimeMachineTopic,
   TimeMachineContext,

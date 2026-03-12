@@ -238,7 +238,9 @@ function TikTokGroupDetails({ alert }: { alert: UnifiedAlert }) {
     if (!expanded || !ref.group_id) return;
     getJson<{ items: TikTokTimelinePoint[] }>(
       `/api/tiktok/timeline?group_id=${ref.group_id}`
-    ).then((resp) => setTimeline(resp.items));
+    )
+      .then((resp) => setTimeline(resp.items))
+      .catch(() => setTimeline([]));
   }, [expanded, ref.group_id]);
 
   return (
@@ -320,7 +322,9 @@ function InstagramGroupDetails({ alert }: { alert: UnifiedAlert }) {
     if (!expanded || !ref.group_id) return;
     getJson<{ items: InstagramTimelinePoint[] }>(
       `/api/instagram/timeline?group_id=${ref.group_id}`
-    ).then((resp) => setTimeline(resp.items));
+    )
+      .then((resp) => setTimeline(resp.items))
+      .catch(() => setTimeline([]));
   }, [expanded, ref.group_id]);
 
   return (
