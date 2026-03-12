@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from db.connection import execute_query, execute_write, get_cursor
 PYTHON = sys.executable
 
 logger = logging.getLogger(__name__)
+JOB_PROGRESS_PREFIX = "__JOB_PROGRESS__"
 
 
 def _safe_query(sql: str, params=None):
@@ -54,15 +56,28 @@ def _safe_transaction(writes: list[tuple[str, list | None]]):
 
 
 class Job:
-    def __init__(self, commands: list[list[str]], label: str):
+    def __init__(
+        self,
+        commands: list[list[str]],
+        label: str,
+        stage_labels: Optional[list[str]] = None,
+    ):
         self.id = uuid.uuid4().hex
         self.commands = commands
         self.label = label
+        self.stage_labels = stage_labels or []
         self.lines: list[str] = []
         self.status = "running"
         self.returncode: Optional[int] = None
         self.started_at = time.time()
         self.ended_at: Optional[float] = None
+        self.command_index = 0
+        self.command_total = len(commands)
+        self.stage: Optional[str] = None
+        self.progress_current: Optional[int] = None
+        self.progress_total: Optional[int] = None
+        self.progress_message: Optional[str] = None
+        self.eta_seconds: Optional[int] = None
         self._lock = threading.Lock()
         self._cancelled = False
         self._current_proc: Optional[subprocess.Popen] = None
@@ -72,6 +87,81 @@ class Job:
             self.lines.append(line)
             if len(self.lines) > 4000:
                 self.lines = self.lines[-4000:]
+
+    @staticmethod
+    def _coerce_int(value) -> Optional[int]:
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    def _set_stage(self, stage: str, message: Optional[str] = None):
+        with self._lock:
+            self.stage = stage
+            if message is not None:
+                self.progress_message = message
+            self.progress_current = None
+            self.progress_total = None
+            self.eta_seconds = None
+
+    def _apply_progress_payload(self, payload: dict) -> None:
+        current = (
+            self._coerce_int(payload.get("progress_current"))
+            if "progress_current" in payload
+            else None
+        )
+        total = (
+            self._coerce_int(payload.get("progress_total"))
+            if "progress_total" in payload
+            else None
+        )
+        eta = (
+            self._coerce_int(payload.get("eta_seconds"))
+            if "eta_seconds" in payload
+            else None
+        )
+
+        with self._lock:
+            stage = payload.get("stage")
+            if isinstance(stage, str) and stage:
+                self.stage = stage
+            if "progress_current" in payload:
+                self.progress_current = current
+            if "progress_total" in payload:
+                self.progress_total = total
+            if "message" in payload:
+                msg = payload.get("message")
+                self.progress_message = str(msg) if msg is not None else None
+            if "eta_seconds" in payload:
+                self.eta_seconds = eta
+            elif (
+                self.progress_current is not None
+                and self.progress_total is not None
+                and self.progress_current > 0
+                and self.progress_total > self.progress_current
+            ):
+                elapsed = max(0.0, time.time() - self.started_at)
+                remaining_units = self.progress_total - self.progress_current
+                self.eta_seconds = int((elapsed / self.progress_current) * remaining_units)
+
+    def _consume_progress_line(self, line: str) -> bool:
+        if not line.startswith(JOB_PROGRESS_PREFIX):
+            return False
+        payload_raw = line[len(JOB_PROGRESS_PREFIX) :].strip()
+        if not payload_raw:
+            return True
+        try:
+            payload = json.loads(payload_raw)
+        except json.JSONDecodeError:
+            self._append(f"Invalid progress payload: {payload_raw}")
+            return True
+        if not isinstance(payload, dict):
+            self._append(f"Invalid progress payload shape: {payload_raw}")
+            return True
+        self._apply_progress_payload(payload)
+        return True
 
     def cancel(self):
         with self._lock:
@@ -86,6 +176,7 @@ class Job:
                 pass
         self._append("Cancelled by user.")
         self.status = "cancelled"
+        self.stage = "Cancelled"
         self.returncode = -15
         self.ended_at = time.time()
 
@@ -96,6 +187,16 @@ class Job:
                 if getattr(self, "_cancelled", False):
                     return
                 step_label = f"[{idx}/{len(self.commands)}]"
+                stage_label = (
+                    self.stage_labels[idx - 1]
+                    if idx - 1 < len(self.stage_labels)
+                    else f"Step {idx} of {self.command_total}"
+                )
+                self.command_index = idx
+                self._set_stage(
+                    stage_label,
+                    f"Running command {idx}/{self.command_total}",
+                )
                 self._append(f"{step_label} $ {' '.join(cmd)}")
                 proc = subprocess.Popen(
                     cmd,
@@ -107,22 +208,28 @@ class Job:
                 self._current_proc = proc
                 if proc.stdout is not None:
                     for line in proc.stdout:
-                        self._append(line.rstrip())
+                        stripped = line.rstrip()
+                        if self._consume_progress_line(stripped):
+                            continue
+                        self._append(stripped)
                 proc.wait()
                 self._current_proc = None
                 if getattr(self, "_cancelled", False):
                     return
                 if proc.returncode != 0:
                     self.status = "error"
+                    self.stage = f"{stage_label} failed"
                     self.returncode = proc.returncode
                     self.ended_at = time.time()
                     return
             self.status = "complete"
+            self.stage = "Complete"
             self.returncode = 0
             self.ended_at = time.time()
         except Exception as exc:  # pragma: no cover
             self._append(f"ERROR: {exc}")
             self.status = "error"
+            self.stage = "Error"
             self.returncode = 1
             self.ended_at = time.time()
 
@@ -131,8 +238,12 @@ _jobs: dict[str, Job] = {}
 _jobs_lock = threading.Lock()
 
 
-def start_job(commands: list[list[str]], label: str) -> Job:
-    job = Job(commands=commands, label=label)
+def start_job(
+    commands: list[list[str]],
+    label: str,
+    stage_labels: Optional[list[str]] = None,
+) -> Job:
+    job = Job(commands=commands, label=label, stage_labels=stage_labels)
     with _jobs_lock:
         _jobs[job.id] = job
     thread = threading.Thread(target=job.run, daemon=True)
@@ -157,12 +268,26 @@ class JobResponse(BaseModel):
     ended_at: Optional[float]
     lines: list[str]
     line_count: int
+    command_index: int
+    command_total: int
+    stage: Optional[str]
+    progress_current: Optional[int]
+    progress_total: Optional[int]
+    progress_message: Optional[str]
+    eta_seconds: Optional[int]
 
 
 def job_to_response(job: Job, from_line: int = 0) -> JobResponse:
     with job._lock:
         total = len(job.lines)
         lines = job.lines[from_line:]
+        command_index = job.command_index
+        command_total = job.command_total
+        stage = job.stage
+        progress_current = job.progress_current
+        progress_total = job.progress_total
+        progress_message = job.progress_message
+        eta_seconds = job.eta_seconds
     return JobResponse(
         id=job.id,
         label=job.label,
@@ -172,6 +297,13 @@ def job_to_response(job: Job, from_line: int = 0) -> JobResponse:
         ended_at=job.ended_at,
         lines=lines,
         line_count=total,
+        command_index=command_index,
+        command_total=command_total,
+        stage=stage,
+        progress_current=progress_current,
+        progress_total=progress_total,
+        progress_message=progress_message,
+        eta_seconds=eta_seconds,
     )
 
 

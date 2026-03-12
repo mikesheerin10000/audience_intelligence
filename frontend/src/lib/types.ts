@@ -439,6 +439,13 @@ export type JobStatus = {
   ended_at: number | null;
   lines: string[];
   line_count: number;
+  command_index: number;
+  command_total: number;
+  stage: string | null;
+  progress_current: number | null;
+  progress_total: number | null;
+  progress_message: string | null;
+  eta_seconds: number | null;
 };
 
 export type TimeMachineTopic = {

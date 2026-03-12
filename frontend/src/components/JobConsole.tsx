@@ -11,6 +11,13 @@ export type JobStatus = {
   ended_at: number | null;
   lines: string[];
   line_count: number;
+  command_index: number;
+  command_total: number;
+  stage: string | null;
+  progress_current: number | null;
+  progress_total: number | null;
+  progress_message: string | null;
+  eta_seconds: number | null;
 };
 
 type JobConsoleProps = {
@@ -91,11 +98,26 @@ export default function JobConsole({ jobId, onDone, onUpdate }: JobConsoleProps)
   if (!jobId) return null;
 
   const isRunning = !status || !TERMINAL_STATUSES.includes(status.status);
+  const progressText =
+    status?.progress_current != null && status?.progress_total != null
+      ? `${status.progress_current}/${status.progress_total}`
+      : status?.command_total != null && status.command_total > 1
+        ? `${status.command_index}/${status.command_total}`
+        : null;
+  const stageText = status?.stage ?? null;
 
   return (
     <div className="job-console">
       <div className="job-console-header">
-        <strong>{status?.label ?? "Running job"}</strong>
+        <div style={{ display: "grid", gap: "0.15rem" }}>
+          <strong>{status?.label ?? "Running job"}</strong>
+          {(stageText || progressText) && (
+            <span style={{ fontSize: "0.78rem", opacity: 0.85 }}>
+              {stageText ?? "Running"}
+              {progressText ? ` • ${progressText}` : ""}
+            </span>
+          )}
+        </div>
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
           {isRunning && (
             <button

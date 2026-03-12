@@ -68,8 +68,8 @@ function formatElapsed(seconds: number): string {
   return `${secs}s`;
 }
 
-// Heuristic only: this infers a friendly stage from logs and falls back safely.
-function inferScanStage(latestLine: string | null): string {
+// Fallback only: this infers a friendly stage from logs when structured stage is absent.
+function inferScanStageFallback(latestLine: string | null): string {
   const line = (latestLine ?? "").toLowerCase();
   if (!line) return "Starting scan";
   if (line.includes("rate limit") || line.includes("429")) return "Waiting for rate limits";
@@ -520,7 +520,29 @@ export default function DailyBrief() {
   const scanElapsedSeconds = scanStartedAtMs != null
     ? Math.max(0, Math.floor((scanNowMs - scanStartedAtMs) / 1000))
     : null;
-  const scanStage = inferScanStage(scanLatestLine);
+  const scanStage = scanStatus?.stage?.trim() || inferScanStageFallback(scanLatestLine);
+  const scanProgressText =
+    scanStatus?.progress_current != null && scanStatus?.progress_total != null
+      ? `${scanStatus.progress_current}/${scanStatus.progress_total}`
+      : scanStatus?.command_total != null && scanStatus.command_total > 1
+        ? `${scanStatus.command_index}/${scanStatus.command_total}`
+        : null;
+  const scanEtaText =
+    scanStatus?.eta_seconds != null && scanStatus.eta_seconds > 0
+      ? formatElapsed(scanStatus.eta_seconds)
+      : null;
+  const scanProgressMessage = scanStatus?.progress_message?.trim() || null;
+  const scanSummary = scanStatus
+    ? [
+      `${scanStatus.line_count.toLocaleString()} log lines`,
+      scanElapsedSeconds != null ? `${formatElapsed(scanElapsedSeconds)} elapsed` : null,
+      scanProgressText ? `${scanProgressText} complete` : null,
+      scanEtaText ? `~${scanEtaText} remaining` : null,
+    ]
+      .filter(Boolean)
+      .join(" • ")
+    : "Launching scan job...";
+  const showLatestLogLine = scanLatestLine && scanLatestLine !== scanProgressMessage;
   const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
 
   return (
@@ -662,11 +684,14 @@ export default function DailyBrief() {
             </span>
           </div>
           <span className="muted" style={{ fontSize: "0.85rem" }}>
-            {scanStatus
-              ? `${scanStatus.line_count.toLocaleString()} log lines${scanElapsedSeconds != null ? ` • ${formatElapsed(scanElapsedSeconds)} elapsed` : ""}`
-              : "Launching scan job..."}
+            {scanSummary}
           </span>
-          {scanLatestLine && (
+          {scanProgressMessage && (
+            <span className="muted" style={{ fontSize: "0.8rem", opacity: 0.9 }}>
+              {scanProgressMessage}
+            </span>
+          )}
+          {showLatestLogLine && (
             <code style={{ fontSize: "0.75rem", opacity: 0.85 }}>
               {scanLatestLine}
             </code>
