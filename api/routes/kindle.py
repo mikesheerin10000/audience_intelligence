@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 from fastapi import APIRouter, HTTPException, Query
@@ -754,15 +754,12 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
         [asin],
     )
     alert = None
-    alert_corroboration = None
     if alert_rows:
         alert = {
             "id": alert_rows[0]["id"],
             "status": alert_rows[0]["status"],
             "topic_id": alert_rows[0]["topic_id"],
         }
-        if isinstance(alert_rows[0].get("corroboration"), dict):
-            alert_corroboration = alert_rows[0]["corroboration"]
 
     from engine.bsr_detector import corroborate_spike
 
