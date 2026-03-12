@@ -20,6 +20,7 @@ import TikTokBookDetail from "../components/TikTokBookDetail";
 import JobConsole from "../components/JobConsole";
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
+import PageHeader from "../components/PageHeader";
 
 const HASHTAG_COLORS = [
   "#e74c3c", "#3498db", "#2ecc71", "#9b59b6", "#f39c12",
@@ -370,19 +371,17 @@ export default function TikTokDiscovery() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">TikTok Discovery</p>
-          <h1>Monitor TikTok hashtags for engagement spikes</h1>
-          <p className="subtitle">
-            {!hasGroups
-              ? "Start by creating a hashtag group below, then scan to detect spikes."
-              : !hasTrackedGroups
-              ? "You have groups but none are tracked. Enable tracking, then scan."
-              : `Tracking ${trackedGroups.length} group${trackedGroups.length !== 1 ? "s" : ""}. Scan to fetch latest data and detect spikes.`}
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="TikTok Discovery"
+        title="Monitor TikTok hashtags for engagement spikes"
+        subtitle={
+          !hasGroups
+            ? "Start by creating a hashtag group below, then scan to detect spikes."
+            : !hasTrackedGroups
+            ? "You have groups but none are tracked. Enable tracking, then scan."
+            : `Tracking ${trackedGroups.length} group${trackedGroups.length !== 1 ? "s" : ""}. Scan to fetch latest data and detect spikes.`
+        }
+      />
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 

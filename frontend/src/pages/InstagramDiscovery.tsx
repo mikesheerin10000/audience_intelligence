@@ -10,6 +10,7 @@ import type {
 import JobConsole from "../components/JobConsole";
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
+import PageHeader from "../components/PageHeader";
 
 function fmtNum(n: number | null | undefined): string {
   if (n == null) return "--";
@@ -158,15 +159,11 @@ export default function InstagramDiscovery() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Instagram Discovery</p>
-          <h1>Genre engagement heatmap</h1>
-          <p className="subtitle">
-            Tracking {heatmap.length} hashtag group{heatmap.length !== 1 ? "s" : ""} -- color-coded by 7-day vs 30-day engagement trend.
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Instagram Discovery"
+        title="Genre engagement heatmap"
+        subtitle={`Tracking ${heatmap.length} hashtag group${heatmap.length !== 1 ? "s" : ""} -- color-coded by 7-day vs 30-day engagement trend.`}
+      />
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 

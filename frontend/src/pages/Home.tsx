@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
+import PageHeader from "../components/PageHeader";
+import ScoreBar from "../components/ScoreBar";
+import DataTable from "../components/DataTable";
+import { SkeletonCard } from "../components/Skeleton";
 
 type TrackedTopic = {
   id: number;
@@ -32,34 +36,96 @@ type DashboardData = {
   summary_line: string;
 };
 
-function momentumColor(momentum: string): string {
-  if (momentum.startsWith("Surging")) return "#c0392b";
-  if (momentum.startsWith("Accelerating")) return "#e67e22";
-  if (momentum.startsWith("Heating")) return "#f39c12";
-  if (momentum.startsWith("Growing")) return "#27ae60";
-  if (momentum === "Steady") return "#7f8c8d";
-  if (momentum.startsWith("Cooling")) return "#3498db";
-  if (momentum.startsWith("Declining")) return "#95a5a6";
+function momentumColorVar(momentum: string): string {
+  if (momentum.startsWith("Surging")) return "var(--momentum-surging)";
+  if (momentum.startsWith("Accelerating")) return "var(--momentum-accelerating)";
+  if (momentum.startsWith("Heating")) return "var(--momentum-heating)";
+  if (momentum.startsWith("Growing")) return "var(--momentum-growing)";
+  if (momentum === "Steady") return "var(--momentum-steady)";
+  if (momentum.startsWith("Cooling")) return "var(--momentum-cooling)";
+  if (momentum.startsWith("Declining")) return "var(--momentum-declining)";
   return "var(--ink-muted)";
 }
 
-function scoreBar(score: number | null): React.ReactNode {
-  if (score === null) return <span className="muted">--</span>;
-  const width = Math.min(100, Math.max(0, score));
-  let color = "#95a5a6";
-  if (score >= 70) color = "#c0392b";
-  else if (score >= 50) color = "#e67e22";
-  else if (score >= 25) color = "#f39c12";
-  else if (score >= 10) color = "#27ae60";
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-      <div style={{ width: 60, height: 6, borderRadius: 3, background: "var(--border)" }}>
-        <div style={{ width: `${width}%`, height: "100%", borderRadius: 3, background: color, transition: "width 0.3s" }} />
-      </div>
-      <span style={{ fontSize: "0.8rem", fontWeight: 600 }}>{score.toFixed(0)}</span>
-    </div>
-  );
+function sourceDotColor(count: number): string {
+  if (count >= 5) return "var(--sources-good)";
+  if (count >= 3) return "var(--sources-mid)";
+  return "var(--sources-low)";
 }
+
+const TOPIC_COLUMNS = [
+  {
+    key: "name",
+    header: "IP",
+    render: (t: TrackedTopic) => (
+      <Link to={`/topics/${t.id}`} style={{ color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}>
+        {t.display_name}
+      </Link>
+    ),
+  },
+  {
+    key: "category",
+    header: "Category",
+    render: (t: TrackedTopic) => (
+      <span className="chip muted" style={{ fontSize: "0.7rem" }}>
+        {t.category || t.subcategory || "--"}
+      </span>
+    ),
+  },
+  {
+    key: "score",
+    header: "Score",
+    align: "center" as const,
+    render: (t: TrackedTopic) => <ScoreBar score={t.composite_score} />,
+  },
+  {
+    key: "momentum",
+    header: "Momentum",
+    align: "center" as const,
+    render: (t: TrackedTopic) => (
+      <span className="momentum-label" style={{ color: momentumColorVar(t.momentum) }}>
+        {t.momentum}
+      </span>
+    ),
+  },
+  {
+    key: "bsr",
+    header: "Kindle BSR",
+    align: "center" as const,
+    render: (t: TrackedTopic) =>
+      t.best_bsr ? (
+        <span title={t.bsr_label} style={{ fontSize: "0.8rem" }}>
+          #{Math.round(t.best_bsr).toLocaleString()}
+        </span>
+      ) : (
+        <span className="muted">--</span>
+      ),
+  },
+  {
+    key: "sources",
+    header: "Sources",
+    align: "center" as const,
+    render: (t: TrackedTopic) =>
+      t.active_sources > 0 ? (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.8rem" }}>
+          <span className="source-dot" style={{ background: sourceDotColor(t.active_sources) }} />
+          {t.active_sources}
+        </span>
+      ) : (
+        <span className="muted" style={{ fontSize: "0.8rem" }}>0</span>
+      ),
+  },
+  {
+    key: "updated",
+    header: "Updated",
+    align: "right" as const,
+    render: (t: TrackedTopic) => (
+      <span className="muted" style={{ fontSize: "0.8rem" }}>
+        {t.last_updated || "--"}
+      </span>
+    ),
+  },
+];
 
 export default function Home() {
   const navigate = useNavigate();
@@ -100,16 +166,9 @@ export default function Home() {
   if (loading) {
     return (
       <div className="page">
-        <header className="page-header">
-          <div>
-            <h1>Dashboard</h1>
-            <p className="subtitle">Loading dashboard...</p>
-          </div>
-        </header>
+        <PageHeader title="Dashboard" subtitle="Loading dashboard..." />
         <div className="grid grid-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="metric-card" style={{ height: 80, background: "var(--border)", animation: "pulse 1.5s infinite" }} />
-          ))}
+          <SkeletonCard count={4} />
         </div>
       </div>
     );
@@ -118,11 +177,7 @@ export default function Home() {
   if (error) {
     return (
       <div className="page">
-        <header className="page-header">
-          <div>
-            <h1>Dashboard</h1>
-          </div>
-        </header>
+        <PageHeader title="Dashboard" />
         <div className="callout error">
           <strong>Could not load dashboard.</strong>
           <span>{error}</span>
@@ -136,20 +191,16 @@ export default function Home() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <div>
-          <h1>Dashboard</h1>
-          <p className="subtitle">{data?.summary_line}</p>
-        </div>
-        <div className="button-row">
-          <Link to="/kindle" className="button ghost" style={{ textDecoration: "none" }}>
-            Discovery
-          </Link>
-          <Link to="/operations" className="button ghost" style={{ textDecoration: "none" }}>
-            Operations
-          </Link>
-        </div>
-      </header>
+      <PageHeader
+        title="Dashboard"
+        subtitle={data?.summary_line}
+        actions={
+          <>
+            <Link to="/kindle" className="button ghost">Discovery</Link>
+            <Link to="/operations" className="button ghost">Operations</Link>
+          </>
+        }
+      />
 
       {whatsNew.length > 0 && (
         <section>
@@ -183,95 +234,20 @@ export default function Home() {
             Start by running a Kindle scan or TikTok scan to discover trending books and IPs, then track them.
           </p>
           <div className="button-row" style={{ justifyContent: "center" }}>
-            <Link to="/kindle" className="button" style={{ textDecoration: "none" }}>Kindle Discovery</Link>
-            <Link to="/tiktok" className="button ghost" style={{ textDecoration: "none" }}>TikTok Discovery</Link>
+            <Link to="/kindle" className="button">Kindle Discovery</Link>
+            <Link to="/tiktok" className="button ghost">TikTok Discovery</Link>
           </div>
         </div>
       ) : (
         <section>
           <h2 className="section-title">Tracked IPs</h2>
-          <div className="card table-scroll" style={{ padding: 0 }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.9rem" }}>
-              <thead>
-                <tr style={{ borderBottom: "2px solid var(--border)", fontSize: "0.7rem", textTransform: "uppercase", letterSpacing: "0.1em", color: "var(--ink-muted)" }}>
-                  <th style={{ textAlign: "left", padding: "0.8rem 1rem" }}>IP</th>
-                  <th style={{ textAlign: "left", padding: "0.8rem 0.5rem" }}>Category</th>
-                  <th style={{ textAlign: "center", padding: "0.8rem 0.5rem" }}>Score</th>
-                  <th style={{ textAlign: "center", padding: "0.8rem 0.5rem" }}>Momentum</th>
-                  <th style={{ textAlign: "center", padding: "0.8rem 0.5rem" }}>Kindle BSR</th>
-                  <th style={{ textAlign: "center", padding: "0.8rem 0.5rem" }}>Sources</th>
-                  <th style={{ textAlign: "right", padding: "0.8rem 1rem" }}>Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {topics.map((t) => (
-                  <tr
-                    key={t.id}
-                    style={{ borderBottom: "1px solid var(--border)", transition: "background 0.15s" }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = "var(--accent-soft)")}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = "")}
-                  >
-                    <td style={{ padding: "0.7rem 1rem" }}>
-                      <Link
-                        to={`/topics/${t.id}`}
-                        style={{ color: "var(--accent)", textDecoration: "none", fontWeight: 600 }}
-                      >
-                        {t.display_name}
-                      </Link>
-                    </td>
-                    <td style={{ padding: "0.7rem 0.5rem" }}>
-                      <span className="chip muted" style={{ fontSize: "0.7rem" }}>
-                        {t.category || t.subcategory || "--"}
-                      </span>
-                    </td>
-                    <td style={{ padding: "0.7rem 0.5rem", textAlign: "center" }}>
-                      {scoreBar(t.composite_score)}
-                    </td>
-                    <td style={{ padding: "0.7rem 0.5rem", textAlign: "center" }}>
-                      <span style={{
-                        fontSize: "0.8rem",
-                        fontWeight: 600,
-                        color: momentumColor(t.momentum),
-                      }}>
-                        {t.momentum}
-                      </span>
-                    </td>
-                    <td style={{ padding: "0.7rem 0.5rem", textAlign: "center", fontSize: "0.8rem" }}>
-                      {t.best_bsr ? (
-                        <span title={t.bsr_label}>#{Math.round(t.best_bsr).toLocaleString()}</span>
-                      ) : (
-                        <span className="muted">--</span>
-                      )}
-                    </td>
-                    <td style={{ padding: "0.7rem 0.5rem", textAlign: "center" }}>
-                      <span style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.3rem",
-                        fontSize: "0.8rem",
-                      }}>
-                        {t.active_sources > 0 ? (
-                          <>
-                            <span style={{
-                              display: "inline-block",
-                              width: 6, height: 6,
-                              borderRadius: "50%",
-                              background: t.active_sources >= 5 ? "#27ae60" : t.active_sources >= 3 ? "#f39c12" : "#95a5a6",
-                            }} />
-                            {t.active_sources}
-                          </>
-                        ) : (
-                          <span className="muted">0</span>
-                        )}
-                      </span>
-                    </td>
-                    <td style={{ padding: "0.7rem 1rem", textAlign: "right", fontSize: "0.8rem", color: "var(--ink-muted)" }}>
-                      {t.last_updated || "--"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="card" style={{ padding: 0 }}>
+            <DataTable
+              columns={TOPIC_COLUMNS}
+              rows={topics}
+              rowKey={(t) => t.id}
+              onRowClick={(t) => navigate(`/topics/${t.id}`)}
+            />
           </div>
         </section>
       )}
@@ -343,4 +319,3 @@ function signalClass(level?: string): string {
   if (level === "Early but rising") return "breakout";
   return "new_platform";
 }
-

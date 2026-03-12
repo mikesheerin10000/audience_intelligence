@@ -115,6 +115,9 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-to-content">
+        Skip to content
+      </a>
       <button
         className="hamburger"
         onClick={() => setMenuOpen((v) => !v)}
@@ -169,7 +172,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="main" {...(menuOpen ? { inert: "", "aria-hidden": true } : {})}>
+      <main id="main-content" className="main" {...(menuOpen ? { inert: "", "aria-hidden": true } : {})}>
         <ErrorBoundary key={location.pathname}>
           <Suspense fallback={<div style={{ padding: "2rem" }}>Loading...</div>}>
             <Routes>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
+import PageHeader from "../components/PageHeader";
 
 const STATUS_OPTIONS = ["active", "watching", "paused", "archived", "draft"] as const;
 
@@ -53,13 +54,11 @@ export default function Settings() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Settings</p>
-          <h1>Scoring weights, topics, and categories</h1>
-          <p className="subtitle">Adjust scoring weights, manage topics, and review configured categories.</p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Settings"
+        title="Scoring weights, topics, and categories"
+        subtitle="Adjust scoring weights, manage topics, and review configured categories."
+      />
 
       {error && (
         <div className="callout error">

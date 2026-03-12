@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { getJson } from "../lib/api";
 import type { SourceHealthSummary } from "../lib/types";
+import PageHeader from "../components/PageHeader";
+import { SkeletonCard } from "../components/Skeleton";
 
 export default function SourceHealthPage() {
   const [data, setData] = useState<SourceHealthSummary | null>(null);
@@ -15,18 +17,22 @@ export default function SourceHealthPage() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Source Health</p>
-          <h1>Know which feeds are current</h1>
-          <p className="subtitle">Track freshness and volume for each data source.</p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Source Health"
+        title="Know which feeds are current"
+        subtitle="Track freshness and volume for each data source."
+      />
 
       {error && (
         <div className="callout error">
           <strong>Backend unavailable.</strong>
           <span>{error}</span>
+        </div>
+      )}
+
+      {!data && !error && (
+        <div className="grid grid-3">
+          <SkeletonCard count={3} />
         </div>
       )}
 

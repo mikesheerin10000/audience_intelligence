@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import type { DiscoveryConfig, JobStartResponse, KindleCategory, Topic } from "../lib/types";
+import PageHeader from "../components/PageHeader";
 import JobConsole from "../components/JobConsole";
 
 const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"] as const;
@@ -68,13 +69,11 @@ export default function Operations() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Operations</p>
-          <h1>Run pipelines and backfills</h1>
-          <p className="subtitle">Trigger discovery runs, backfills, and scoring from a single console.</p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Operations"
+        title="Run pipelines and backfills"
+        subtitle="Trigger discovery runs, backfills, and scoring from a single console."
+      />
 
       <div className="tabs">
         <button className={`tab${tab === "pipeline" ? " is-active" : ""}`} onClick={() => setTab("pipeline")}>

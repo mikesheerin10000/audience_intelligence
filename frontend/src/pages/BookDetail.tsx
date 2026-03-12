@@ -1,17 +1,11 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
+import { CORR_SOURCE_LABELS } from "../lib/format";
 import type { BookFullResponse } from "../lib/types";
+import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
-
-const CORR_SOURCE_LABELS: Record<string, string> = {
-  google_trends: "Google Trends",
-  wikipedia: "Wikipedia",
-  reddit: "Reddit",
-  tiktok: "TikTok",
-  kindle: "Kindle BSR",
-};
 
 export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
@@ -135,12 +129,10 @@ export default function BookDetail() {
 
   return (
     <div style={{ padding: "1.5rem", maxWidth: 960 }}>
-      <div className="button-row" style={{ marginBottom: "0.75rem" }}>
-        <button className="button ghost" onClick={goBack}>
-          {backLabel}
-        </button>
-      </div>
-      {/* Header */}
+      <Breadcrumb crumbs={[
+        { label: "Kindle", to: "/kindle" },
+        { label: book.title },
+      ]} />
       <h2 style={{ marginBottom: "0.25rem" }}>{book.title}</h2>
       {book.author && <p className="muted" style={{ margin: "0 0 0.75rem" }}>{book.author}</p>}
 

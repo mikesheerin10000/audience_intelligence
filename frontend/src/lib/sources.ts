@@ -2,19 +2,20 @@ export type SourceDef = {
   id: string;
   label: string;
   color: string;
+  darkColor?: string;
   prefs: readonly string[];
 };
 
 export const SOURCES: SourceDef[] = [
   { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },
-  { id: "tiktok", label: "TikTok", color: "#010101", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
+  { id: "tiktok", label: "TikTok", color: "#010101", darkColor: "#e2e4e8", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
   { id: "reddit", label: "Reddit", color: "#FF4500", prefs: ["posts_per_day_avg", "dedicated_posts_per_day", "subscriber_count", "comments_per_post_avg"] },
   { id: "google_trends", label: "Google Trends", color: "#4285F4", prefs: ["interest_over_time"] },
   { id: "youtube", label: "YouTube", color: "#FF0000", prefs: ["view_count", "views", "video_count"] },
-  { id: "wikipedia", label: "Wikipedia", color: "#636466", prefs: ["page_views", "author_page_views"] },
+  { id: "wikipedia", label: "Wikipedia", color: "#636466", darkColor: "#9ca0a6", prefs: ["page_views", "author_page_views"] },
   { id: "ao3", label: "AO3", color: "#990000", prefs: ["new_works"] },
-  { id: "goodreads", label: "Goodreads", color: "#553B08", prefs: ["new_reviews_sampled", "review_count"] },
-  { id: "tumblr", label: "Tumblr", color: "#35465C", prefs: ["posts_per_day"] },
+  { id: "goodreads", label: "Goodreads", color: "#553B08", darkColor: "#c9a84c", prefs: ["new_reviews_sampled", "review_count"] },
+  { id: "tumblr", label: "Tumblr", color: "#35465C", darkColor: "#7b99b8", prefs: ["posts_per_day"] },
   { id: "amazon_reviews", label: "Amazon Reviews", color: "#FF9900", prefs: ["review_count"] },
   { id: "bluesky", label: "Bluesky", color: "#0085FF", prefs: ["posts_per_day", "total_likes", "total_reposts"] },
   { id: "openlibrary", label: "Open Library", color: "#3E7E3E", prefs: ["want_to_read_count", "currently_reading_count", "already_read_count"] },
@@ -22,7 +23,7 @@ export const SOURCES: SourceDef[] = [
   { id: "google_books", label: "Google Books", color: "#4285F4", prefs: ["ratings_count", "average_rating"] },
   { id: "arctic_shift", label: "Arctic Shift", color: "#FF6B35", prefs: ["posts_per_day", "mention_posts_per_day", "comments_per_post_avg"] },
   { id: "instagram", label: "Instagram", color: "#E1306C", prefs: ["media_count", "posts_per_day", "avg_likes", "avg_comments", "unique_creators"] },
-  { id: "threads", label: "Threads", color: "#000000", prefs: ["posts_per_day", "total_likes", "total_replies", "total_reposts", "unique_creators"] },
+  { id: "threads", label: "Threads", color: "#000000", darkColor: "#e2e4e8", prefs: ["posts_per_day", "total_likes", "total_replies", "total_reposts", "unique_creators"] },
 ];
 
 export const FRIENDLY_LABELS: Record<string, Record<string, string>> = {
@@ -101,6 +102,13 @@ export function getChartMeta(source: string, metricName: string): ChartMeta {
 
   if (metricName.includes("count") || metricName.includes("views")) return { yLabel: "Count" };
   return { yLabel: "" };
+}
+
+export function resolveSourceColor(source: SourceDef): string {
+  if (!source.darkColor) return source.color;
+  const isDark = typeof document !== "undefined" &&
+    document.documentElement.getAttribute("data-theme") === "dark";
+  return isDark ? source.darkColor : source.color;
 }
 
 export function friendlyMetricLabel(source: string, name: string): string {

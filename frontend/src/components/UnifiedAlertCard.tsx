@@ -3,16 +3,11 @@ import { Link, useLocation } from "react-router-dom";
 
 import { getJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
+import { fmtNum, CORR_SOURCE_LABELS } from "../lib/format";
 import type { BsrTimelinePoint, InstagramTimelinePoint, TikTokTimelinePoint, UnifiedAlert } from "../lib/types";
 import { bookSearchUrls } from "../lib/bookLinks";
 import ChartBoundary from "./ChartBoundary";
 import LineChart from "./LineChart";
-
-function fmtNum(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-  return n.toLocaleString();
-}
 
 const METRIC_LABELS: Record<string, string> = {
   bsr: "BSR",
@@ -491,14 +486,6 @@ function TikTokCorroborationDetails({ data }: { data: Record<string, unknown> })
     </>
   );
 }
-
-const CORR_SOURCE_LABELS: Record<string, string> = {
-  google_trends: "Google Trends",
-  wikipedia: "Wikipedia",
-  reddit: "Reddit",
-  tiktok: "TikTok",
-  kindle: "Kindle BSR",
-};
 
 function CorroborationSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
   if (!corroboration) return null;
