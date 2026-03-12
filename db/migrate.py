@@ -5,7 +5,7 @@ import logging
 import os
 import re
 
-from db.connection import get_cursor, execute_query
+from db.connection import execute_query, get_cursor
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,7 @@ def _needs_autocommit(sql: str) -> bool:
 
 def _apply_autocommit(sql: str):
     import psycopg2
+
     from config.settings import DATABASE_URL
 
     conn = psycopg2.connect(DATABASE_URL)

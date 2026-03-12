@@ -2,14 +2,14 @@ import textwrap
 
 import pytest
 
-from db.migrate import (
-    _needs_autocommit,
-    run_migrations,
-    _ensure_tracking_table,
-    _applied_set,
-    _record_applied,
-)
 from db.connection import execute_query, execute_write
+from db.migrate import (
+    _applied_set,
+    _ensure_tracking_table,
+    _needs_autocommit,
+    _record_applied,
+    run_migrations,
+)
 
 
 @pytest.fixture(autouse=True)
