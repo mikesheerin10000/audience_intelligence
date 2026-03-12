@@ -44,7 +44,10 @@ def _apply_autocommit(sql: str):
     try:
         conn.autocommit = True
         cur = conn.cursor()
-        cur.execute(sql)
+        for stmt in sql.split(";"):
+            stmt = stmt.strip()
+            if stmt and not stmt.startswith("--"):
+                cur.execute(stmt)
         cur.close()
     finally:
         conn.close()
