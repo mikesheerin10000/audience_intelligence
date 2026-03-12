@@ -47,6 +47,12 @@ function parseIntParam(value: string | null): number | null {
   return n;
 }
 
+function errorStatusCode(err: unknown): number | null {
+  if (typeof err !== "object" || err == null || !("status" in err)) return null;
+  const status = (err as { status?: unknown }).status;
+  return typeof status === "number" ? status : null;
+}
+
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
@@ -126,6 +132,7 @@ export default function DailyBrief() {
     pageParam != null && pageParam >= 1 ? pageParam : 1
   );
   const PAGE_SIZE = 20;
+  const BULK_TRACK_CONCURRENCY = 4;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [undoState, setUndoState] = useState<{
@@ -134,6 +141,7 @@ export default function DailyBrief() {
   } | null>(null);
   const [selectedAlertIds, setSelectedAlertIds] = useState<Set<number>>(new Set());
   const [bulkUpdating, setBulkUpdating] = useState(false);
+  const [bulkTracking, setBulkTracking] = useState(false);
   const [focusedAlertId, setFocusedAlertId] = useState<number | null>(null);
   const pageResetReadyRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -281,18 +289,28 @@ export default function DailyBrief() {
     try {
       await postJson(`/api/alerts/${alertId}/status`, { status: nextStatus });
     } catch (err) {
-      if (!((err as any).status === 404)) throw err;
+      if (errorStatusCode(err) !== 404) throw err;
+    }
+  }, []);
+
+  const promoteAlert = useCallback(async (alertId: number, autoSetup: boolean) => {
+    try {
+      return await postJson<{ topic_id: number; job_id: string | null }>(
+        `/api/alerts/${alertId}/promote`,
+        { auto_setup: autoSetup },
+      );
+    } catch (err) {
+      if (errorStatusCode(err) !== 404) throw err;
+      return null;
     }
   }, []);
 
   const handlePromote = useCallback(async (alertId: number) => {
-    const resp = await postJson<{ topic_id: number; job_id: string | null }>(
-      `/api/alerts/${alertId}/promote`,
-      { auto_setup: true },
-    );
+    const resp = await promoteAlert(alertId, true);
+    if (!resp) return;
     const params = resp.job_id ? `?job_id=${resp.job_id}` : "";
     navigate(`/topics/${resp.topic_id}${params}`);
-  }, [navigate]);
+  }, [navigate, promoteAlert]);
 
   const handleStatus = useCallback(async (
     alertId: number,
@@ -380,6 +398,73 @@ export default function DailyBrief() {
       setBulkUpdating(false);
     }
   }, [bulkUpdating, showToast, updateAlertStatus]);
+
+  const handleBulkTrack = useCallback(async (selectedAlerts: UnifiedAlert[]) => {
+    if (selectedAlerts.length === 0 || bulkUpdating || bulkTracking) return;
+    setBulkTracking(true);
+    try {
+      const trackableAlerts = selectedAlerts.filter((alert) => !alert.topic_id);
+      const alreadyTrackedCount = selectedAlerts.length - trackableAlerts.length;
+      if (trackableAlerts.length === 0) {
+        showToast("All selected alerts are already tracked.");
+        return;
+      }
+
+      let successCount = 0;
+      const failedAlertIds: number[] = [];
+
+      for (let offset = 0; offset < trackableAlerts.length; offset += BULK_TRACK_CONCURRENCY) {
+        const batch = trackableAlerts.slice(offset, offset + BULK_TRACK_CONCURRENCY);
+        const settled = await Promise.allSettled(
+          batch.map((alert) => promoteAlert(alert.id, false))
+        );
+        settled.forEach((result, index) => {
+          const alertId = batch[index].id;
+          if (result.status === "fulfilled" && result.value) {
+            successCount += 1;
+            return;
+          }
+          failedAlertIds.push(alertId);
+        });
+      }
+
+      const failCount = failedAlertIds.length;
+      if (successCount > 0) {
+        setRefreshKey((k) => k + 1);
+      }
+      if (failCount === 0) {
+        setSelectedAlertIds(new Set());
+      } else {
+        setSelectedAlertIds(new Set(failedAlertIds));
+      }
+
+      if (successCount > 0 && failCount === 0) {
+        const skippedSuffix = alreadyTrackedCount > 0
+          ? ` (${alreadyTrackedCount} already tracked)`
+          : "";
+        showToast(
+          `${successCount} alert${successCount === 1 ? "" : "s"} tracked.${skippedSuffix}`
+        );
+      } else if (successCount > 0) {
+        const skippedSuffix = alreadyTrackedCount > 0
+          ? `, ${alreadyTrackedCount} already tracked`
+          : "";
+        showToast(
+          `${successCount} tracked, ${failCount} failed${skippedSuffix}. Failed alerts remain selected.`
+        );
+      } else {
+        const skippedSuffix = alreadyTrackedCount > 0
+          ? ` ${alreadyTrackedCount} were already tracked.`
+          : "";
+        showToast(`Tracking selected alerts failed. Please retry.${skippedSuffix}`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk track failed");
+      showToast("Tracking selected alerts failed. Please retry.");
+    } finally {
+      setBulkTracking(false);
+    }
+  }, [BULK_TRACK_CONCURRENCY, bulkTracking, bulkUpdating, promoteAlert, showToast]);
 
   const handleTrackCategory = async (categoryId: number) => {
     try {
@@ -526,10 +611,10 @@ export default function DailyBrief() {
   const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
   const paginatedAlerts = alerts;
   const idsOnPage = paginatedAlerts.map((alert) => alert.id);
-  const selectedIds = paginatedAlerts
-    .filter((alert) => selectedAlertIds.has(alert.id))
-    .map((alert) => alert.id);
+  const selectedAlerts = paginatedAlerts.filter((alert) => selectedAlertIds.has(alert.id));
+  const selectedIds = selectedAlerts.map((alert) => alert.id);
   const selectedCount = selectedIds.length;
+  const selectedTrackableCount = selectedAlerts.filter((alert) => !alert.topic_id).length;
   const allSelectedOnPage = paginatedAlerts.length > 0 && selectedCount === paginatedAlerts.length;
 
   const lastScanDate = counts["_last_scan_date"] as string | null | undefined;
@@ -828,11 +913,19 @@ export default function DailyBrief() {
                   </span>
                 </div>
                 <div className="button-row" style={{ flexWrap: "wrap" }}>
+                  <button
+                    className="button"
+                    onClick={() => handleBulkTrack(selectedAlerts)}
+                    disabled={selectedTrackableCount === 0 || bulkUpdating || bulkTracking}
+                    title={selectedTrackableCount === 0 ? "Selected alerts are already tracked" : undefined}
+                  >
+                    {bulkTracking ? "Tracking..." : "Track selected"}
+                  </button>
                   {activeTab === "new" && (
                     <button
                       className="button ghost"
                       onClick={() => handleBulkStatus(selectedIds, "investigating")}
-                      disabled={selectedCount === 0 || bulkUpdating}
+                      disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
                     >
                       {bulkUpdating ? "Applying..." : "Review selected"}
                     </button>
@@ -841,7 +934,7 @@ export default function DailyBrief() {
                     <button
                       className="button ghost"
                       onClick={() => handleBulkStatus(selectedIds, "new")}
-                      disabled={selectedCount === 0 || bulkUpdating}
+                      disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
                     >
                       {bulkUpdating ? "Applying..." : "Restore selected"}
                     </button>
@@ -849,7 +942,7 @@ export default function DailyBrief() {
                     <button
                       className="button ghost"
                       onClick={() => handleBulkStatus(selectedIds, "dismissed")}
-                      disabled={selectedCount === 0 || bulkUpdating}
+                      disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
                     >
                       {bulkUpdating ? "Applying..." : "Dismiss selected"}
                     </button>
@@ -857,7 +950,7 @@ export default function DailyBrief() {
                   <button
                     className="button ghost"
                     onClick={() => setSelectedAlertIds(new Set())}
-                    disabled={selectedCount === 0 || bulkUpdating}
+                    disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
                   >
                     Clear
                   </button>
@@ -885,6 +978,25 @@ export default function DailyBrief() {
               >
                 <UnifiedAlertCard
                   alert={alert}
+                  headerControl={(
+                    <label
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.3rem",
+                        fontSize: "0.75rem",
+                        opacity: 0.85,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selectedAlertIds.has(alert.id)}
+                        onChange={() => handleToggleSelection(alert.id)}
+                        aria-label={`Select alert ${alert.id}`}
+                      />
+                      Select
+                    </label>
+                  )}
                   actions={
                     <>
                       {alert.topic_id ? (
@@ -910,15 +1022,6 @@ export default function DailyBrief() {
                           Dismiss
                         </button>
                       )}
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem", opacity: 0.85 }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedAlertIds.has(alert.id)}
-                          onChange={() => handleToggleSelection(alert.id)}
-                          aria-label={`Select alert ${alert.id}`}
-                        />
-                        Select
-                      </label>
                     </>
                   }
                 />
