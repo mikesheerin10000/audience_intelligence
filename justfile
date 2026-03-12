@@ -25,8 +25,7 @@ setup:
     just migrate
     uv run python3 -m scripts.seed_categories
 
-# Apply all pending migrations (tracked -- only runs new ones)
-# Auto-seeds tracking table on pre-existing databases.
+# Apply pending migrations (tracked, idempotent, CONCURRENTLY-safe)
 migrate:
     uv run python -m db.migrate
 

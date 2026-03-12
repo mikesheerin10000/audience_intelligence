@@ -4,7 +4,6 @@ import logging
 import os
 import secrets
 import time
-from collections import defaultdict
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -46,18 +45,42 @@ def _parse_auth_users() -> dict[str, str]:
 _AUTH_USERS = _parse_auth_users()
 
 _RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "120"))
-_rate_buckets: dict[str, list[float]] = defaultdict(list)
+_TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() in ("1", "true", "yes")
+_rate_buckets: dict[str, list[float]] = {}
+_RATE_PRUNE_INTERVAL = 300
+_rate_last_prune: float = 0.0
+
+
+def _get_client_ip(request: Request) -> str:
+    if _TRUST_PROXY_HEADERS:
+        forwarded = request.headers.get("X-Forwarded-For", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
+        global _rate_last_prune
         if _RATE_LIMIT_RPM <= 0:
             return await call_next(request)
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _get_client_ip(request)
         now = time.monotonic()
-        window = _rate_buckets[client_ip]
         cutoff = now - 60
-        _rate_buckets[client_ip] = window = [t for t in window if t > cutoff]
+
+        if now - _rate_last_prune > _RATE_PRUNE_INTERVAL:
+            stale = [k for k, v in _rate_buckets.items() if not v or v[-1] < cutoff]
+            for k in stale:
+                del _rate_buckets[k]
+            _rate_last_prune = now
+
+        window = _rate_buckets.get(client_ip)
+        if window is None:
+            window = []
+            _rate_buckets[client_ip] = window
+        else:
+            _rate_buckets[client_ip] = window = [t for t in window if t > cutoff]
+
         if len(window) >= _RATE_LIMIT_RPM:
             return Response(
                 status_code=429, content="Rate limit exceeded. Try again shortly."
