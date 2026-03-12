@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getJson } from "../lib/api";
+import PageHeader from "../components/PageHeader";
 import LineChart from "../components/LineChart";
 import {
   type SummaryRow,
@@ -53,16 +54,11 @@ export default function Backtests() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Backtests</p>
-          <h1>Backtest Results</h1>
-          <p className="subtitle">
-            Historical validation across 12 book-to-screen adaptations: did organic interest accelerate before
-            the adaptation was announced?
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Backtests"
+        title="Backtest Results"
+        subtitle="Historical validation across 12 book-to-screen adaptations: did organic interest accelerate before the adaptation was announced?"
+      />
 
       <details className="card">
         <summary>How it works</summary>

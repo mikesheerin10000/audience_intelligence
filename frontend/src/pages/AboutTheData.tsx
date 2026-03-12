@@ -1,4 +1,5 @@
 import { useState } from "react";
+import PageHeader from "../components/PageHeader";
 
 type FaqItem = {
   id: string;
@@ -298,15 +299,10 @@ function AccordionItem({ item }: { item: FaqItem }) {
 export default function AboutTheData() {
   return (
     <div className="page">
-      <header className="page-header">
-        <div>
-          <h1>About the Data</h1>
-          <p className="subtitle">
-            How each data source works, what it measures, and what it can't tell
-            you
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        title="About the Data"
+        subtitle="How each data source works, what it measures, and what it can't tell you"
+      />
 
       <div style={{ maxWidth: 760 }}>
         {sections.map((section) => (

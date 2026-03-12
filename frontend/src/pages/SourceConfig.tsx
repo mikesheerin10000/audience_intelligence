@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
+import PageHeader from "../components/PageHeader";
 
 export default function SourceConfig() {
   const [coverage, setCoverage] = useState<{ items: any[]; labels: string[] } | null>(null);
@@ -35,16 +36,16 @@ export default function SourceConfig() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Source Config</p>
-          <h1>Coverage matrix and per-topic configuration</h1>
-          <p className="subtitle">Green = data, orange = configured, gray = not configured.</p>
-        </div>
-        <button className="button ghost" onClick={handleExport}>
-          Export All from DB
-        </button>
-      </header>
+      <PageHeader
+        eyebrow="Source Config"
+        title="Coverage matrix and per-topic configuration"
+        subtitle="Green = data, orange = configured, gray = not configured."
+        actions={
+          <button className="button ghost" onClick={handleExport}>
+            Export All from DB
+          </button>
+        }
+      />
 
       {message && <div className="callout">{message}</div>}
 

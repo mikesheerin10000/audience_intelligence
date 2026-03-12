@@ -6,6 +6,7 @@ import type { UnifiedAlert, KindleCategory, KindleCategoryHistory } from "../lib
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
+import PageHeader from "../components/PageHeader";
 
 const CATEGORY_OPTIONS = [
   "Fantasy/Romance",
@@ -212,16 +213,16 @@ export default function KindleDiscovery() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Kindle Discovery</p>
-          <h1>Detect organic BSR spikes and promote winners</h1>
-          <p className="subtitle">Triaging spikes is the fastest way to find new IPs to track.</p>
-        </div>
-        <button className="button" onClick={handleScan}>
-          Scan Kindle categories
-        </button>
-      </header>
+      <PageHeader
+        eyebrow="Kindle Discovery"
+        title="Detect organic BSR spikes and promote winners"
+        subtitle="Triaging spikes is the fastest way to find new IPs to track."
+        actions={
+          <button className="button" onClick={handleScan}>
+            Scan Kindle categories
+          </button>
+        }
+      />
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 

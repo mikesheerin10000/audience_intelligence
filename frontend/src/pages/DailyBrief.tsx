@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
 import type { JobStatus, KindleCategory, UnifiedAlert } from "../lib/types";
+import PageHeader from "../components/PageHeader";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
@@ -664,30 +665,28 @@ export default function DailyBrief() {
 
   return (
     <section className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Scan</p>
-          <h1>Kindle signals first</h1>
-          <p className="subtitle">
-            Start with fresh Kindle spikes, then open a topic to corroborate with other sources.
-          </p>
-        </div>
-        <div className="button-row">
-          {lastScanDate && (
-            <span className="chip muted">Last scan: {relativeDate(lastScanDate)}</span>
-          )}
-          <button className="button ghost" onClick={() => setScanOpen((v) => !v)}>
-            {scanOpen ? "Hide settings" : "Scan settings"}
-          </button>
-          <button
-            className="button"
-            onClick={handleScan}
-            disabled={isScanning || !!jobId || trackedCategories.length === 0}
-          >
-            {jobId ? "Scan running..." : isScanning ? "Starting..." : "Run Kindle scan"}
-          </button>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Scan"
+        title="Kindle signals first"
+        subtitle="Start with fresh Kindle spikes, then open a topic to corroborate with other sources."
+        actions={
+          <>
+            {lastScanDate && (
+              <span className="chip muted">Last scan: {relativeDate(lastScanDate)}</span>
+            )}
+            <button className="button ghost" onClick={() => setScanOpen((v) => !v)}>
+              {scanOpen ? "Hide settings" : "Scan settings"}
+            </button>
+            <button
+              className="button"
+              onClick={handleScan}
+              disabled={isScanning || !!jobId || trackedCategories.length === 0}
+            >
+              {jobId ? "Scan running..." : isScanning ? "Starting..." : "Run Kindle scan"}
+            </button>
+          </>
+        }
+      />
 
       {scanOpen && (
         <div className="card" style={{ marginBottom: "1rem" }}>

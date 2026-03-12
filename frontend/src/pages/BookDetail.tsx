@@ -1,17 +1,11 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
+import { CORR_SOURCE_LABELS } from "../lib/format";
 import type { BookFullResponse } from "../lib/types";
+import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
-
-const CORR_SOURCE_LABELS: Record<string, string> = {
-  google_trends: "Google Trends",
-  wikipedia: "Wikipedia",
-  reddit: "Reddit",
-  tiktok: "TikTok",
-  kindle: "Kindle BSR",
-};
 
 export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
@@ -24,22 +18,8 @@ export default function BookDetail() {
   const [acting, setActing] = useState(false);
 
   const navState = (location.state as { returnTo?: string; returnLabel?: string } | null) ?? null;
-  const backLabel = navState?.returnLabel ?? "Back";
   const isSafeReturnTo = (value: string | undefined): value is string =>
     !!value && value.startsWith("/") && !value.startsWith("//");
-  const goBack = () => {
-    // returnTo is passed internally from in-app navigation state.
-    // Guard anyway to ensure we only navigate to same-origin app routes.
-    if (isSafeReturnTo(navState?.returnTo)) {
-      navigate(navState.returnTo);
-      return;
-    }
-    if (typeof window !== "undefined" && window.history.length > 1) {
-      navigate(-1);
-      return;
-    }
-    navigate("/kindle");
-  };
 
   useEffect(() => {
     if (!asin) return;
@@ -126,7 +106,7 @@ export default function BookDetail() {
       <div style={{ padding: "2rem" }}>
         <h2>Error</h2>
         <p style={{ color: "var(--color-danger, #e53e3e)" }}>{error || "Book not found"}</p>
-        <button className="button ghost" onClick={goBack}>Go back</button>
+        <button className="button ghost" onClick={() => navigate(isSafeReturnTo(navState?.returnTo) ? navState.returnTo : "/kindle")}>Go back</button>
       </div>
     );
   }
@@ -135,12 +115,10 @@ export default function BookDetail() {
 
   return (
     <div style={{ padding: "1.5rem", maxWidth: 960 }}>
-      <div className="button-row" style={{ marginBottom: "0.75rem" }}>
-        <button className="button ghost" onClick={goBack}>
-          {backLabel}
-        </button>
-      </div>
-      {/* Header */}
+      <Breadcrumb crumbs={[
+        { label: navState?.returnLabel ?? "Kindle", to: isSafeReturnTo(navState?.returnTo) ? navState.returnTo : "/kindle" },
+        { label: book.title },
+      ]} />
       <h2 style={{ marginBottom: "0.25rem" }}>{book.title}</h2>
       {book.author && <p className="muted" style={{ margin: "0 0 0.75rem" }}>{book.author}</p>}
 

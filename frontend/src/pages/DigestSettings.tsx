@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getJson, postJson } from "../lib/api";
+import PageHeader from "../components/PageHeader";
 
 type DigestConfigResponse = {
   email_enabled: boolean;
@@ -118,15 +119,11 @@ export default function DigestSettings() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Notifications</p>
-          <h1>Daily Digest</h1>
-          <p className="subtitle">
-            Get a daily or weekly summary of your tracked IPs delivered via email or Slack.
-          </p>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Notifications"
+        title="Daily Digest"
+        subtitle="Get a daily or weekly summary of your tracked IPs delivered via email or Slack."
+      />
 
       <div className="grid grid-2">
         <div className="card">
