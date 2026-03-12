@@ -132,6 +132,15 @@ export default function DailyBrief() {
     pageParam != null && pageParam >= 1 ? pageParam : 1
   );
   const PAGE_SIZE = 20;
+
+  // Advanced filters
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterSpikeType, setFilterSpikeType] = useState("");
+  const [filterCategoryId, setFilterCategoryId] = useState<number | null>(null);
+  const [filterMinImprovement, setFilterMinImprovement] = useState("");
+  const [filterMaxBsr, setFilterMaxBsr] = useState("");
+  const [filterTrackedOnly, setFilterTrackedOnly] = useState(false);
+  const [filterKU, setFilterKU] = useState<boolean | null>(null);
   const BULK_TRACK_CONCURRENCY = 4;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -192,6 +201,16 @@ export default function DailyBrief() {
   }, [catRefreshKey]);
 
   const ageQuery = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
+  const advancedFilterQuery = useMemo(() => {
+    const parts: string[] = [];
+    if (filterSpikeType) parts.push(`&spike_type=${encodeURIComponent(filterSpikeType)}`);
+    if (filterCategoryId != null) parts.push(`&category_id=${filterCategoryId}`);
+    if (filterMinImprovement) parts.push(`&min_improvement=${filterMinImprovement}`);
+    if (filterMaxBsr) parts.push(`&max_bsr=${filterMaxBsr}`);
+    if (filterTrackedOnly) parts.push("&tracked_only=true");
+    if (filterKU != null) parts.push(`&kindle_unlimited=${filterKU}`);
+    return parts.join("");
+  }, [filterSpikeType, filterCategoryId, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU]);
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
@@ -238,14 +257,14 @@ export default function DailyBrief() {
     setError(null);
     const offsetParam = `&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
     getJson<{ items: UnifiedAlert[]; total: number }>(
-      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageQuery}&source=kindle${offsetParam}&_=${refreshKey}`
+      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageQuery}&source=kindle${offsetParam}${advancedFilterQuery}&_=${refreshKey}`
     )
       .then((resp) => {
         setAlerts(resp.items);
         setAlertTotal(resp.total);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"));
-  }, [activeTab, refreshKey, sortOrder, ageQuery, page]);
+  }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page]);
 
   const handleScan = async () => {
     if (trackedCategories.length === 0 || isScanning || !!jobId) return;
@@ -476,17 +495,6 @@ export default function DailyBrief() {
     }
   };
 
-  const handleUntrackCategory = async (categoryId: number) => {
-    try {
-      await postJson("/api/kindle/categories/set-tracked", { track_ids: [], untrack_ids: [categoryId] });
-      if (selectedCategoryId === categoryId) setSelectedCategoryId(null);
-      setCatRefreshKey((k) => k + 1);
-      showToast("Category untracked.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to untrack category");
-    }
-  };
-
   const handleUndoStatus = useCallback(async () => {
     const pendingUndo = undoStateRef.current;
     if (!pendingUndo) return;
@@ -606,7 +614,7 @@ export default function DailyBrief() {
       return;
     }
     setPage(1);
-  }, [activeTab, sortOrder, maxAgeDays]);
+  }, [activeTab, sortOrder, maxAgeDays, advancedFilterQuery]);
 
   const totalPages = Math.max(1, Math.ceil(alertTotal / PAGE_SIZE));
   const paginatedAlerts = alerts;
@@ -707,53 +715,39 @@ export default function DailyBrief() {
             </label>
           </div>
 
-          <details style={{ marginTop: "1rem" }}>
-            <summary className="muted" style={{ cursor: "pointer" }}>
-              Manage tracked categories ({trackedCategories.length} tracked)
-            </summary>
-            <div style={{ marginTop: "0.5rem" }}>
-              {trackedCategories.length === 0 && (
-                <p className="muted">No categories tracked yet.</p>
-              )}
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                {trackedCategories.map((cat) => (
-                  <div key={cat.id} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <span>{catLabel(cat)}</span>
-                    <button
-                      className="button ghost"
-                      style={{ fontSize: "0.75rem", padding: "0 0.4rem" }}
-                      onClick={() => handleUntrackCategory(cat.id)}
-                    >
-                      x
-                    </button>
-                  </div>
-                ))}
+          <div style={{ marginTop: "1rem", display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+            <span className="muted">{trackedCategories.length} categories tracked</span>
+            <button
+              className="button ghost"
+              style={{ fontSize: "0.85rem" }}
+              onClick={() => navigate("/kindle/categories")}
+            >
+              Manage categories
+            </button>
+            {untrackedCategories.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                <select ref={addCategoryRef} defaultValue="" style={{ fontSize: "0.85rem" }}>
+                  <option value="" disabled>Quick add...</option>
+                  {untrackedCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
+                  ))}
+                </select>
+                <button
+                  className="button ghost"
+                  style={{ fontSize: "0.85rem" }}
+                  onClick={() => {
+                    const el = addCategoryRef.current;
+                    if (el?.value) {
+                      handleTrackCategory(Number(el.value));
+                      el.value = "";
+                    }
+                  }}
+                >
+                  Track
+                </button>
               </div>
-              {untrackedCategories.length > 0 && (
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginTop: "0.5rem" }}>
-                  <select ref={addCategoryRef} defaultValue="">
-                    <option value="" disabled>Add a category...</option>
-                    {untrackedCategories.map((cat) => (
-                      <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
-                    ))}
-                  </select>
-                  <button
-                    className="button ghost"
-                    style={{ fontSize: "0.85rem" }}
-                    onClick={() => {
-                      const el = addCategoryRef.current;
-                      if (el?.value) {
-                        handleTrackCategory(Number(el.value));
-                        el.value = "";
-                      }
-                    }}
-                  >
-                    Track
-                  </button>
-                </div>
-              )}
-            </div>
-          </details>
+            )}
+          </div>
         </div>
       )}
 
@@ -885,8 +879,95 @@ export default function DailyBrief() {
               <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
                 Refresh
               </button>
+              <button
+                className="button ghost"
+                onClick={() => setFiltersOpen((v) => !v)}
+                style={{ fontSize: "0.85rem" }}
+              >
+                {filtersOpen ? "Hide filters" : "Filters"}
+              </button>
             </div>
           </div>
+
+          {filtersOpen && (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", margin: "0.5rem 0 0.75rem", padding: "0.75rem", background: "var(--bg-soft, #f9f9f9)", borderRadius: "8px" }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <span className="muted">Spike type</span>
+                <input
+                  type="text"
+                  value={filterSpikeType}
+                  onChange={(e) => setFilterSpikeType(e.target.value)}
+                  placeholder="e.g. bsr_spike"
+                  style={{ width: "8rem" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <span className="muted">Category</span>
+                <select
+                  value={filterCategoryId ?? ""}
+                  onChange={(e) => setFilterCategoryId(e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">All</option>
+                  {trackedCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <span className="muted">Min improvement</span>
+                <input
+                  type="number"
+                  value={filterMinImprovement}
+                  onChange={(e) => setFilterMinImprovement(e.target.value)}
+                  placeholder="e.g. 50"
+                  style={{ width: "5rem" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <span className="muted">Max BSR</span>
+                <input
+                  type="number"
+                  value={filterMaxBsr}
+                  onChange={(e) => setFilterMaxBsr(e.target.value)}
+                  placeholder="e.g. 10000"
+                  style={{ width: "6rem" }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <span className="muted">KU only</span>
+                <select
+                  value={filterKU == null ? "" : String(filterKU)}
+                  onChange={(e) => setFilterKU(e.target.value === "" ? null : e.target.value === "true")}
+                >
+                  <option value="">Any</option>
+                  <option value="true">KU only</option>
+                  <option value="false">Non-KU only</option>
+                </select>
+              </label>
+              <label style={{ display: "flex", alignItems: "flex-end", gap: "0.3rem", fontSize: "0.85rem", paddingBottom: "0.2rem" }}>
+                <input
+                  type="checkbox"
+                  checked={filterTrackedOnly}
+                  onChange={(e) => setFilterTrackedOnly(e.target.checked)}
+                />
+                <span>Tracked only</span>
+              </label>
+              <button
+                className="button ghost"
+                style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
+                onClick={() => {
+                  setFilterSpikeType("");
+                  setFilterCategoryId(null);
+                  setFilterMinImprovement("");
+                  setFilterMaxBsr("");
+                  setFilterTrackedOnly(false);
+                  setFilterKU(null);
+                }}
+              >
+                Clear filters
+              </button>
+            </div>
+          )}
 
           {!alerts.length && <div className="empty">No {activeTab} alerts.</div>}
 

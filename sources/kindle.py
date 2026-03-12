@@ -202,11 +202,13 @@ class KindleSource(BaseSource):
                 "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
                 (cat_id, today),
             )
-            if existing and existing[0]["cnt"] > 0:
+            threshold = int(BESTSELLER_LIMIT * 0.8)
+            if existing and existing[0]["cnt"] >= threshold:
                 logger.info(
-                    "Category '%s' already fetched today (%d rankings), skipping",
+                    "Category '%s' already has %d rankings (>= %d threshold), skipping",
                     cat_name,
                     existing[0]["cnt"],
+                    threshold,
                 )
                 continue
 

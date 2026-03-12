@@ -284,17 +284,22 @@ def kindle_search(
             """,
             [term, term, remaining],
         )
+        tt_topic_ids = [
+            r["topic_id"] for r in tiktok_rows if r.get("topic_id") is not None
+        ]
+        watchlist_lookup: dict[int, bool] = {}
+        if tt_topic_ids:
+            tw_rows = _safe_query(
+                "SELECT topic_id, is_active FROM topic_watchlist WHERE topic_id = ANY(%s)",
+                [tt_topic_ids],
+            )
+            watchlist_lookup = {r["topic_id"]: r["is_active"] for r in tw_rows}
+
         for r in tiktok_rows:
             if r["book_title"].lower() in seen_titles:
                 continue
             tt_topic = r.get("topic_id")
-            tw_active = None
-            if tt_topic:
-                tw_rows = _safe_query(
-                    "SELECT is_active FROM topic_watchlist WHERE topic_id = %s",
-                    [tt_topic],
-                )
-                tw_active = tw_rows[0]["is_active"] if tw_rows else None
+            tw_active = watchlist_lookup.get(tt_topic) if tt_topic else None
             results.append(
                 {
                     "book_id": None,
@@ -594,20 +599,7 @@ def kindle_search_keepa(
     }
 
 
-@router.get("/api/kindle/book/{asin}/full")
-def kindle_book_full(asin: str, refresh: bool = Query(False)):
-    from config.settings import KEEPA_API_KEY
-
-    if not KEEPA_API_KEY:
-        raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
-
-    from scripts.scan_kindle_categories import (
-        _get_or_create_category,
-        extract_current_price,
-        store_bsr_history,
-        upsert_book,
-    )
-
+def _build_book_summary(asin: str) -> dict[str, object] | None:
     existing_rows = _safe_query(
         """
         SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count
@@ -616,60 +608,128 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
         """,
         [asin],
     )
-    book_row = existing_rows[0] if existing_rows else None
-    book_id = book_row["id"] if book_row else None
+    if not existing_rows:
+        return None
+    book = existing_rows[0]
+    book_id = book["id"]
 
-    latest_snapshot = None
-    if book_id is not None:
-        latest_rows = _safe_query(
-            """
-            SELECT MAX(snapshot_date) AS latest_snapshot
-            FROM kindle_ranking
-            WHERE book_id = %s AND bsr IS NOT NULL
-            """,
-            [book_id],
-        )
-        latest_snapshot = latest_rows[0]["latest_snapshot"] if latest_rows else None
+    latest_rows = _safe_query(
+        """
+        SELECT MAX(snapshot_date) AS latest_snapshot
+        FROM kindle_ranking
+        WHERE book_id = %s AND bsr IS NOT NULL
+        """,
+        [book_id],
+    )
+    latest_snapshot = latest_rows[0]["latest_snapshot"] if latest_rows else None
 
-    should_refresh_keepa = (
-        refresh
-        or book_id is None
-        or latest_snapshot is None
-        or latest_snapshot < date.today()
+    categories = _book_categories_with_timeline(book_id)
+
+    alert_rows = _safe_query(
+        """
+        SELECT id, status, topic_id, corroboration
+        FROM discovery_alert
+        WHERE source = 'kindle' AND source_ref->>'asin' = %s
+        ORDER BY detected_date DESC
+        LIMIT 1
+        """,
+        [asin],
+    )
+    alert = None
+    alert_corroboration = None
+    if alert_rows:
+        alert = {
+            "id": alert_rows[0]["id"],
+            "status": alert_rows[0]["status"],
+            "topic_id": alert_rows[0]["topic_id"],
+        }
+        if isinstance(alert_rows[0].get("corroboration"), dict):
+            alert_corroboration = alert_rows[0]["corroboration"]
+
+    cached_corroboration = _get_cached_corroboration(asin)
+    if cached_corroboration is not None:
+        corroboration = cached_corroboration
+    elif alert_corroboration is not None:
+        corroboration = alert_corroboration
+        _set_cached_corroboration(asin, corroboration)
+    else:
+        corroboration = None
+
+    return {
+        "book": book,
+        "categories": categories,
+        "corroboration": corroboration,
+        "alert": alert,
+        "latest_snapshot": latest_snapshot.isoformat() if latest_snapshot else None,
+    }
+
+
+@router.get("/api/kindle/book/{asin}/summary")
+def kindle_book_summary(asin: str):
+    result = _build_book_summary(asin)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+    return result
+
+
+@router.get("/api/kindle/book/{asin}/full")
+def kindle_book_full(asin: str, refresh: bool = Query(False)):
+    from config.settings import KEEPA_API_KEY
+
+    if not KEEPA_API_KEY:
+        raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
+
+    if not refresh:
+        summary = _build_book_summary(asin)
+        if summary is not None:
+            if summary.get("corroboration") is None:
+                from engine.bsr_detector import corroborate_spike
+
+                book = summary["book"]
+                if isinstance(book, dict):
+                    corr = corroborate_spike(
+                        asin, str(book.get("title", "")), str(book.get("author", ""))
+                    )
+                    if not isinstance(corr, dict):
+                        corr = {}
+                    _set_cached_corroboration(asin, corr)
+                    summary["corroboration"] = corr
+            return summary
+
+    from scripts.scan_kindle_categories import (
+        _get_or_create_category,
+        extract_current_price,
+        store_bsr_history,
+        upsert_book,
     )
 
-    product = None
-    if should_refresh_keepa:
-        keepa_data = _keepa_json(
-            "product",
-            {
-                "key": KEEPA_API_KEY,
-                "domain": 1,
-                "asin": asin,
-                "history": 1,
-                "rating": 1,
-            },
-            timeout=60,
+    keepa_data = _keepa_json(
+        "product",
+        {
+            "key": KEEPA_API_KEY,
+            "domain": 1,
+            "asin": asin,
+            "history": 1,
+            "rating": 1,
+        },
+        timeout=60,
+    )
+    products = keepa_data.get("products", [])
+    if not isinstance(products, list) or not products:
+        raise HTTPException(status_code=404, detail="Product not found on Keepa")
+    product = products[0]
+    if not isinstance(product, dict):
+        raise HTTPException(
+            status_code=502, detail="Keepa returned invalid product data"
         )
-        products = keepa_data.get("products", [])
-        if not isinstance(products, list) or not products:
-            raise HTTPException(status_code=404, detail="Product not found on Keepa")
-        product = products[0]
-        if not isinstance(product, dict):
-            raise HTTPException(
-                status_code=502, detail="Keepa returned invalid product data"
-            )
 
-        price = extract_current_price(product)
-        book_id = upsert_book(product, price)
-        if book_id is None:
-            raise HTTPException(status_code=500, detail="Failed to upsert book")
-
-        primary_cat_id = _get_or_create_category("133140", "Kindle Store")
-        store_bsr_history(product, book_id, primary_cat_id)
-
+    price = extract_current_price(product)
+    book_id = upsert_book(product, price)
     if book_id is None:
-        raise HTTPException(status_code=404, detail="Book not found")
+        raise HTTPException(status_code=500, detail="Failed to upsert book")
+
+    primary_cat_id = _get_or_create_category("133140", "Kindle Store")
+    store_bsr_history(product, book_id, primary_cat_id)
 
     categories = _book_categories_with_timeline(book_id)
 
@@ -693,7 +753,6 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
         """,
         [asin],
     )
-
     alert = None
     alert_corroboration = None
     if alert_rows:
@@ -705,25 +764,14 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
         if isinstance(alert_rows[0].get("corroboration"), dict):
             alert_corroboration = alert_rows[0]["corroboration"]
 
-    cached_corroboration = None if refresh else _get_cached_corroboration(asin)
-    if cached_corroboration is not None:
-        corroboration = cached_corroboration
-    elif alert_corroboration is not None:
-        corroboration = alert_corroboration
-        _set_cached_corroboration(asin, corroboration)
-    else:
-        from engine.bsr_detector import corroborate_spike
+    from engine.bsr_detector import corroborate_spike
 
-        if product is not None:
-            title = str(product.get("title", ""))
-            author = str(product.get("author", ""))
-        else:
-            title = str(book.get("title", ""))
-            author = str(book.get("author", ""))
-        corroboration = corroborate_spike(asin, title, author)
-        if not isinstance(corroboration, dict):
-            corroboration = {}
-        _set_cached_corroboration(asin, corroboration)
+    title = str(product.get("title", ""))
+    author = str(product.get("author", ""))
+    corroboration = corroborate_spike(asin, title, author)
+    if not isinstance(corroboration, dict):
+        corroboration = {}
+    _set_cached_corroboration(asin, corroboration)
 
     return {
         "book": book,

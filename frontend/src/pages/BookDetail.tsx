@@ -17,8 +17,9 @@ export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const [data, setData] = useState<BookFullResponse | null>(null);
+  const [data, setData] = useState<BookFullResponse & { latest_snapshot?: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
 
@@ -44,11 +45,28 @@ export default function BookDetail() {
     if (!asin) return;
     setLoading(true);
     setError(null);
-    getJson<BookFullResponse>(`/api/kindle/book/${asin}/full`)
+    getJson<BookFullResponse & { latest_snapshot?: string | null }>(`/api/kindle/book/${asin}/summary`)
       .then(setData)
+      .catch(() => {
+        return getJson<BookFullResponse>(`/api/kindle/book/${asin}/full`)
+          .then(setData);
+      })
       .catch((err) => setError(err.message || "Failed to load book details"))
       .finally(() => setLoading(false));
   }, [asin]);
+
+  async function handleRefreshKeepa() {
+    if (!asin || refreshing) return;
+    setRefreshing(true);
+    try {
+      const fresh = await getJson<BookFullResponse>(`/api/kindle/book/${asin}/full?refresh=true`);
+      setData({ ...fresh, latest_snapshot: new Date().toISOString().slice(0, 10) });
+    } catch (err: any) {
+      setError(err.message || "Refresh failed");
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   async function handleTrack() {
     if (!data || acting) return;
@@ -134,9 +152,12 @@ export default function BookDetail() {
       </div>
 
       {/* Actions */}
-      <div style={{ display: "flex", gap: "0.5rem", marginBottom: "1.5rem" }}>
+      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginBottom: "1.5rem" }}>
         <button className="button" onClick={handleTrack} disabled={acting}>
           {acting ? "Working..." : alert?.topic_id ? "Open Topic" : "Track"}
+        </button>
+        <button className="button ghost" onClick={handleRefreshKeepa} disabled={refreshing}>
+          {refreshing ? "Refreshing..." : "Refresh from Keepa"}
         </button>
         {alert && alert.status !== "dismissed" && (
           <button className="button ghost" onClick={handleDismiss} disabled={acting}>
@@ -144,6 +165,11 @@ export default function BookDetail() {
           </button>
         )}
         {alert?.status === "dismissed" && <span className="chip muted">Dismissed</span>}
+        {data.latest_snapshot && (
+          <span className="chip muted" style={{ fontSize: "0.8rem" }}>
+            Data as of {data.latest_snapshot}
+          </span>
+        )}
       </div>
 
       {/* BSR Charts */}

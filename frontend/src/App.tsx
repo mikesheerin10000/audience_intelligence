@@ -20,6 +20,7 @@ const InstagramDiscovery = lazy(() => import("./pages/InstagramDiscovery"));
 const DigestSettings = lazy(() => import("./pages/DigestSettings"));
 const AboutTheData = lazy(() => import("./pages/AboutTheData"));
 const BookDetail = lazy(() => import("./pages/BookDetail"));
+const KindleDiscovery = lazy(() => import("./pages/KindleDiscovery"));
 
 const navSections = [
   {
@@ -185,6 +186,7 @@ export default function App() {
               <Route path="/source-config" element={<SourceConfig />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/digest" element={<DigestSettings />} />
+              <Route path="/kindle/categories" element={<KindleDiscovery />} />
               <Route path="/book/:asin" element={<BookDetail />} />
               <Route path="/about-the-data" element={<AboutTheData />} />
             </Routes>
