@@ -28,6 +28,13 @@ const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
   { value: "biggest", label: "Biggest spike" },
 ] as const;
+
+const SPIKE_TYPE_OPTIONS = [
+  { value: "", label: "All spike types" },
+  { value: "organic", label: "Organic" },
+  { value: "promo", label: "Promo-driven" },
+] as const;
+
 type SortOrder = (typeof SORT_OPTIONS)[number]["value"];
 const SORT_IDS = SORT_OPTIONS.map((opt) => opt.value) as readonly SortOrder[];
 const AGE_VALUES = AGE_OPTIONS.map((opt) => opt.value) as readonly number[];
@@ -893,13 +900,16 @@ export default function DailyBrief() {
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem", margin: "0.5rem 0 0.75rem", padding: "0.75rem", background: "var(--bg-soft, #f9f9f9)", borderRadius: "8px" }}>
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Spike type</span>
-                <input
-                  type="text"
+                <select
                   value={filterSpikeType}
                   onChange={(e) => setFilterSpikeType(e.target.value)}
-                  placeholder="e.g. bsr_spike"
-                  style={{ width: "8rem" }}
-                />
+                >
+                  {SPIKE_TYPE_OPTIONS.map((opt) => (
+                    <option key={opt.value || "all"} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Category</span>
@@ -934,14 +944,14 @@ export default function DailyBrief() {
                 />
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
-                <span className="muted">KU only</span>
+                <span className="muted">Kindle Unlimited (KU)</span>
                 <select
                   value={filterKU == null ? "" : String(filterKU)}
                   onChange={(e) => setFilterKU(e.target.value === "" ? null : e.target.value === "true")}
                 >
                   <option value="">Any</option>
-                  <option value="true">KU only</option>
-                  <option value="false">Non-KU only</option>
+                  <option value="true">In KU</option>
+                  <option value="false">Not in KU</option>
                 </select>
               </label>
               <label style={{ display: "flex", alignItems: "flex-end", gap: "0.3rem", fontSize: "0.85rem", paddingBottom: "0.2rem" }}>
@@ -966,6 +976,12 @@ export default function DailyBrief() {
               >
                 Clear filters
               </button>
+              <div style={{ flexBasis: "100%", fontSize: "0.78rem" }} className="muted">
+                Spike type: <strong>Organic</strong> means BSR rose without obvious promo pricing.
+                <strong> Promo-driven</strong> means likely discount-triggered movement.
+                <strong> KU</strong> = Kindle Unlimited eligibility. <strong>Tracked only</strong> means topics
+                currently active in your watchlist.
+              </div>
             </div>
           )}
 
