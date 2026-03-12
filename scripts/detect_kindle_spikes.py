@@ -4,6 +4,7 @@ from datetime import date, datetime
 
 from db.connection import execute_query
 from engine.bsr_detector import run_detection
+from scripts.progress import emit_job_progress
 
 logger = logging.getLogger(__name__)
 
@@ -63,17 +64,37 @@ def main():
         f"Running spike detection for {len(category_ids)} category(ies) "
         f"| corroborate={corroborate} | as_of={as_of or 'today'}"
     )
-    for cid in category_ids:
+    total_categories = len(category_ids)
+    emit_job_progress(
+        stage="Detecting organic spikes",
+        progress_current=0,
+        progress_total=total_categories,
+        message=f"Starting spike detection for {total_categories} categories",
+    )
+    for idx, cid in enumerate(category_ids, start=1):
         name_rows = execute_query(
             "SELECT category_name FROM kindle_category WHERE id = %s", [cid]
         )
         name = name_rows[0]["category_name"] if name_rows else str(cid)
+        emit_job_progress(
+            stage="Detecting organic spikes",
+            progress_current=idx - 1,
+            progress_total=total_categories,
+            message=f"Detecting spikes in {name}",
+        )
         print(f"\n== {name} (id={cid}) ==")
         try:
             alerts = run_detection(cid, as_of_date=as_of, corroborate=corroborate)
             print(f"Detected {len(alerts)} spikes.")
         except Exception as e:
             print(f"ERROR: detection failed for category_id={cid}: {e}")
+        finally:
+            emit_job_progress(
+                stage="Detecting organic spikes",
+                progress_current=idx,
+                progress_total=total_categories,
+                message=f"Finished {name}",
+            )
 
 
 if __name__ == "__main__":

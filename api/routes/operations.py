@@ -133,7 +133,14 @@ def operations_kindle_scan(payload: KindleScanRequest):
     else:
         detect_cmd.append("--all")
 
-    job = start_job([scan_cmd, detect_cmd], label="Kindle Scan + Detect")
+    job = start_job(
+        [scan_cmd, detect_cmd],
+        label="Kindle Scan + Detect",
+        stage_labels=[
+            "Pulling Kindle rankings",
+            "Detecting organic spikes",
+        ],
+    )
     return {"job_id": job.id}
 
 

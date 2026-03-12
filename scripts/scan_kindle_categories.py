@@ -18,6 +18,7 @@ from scripts.backfill_keepa import (
     aggregate_daily,
     parse_interleaved,
 )
+from scripts.progress import emit_job_progress
 
 logger = logging.getLogger(__name__)
 
@@ -450,9 +451,22 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
         if not categories:
             print("No tracked categories found. Run `just setup` to seed categories.")
             raise SystemExit(1)
+        total_categories = len(categories)
         print(f"Scanning {len(categories)} tracked categories...")
+        emit_job_progress(
+            stage="Pulling Kindle rankings",
+            progress_current=0,
+            progress_total=total_categories,
+            message=f"Starting Keepa scan for {total_categories} categories",
+        )
         grand_total = 0
-        for cat in categories:
+        for idx, cat in enumerate(categories, start=1):
+            emit_job_progress(
+                stage="Pulling Kindle rankings",
+                progress_current=idx - 1,
+                progress_total=total_categories,
+                message=f"Scanning {cat['category_name']}",
+            )
             rows_stored = scan_category(
                 cat["id"],
                 cat["amazon_node_id"],
@@ -462,8 +476,20 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             )
             print(f"  {cat['category_name']}: {rows_stored} rows")
             grand_total += rows_stored
+            emit_job_progress(
+                stage="Pulling Kindle rankings",
+                progress_current=idx,
+                progress_total=total_categories,
+                message=f"Finished {cat['category_name']}",
+            )
             time.sleep(2)
         mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
+        emit_job_progress(
+            stage="Pulling Kindle rankings",
+            progress_current=total_categories,
+            progress_total=total_categories,
+            message="Keepa category scan complete",
+        )
         print(f"\nDone. {grand_total} total rows across {len(categories)} categories.")
     elif args.category_id:
         cats = execute_query(
@@ -474,6 +500,12 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             print(f"Category ID {args.category_id} not found")
             raise SystemExit(1)
         cat = cats[0]
+        emit_job_progress(
+            stage="Pulling Kindle rankings",
+            progress_current=0,
+            progress_total=1,
+            message=f"Scanning {cat['category_name']}",
+        )
         rows_stored = scan_category(
             cat["id"],
             cat["amazon_node_id"],
@@ -482,6 +514,12 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             today_only=args.today_only,
         )
         mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
+        emit_job_progress(
+            stage="Pulling Kindle rankings",
+            progress_current=1,
+            progress_total=1,
+            message=f"Finished {cat['category_name']}",
+        )
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
     else:
         cats = execute_query(
@@ -492,6 +530,12 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             print(f"Node ID {args.node_id} not found in kindle_category table")
             raise SystemExit(1)
         cat = cats[0]
+        emit_job_progress(
+            stage="Pulling Kindle rankings",
+            progress_current=0,
+            progress_total=1,
+            message=f"Scanning {cat['category_name']}",
+        )
         rows_stored = scan_category(
             cat["id"],
             cat["amazon_node_id"],
@@ -500,4 +544,10 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             today_only=args.today_only,
         )
         mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
+        emit_job_progress(
+            stage="Pulling Kindle rankings",
+            progress_current=1,
+            progress_total=1,
+            message=f"Finished {cat['category_name']}",
+        )
         print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")

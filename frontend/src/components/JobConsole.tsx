@@ -1,17 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
-
-export type JobStatus = {
-  id: string;
-  label: string;
-  status: string;
-  returncode: number | null;
-  started_at: number;
-  ended_at: number | null;
-  lines: string[];
-  line_count: number;
-};
+import type { JobStatus } from "../lib/types";
 
 type JobConsoleProps = {
   jobId: string | null;
@@ -91,11 +81,26 @@ export default function JobConsole({ jobId, onDone, onUpdate }: JobConsoleProps)
   if (!jobId) return null;
 
   const isRunning = !status || !TERMINAL_STATUSES.includes(status.status);
+  const progressText =
+    status?.progress_current != null && status?.progress_total != null
+      ? `${status.progress_current}/${status.progress_total}`
+      : status?.command_total != null && status.command_total > 1
+        ? `${status.command_index}/${status.command_total}`
+        : null;
+  const stageText = status?.stage ?? null;
 
   return (
     <div className="job-console">
       <div className="job-console-header">
-        <strong>{status?.label ?? "Running job"}</strong>
+        <div style={{ display: "grid", gap: "0.15rem" }}>
+          <strong>{status?.label ?? "Running job"}</strong>
+          {(stageText || progressText) && (
+            <span style={{ fontSize: "0.78rem", opacity: 0.85 }}>
+              {stageText ?? "Running"}
+              {progressText ? ` • ${progressText}` : ""}
+            </span>
+          )}
+        </div>
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
           {isRunning && (
             <button
