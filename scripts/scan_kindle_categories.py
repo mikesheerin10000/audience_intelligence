@@ -1,5 +1,6 @@
 import argparse
 import logging
+import math
 import time
 from datetime import date, datetime, timezone
 
@@ -19,12 +20,13 @@ from scripts.backfill_keepa import (
     parse_interleaved,
 )
 from scripts.progress import emit_job_progress
+from sources.keepa_client import KeepaClient
 
 logger = logging.getLogger(__name__)
 
 _category_name_cache: dict[str, str] = {}
 
-KEEPA_API = "https://api.keepa.com"
+KEEPA_CLIENT = KeepaClient(api_key=KEEPA_API_KEY, raise_on_error=True)
 
 
 def get_tracked_categories():
@@ -64,39 +66,11 @@ def mark_keepa_success_if_present(
 
 
 def fetch_best_sellers(node_id):
-    resp = requests.get(
-        f"{KEEPA_API}/bestsellers",
-        params={
-            "key": KEEPA_API_KEY,
-            "domain": 1,
-            "category": node_id,
-        },
-        timeout=30,
-    )
-    resp.raise_for_status()
-    data = resp.json()
-    logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
-    best_sellers = data.get("bestSellersList", {})
-    asins = best_sellers.get("asinList", [])
-    return asins
+    return KEEPA_CLIENT.fetch_bestsellers(node_id)
 
 
 def fetch_products_batch(asins):
-    resp = requests.get(
-        f"{KEEPA_API}/product",
-        params={
-            "key": KEEPA_API_KEY,
-            "domain": 1,
-            "asin": ",".join(asins),
-            "history": 1,
-            "rating": 1,
-        },
-        timeout=60,
-    )
-    resp.raise_for_status()
-    data = resp.json()
-    logger.info("  Tokens remaining: %s", data.get("tokensLeft", "?"))
-    return data.get("products", [])
+    return KEEPA_CLIENT.fetch_products(asins)
 
 
 def keepa_minutes_to_date(keepa_min):
@@ -258,6 +232,10 @@ def _get_history_counts(book_id, category_ids):
     return {r["category_id"]: r["cnt"] for r in rows}
 
 
+def _completion_threshold(top_n: int) -> int:
+    return max(1, math.ceil(top_n * 0.8))
+
+
 def store_bsr_history(product, book_id, category_db_id, today_only=False):
     csv_data = product.get("csv", [])
     today = date.today()
@@ -345,7 +323,7 @@ def scan_category(
             "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
             (category_db_id, today),
         )
-        threshold = int(top_n * 0.8)
+        threshold = _completion_threshold(top_n)
         if existing and existing[0]["cnt"] >= threshold:
             logger.info(
                 "  Category '%s' already has %d rankings for today (>= %d threshold), skipping",
@@ -503,7 +481,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
                     "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
                     (cat_id, today),
                 )
-                threshold = int(args.top_n * 0.8)
+                threshold = _completion_threshold(args.top_n)
                 if existing and existing[0]["cnt"] >= threshold:
                     logger.info(
                         "  Category '%s' already has %d rankings (>= %d), skipping",

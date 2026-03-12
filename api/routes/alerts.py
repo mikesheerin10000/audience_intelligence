@@ -48,23 +48,32 @@ def list_alerts(
         clauses.append("detected_date >= CURRENT_DATE - %s * interval '1 day'")
         params.append(max_age_days)
     if spike_type:
-        clauses.append("metadata->>'spike_type' = %s")
+        clauses.append("details->>'spike_type' = %s")
         params.append(spike_type)
     if category_id is not None:
-        clauses.append("metadata->>'category_id' = %s")
+        clauses.append("source_ref->>'category_id' = %s")
         params.append(str(category_id))
     if min_improvement is not None:
         clauses.append("improvement >= %s")
         params.append(min_improvement)
     if max_bsr is not None:
-        clauses.append("CAST(metadata->>'bsr_current' AS int) <= %s")
+        clauses.append("current_value <= %s")
         params.append(max_bsr)
     if tracked_only:
         clauses.append(
-            "EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id)"
+            "EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)"
         )
     if kindle_unlimited is not None:
-        clauses.append("(metadata->>'kindle_unlimited')::boolean = %s")
+        clauses.append(
+            """
+            EXISTS (
+                SELECT 1
+                FROM kindle_book kb
+                WHERE kb.asin = discovery_alert.source_ref->>'asin'
+                  AND kb.kindle_unlimited = %s
+            )
+            """
+        )
         params.append(kindle_unlimited)
 
     order = "improvement DESC" if sort == "biggest" else "detected_date DESC"
