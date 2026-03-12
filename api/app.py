@@ -45,7 +45,11 @@ def _parse_auth_users() -> dict[str, str]:
 _AUTH_USERS = _parse_auth_users()
 
 _RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "120"))
-_TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() in ("1", "true", "yes")
+_TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 _rate_buckets: dict[str, list[float]] = {}
 _RATE_PRUNE_INTERVAL = 300
 _rate_last_prune: float = 0.0

@@ -1,10 +1,15 @@
-import os
 import textwrap
 
 import pytest
 
-from db.migrate import _needs_autocommit, _CONCURRENTLY_RE, run_migrations, _ensure_tracking_table, _applied_set, _record_applied
-from db.connection import execute_query, execute_write, get_cursor
+from db.migrate import (
+    _needs_autocommit,
+    run_migrations,
+    _ensure_tracking_table,
+    _applied_set,
+    _record_applied,
+)
+from db.connection import execute_query, execute_write
 
 
 @pytest.fixture(autouse=True)
@@ -23,10 +28,14 @@ class TestNeedsAutocommit:
         assert not _needs_autocommit("CREATE INDEX IF NOT EXISTS idx_foo ON foo (id);")
 
     def test_create_index_concurrently(self):
-        assert _needs_autocommit("CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_foo ON foo (id);")
+        assert _needs_autocommit(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_foo ON foo (id);"
+        )
 
     def test_concurrently_case_insensitive(self):
-        assert _needs_autocommit("create index concurrently if not exists idx_bar on bar (id);")
+        assert _needs_autocommit(
+            "create index concurrently if not exists idx_bar on bar (id);"
+        )
 
     def test_mixed_statements(self):
         sql = textwrap.dedent("""\
@@ -62,6 +71,7 @@ class TestTrackingTable:
 class TestRunMigrations:
     def test_applies_new_migration(self, tmp_path):
         import db.migrate as mod
+
         orig_dir = mod.MIGRATIONS_DIR
 
         mig_file = tmp_path / "001_test.sql"
@@ -83,6 +93,7 @@ class TestRunMigrations:
 
     def test_skips_already_tracked(self, tmp_path):
         import db.migrate as mod
+
         orig_dir = mod.MIGRATIONS_DIR
 
         mig_file = tmp_path / "001_skip.sql"
@@ -103,6 +114,7 @@ class TestRunMigrations:
 
     def test_concurrently_migration_runs_outside_transaction(self, tmp_path):
         import db.migrate as mod
+
         orig_dir = mod.MIGRATIONS_DIR
 
         setup_sql = "CREATE TABLE IF NOT EXISTS _migrate_conc_test (id SERIAL PRIMARY KEY, val INT);"
@@ -127,6 +139,7 @@ class TestRunMigrations:
 
     def test_no_auto_seed_on_preexisting_db(self, tmp_path):
         import db.migrate as mod
+
         orig_dir = mod.MIGRATIONS_DIR
 
         mig_file = tmp_path / "001_real.sql"

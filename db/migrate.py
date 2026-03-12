@@ -4,7 +4,6 @@ import glob
 import logging
 import os
 import re
-import sys
 
 from db.connection import get_cursor, execute_query
 
