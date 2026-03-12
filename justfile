@@ -25,16 +25,10 @@ setup:
     just migrate
     uv run python3 -m scripts.seed_categories
 
-# Apply all pending migrations (idempotent)
+# Apply all pending migrations (tracked -- only runs new ones)
+# Auto-seeds tracking table on pre-existing databases.
 migrate:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    : "${DATABASE_URL:?DATABASE_URL is not set -- copy .env.example to .env and fill it in}"
-    for f in db/migrations/*.sql; do
-        echo "Applying $f ..."
-        psql "$DATABASE_URL" < "$f"
-    done
-    echo "All migrations applied."
+    uv run python -m db.migrate
 
 # Start the Postgres database
 db:

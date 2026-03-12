@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import threading
 import time
 from typing import Optional
@@ -11,6 +12,8 @@ from rapidfuzz import fuzz
 from rapidfuzz import process as fuzz_process
 
 from api.helpers import PYTHON, _safe_query, _safe_write, start_job
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -477,7 +480,7 @@ def tiktok_book_track(payload: TrackBookRequest):
             [topic_id],
         )
     except Exception:
-        pass
+        logger.warning("Failed to auto-add topic %s to watchlist (tiktok promote)", topic_id, exc_info=True)
 
     job_id = None
     if payload.auto_setup:

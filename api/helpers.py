@@ -242,6 +242,21 @@ class Job:
 
 _jobs: dict[str, Job] = {}
 _jobs_lock = threading.Lock()
+MAX_CONCURRENT_JOBS = 3
+_EVICT_AFTER_SECONDS = 3600
+
+
+def _evict_old_jobs():
+    now = time.time()
+    to_remove = [
+        jid
+        for jid, j in _jobs.items()
+        if j.status in ("complete", "error", "cancelled")
+        and j.ended_at
+        and now - j.ended_at > _EVICT_AFTER_SECONDS
+    ]
+    for jid in to_remove:
+        del _jobs[jid]
 
 
 def start_job(
@@ -249,8 +264,15 @@ def start_job(
     label: str,
     stage_labels: Optional[list[str]] = None,
 ) -> Job:
-    job = Job(commands=commands, label=label, stage_labels=stage_labels)
     with _jobs_lock:
+        _evict_old_jobs()
+        running = sum(1 for j in _jobs.values() if j.status == "running")
+        if running >= MAX_CONCURRENT_JOBS:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many concurrent jobs ({running}/{MAX_CONCURRENT_JOBS}). Wait for a job to finish.",
+            )
+        job = Job(commands=commands, label=label, stage_labels=stage_labels)
         _jobs[job.id] = job
     thread = threading.Thread(target=job.run, daemon=True)
     thread.start()

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import logging
 import os
 import secrets
+import time
+from collections import defaultdict
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -26,6 +29,8 @@ from api.routes import (
     watchlist,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _parse_auth_users() -> dict[str, str]:
     raw = os.getenv("AUTH_USERS", "")
@@ -39,6 +44,24 @@ def _parse_auth_users() -> dict[str, str]:
 
 
 _AUTH_USERS = _parse_auth_users()
+
+_RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "120"))
+_rate_buckets: dict[str, list[float]] = defaultdict(list)
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        if _RATE_LIMIT_RPM <= 0:
+            return await call_next(request)
+        client_ip = request.client.host if request.client else "unknown"
+        now = time.monotonic()
+        window = _rate_buckets[client_ip]
+        cutoff = now - 60
+        _rate_buckets[client_ip] = window = [t for t in window if t > cutoff]
+        if len(window) >= _RATE_LIMIT_RPM:
+            return Response(status_code=429, content="Rate limit exceeded. Try again shortly.")
+        window.append(now)
+        return await call_next(request)
 
 
 class BasicAuthMiddleware(BaseHTTPMiddleware):
@@ -56,8 +79,8 @@ class BasicAuthMiddleware(BaseHTTPMiddleware):
                 expected = _AUTH_USERS.get(user)
                 if expected and secrets.compare_digest(password, expected):
                     return await call_next(request)
-            except Exception:
-                pass
+            except (ValueError, UnicodeDecodeError):
+                logger.debug("Malformed Authorization header from %s", request.client)
 
         return Response(
             status_code=401,
@@ -68,6 +91,7 @@ class BasicAuthMiddleware(BaseHTTPMiddleware):
 
 app = FastAPI(title="Audience Intelligence API", version="0.2.0")
 app.add_middleware(BasicAuthMiddleware)
+app.add_middleware(RateLimitMiddleware)
 
 frontend_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
 app.add_middleware(

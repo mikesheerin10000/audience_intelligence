@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -8,6 +9,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.helpers import _safe_query, _safe_write
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -447,7 +450,7 @@ def track_google_trends(payload: DiscoveryTrackRequest):
             [topic_id],
         )
     except Exception:
-        pass
+        logger.warning("Failed to auto-add topic %s to watchlist (google-trends track)", topic_id, exc_info=True)
     _safe_write(
         "UPDATE google_trends_discovery SET topic_id = %s WHERE topic_title = %s AND topic_id IS NULL",
         [topic_id, payload.title],
@@ -801,5 +804,5 @@ def track_youtube(payload: DiscoveryTrackRequest):
             [topic_id],
         )
     except Exception:
-        pass
+        logger.warning("Failed to auto-add topic %s to watchlist (youtube track)", topic_id, exc_info=True)
     return {"topic_id": topic_id}
