@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -18,6 +20,13 @@ KEEPA_API_BASE = "https://api.keepa.com"
 CORROBORATION_CACHE_TTL = timedelta(hours=6)
 MAX_CORROBORATION_CACHE_ITEMS = 500
 _corroboration_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
+_corroboration_cache_lock = threading.Lock()
+# Short TTL bounds staleness for category changes created outside this module.
+KINDLE_CATEGORIES_CACHE_TTL_SECONDS = int(
+    os.getenv("KINDLE_CATEGORIES_CACHE_TTL_SECONDS", "60")
+)
+_kindle_categories_cache_lock = threading.Lock()
+_kindle_categories_cache: tuple[datetime, tuple[dict[str, object], ...]] | None = None
 
 
 def _utcnow() -> datetime:
@@ -25,24 +34,64 @@ def _utcnow() -> datetime:
 
 
 def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
-    cached = _corroboration_cache.get(asin)
-    if not cached:
-        return None
-    expires_at, payload = cached
-    if expires_at <= _utcnow():
-        _corroboration_cache.pop(asin, None)
-        return None
-    return payload
+    with _corroboration_cache_lock:
+        cached = _corroboration_cache.get(asin)
+        if not cached:
+            return None
+        expires_at, payload = cached
+        if expires_at <= _utcnow():
+            _corroboration_cache.pop(asin, None)
+            return None
+        # Return a copy so callers cannot mutate cache state by reference.
+        return dict(payload)
 
 
 def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> None:
-    for key, (expires_at, _) in list(_corroboration_cache.items()):
+    with _corroboration_cache_lock:
+        for key, (expires_at, _) in list(_corroboration_cache.items()):
+            if expires_at <= _utcnow():
+                _corroboration_cache.pop(key, None)
+        if len(_corroboration_cache) >= MAX_CORROBORATION_CACHE_ITEMS:
+            oldest_key = next(iter(_corroboration_cache))
+            _corroboration_cache.pop(oldest_key, None)
+        _corroboration_cache[asin] = (
+            _utcnow() + CORROBORATION_CACHE_TTL,
+            dict(payload or {}),
+        )
+
+
+def _get_cached_kindle_categories() -> list[dict[str, object]] | None:
+    if KINDLE_CATEGORIES_CACHE_TTL_SECONDS <= 0:
+        return None
+    with _kindle_categories_cache_lock:
+        global _kindle_categories_cache
+        cached = _kindle_categories_cache
+        if not cached:
+            return None
+        expires_at, payload = cached
         if expires_at <= _utcnow():
-            _corroboration_cache.pop(key, None)
-    if len(_corroboration_cache) >= MAX_CORROBORATION_CACHE_ITEMS:
-        oldest_key = next(iter(_corroboration_cache))
-        _corroboration_cache.pop(oldest_key, None)
-    _corroboration_cache[asin] = (_utcnow() + CORROBORATION_CACHE_TTL, payload or {})
+            _kindle_categories_cache = None
+            return None
+        # Return copies so consumers cannot mutate cached rows by reference.
+        return [dict(row) for row in payload]
+
+
+def _set_cached_kindle_categories(rows: list[dict[str, object]]) -> None:
+    if KINDLE_CATEGORIES_CACHE_TTL_SECONDS <= 0:
+        return
+    with _kindle_categories_cache_lock:
+        global _kindle_categories_cache
+        snapshot = tuple(dict(row) for row in rows)
+        _kindle_categories_cache = (
+            _utcnow() + timedelta(seconds=KINDLE_CATEGORIES_CACHE_TTL_SECONDS),
+            snapshot,
+        )
+
+
+def _invalidate_kindle_categories_cache() -> None:
+    with _kindle_categories_cache_lock:
+        global _kindle_categories_cache
+        _kindle_categories_cache = None
 
 
 def _keepa_json(
@@ -342,17 +391,41 @@ def kindle_bsr_timeline(book_id: int, category_id: int):
 
 @router.get("/api/kindle/categories")
 def kindle_categories():
+    cached = _get_cached_kindle_categories()
+    if cached is not None:
+        return {"items": cached}
+
     rows = _safe_query(
         """
-        SELECT DISTINCT ON (kc.category_name)
-               kc.id, kc.amazon_node_id, kc.category_name, kc.parent_path, kc.category_path, kc.tracked
-        FROM kindle_category kc
-        LEFT JOIN kindle_ranking kr ON kr.category_id = kc.id
-        WHERE kc.category_name NOT LIKE 'cat\\_%%'
-        GROUP BY kc.id, kc.amazon_node_id, kc.category_name, kc.parent_path, kc.category_path, kc.tracked
-        ORDER BY kc.category_name ASC, COUNT(kr.id) DESC
-        """
+        WITH rank_counts AS (
+            SELECT category_id, COUNT(*) AS row_count
+            FROM kindle_ranking
+            GROUP BY category_id
+        ),
+        ranked AS (
+            SELECT
+                kc.id,
+                kc.amazon_node_id,
+                kc.category_name,
+                kc.parent_path,
+                kc.category_path,
+                kc.tracked,
+                ROW_NUMBER() OVER (
+                    PARTITION BY kc.category_name
+                    ORDER BY COALESCE(rc.row_count, 0) DESC, kc.id DESC
+                ) AS rn
+            FROM kindle_category kc
+            LEFT JOIN rank_counts rc ON rc.category_id = kc.id
+            WHERE kc.category_name NOT LIKE %s ESCAPE '\\'
+        )
+        SELECT id, amazon_node_id, category_name, parent_path, category_path, tracked
+        FROM ranked
+        WHERE rn = 1
+        ORDER BY category_name ASC
+        """,
+        [r"cat\_%"],
     )
+    _set_cached_kindle_categories(rows)
     return {"items": rows}
 
 
@@ -386,6 +459,7 @@ def kindle_set_tracked(payload: SetTrackedRequest):
             "UPDATE kindle_category SET tracked = FALSE WHERE id = ANY(%s)",
             [payload.untrack_ids],
         )
+    _invalidate_kindle_categories_cache()
     return {"ok": True}
 
 
@@ -737,6 +811,8 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
 
     primary_cat_id = _get_or_create_category("133140", "Kindle Store")
     store_bsr_history(product, book_id, primary_cat_id)
+    # Refresh path can create categories via Keepa ingest helpers.
+    _invalidate_kindle_categories_cache()
 
     categories = _book_categories_with_timeline(book_id)
 
