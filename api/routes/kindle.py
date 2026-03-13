@@ -64,11 +64,13 @@ def _get_cached_kindle_categories() -> list[dict[str, object]] | None:
     if KINDLE_CATEGORIES_CACHE_TTL_SECONDS <= 0:
         return None
     with _kindle_categories_cache_lock:
+        global _kindle_categories_cache
         cached = _kindle_categories_cache
         if not cached:
             return None
         expires_at, payload = cached
         if expires_at <= _utcnow():
+            _kindle_categories_cache = None
             return None
         # Return copies so consumers cannot mutate cached rows by reference.
         return [dict(row) for row in payload]
