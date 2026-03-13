@@ -16,7 +16,14 @@ function withBase(path: string) {
 }
 
 const _cache = new Map<string, { data: unknown; ts: number }>();
+const _inflight = new Map<string, Promise<unknown>>();
 const STALE_MS = 30_000;
+
+function hasCacheAffectingInit(init?: RequestInit): boolean {
+  if (!init) return false;
+  const { signal: _signal, ...rest } = init;
+  return Object.keys(rest).length > 0;
+}
 
 export function invalidateCache(pathPrefix?: string) {
   if (!pathPrefix) {
@@ -29,27 +36,55 @@ export function invalidateCache(pathPrefix?: string) {
 }
 
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const cached = _cache.get(path);
-  if (cached && Date.now() - cached.ts < STALE_MS) {
-    return cached.data as T;
+  // Cache keys are path-based. Calls with custom init opts out to avoid mixing
+  // requests that may have different headers/credentials/cache directives.
+  const usePathCacheKey = !hasCacheAffectingInit(init);
+  const canShareInflight = usePathCacheKey && init?.signal == null;
+
+  if (usePathCacheKey) {
+    const cached = _cache.get(path);
+    if (cached && Date.now() - cached.ts < STALE_MS) {
+      return cached.data as T;
+    }
   }
 
-  const resp = await fetch(withBase(path), {
+  if (canShareInflight) {
+    const inflight = _inflight.get(path);
+    if (inflight) {
+      return inflight as Promise<T>;
+    }
+  }
+
+  const request = fetch(withBase(path), {
     ...init,
     headers: {
       Accept: "application/json",
       ...(init?.headers ?? {}),
     },
-  });
+  })
+    .then(async (resp) => {
+      if (!resp.ok) {
+        const text = await resp.text();
+        throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+      }
+      return resp.json() as Promise<T>;
+    })
+    .then((data) => {
+      if (usePathCacheKey) {
+        _cache.set(path, { data, ts: Date.now() });
+      }
+      return data;
+    })
+    .finally(() => {
+      if (canShareInflight) {
+        _inflight.delete(path);
+      }
+    });
 
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+  if (canShareInflight) {
+    _inflight.set(path, request);
   }
-
-  const data = (await resp.json()) as T;
-  _cache.set(path, { data, ts: Date.now() });
-  return data;
+  return request as Promise<T>;
 }
 
 export async function postJson<T>(path: string, body?: unknown): Promise<T> {

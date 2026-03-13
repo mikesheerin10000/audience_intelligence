@@ -8,6 +8,7 @@ import PageHeader from "../components/PageHeader";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
+import { SkeletonCard, SkeletonText } from "../components/Skeleton";
 
 const TABS = [
   { id: "new", label: "New" },
@@ -39,6 +40,13 @@ const SPIKE_TYPE_OPTIONS = [
 type SortOrder = (typeof SORT_OPTIONS)[number]["value"];
 const SORT_IDS = SORT_OPTIONS.map((opt) => opt.value) as readonly SortOrder[];
 const AGE_VALUES = AGE_OPTIONS.map((opt) => opt.value) as readonly number[];
+type InitialLoadKey = "categories" | "counts" | "tracked_ip_count" | "alerts";
+const INITIAL_LOAD_KEYS: readonly InitialLoadKey[] = [
+  "categories",
+  "counts",
+  "tracked_ip_count",
+  "alerts",
+];
 
 function isTabId(value: string | null): value is TabId {
   return value != null && (TAB_IDS as readonly string[]).includes(value);
@@ -100,7 +108,7 @@ function catLabel(cat: KindleCategory): string {
   return cat.category_name;
 }
 
-export default function DailyBrief() {
+export default function KindleSignals() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const tabParam = searchParams.get("tab");
@@ -114,6 +122,9 @@ export default function DailyBrief() {
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [trackedIpCount, setTrackedIpCount] = useState<number | null>(null);
+  const [pendingInitialLoads, setPendingInitialLoads] = useState<Set<InitialLoadKey>>(
+    () => new Set(INITIAL_LOAD_KEYS),
+  );
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -172,6 +183,14 @@ export default function DailyBrief() {
   } | null>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
+  const markInitialLoadDone = useCallback((key: InitialLoadKey) => {
+    setPendingInitialLoads((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+  }, []);
 
   const showToast = useCallback(
     (
@@ -205,8 +224,9 @@ export default function DailyBrief() {
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
       .then((resp) => setAllCategories(resp.items))
-      .catch(() => null);
-  }, [catRefreshKey]);
+      .catch(() => null)
+      .finally(() => markInitialLoadDone("categories"));
+  }, [catRefreshKey, markInitialLoadDone]);
 
   const ageQuery = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
   const advancedFilterQuery = useMemo(() => {
@@ -242,8 +262,9 @@ export default function DailyBrief() {
   useEffect(() => {
     getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageQuery}&source=kindle`)
       .then((resp) => setCounts(resp))
-      .catch(() => null);
-  }, [refreshKey, ageQuery]);
+      .catch(() => null)
+      .finally(() => markInitialLoadDone("counts"));
+  }, [refreshKey, ageQuery, markInitialLoadDone]);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,11 +274,14 @@ export default function DailyBrief() {
       })
       .catch(() => {
         if (!cancelled) setTrackedIpCount(null);
+      })
+      .finally(() => {
+        if (!cancelled) markInitialLoadDone("tracked_ip_count");
       });
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, markInitialLoadDone]);
 
   const [alertTotal, setAlertTotal] = useState(0);
 
@@ -271,8 +295,9 @@ export default function DailyBrief() {
         setAlerts(resp.items);
         setAlertTotal(resp.total);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"));
-  }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page]);
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"))
+      .finally(() => markInitialLoadDone("alerts"));
+  }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page, markInitialLoadDone]);
 
   const handleScan = async () => {
     if (trackedCategories.length === 0 || isScanning || !!jobId) return;
@@ -662,6 +687,32 @@ export default function DailyBrief() {
     : "Launching scan job...";
   const showLatestLogLine = scanLatestLine && scanLatestLine !== scanProgressMessage;
   const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
+  // Skeletons are only for first paint; subsequent refetches keep content visible.
+  const isInitialLoading = pendingInitialLoads.size > 0;
+
+  if (isInitialLoading) {
+    return (
+      <section className="page">
+        <PageHeader
+          eyebrow="Scan"
+          title="Kindle signals first"
+          subtitle="Loading latest Kindle signals..."
+        />
+        <div className="grid grid-4">
+          <SkeletonCard count={4} />
+        </div>
+        <div className="card">
+          <SkeletonText width="24%" />
+          <div style={{ marginTop: "0.8rem", display: "grid", gap: "0.6rem" }}>
+            <SkeletonText width="100%" />
+            <SkeletonText width="92%" />
+            <SkeletonText width="96%" />
+            <SkeletonText width="90%" />
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="page">
