@@ -8,6 +8,7 @@ import PageHeader from "../components/PageHeader";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
+import { SkeletonCard, SkeletonText } from "../components/Skeleton";
 
 const TABS = [
   { id: "new", label: "New" },
@@ -100,7 +101,7 @@ function catLabel(cat: KindleCategory): string {
   return cat.category_name;
 }
 
-export default function DailyBrief() {
+export default function KindleSignals() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const tabParam = searchParams.get("tab");
@@ -114,6 +115,10 @@ export default function DailyBrief() {
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [trackedIpCount, setTrackedIpCount] = useState<number | null>(null);
+  const [hasLoadedAlerts, setHasLoadedAlerts] = useState(false);
+  const [hasLoadedCounts, setHasLoadedCounts] = useState(false);
+  const [hasLoadedCategories, setHasLoadedCategories] = useState(false);
+  const [hasLoadedTrackedIpCount, setHasLoadedTrackedIpCount] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -205,7 +210,8 @@ export default function DailyBrief() {
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
       .then((resp) => setAllCategories(resp.items))
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => setHasLoadedCategories(true));
   }, [catRefreshKey]);
 
   const ageQuery = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
@@ -242,7 +248,8 @@ export default function DailyBrief() {
   useEffect(() => {
     getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageQuery}&source=kindle`)
       .then((resp) => setCounts(resp))
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => setHasLoadedCounts(true));
   }, [refreshKey, ageQuery]);
 
   useEffect(() => {
@@ -253,6 +260,9 @@ export default function DailyBrief() {
       })
       .catch(() => {
         if (!cancelled) setTrackedIpCount(null);
+      })
+      .finally(() => {
+        if (!cancelled) setHasLoadedTrackedIpCount(true);
       });
     return () => {
       cancelled = true;
@@ -271,7 +281,8 @@ export default function DailyBrief() {
         setAlerts(resp.items);
         setAlertTotal(resp.total);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"));
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"))
+      .finally(() => setHasLoadedAlerts(true));
   }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page]);
 
   const handleScan = async () => {
@@ -662,6 +673,36 @@ export default function DailyBrief() {
     : "Launching scan job...";
   const showLatestLogLine = scanLatestLine && scanLatestLine !== scanProgressMessage;
   const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
+  const isInitialLoading = !(
+    hasLoadedAlerts &&
+    hasLoadedCounts &&
+    hasLoadedCategories &&
+    hasLoadedTrackedIpCount
+  );
+
+  if (isInitialLoading) {
+    return (
+      <section className="page">
+        <PageHeader
+          eyebrow="Scan"
+          title="Kindle signals first"
+          subtitle="Loading latest Kindle signals..."
+        />
+        <div className="grid grid-4">
+          <SkeletonCard count={4} />
+        </div>
+        <div className="card">
+          <SkeletonText width="24%" />
+          <div style={{ marginTop: "0.8rem", display: "grid", gap: "0.6rem" }}>
+            <SkeletonText width="100%" />
+            <SkeletonText width="92%" />
+            <SkeletonText width="96%" />
+            <SkeletonText width="90%" />
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="page">

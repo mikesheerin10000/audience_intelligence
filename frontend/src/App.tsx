@@ -2,7 +2,7 @@ import { lazy, Suspense, useState, useCallback, useEffect } from "react";
 import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import Home from "./pages/Home";
-import DailyBrief from "./pages/DailyBrief";
+import KindleSignals from "./pages/KindleSignals";
 import ThemeToggle from "./components/ThemeToggle";
 import BackendStatus from "./components/BackendStatus";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -77,6 +77,15 @@ function useMobileMatch() {
   }, []);
 
   return isMobile;
+}
+
+function RouteLoadingFallback() {
+  return (
+    <div className="route-loading" role="status" aria-live="polite">
+      <span className="loading-spinner" aria-hidden="true" />
+      <span>Loading page...</span>
+    </div>
+  );
 }
 
 export default function App() {
@@ -174,10 +183,10 @@ export default function App() {
 
       <main id="main-content" className="main" {...(menuOpen ? { inert: "", "aria-hidden": true } : {})}>
         <ErrorBoundary key={location.pathname}>
-          <Suspense fallback={<div style={{ padding: "2rem" }}>Loading...</div>}>
+          <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
               <Route path="/" element={<Home />} />
-              <Route path="/kindle" element={<DailyBrief />} />
+              <Route path="/kindle" element={<KindleSignals />} />
               <Route path="/topics" element={<Navigate to="/kindle" replace />} />
               <Route path="/topics/:topicId" element={<TopicDetail />} />
               <Route path="/tiktok" element={<TikTokDiscovery />} />

@@ -16,6 +16,7 @@ function withBase(path: string) {
 }
 
 const _cache = new Map<string, { data: unknown; ts: number }>();
+const _inflight = new Map<string, Promise<unknown>>();
 const STALE_MS = 30_000;
 
 export function invalidateCache(pathPrefix?: string) {
@@ -34,22 +35,35 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
     return cached.data as T;
   }
 
-  const resp = await fetch(withBase(path), {
+  const inflight = _inflight.get(path);
+  if (inflight) {
+    return inflight as Promise<T>;
+  }
+
+  const request = fetch(withBase(path), {
     ...init,
     headers: {
       Accept: "application/json",
       ...(init?.headers ?? {}),
     },
-  });
+  })
+    .then(async (resp) => {
+      if (!resp.ok) {
+        const text = await resp.text();
+        throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+      }
+      return resp.json() as Promise<T>;
+    })
+    .then((data) => {
+      _cache.set(path, { data, ts: Date.now() });
+      return data;
+    })
+    .finally(() => {
+      _inflight.delete(path);
+    });
 
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
-  }
-
-  const data = (await resp.json()) as T;
-  _cache.set(path, { data, ts: Date.now() });
-  return data;
+  _inflight.set(path, request);
+  return request as Promise<T>;
 }
 
 export async function postJson<T>(path: string, body?: unknown): Promise<T> {
