@@ -133,10 +133,12 @@ def alert_counts(
         # not whether spike alerts were generated.
         last_row = _safe_query(
             """
-            SELECT MAX(kr.snapshot_date) AS last_scan
+            SELECT kr.snapshot_date AS last_scan
             FROM kindle_ranking kr
             JOIN kindle_category kc ON kc.id = kr.category_id
             WHERE kc.tracked = TRUE
+            ORDER BY kr.snapshot_date DESC
+            LIMIT 1
             """
         )
         ranking_last_scan = (
