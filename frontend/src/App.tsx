@@ -33,21 +33,6 @@ const navSections = [
     ],
   },
   {
-    label: "Archive",
-    items: [
-      { path: "/time-machine", label: "Time Machine" },
-      { path: "/backtests", label: "Backtests" },
-    ],
-  },
-  {
-    label: "Admin",
-    items: [
-      { path: "/operations", label: "Operations" },
-      { path: "/source-health", label: "Source Health" },
-      { path: "/digest", label: "Digest" },
-    ],
-  },
-  {
     label: "Reference",
     items: [{ path: "/about-the-data", label: "About the Data" }],
   },

@@ -197,7 +197,6 @@ export default function Home() {
         actions={
           <>
             <Link to="/kindle" className="button ghost">Discovery</Link>
-            <Link to="/operations" className="button ghost">Operations</Link>
           </>
         }
       />
