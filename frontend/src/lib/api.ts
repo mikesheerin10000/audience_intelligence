@@ -19,6 +19,12 @@ const _cache = new Map<string, { data: unknown; ts: number }>();
 const _inflight = new Map<string, Promise<unknown>>();
 const STALE_MS = 30_000;
 
+function hasCacheAffectingInit(init?: RequestInit): boolean {
+  if (!init) return false;
+  const { signal: _signal, ...rest } = init;
+  return Object.keys(rest).length > 0;
+}
+
 export function invalidateCache(pathPrefix?: string) {
   if (!pathPrefix) {
     _cache.clear();
@@ -30,14 +36,23 @@ export function invalidateCache(pathPrefix?: string) {
 }
 
 export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const cached = _cache.get(path);
-  if (cached && Date.now() - cached.ts < STALE_MS) {
-    return cached.data as T;
+  // Cache keys are path-based. Calls with custom init opts out to avoid mixing
+  // requests that may have different headers/credentials/cache directives.
+  const usePathCacheKey = !hasCacheAffectingInit(init);
+  const canShareInflight = usePathCacheKey && init?.signal == null;
+
+  if (usePathCacheKey) {
+    const cached = _cache.get(path);
+    if (cached && Date.now() - cached.ts < STALE_MS) {
+      return cached.data as T;
+    }
   }
 
-  const inflight = _inflight.get(path);
-  if (inflight) {
-    return inflight as Promise<T>;
+  if (canShareInflight) {
+    const inflight = _inflight.get(path);
+    if (inflight) {
+      return inflight as Promise<T>;
+    }
   }
 
   const request = fetch(withBase(path), {
@@ -55,14 +70,20 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
       return resp.json() as Promise<T>;
     })
     .then((data) => {
-      _cache.set(path, { data, ts: Date.now() });
+      if (usePathCacheKey) {
+        _cache.set(path, { data, ts: Date.now() });
+      }
       return data;
     })
     .finally(() => {
-      _inflight.delete(path);
+      if (canShareInflight) {
+        _inflight.delete(path);
+      }
     });
 
-  _inflight.set(path, request);
+  if (canShareInflight) {
+    _inflight.set(path, request);
+  }
   return request as Promise<T>;
 }
 
