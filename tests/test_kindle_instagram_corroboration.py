@@ -9,6 +9,189 @@ from engine import bsr_detector
 client = TestClient(app)
 
 
+def test_normalize_book_categories_resolves_duplicate_labels_and_hides_unmapped(
+    monkeypatch,
+):
+    raw_categories = [
+        {
+            "category_id": 101,
+            "amazon_node_id": "13354",
+            "category_name": "Contemporary",
+            "category_path": "Kindle Store > Contemporary",
+            "parent_path": None,
+            "data_points": 2,
+            "timeline": [
+                {"snapshot_date": "2026-03-01", "bsr": 120, "price": 4.99},
+                {"snapshot_date": "2026-03-02", "bsr": 110, "price": 4.99},
+            ],
+        },
+        {
+            "category_id": 102,
+            "amazon_node_id": "7259437011",
+            "category_name": "Contemporary",
+            "category_path": "Kindle Store > Contemporary",
+            "parent_path": None,
+            "data_points": 2,
+            "timeline": [
+                {"snapshot_date": "2026-03-01", "bsr": 5800, "price": 4.99},
+                {"snapshot_date": "2026-03-02", "bsr": 5600, "price": 4.99},
+            ],
+        },
+        {
+            "category_id": 103,
+            "amazon_node_id": "8917424011",
+            "category_name": "cat_8917424011",
+            "category_path": "Kindle Store > cat_8917424011",
+            "parent_path": None,
+            "data_points": 1,
+            "timeline": [
+                {"snapshot_date": "2026-03-02", "bsr": 200, "price": 4.99},
+            ],
+        },
+    ]
+
+    context = {
+        "13354": {
+            "display_name": "Contemporary Romance",
+            "category_path": "Books > Romance > Contemporary Romance",
+            "parent_path": "Books > Romance",
+            "is_noise": False,
+            "resolved": True,
+        },
+        "7259437011": {
+            "display_name": "Contemporary Christian Romance",
+            "category_path": (
+                "Books > Religion & Spirituality > Christian Books & Bibles > "
+                "Christian Literature & Fiction > Christian Romance > "
+                "Contemporary Christian Romance"
+            ),
+            "parent_path": (
+                "Books > Religion & Spirituality > Christian Books & Bibles > "
+                "Christian Literature & Fiction > Christian Romance"
+            ),
+            "is_noise": False,
+            "resolved": True,
+        },
+        "8917424011": {
+            "display_name": None,
+            "category_path": None,
+            "parent_path": None,
+            "is_noise": False,
+            "resolved": False,
+        },
+    }
+
+    monkeypatch.setattr(
+        kindle_route,
+        "_get_keepa_category_context",
+        lambda amazon_node_id: context.get(str(amazon_node_id)),
+    )
+
+    normalized = kindle_route._normalize_book_categories(raw_categories)
+
+    assert sorted(c["category_name"] for c in normalized["categories"]) == [
+        "Contemporary Christian Romance",
+        "Contemporary Romance",
+    ]
+    raw_by_id = {c["category_id"]: c for c in normalized["raw_categories"]}
+    assert raw_by_id[102]["resolved_name"] == "Contemporary Christian Romance"
+    assert raw_by_id[102]["visible_in_default"] is True
+    assert raw_by_id[103]["category_name"] == "cat_8917424011"
+    assert raw_by_id[103]["visible_in_default"] is False
+    assert "could not be resolved" in raw_by_id[103]["note"]
+    assert normalized["category_note"] == (
+        "Amazon/Keepa sometimes returns overlapping or raw category nodes. "
+        "We clean those up here so you see the clearest category view."
+    )
+
+
+def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
+    raw_categories = [
+        {
+            "category_id": 101,
+            "amazon_node_id": "13354",
+            "category_name": "Contemporary",
+            "category_path": "Kindle Store > Contemporary",
+            "parent_path": None,
+            "data_points": 2,
+            "timeline": [
+                {"snapshot_date": "2026-03-01", "bsr": 120, "price": 4.99},
+                {"snapshot_date": "2026-03-02", "bsr": 110, "price": 4.99},
+            ],
+        }
+    ]
+
+    def fake_query(sql, params=None):
+        if "FROM kindle_book" in sql:
+            return [
+                {
+                    "id": 1,
+                    "asin": "B000TEST",
+                    "title": "Fourth Wing",
+                    "author": "Rebecca Yarros",
+                    "price": 4.99,
+                    "kindle_unlimited": True,
+                    "star_rating": 4.7,
+                    "review_count": 1200,
+                }
+            ]
+        if "MAX(snapshot_date)" in sql:
+            return [{"latest_snapshot": datetime(2026, 3, 14).date()}]
+        if "FROM discovery_alert" in sql:
+            return []
+        raise AssertionError(f"unexpected query: {sql}")
+
+    monkeypatch.setattr(kindle_route, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        kindle_route, "_book_categories_with_timeline", lambda book_id: raw_categories
+    )
+    monkeypatch.setattr(kindle_route, "_get_cached_corroboration", lambda asin: None)
+    monkeypatch.setattr(
+        kindle_route,
+        "_normalize_book_categories",
+        lambda categories: {
+            "categories": [
+                {
+                    "category_id": 101,
+                    "category_name": "Contemporary Romance",
+                    "data_points": 2,
+                    "timeline": raw_categories[0]["timeline"],
+                    "note": "Resolved from raw Amazon node Contemporary.",
+                    "source_category_ids": [101],
+                    "source_node_ids": ["13354"],
+                }
+            ],
+            "raw_categories": [
+                {
+                    "category_id": 101,
+                    "amazon_node_id": "13354",
+                    "category_name": "Contemporary",
+                    "resolved_name": "Contemporary Romance",
+                    "visible_in_default": True,
+                    "data_points": 2,
+                    "timeline": raw_categories[0]["timeline"],
+                    "note": "Shown as Contemporary Romance in the cleaned view.",
+                }
+            ],
+            "category_note": (
+                "Amazon/Keepa sometimes returns overlapping or raw category nodes. "
+                "We clean those up here so you see the clearest category view."
+            ),
+        },
+    )
+
+    summary = kindle_route._build_book_summary("B000TEST")
+
+    assert summary is not None
+    assert summary["categories"][0]["category_name"] == "Contemporary Romance"
+    assert summary["raw_categories"][0]["category_name"] == "Contemporary"
+    assert summary["category_note"] == (
+        "Amazon/Keepa sometimes returns overlapping or raw category nodes. "
+        "We clean those up here so you see the clearest category view."
+    )
+    assert summary["latest_snapshot"] == "2026-03-14"
+
+
 def test_sanitize_instagram_hashtags_drops_generic_and_dedupes():
     raw = [
         "#FourthWing",

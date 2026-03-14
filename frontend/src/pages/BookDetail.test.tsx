@@ -37,6 +37,8 @@ function buildBookResponse(corroboration: Record<string, unknown> | null = null)
       review_count: 1200,
     },
     categories: [],
+    raw_categories: [],
+    category_note: null,
     corroboration,
     alert: { id: 42, status: "new", topic_id: null },
     latest_snapshot: "2026-03-14",
@@ -228,5 +230,65 @@ describe("BookDetail Instagram corroboration", () => {
     expect(screen.getByText("#rebeccayarros")).toBeTruthy();
     expect(screen.getByText("Sample posts")).toBeTruthy();
     expect(screen.getByText("readername")).toBeTruthy();
+  });
+
+  it("renders cleaned categories without exposing raw Amazon nodes", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse({
+          ...buildBookResponse({ reddit: { recent_posts: 2 } }),
+          categories: [
+            {
+              category_id: 101,
+              category_name: "Contemporary Romance",
+              data_points: 2,
+              note: "Shown as Contemporary Romance in the cleaned view.",
+              timeline: [
+                { snapshot_date: "2026-03-01", bsr: 120, price: 4.99 },
+                { snapshot_date: "2026-03-02", bsr: 110, price: 4.99 },
+              ],
+            },
+          ],
+          raw_categories: [
+            {
+              category_id: 101,
+              amazon_node_id: "13354",
+              category_name: "Contemporary",
+              resolved_name: "Contemporary Romance",
+              visible_in_default: true,
+              data_points: 2,
+              note: "Shown as Contemporary Romance in the cleaned view.",
+              timeline: [
+                { snapshot_date: "2026-03-01", bsr: 120, price: 4.99 },
+                { snapshot_date: "2026-03-02", bsr: 110, price: 4.99 },
+              ],
+            },
+            {
+              category_id: 103,
+              amazon_node_id: "8917424011",
+              category_name: "cat_8917424011",
+              resolved_name: null,
+              visible_in_default: false,
+              data_points: 1,
+              note: "Amazon node 8917424011 could not be resolved to a stable human label and is hidden by default.",
+              timeline: [
+                { snapshot_date: "2026-03-02", bsr: 200, price: 4.99 },
+              ],
+            },
+          ],
+          category_note:
+            "Amazon/Keepa sometimes returns overlapping or raw category nodes. We clean those up here so you see the clearest category view.",
+        });
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    expect(await screen.findByText(/we clean those up here/i)).toBeTruthy();
+    expect(screen.getByText("Contemporary Romance")).toBeTruthy();
+    expect(screen.queryByText(/Show raw Amazon category nodes/i)).toBeNull();
+    expect(screen.queryByText("cat_8917424011")).toBeNull();
   });
 });

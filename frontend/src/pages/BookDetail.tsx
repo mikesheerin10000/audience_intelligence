@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import { CORR_SOURCE_LABELS } from "../lib/format";
-import type { BookFullResponse } from "../lib/types";
+import type { BookCategory, BookFullResponse } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
@@ -140,7 +140,13 @@ export default function BookDetail() {
     );
   }
 
-  const { book, categories, corroboration, alert } = data;
+  const {
+    book,
+    categories,
+    category_note: categoryNote,
+    corroboration,
+    alert,
+  } = data;
   const instagramCorroboration = isRecord(corroboration)
     ? asRecord(corroboration.instagram)
     : null;
@@ -186,29 +192,21 @@ export default function BookDetail() {
       {categories.length > 0 && (
         <div style={{ marginBottom: "1.5rem" }}>
           <h3 style={{ marginBottom: "0.75rem" }}>BSR by Category</h3>
+          {categoryNote && (
+            <p className="muted" style={{ margin: "0 0 0.75rem" }}>
+              {categoryNote}
+            </p>
+          )}
           <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-            {categories.map((cat) => {
-              const labels = cat.timeline.map((p) => p.snapshot_date);
-              const values = cat.timeline.map((p) => p.bsr);
-              const allPositive = values.every((v) => v > 0);
-              return (
-                <div className="card" key={cat.category_id} style={{ padding: "1rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "0.5rem" }}>
-                    <strong>{cat.category_name}</strong>
-                    <span className="muted" style={{ fontSize: "0.8rem" }}>{cat.data_points} data points</span>
-                  </div>
-                  <ChartBoundary>
-                    <LineChart
-                      labels={labels}
-                      series={[{ label: "BSR", data: values, borderColor: "#FF9900" }]}
-                      yReverse
-                      yLog={allPositive}
-                      height={220}
-                    />
-                  </ChartBoundary>
-                </div>
-              );
-            })}
+            {categories.map((cat) => (
+              <CategoryChartCard
+                key={cat.category_id}
+                title={cat.category_name}
+                subtitle={cat.note ?? null}
+                dataPoints={cat.data_points}
+                timeline={cat.timeline}
+              />
+            ))}
           </div>
         </div>
       )}
@@ -224,6 +222,56 @@ export default function BookDetail() {
       {corroboration && Object.keys(corroboration).length > 0 && (
         <CorroborationSection corroboration={corroboration} />
       )}
+    </div>
+  );
+}
+
+type CategoryChartCardProps = {
+  title: string;
+  subtitle?: string | null;
+  note?: string | null;
+  dataPoints: number;
+  timeline: BookCategory["timeline"];
+};
+
+function CategoryChartCard({
+  title,
+  subtitle = null,
+  note = null,
+  dataPoints,
+  timeline,
+}: CategoryChartCardProps) {
+  const labels = timeline.map((point) => point.snapshot_date);
+  const values = timeline.map((point) => point.bsr);
+  const allPositive = values.every((value) => value > 0);
+
+  return (
+    <div className="card" style={{ padding: "1rem" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: "0.5rem", gap: "1rem" }}>
+        <strong>{title}</strong>
+        <span className="muted" style={{ fontSize: "0.8rem", whiteSpace: "nowrap" }}>
+          {dataPoints} data points
+        </span>
+      </div>
+      {subtitle && (
+        <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
+          {subtitle}
+        </p>
+      )}
+      {note && note !== subtitle && (
+        <p className="muted" style={{ margin: "0 0 0.75rem", fontSize: "0.85rem" }}>
+          {note}
+        </p>
+      )}
+      <ChartBoundary>
+        <LineChart
+          labels={labels}
+          series={[{ label: "BSR", data: values, borderColor: "#FF9900" }]}
+          yReverse
+          yLog={allPositive}
+          height={220}
+        />
+      </ChartBoundary>
     </div>
   );
 }
