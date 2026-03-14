@@ -537,6 +537,9 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                 {key === "tiktok" && (
                   <TikTokCorroborationDetails data={data} />
                 )}
+                {key === "instagram" && (
+                  <InstagramCorroborationDetails data={data} />
+                )}
                 {key === "kindle" && (
                   <>
                     {data.bsr_current != null && <span>BSR: <strong>{Number(data.bsr_current).toLocaleString()}</strong></span>}
@@ -546,7 +549,7 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                     {data.matched_title != null && <span className="muted">{String(data.matched_title)}</span>}
                   </>
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok", "kindle"].includes(key) && (
+                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(data, null, 2)}
                   </pre>
@@ -557,6 +560,64 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
         })}
       </div>
     </details>
+  );
+}
+
+function InstagramCorroborationDetails({ data }: { data: Record<string, unknown> }) {
+  const status = typeof data.status === "string" ? data.status : null;
+  const generatedHashtags = Array.isArray(data.generated_hashtags)
+    ? data.generated_hashtags.filter((item): item is string => typeof item === "string")
+    : [];
+  const summary =
+    data.summary && typeof data.summary === "object" && !Array.isArray(data.summary)
+      ? (data.summary as Record<string, unknown>)
+      : null;
+  const topPosts = Array.isArray(data.top_posts)
+    ? data.top_posts.filter(
+        (item): item is Record<string, unknown> =>
+          !!item && typeof item === "object" && !Array.isArray(item),
+      )
+    : [];
+
+  if (status === "unavailable") {
+    return <span className="muted">Instagram corroboration unavailable</span>;
+  }
+  if (status === "empty") {
+    return <span className="muted">No meaningful Instagram signal found</span>;
+  }
+  if (status === "error") {
+    return <span className="muted">Instagram corroboration failed</span>;
+  }
+
+  return (
+    <>
+      {generatedHashtags.length > 0 && (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
+          <strong>Generated hashtags</strong>
+          {generatedHashtags.map((tag) => (
+            <span key={tag} className="chip muted" style={{ fontSize: "0.75rem" }}>#{tag}</span>
+          ))}
+        </span>
+      )}
+      {summary?.sample_post_count != null && (
+        <span>Sample posts: <strong>{String(summary.sample_post_count)}</strong></span>
+      )}
+      {summary?.unique_creators != null && (
+        <span>Creators: <strong>{String(summary.unique_creators)}</strong></span>
+      )}
+      {summary?.total_likes != null && (
+        <span>Total likes: <strong>{Number(summary.total_likes).toLocaleString()}</strong></span>
+      )}
+      {topPosts.length > 0 && (
+        <span className="muted">
+          Top creators:{" "}
+          {topPosts
+            .map((post) => String(post.author || "").trim())
+            .filter((name) => name.length > 0)
+            .join(", ")}
+        </span>
+      )}
+    </>
   );
 }
 

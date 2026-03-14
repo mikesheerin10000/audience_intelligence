@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -58,6 +59,35 @@ def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> N
             _utcnow() + CORROBORATION_CACHE_TTL,
             dict(payload or {}),
         )
+
+
+def _merge_corroboration(
+    current: dict[str, object] | None, instagram_payload: dict[str, object]
+) -> dict[str, object]:
+    merged = dict(current or {})
+    merged["instagram"] = dict(instagram_payload or {})
+    return merged
+
+
+def _persist_instagram_corroboration(
+    asin: str, instagram_payload: dict[str, object]
+) -> None:
+    _safe_write(
+        """
+        WITH latest AS (
+            SELECT id
+            FROM discovery_alert
+            WHERE source = 'kindle' AND source_ref->>'asin' = %s
+            ORDER BY detected_date DESC
+            LIMIT 1
+        )
+        UPDATE discovery_alert da
+        SET corroboration = COALESCE(da.corroboration, '{}'::jsonb) || %s::jsonb
+        FROM latest
+        WHERE da.id = latest.id
+        """,
+        [asin, json.dumps({"instagram": instagram_payload})],
+    )
 
 
 def _get_cached_kindle_categories() -> list[dict[str, object]] | None:
@@ -751,6 +781,40 @@ def kindle_book_summary(asin: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Book not found")
     return result
+
+
+@router.post("/api/kindle/book/{asin}/instagram/refresh")
+def kindle_book_refresh_instagram(asin: str):
+    summary = _build_book_summary(asin)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    from engine.bsr_detector import corroborate_instagram_for_book
+
+    book = summary.get("book") if isinstance(summary.get("book"), dict) else {}
+    instagram = corroborate_instagram_for_book(
+        asin,
+        str(book.get("title", "")),
+        str(book.get("author", "")),
+        force=True,
+    )
+    if not isinstance(instagram, dict):
+        instagram = {}
+
+    merged = _merge_corroboration(
+        summary.get("corroboration")
+        if isinstance(summary.get("corroboration"), dict)
+        else None,
+        instagram,
+    )
+    _set_cached_corroboration(asin, merged)
+    _persist_instagram_corroboration(asin, instagram)
+    summary["corroboration"] = merged
+
+    return {
+        "instagram": instagram,
+        "corroboration": merged,
+    }
 
 
 @router.get("/api/kindle/book/{asin}/full")

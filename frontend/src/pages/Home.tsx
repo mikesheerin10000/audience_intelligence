@@ -301,12 +301,6 @@ export default function Home() {
               <p className="home-card-desc">Trending topics and viral content signals</p>
             </div>
           </Link>
-          <Link to="/instagram" className="card-link">
-            <div className="card accent">
-              <h3 className="home-card-title">Instagram</h3>
-              <p className="home-card-desc">Emerging creators and hashtag momentum</p>
-            </div>
-          </Link>
         </div>
       </section>
     </div>
