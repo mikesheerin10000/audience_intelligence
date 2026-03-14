@@ -1,3 +1,4 @@
+from copy import deepcopy
 import json
 import logging
 import re
@@ -16,6 +17,7 @@ PROMO_PRICE_DROP_THRESHOLD = 0.3
 PROMO_PRICE_FLOOR = 1.00
 MAX_INSTAGRAM_HASHTAGS = 6
 MAX_INSTAGRAM_TOP_POSTS = 3
+INSTAGRAM_REFRESH_COOLDOWN = timedelta(minutes=15)
 _GENERIC_INSTAGRAM_HASHTAGS = {
     "bookstagram",
     "books",
@@ -56,6 +58,10 @@ def _sanitize_instagram_hashtags(tags):
         if len(cleaned) >= MAX_INSTAGRAM_HASHTAGS:
             break
     return cleaned
+
+
+def _instagram_utcnow():
+    return datetime.now(timezone.utc)
 
 
 def _build_instagram_corroboration_payload(
@@ -117,6 +123,31 @@ def _extract_json_object(text):
     return json.loads(cleaned)
 
 
+def _parse_instagram_refreshed_at(payload):
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("refreshed_at")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _reuse_recent_instagram_payload(existing_instagram):
+    refreshed_at = _parse_instagram_refreshed_at(existing_instagram)
+    if refreshed_at is None:
+        return None
+    age = _instagram_utcnow() - refreshed_at
+    if age <= INSTAGRAM_REFRESH_COOLDOWN:
+        return deepcopy(existing_instagram)
+    return None
+
+
 def _generate_instagram_hashtags(title, author):
     if not OPENROUTER_API_KEY or not title:
         return []
@@ -163,16 +194,14 @@ def _fetch_instagram_hashtag_signal(hashtag):
 
 
 def _corroborate_instagram(title, author):
-    refreshed_at = datetime.now(timezone.utc).isoformat()
+    refreshed_at = _instagram_utcnow().isoformat()
     if not OPENROUTER_API_KEY or not ENSEMBLEDATA_API_TOKEN:
         payload = _build_instagram_corroboration_payload([], [], refreshed_at)
         payload["status"] = "unavailable"
         return payload
 
     try:
-        hashtags = _sanitize_instagram_hashtags(
-            _generate_instagram_hashtags(title, author)
-        )
+        hashtags = _generate_instagram_hashtags(title, author)
         results = []
         for hashtag in hashtags:
             signal = _fetch_instagram_hashtag_signal(hashtag)
@@ -187,9 +216,14 @@ def _corroborate_instagram(title, author):
         return payload
 
 
-def corroborate_instagram_for_book(asin, title, author, force=False):
+def corroborate_instagram_for_book(
+    asin, title, author, force=False, existing_instagram=None
+):
     del asin  # Reserved for future persistence/caching hooks.
-    del force
+    if not force:
+        reusable = _reuse_recent_instagram_payload(existing_instagram)
+        if reusable is not None:
+            return reusable
     return _corroborate_instagram(title, author)
 
 
