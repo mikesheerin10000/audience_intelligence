@@ -113,3 +113,14 @@ def test_save_book_note_returns_404_for_unknown_asin(monkeypatch):
     response = client.post("/api/kindle/book/MISSING/note", json={"note": "hello"})
 
     assert response.status_code == 404
+
+
+def test_save_book_note_rejects_too_long_input(monkeypatch):
+    def should_not_write(*_args, **_kwargs):
+        raise AssertionError("note validation should reject before write")
+
+    monkeypatch.setattr(kindle_route, "_safe_write", should_not_write)
+
+    response = client.post("/api/kindle/book/B000TEST/note", json={"note": "x" * 10001})
+
+    assert response.status_code == 422

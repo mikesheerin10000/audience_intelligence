@@ -1002,10 +1002,6 @@ class DiscoveryTrackRequest(BaseModel):
     title: str
 
 
-class BookNoteUpdateRequest(BaseModel):
-    note: str = ""
-
-
 @router.post("/api/discoveries/google-trends/track")
 def track_google_trends(payload: DiscoveryTrackRequest):
     from engine.topic_resolver import create_topic as create_topic_impl
@@ -1264,6 +1260,10 @@ def kindle_book_summary(asin: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Book not found")
     return result
+
+
+class BookNoteUpdateRequest(BaseModel):
+    note: str = Field(default="", max_length=10000)
 
 
 @router.post("/api/kindle/book/{asin}/note")

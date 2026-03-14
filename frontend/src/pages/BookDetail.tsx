@@ -8,8 +8,26 @@ import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
 
 const NOTE_AUTOSAVE_DELAY_MS = 700;
+const NOTE_SAVED_STATUS_RESET_MS = 2000;
+const BOOK_NOTE_MAX_LENGTH = 10_000;
+const visuallyHiddenLabelStyle = {
+  position: "absolute",
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: "hidden",
+  clip: "rect(0, 0, 0, 0)",
+  whiteSpace: "nowrap",
+  border: 0,
+} as const;
 
 type NoteSaveState = "idle" | "saving" | "saved" | "error";
+type PersistNoteOptions = {
+  asinOverride?: string | null;
+  keepalive?: boolean;
+  updateUi?: boolean;
+};
 
 export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
@@ -25,9 +43,13 @@ export default function BookDetail() {
   const [noteDraft, setNoteDraft] = useState("");
   const [noteSaveState, setNoteSaveState] = useState<NoteSaveState>("idle");
   const noteSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteSaveStatusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestSaveRequestRef = useRef(0);
+  const pendingNoteSaveRef = useRef<string | null>(null);
   const savedNoteRef = useRef("");
   const noteDraftRef = useRef("");
+  const activeAsinRef = useRef<string | null>(asin ?? null);
+  const isMountedRef = useRef(true);
 
   const navState = (location.state as { returnTo?: string; returnLabel?: string } | null) ?? null;
   const isSafeReturnTo = (value: string | undefined): value is string =>
@@ -48,12 +70,31 @@ export default function BookDetail() {
   }, [asin]);
 
   useEffect(() => {
+    const nextAsin = asin ?? null;
+    const previousAsin = activeAsinRef.current;
+    if (previousAsin && previousAsin !== nextAsin) {
+      flushNoteSave({
+        asinOverride: previousAsin,
+        keepalive: true,
+        updateUi: false,
+      });
+      pendingNoteSaveRef.current = null;
+      latestSaveRequestRef.current += 1;
+      clearNoteSaveStatusTimer();
+      setNoteSaveState("idle");
+    }
+    activeAsinRef.current = nextAsin;
+  }, [asin]);
+
+  useEffect(() => {
     if (!data) return;
     const nextNote = data.book.note ?? "";
     if (noteSaveTimerRef.current) {
       clearTimeout(noteSaveTimerRef.current);
       noteSaveTimerRef.current = null;
     }
+    clearNoteSaveStatusTimer();
+    pendingNoteSaveRef.current = null;
     savedNoteRef.current = nextNote;
     noteDraftRef.current = nextNote;
     setNoteDraft(nextNote);
@@ -62,23 +103,60 @@ export default function BookDetail() {
 
   useEffect(() => {
     return () => {
-      if (noteSaveTimerRef.current) clearTimeout(noteSaveTimerRef.current);
+      isMountedRef.current = false;
+      clearNoteSaveStatusTimer();
+      flushNoteSave({
+        asinOverride: activeAsinRef.current,
+        keepalive: true,
+        updateUi: false,
+      });
     };
   }, []);
 
-  async function persistNote(nextNote: string) {
-    if (!asin) return;
-    const requestId = latestSaveRequestRef.current + 1;
-    latestSaveRequestRef.current = requestId;
-    setNoteSaveState("saving");
+  function clearNoteSaveStatusTimer() {
+    if (noteSaveStatusTimerRef.current) {
+      clearTimeout(noteSaveStatusTimerRef.current);
+      noteSaveStatusTimerRef.current = null;
+    }
+  }
+
+  function shouldPersistNote(nextNote: string) {
+    return nextNote !== savedNoteRef.current && nextNote !== pendingNoteSaveRef.current;
+  }
+
+  async function persistNote(nextNote: string, options: PersistNoteOptions = {}) {
+    const targetAsin = options.asinOverride ?? activeAsinRef.current;
+    if (!targetAsin) return;
+    const updateUi = options.updateUi ?? true;
+    let requestId: number | null = null;
+
+    clearNoteSaveStatusTimer();
+    if (updateUi) {
+      requestId = latestSaveRequestRef.current + 1;
+      latestSaveRequestRef.current = requestId;
+      pendingNoteSaveRef.current = nextNote;
+      if (isMountedRef.current) {
+        setNoteSaveState("saving");
+      }
+    }
 
     try {
       const resp = await postJson<{ note: string | null; note_updated_at: string | null }>(
-        `/api/kindle/book/${asin}/note`,
+        `/api/kindle/book/${targetAsin}/note`,
         { note: nextNote },
+        options.keepalive ? { keepalive: true } : undefined,
       );
-      if (requestId !== latestSaveRequestRef.current) return;
+      if (!updateUi) return;
+      if (
+        requestId == null ||
+        requestId !== latestSaveRequestRef.current ||
+        targetAsin !== activeAsinRef.current ||
+        !isMountedRef.current
+      ) {
+        return;
+      }
 
+      pendingNoteSaveRef.current = null;
       const savedNote = resp.note ?? "";
       savedNoteRef.current = savedNote;
       if (nextNote.trim() === "") {
@@ -98,8 +176,27 @@ export default function BookDetail() {
           : prev
       ));
       setNoteSaveState("saved");
+      noteSaveStatusTimerRef.current = setTimeout(() => {
+        noteSaveStatusTimerRef.current = null;
+        if (
+          isMountedRef.current &&
+          requestId === latestSaveRequestRef.current &&
+          targetAsin === activeAsinRef.current
+        ) {
+          setNoteSaveState("idle");
+        }
+      }, NOTE_SAVED_STATUS_RESET_MS);
     } catch (_err) {
-      if (requestId !== latestSaveRequestRef.current) return;
+      if (
+        !updateUi ||
+        requestId == null ||
+        requestId !== latestSaveRequestRef.current ||
+        targetAsin !== activeAsinRef.current ||
+        !isMountedRef.current
+      ) {
+        return;
+      }
+      pendingNoteSaveRef.current = null;
       setNoteSaveState("error");
     }
   }
@@ -108,17 +205,17 @@ export default function BookDetail() {
     if (noteSaveTimerRef.current) clearTimeout(noteSaveTimerRef.current);
     noteSaveTimerRef.current = setTimeout(() => {
       noteSaveTimerRef.current = null;
-      if (nextNote !== savedNoteRef.current) void persistNote(nextNote);
+      if (shouldPersistNote(nextNote)) void persistNote(nextNote);
     }, NOTE_AUTOSAVE_DELAY_MS);
   }
 
-  function flushNoteSave() {
+  function flushNoteSave(options: PersistNoteOptions = {}) {
     if (noteSaveTimerRef.current) {
       clearTimeout(noteSaveTimerRef.current);
       noteSaveTimerRef.current = null;
     }
-    if (noteDraftRef.current !== savedNoteRef.current) {
-      void persistNote(noteDraftRef.current);
+    if (shouldPersistNote(noteDraftRef.current)) {
+      void persistNote(noteDraftRef.current, options);
     }
   }
 
@@ -285,7 +382,7 @@ export default function BookDetail() {
           }}
         >
           <h3 style={{ margin: 0 }}>Book notes</h3>
-          <span className="muted" style={{ fontSize: "0.85rem" }}>
+          <span aria-live="polite" className="muted" style={{ fontSize: "0.85rem" }}>
             {noteSaveState === "saving"
               ? "Saving..."
               : noteSaveState === "saved"
@@ -297,8 +394,7 @@ export default function BookDetail() {
         </div>
         <label
           htmlFor="book-note"
-          className="muted"
-          style={{ display: "block", marginBottom: "0.4rem" }}
+          style={visuallyHiddenLabelStyle}
         >
           Book notes
         </label>
@@ -309,10 +405,12 @@ export default function BookDetail() {
             const nextValue = event.target.value;
             noteDraftRef.current = nextValue;
             setNoteDraft(nextValue);
+            clearNoteSaveStatusTimer();
             setNoteSaveState("idle");
             scheduleNoteSave(nextValue);
           }}
-          onBlur={flushNoteSave}
+          onBlur={() => flushNoteSave()}
+          maxLength={BOOK_NOTE_MAX_LENGTH}
           rows={5}
           placeholder="Add your notes for this book..."
           style={{ width: "100%", resize: "vertical" }}

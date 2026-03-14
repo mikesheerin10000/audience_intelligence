@@ -87,11 +87,17 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   return request as Promise<T>;
 }
 
-export async function postJson<T>(path: string, body?: unknown): Promise<T> {
+export async function postJson<T>(
+  path: string,
+  body?: unknown,
+  init?: RequestInit,
+): Promise<T> {
   const resp = await fetch(withBase(path), {
+    ...init,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
     },
     body: body ? JSON.stringify(body) : undefined,
   });
