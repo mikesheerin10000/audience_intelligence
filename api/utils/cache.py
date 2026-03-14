@@ -47,6 +47,20 @@ class TTLCache:
                     self._data.pop(oldest_key, None)
             self._data[key] = (now + self._ttl, deepcopy(value))
 
+    def get_or_set(self, key: str, factory) -> object:
+        with self._lock:
+            cached = self._data.get(key)
+            if cached:
+                expires_at, payload = cached
+                if expires_at > self._now():
+                    return deepcopy(payload)
+                self._data.pop(key, None)
+            value = factory()
+            now = self._now()
+            self._evict_expired(now)
+            self._data[key] = (now + self._ttl, deepcopy(value))
+            return value
+
     def invalidate(self, key: str | None = None) -> None:
         with self._lock:
             if key is None:

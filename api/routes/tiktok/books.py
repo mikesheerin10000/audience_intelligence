@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import logging
 from datetime import timedelta
 from typing import Optional
@@ -77,15 +76,9 @@ def tiktok_books_trending(
 
 @router.get("/api/tiktok/books/spiking")
 def tiktok_books_spiking():
-    cached = _spiking_cache.get(_SPIKING_CACHE_KEY)
-    if cached is not None:
-        results = copy.deepcopy(cached)
-    else:
-        from engine.tiktok_book_detector import detect_spiking_books
+    from engine.tiktok_book_detector import detect_spiking_books
 
-        results = detect_spiking_books()
-        _spiking_cache.set(_SPIKING_CACHE_KEY, copy.deepcopy(results))
-
+    results = _spiking_cache.get_or_set(_SPIKING_CACHE_KEY, detect_spiking_books)
     _enrich_alert_status(results)
 
     return {"items": results}
