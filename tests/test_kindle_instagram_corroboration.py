@@ -5,8 +5,7 @@ from fastapi.testclient import TestClient
 
 from api.app import app
 from api.routes.kindle import books as kindle_books_route
-from api.services import kindle_books
-from api.services import kindle_categories
+from api.services import kindle_books, kindle_categories
 from config import settings
 from engine import bsr_detector
 
@@ -154,7 +153,9 @@ def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
             }
         }
 
-    monkeypatch.setattr(kindle_categories, "_category_context_monotonic", fake_monotonic)
+    monkeypatch.setattr(
+        kindle_categories, "_category_context_monotonic", fake_monotonic
+    )
     monkeypatch.setattr(
         kindle_categories, "KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS", 1.0
     )

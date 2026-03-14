@@ -44,6 +44,7 @@ def _safe_transaction(writes: list[tuple[str, list | None]]):
             status_code=500, detail="An internal error occurred."
         ) from exc
 
+
 # --- Shared Pydantic models ---
 
 

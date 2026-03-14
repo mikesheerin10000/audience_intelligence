@@ -4,17 +4,17 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 
 from api.helpers import _safe_query, _safe_write
-from api.services.kindle_categories import (
-    _book_categories_with_timeline,
-    _invalidate_kindle_categories_cache,
-    _keepa_json,
-    _normalize_book_categories,
-)
 from api.services.kindle_books import (
     _build_book_summary,
     _merge_corroboration,
     _persist_instagram_corroboration,
     _set_cached_corroboration,
+)
+from api.services.kindle_categories import (
+    _book_categories_with_timeline,
+    _invalidate_kindle_categories_cache,
+    _keepa_json,
+    _normalize_book_categories,
 )
 
 from .router import router

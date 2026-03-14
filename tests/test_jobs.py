@@ -1,8 +1,7 @@
 import pytest
 from fastapi import HTTPException
 
-from api import helpers
-from api import jobs
+from api import helpers, jobs
 
 
 @pytest.fixture(autouse=True)

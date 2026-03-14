@@ -27,7 +27,14 @@ def test_pipeline_endpoint_starts_daily_pipeline_job(monkeypatch):
     assert response.status_code == 200
     assert response.json() == {"job_id": "job-pipeline"}
     assert captured["commands"] == [
-        [operations.PYTHON, "-m", "jobs.daily_discovery", "--quick", "--date", "2026-03-14"]
+        [
+            operations.PYTHON,
+            "-m",
+            "jobs.daily_discovery",
+            "--quick",
+            "--date",
+            "2026-03-14",
+        ]
     ]
     assert captured["label"] == "Daily Pipeline"
     assert captured["stage_labels"] is None

@@ -109,7 +109,9 @@ def test_save_book_note_clears_blank_input(monkeypatch):
 
 
 def test_save_book_note_returns_404_for_unknown_asin(monkeypatch):
-    monkeypatch.setattr(kindle_books_route, "_safe_write", lambda _sql, _params=None: [])
+    monkeypatch.setattr(
+        kindle_books_route, "_safe_write", lambda _sql, _params=None: []
+    )
 
     response = client.post("/api/kindle/book/MISSING/note", json={"note": "hello"})
 
