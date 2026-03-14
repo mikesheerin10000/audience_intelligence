@@ -7,7 +7,7 @@ from api.app import app
 from api.routes.kindle import books as kindle_books_route
 from api.services import kindle_books, kindle_categories
 from config import settings
-from engine import bsr_detector
+from engine import bsr_detector, corroboration
 
 client = TestClient(app)
 
@@ -405,15 +405,15 @@ def test_build_instagram_corroboration_payload_returns_empty_status():
 
 
 def test_corroborate_instagram_returns_ready_payload(monkeypatch):
-    monkeypatch.setattr(bsr_detector, "OPENROUTER_API_KEY", "test-openrouter")
-    monkeypatch.setattr(bsr_detector, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", "test-openrouter")
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
     monkeypatch.setattr(
-        bsr_detector,
+        corroboration,
         "_generate_instagram_hashtags",
         lambda title, author: ["fourthwing", "rebeccayarros"],
     )
     monkeypatch.setattr(
-        bsr_detector,
+        corroboration,
         "_fetch_instagram_hashtag_signal",
         lambda hashtag: {
             "hashtag": hashtag,
@@ -430,7 +430,7 @@ def test_corroborate_instagram_returns_ready_payload(monkeypatch):
         },
     )
 
-    payload = bsr_detector._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
+    payload = corroboration._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
 
     assert payload["status"] == "ready"
     assert payload["generated_hashtags"] == ["fourthwing", "rebeccayarros"]
@@ -447,15 +447,15 @@ def test_corroborate_instagram_returns_ready_payload(monkeypatch):
 
 
 def test_corroborate_instagram_returns_error_payload_on_exception(monkeypatch):
-    monkeypatch.setattr(bsr_detector, "OPENROUTER_API_KEY", "test-openrouter")
-    monkeypatch.setattr(bsr_detector, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", "test-openrouter")
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
 
     def boom(title, author):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(bsr_detector, "_generate_instagram_hashtags", boom)
+    monkeypatch.setattr(corroboration, "_generate_instagram_hashtags", boom)
 
-    payload = bsr_detector._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
+    payload = corroboration._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
 
     assert payload["status"] == "error"
     assert payload["error"] == "instagram_corroboration_failed"
@@ -480,14 +480,14 @@ def test_corroborate_instagram_for_book_reuses_recent_payload_without_force(
         "source_api": "ensembledata_instagram_search",
     }
 
-    monkeypatch.setattr(bsr_detector, "_instagram_utcnow", lambda: now)
+    monkeypatch.setattr(corroboration, "_instagram_utcnow", lambda: now)
 
     def should_not_run(title, author):
         raise AssertionError("cooldown should reuse the existing payload")
 
-    monkeypatch.setattr(bsr_detector, "_corroborate_instagram", should_not_run)
+    monkeypatch.setattr(corroboration, "_corroborate_instagram", should_not_run)
 
-    payload = bsr_detector.corroborate_instagram_for_book(
+    payload = corroboration.corroborate_instagram_for_book(
         "B000TEST",
         "Fourth Wing",
         "Rebecca Yarros",
@@ -514,9 +514,9 @@ def test_corroborate_instagram_for_book_force_bypasses_recent_payload(monkeypatc
         "source_api": "ensembledata_instagram_search",
     }
 
-    monkeypatch.setattr(bsr_detector, "_instagram_utcnow", lambda: now)
+    monkeypatch.setattr(corroboration, "_instagram_utcnow", lambda: now)
     monkeypatch.setattr(
-        bsr_detector,
+        corroboration,
         "_corroborate_instagram",
         lambda title, author: {
             "status": "ready",
@@ -534,7 +534,7 @@ def test_corroborate_instagram_for_book_force_bypasses_recent_payload(monkeypatc
         },
     )
 
-    payload = bsr_detector.corroborate_instagram_for_book(
+    payload = corroboration.corroborate_instagram_for_book(
         "B000TEST",
         "Fourth Wing",
         "Rebecca Yarros",
@@ -547,13 +547,13 @@ def test_corroborate_instagram_for_book_force_bypasses_recent_payload(monkeypatc
 
 def test_corroborate_spike_includes_instagram_payload(monkeypatch):
     monkeypatch.setattr(
-        bsr_detector, "corroborate_google_trends", lambda title, author: None
+        corroboration, "corroborate_google_trends", lambda title, author: None
     )
-    monkeypatch.setattr(bsr_detector, "corroborate_wikipedia", lambda title: None)
-    monkeypatch.setattr(bsr_detector, "corroborate_reddit", lambda title: None)
-    monkeypatch.setattr(bsr_detector, "_corroborate_tiktok", lambda title: None)
+    monkeypatch.setattr(corroboration, "corroborate_wikipedia", lambda title: None)
+    monkeypatch.setattr(corroboration, "corroborate_reddit", lambda title: None)
+    monkeypatch.setattr(corroboration, "_corroborate_tiktok", lambda title: None)
     monkeypatch.setattr(
-        bsr_detector,
+        corroboration,
         "_corroborate_instagram",
         lambda title, author: {
             "status": "ready",
@@ -571,7 +571,7 @@ def test_corroborate_spike_includes_instagram_payload(monkeypatch):
         },
     )
 
-    payload = bsr_detector.corroborate_spike(
+    payload = corroboration.corroborate_spike(
         "B000TEST", "Fourth Wing", "Rebecca Yarros"
     )
 

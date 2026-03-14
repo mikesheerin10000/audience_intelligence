@@ -1,5 +1,4 @@
 import logging
-import random
 import re
 import time
 from collections import defaultdict
@@ -16,12 +15,13 @@ from config.settings import (
 )
 from db.connection import execute_batch, execute_query, execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
+from sources.social_helpers import (
+    already_fetched_today as _already_fetched_today_impl,
+    ed_sleep as _ed_sleep,
+    keyword_already_fetched_today as _keyword_already_fetched_today_impl,
+)
 
 logger = logging.getLogger(__name__)
-
-
-def _ed_sleep(base=1.0):
-    time.sleep(base + random.uniform(0, 0.5))
 
 
 def _get_tracked_groups():
@@ -31,16 +31,9 @@ def _get_tracked_groups():
 
 
 def _already_fetched_today(group_id, snapshot_date, expected_hashtags=None):
-    rows = execute_query(
-        "SELECT DISTINCT hashtag FROM tiktok_hashtag_daily WHERE group_id = %s AND snapshot_date = %s",
-        (group_id, snapshot_date),
+    return _already_fetched_today_impl(
+        "tiktok_hashtag_daily", group_id, snapshot_date, expected_hashtags
     )
-    if not rows:
-        return False
-    if expected_hashtags is None:
-        return True
-    fetched = {r["hashtag"] for r in rows}
-    return all(h in fetched for h in expected_hashtags)
 
 
 def _upsert_daily(group_id, hashtag, stats, snapshot_date):
@@ -265,11 +258,9 @@ def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date, top_posts=Non
 
 
 def _keyword_already_fetched_today(topic_id, snapshot_date):
-    rows = execute_query(
-        "SELECT 1 FROM tiktok_keyword_daily WHERE topic_id = %s AND snapshot_date = %s LIMIT 1",
-        (topic_id, snapshot_date),
+    return _keyword_already_fetched_today_impl(
+        "tiktok_keyword_daily", topic_id, snapshot_date
     )
-    return bool(rows)
 
 
 DEFAULT_MAX_CURSOR = TIKTOK_HASHTAG_MAX_CURSOR

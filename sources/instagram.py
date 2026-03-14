@@ -1,7 +1,5 @@
 import json
 import logging
-import random
-import time
 from collections import defaultdict
 from datetime import date, datetime, timezone
 
@@ -15,14 +13,15 @@ from ensembledata.api.errors import (
 from config.settings import ENSEMBLEDATA_API_TOKEN, INSTAGRAM_MODE
 from db.connection import execute_query, execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
+from sources.social_helpers import (
+    already_fetched_today as _already_fetched_today_impl,
+    ed_sleep as _ed_sleep,
+    keyword_already_fetched_today as _keyword_already_fetched_today_impl,
+)
 
 logger = logging.getLogger(__name__)
 
 RATE_LIMIT_CODES = {STATUS_429_RATE_LIMIT_EXCEEDED, STATUS_495_UNITS_DEPLETED}
-
-
-def _ed_sleep(base=1.0):
-    time.sleep(base + random.uniform(0, 0.5))
 
 
 _shared_client = None
@@ -42,16 +41,9 @@ def _get_tracked_groups():
 
 
 def _already_fetched_today(group_id, snapshot_date, expected_hashtags=None):
-    rows = execute_query(
-        "SELECT DISTINCT hashtag FROM instagram_hashtag_daily WHERE group_id = %s AND snapshot_date = %s",
-        (group_id, snapshot_date),
+    return _already_fetched_today_impl(
+        "instagram_hashtag_daily", group_id, snapshot_date, expected_hashtags
     )
-    if not rows:
-        return False
-    if expected_hashtags is None:
-        return True
-    fetched = {r["hashtag"] for r in rows}
-    return all(h in fetched for h in expected_hashtags)
 
 
 def _upsert_daily(group_id, hashtag, stats, snapshot_date):
@@ -120,11 +112,9 @@ def _upsert_keyword_daily(topic_id, keyword, stats, snapshot_date, top_posts=Non
 
 
 def _keyword_already_fetched_today(topic_id, snapshot_date):
-    rows = execute_query(
-        "SELECT 1 FROM instagram_keyword_daily WHERE topic_id = %s AND snapshot_date = %s LIMIT 1",
-        (topic_id, snapshot_date),
+    return _keyword_already_fetched_today_impl(
+        "instagram_keyword_daily", topic_id, snapshot_date
     )
-    return bool(rows)
 
 
 def fetch_keyword_posts(keyword):

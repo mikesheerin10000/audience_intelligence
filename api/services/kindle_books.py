@@ -2,55 +2,27 @@ from __future__ import annotations
 
 import json
 import logging
-import threading
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from api.helpers import _safe_query, _safe_write
 from api.services.kindle_categories import (
     _book_categories_with_timeline,
     _normalize_book_categories,
-    _utcnow,
 )
+from api.utils.cache import TTLCache
 
 logger = logging.getLogger(__name__)
 
-CORROBORATION_CACHE_TTL = timedelta(hours=6)
-MAX_CORROBORATION_CACHE_ITEMS = 500
-_corroboration_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
-_corroboration_cache_lock = threading.Lock()
+_corroboration_cache = TTLCache(ttl=timedelta(hours=6), max_items=500)
 
 
 def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
-    with _corroboration_cache_lock:
-        cached = _corroboration_cache.get(asin)
-        if not cached:
-            return None
-        expires_at, payload = cached
-        if expires_at <= _utcnow():
-            _corroboration_cache.pop(asin, None)
-            return None
-        return deepcopy(payload)
+    return _corroboration_cache.get(asin)
 
 
 def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> None:
-    with _corroboration_cache_lock:
-        now = _utcnow()
-        while _corroboration_cache:
-            oldest_key = next(iter(_corroboration_cache))
-            expires_at, _ = _corroboration_cache[oldest_key]
-            if expires_at > now:
-                break
-            _corroboration_cache.pop(oldest_key, None)
-        if asin in _corroboration_cache:
-            _corroboration_cache.pop(asin, None)
-        while len(_corroboration_cache) >= MAX_CORROBORATION_CACHE_ITEMS:
-            oldest_key = next(iter(_corroboration_cache))
-            _corroboration_cache.pop(oldest_key, None)
-        _corroboration_cache[asin] = (
-            now + CORROBORATION_CACHE_TTL,
-            deepcopy(payload or {}),
-        )
+    _corroboration_cache.set(asin, payload or {})
 
 
 def _merge_corroboration(
