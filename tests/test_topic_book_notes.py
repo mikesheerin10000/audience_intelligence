@@ -75,7 +75,9 @@ def test_topic_detail_returns_null_book_note_fields_without_kindle_asin(monkeypa
                 }
             ]
         if "FROM kindle_book" in sql:
-            raise AssertionError("topic without a keepa asin should not query kindle_book")
+            raise AssertionError(
+                "topic without a keepa asin should not query kindle_book"
+            )
         raise AssertionError(f"unexpected query: {sql}")
 
     monkeypatch.setattr(topics_route, "_safe_query", fake_query)

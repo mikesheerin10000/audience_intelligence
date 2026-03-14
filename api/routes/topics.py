@@ -45,9 +45,7 @@ def _topic_primary_asin(source_config: object) -> str | None:
         # proxy for "first configured". Until we persist an explicit primary ASIN,
         # canonicalize to the lexicographically smallest non-empty key.
         candidates = sorted(
-            key.strip()
-            for key in asins.keys()
-            if isinstance(key, str) and key.strip()
+            key.strip() for key in asins.keys() if isinstance(key, str) and key.strip()
         )
         return candidates[0] if candidates else None
 
