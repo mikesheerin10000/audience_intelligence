@@ -156,16 +156,22 @@ def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
         kindle_route, "KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS", 1.0
     )
     monkeypatch.setattr(kindle_route, "_keepa_json", fake_keepa_json)
-    monkeypatch.setattr(kindle_route, "_get_cached_keepa_category_context", lambda _: None)
     monkeypatch.setattr(
-        kindle_route, "_set_cached_keepa_category_context", lambda *_args, **_kwargs: None
+        kindle_route, "_get_cached_keepa_category_context", lambda _: None
+    )
+    monkeypatch.setattr(
+        kindle_route,
+        "_set_cached_keepa_category_context",
+        lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(settings, "KEEPA_API_KEY", "test-keepa")
 
     normalized = kindle_route._normalize_book_categories(raw_categories)
 
     assert [call[1] for call in keepa_calls] == ["111"]
-    raw_by_id = {category["category_id"]: category for category in normalized["raw_categories"]}
+    raw_by_id = {
+        category["category_id"]: category for category in normalized["raw_categories"]
+    }
     assert raw_by_id[201]["resolved_name"] == "Resolved 111"
     assert raw_by_id[202]["visible_in_default"] is False
     assert "could not be resolved" in raw_by_id[202]["note"]

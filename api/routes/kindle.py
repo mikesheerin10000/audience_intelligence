@@ -542,8 +542,7 @@ def _normalize_book_categories(
     resolution_deadline = None
     if KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS > 0:
         resolution_deadline = (
-            _category_context_monotonic()
-            + KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS
+            _category_context_monotonic() + KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS
         )
 
     enriched_raw = [
