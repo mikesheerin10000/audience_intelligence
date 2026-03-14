@@ -150,6 +150,8 @@ CREATE TABLE kindle_book (
     star_rating     NUMERIC,
     review_count    INTEGER,
     price           NUMERIC,
+    note            TEXT,
+    note_updated_at TIMESTAMPTZ,
     first_seen      TIMESTAMPTZ DEFAULT NOW()
 );
 

@@ -35,6 +35,8 @@ function buildBookResponse(corroboration: Record<string, unknown> | null = null)
       kindle_unlimited: true,
       star_rating: 4.7,
       review_count: 1200,
+      note: null,
+      note_updated_at: null,
     },
     categories: [],
     raw_categories: [],
@@ -66,6 +68,7 @@ beforeEach(() => {
 
 afterEach(() => {
   invalidateCache();
+  vi.useRealTimers();
   fetchSpy.mockRestore();
 });
 
@@ -291,5 +294,128 @@ describe("BookDetail Instagram corroboration", () => {
     expect(screen.getByText(/more specific category name here/i)).toBeTruthy();
     expect(screen.queryByText(/Show raw Amazon category nodes/i)).toBeNull();
     expect(screen.queryByText("cat_8917424011")).toBeNull();
+  });
+});
+
+describe("BookDetail notes", () => {
+  it("renders the existing note and auto-saves edits after debounce", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse({
+          ...buildBookResponse({ reddit: { recent_posts: 2 } }),
+          book: {
+            ...buildBookResponse().book,
+            note: "Start with the TV adaptation angle",
+            note_updated_at: "2026-03-14T12:00:00+00:00",
+          },
+        });
+      }
+      if (url.includes("/api/kindle/book/B000TEST/note") && init?.method === "POST") {
+        return jsonResponse({
+          note: "Updated note for producers",
+          note_updated_at: "2026-03-14T12:01:00+00:00",
+        });
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    const textarea = await screen.findByLabelText("Book notes") as HTMLTextAreaElement;
+    expect(textarea.value).toBe("Start with the TV adaptation angle");
+
+    vi.useFakeTimers();
+    fireEvent.change(textarea, { target: { value: "Updated note for producers" } });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+
+    const noteCall = (
+      fetchSpy.mock.calls as Array<[string | URL | Request, RequestInit | undefined]>
+    ).find((call) => {
+      const [input, init] = call;
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      return url.includes("/api/kindle/book/B000TEST/note") && init?.method === "POST";
+    });
+    expect(noteCall).toBeTruthy();
+    expect(noteCall?.[1]).toMatchObject({
+      method: "POST",
+      body: JSON.stringify({ note: "Updated note for producers" }),
+    });
+
+    expect(screen.getByText("Saved")).toBeTruthy();
+  });
+
+  it("flushes pending note edits on blur before the debounce window expires", async () => {
+    const saveResponse = deferredResponse();
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse(buildBookResponse({ reddit: { recent_posts: 2 } }));
+      }
+      if (url.includes("/api/kindle/book/B000TEST/note") && init?.method === "POST") {
+        return saveResponse.promise;
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    const textarea = await screen.findByLabelText("Book notes") as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "Blur should flush this immediately" } });
+    fireEvent.blur(textarea);
+
+    await waitFor(() => {
+      const noteCall = (
+        fetchSpy.mock.calls as Array<[string | URL | Request, RequestInit | undefined]>
+      ).find((call) => {
+        const [input, init] = call;
+        const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        return url.includes("/api/kindle/book/B000TEST/note") && init?.method === "POST";
+      });
+      expect(noteCall).toBeTruthy();
+    });
+
+    await act(async () => {
+      saveResponse.resolve(
+        new Response(
+          JSON.stringify({
+            note: "Blur should flush this immediately",
+            note_updated_at: "2026-03-14T12:02:00+00:00",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await Promise.resolve();
+    });
+  });
+
+  it("keeps the local draft and shows save failed when the latest note write errors", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse(buildBookResponse({ reddit: { recent_posts: 2 } }));
+      }
+      if (url.includes("/api/kindle/book/B000TEST/note") && init?.method === "POST") {
+        return Promise.resolve(new Response("boom", { status: 500 }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    const textarea = await screen.findByLabelText("Book notes") as HTMLTextAreaElement;
+    vi.useFakeTimers();
+    fireEvent.change(textarea, { target: { value: "Keep this text after a failure" } });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(700);
+    });
+
+    expect(screen.getByText("Save failed")).toBeTruthy();
+    expect(textarea.value).toBe("Keep this text after a failure");
   });
 });

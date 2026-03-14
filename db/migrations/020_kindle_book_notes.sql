@@ -1,0 +1,3 @@
+ALTER TABLE kindle_book
+    ADD COLUMN IF NOT EXISTS note TEXT,
+    ADD COLUMN IF NOT EXISTS note_updated_at TIMESTAMPTZ;

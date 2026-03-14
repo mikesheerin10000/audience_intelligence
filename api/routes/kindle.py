@@ -1002,6 +1002,10 @@ class DiscoveryTrackRequest(BaseModel):
     title: str
 
 
+class BookNoteUpdateRequest(BaseModel):
+    note: str = ""
+
+
 @router.post("/api/discoveries/google-trends/track")
 def track_google_trends(payload: DiscoveryTrackRequest):
     from engine.topic_resolver import create_topic as create_topic_impl
@@ -1179,7 +1183,17 @@ def kindle_search_keepa(
 def _build_book_summary(asin: str) -> dict[str, object] | None:
     existing_rows = _safe_query(
         """
-        SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count
+        SELECT
+            id,
+            asin,
+            title,
+            author,
+            price,
+            kindle_unlimited,
+            star_rating,
+            review_count,
+            note,
+            note_updated_at
         FROM kindle_book
         WHERE asin = %s
         """,
@@ -1250,6 +1264,28 @@ def kindle_book_summary(asin: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Book not found")
     return result
+
+
+@router.post("/api/kindle/book/{asin}/note")
+def kindle_book_update_note(asin: str, payload: BookNoteUpdateRequest):
+    normalized_note = payload.note if payload.note.strip() else None
+    rows = _safe_write(
+        """
+        UPDATE kindle_book
+        SET note = %s,
+            note_updated_at = NOW()
+        WHERE asin = %s
+        RETURNING note, note_updated_at
+        """,
+        [normalized_note, asin],
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Book not found")
+    row = rows[0]
+    return {
+        "note": row.get("note"),
+        "note_updated_at": row.get("note_updated_at"),
+    }
 
 
 @router.post("/api/kindle/book/{asin}/instagram/refresh")
@@ -1362,7 +1398,17 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
 
     book_rows = _safe_query(
         """
-        SELECT id, asin, title, author, price, kindle_unlimited, star_rating, review_count
+        SELECT
+            id,
+            asin,
+            title,
+            author,
+            price,
+            kindle_unlimited,
+            star_rating,
+            review_count,
+            note,
+            note_updated_at
         FROM kindle_book
         WHERE id = %s
         """,

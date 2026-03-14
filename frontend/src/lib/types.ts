@@ -401,6 +401,8 @@ export type BookFullResponse = {
     kindle_unlimited: boolean | null;
     star_rating: number | null;
     review_count: number | null;
+    note: string | null;
+    note_updated_at: string | null;
   };
   categories: BookCategory[];
   raw_categories: RawBookCategory[];

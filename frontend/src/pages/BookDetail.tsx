@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import { CORR_SOURCE_LABELS } from "../lib/format";
@@ -6,6 +6,10 @@ import type { BookCategory, BookFullResponse } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
+
+const NOTE_AUTOSAVE_DELAY_MS = 700;
+
+type NoteSaveState = "idle" | "saving" | "saved" | "error";
 
 export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
@@ -18,6 +22,12 @@ export default function BookDetail() {
   const [instagramError, setInstagramError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteSaveState, setNoteSaveState] = useState<NoteSaveState>("idle");
+  const noteSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestSaveRequestRef = useRef(0);
+  const savedNoteRef = useRef("");
+  const noteDraftRef = useRef("");
 
   const navState = (location.state as { returnTo?: string; returnLabel?: string } | null) ?? null;
   const isSafeReturnTo = (value: string | undefined): value is string =>
@@ -36,6 +46,81 @@ export default function BookDetail() {
       .catch((err) => setError(err.message || "Failed to load book details"))
       .finally(() => setLoading(false));
   }, [asin]);
+
+  useEffect(() => {
+    if (!data) return;
+    const nextNote = data.book.note ?? "";
+    if (noteSaveTimerRef.current) {
+      clearTimeout(noteSaveTimerRef.current);
+      noteSaveTimerRef.current = null;
+    }
+    savedNoteRef.current = nextNote;
+    noteDraftRef.current = nextNote;
+    setNoteDraft(nextNote);
+    setNoteSaveState("idle");
+  }, [data?.book.id]);
+
+  useEffect(() => {
+    return () => {
+      if (noteSaveTimerRef.current) clearTimeout(noteSaveTimerRef.current);
+    };
+  }, []);
+
+  async function persistNote(nextNote: string) {
+    if (!asin) return;
+    const requestId = latestSaveRequestRef.current + 1;
+    latestSaveRequestRef.current = requestId;
+    setNoteSaveState("saving");
+
+    try {
+      const resp = await postJson<{ note: string | null; note_updated_at: string | null }>(
+        `/api/kindle/book/${asin}/note`,
+        { note: nextNote },
+      );
+      if (requestId !== latestSaveRequestRef.current) return;
+
+      const savedNote = resp.note ?? "";
+      savedNoteRef.current = savedNote;
+      if (nextNote.trim() === "") {
+        noteDraftRef.current = savedNote;
+        setNoteDraft(savedNote);
+      }
+      setData((prev) => (
+        prev
+          ? {
+            ...prev,
+            book: {
+              ...prev.book,
+              note: resp.note,
+              note_updated_at: resp.note_updated_at,
+            },
+          }
+          : prev
+      ));
+      setNoteSaveState("saved");
+    } catch (_err) {
+      if (requestId !== latestSaveRequestRef.current) return;
+      setNoteSaveState("error");
+    }
+  }
+
+  function scheduleNoteSave(nextNote: string) {
+    if (noteSaveTimerRef.current) clearTimeout(noteSaveTimerRef.current);
+    noteSaveTimerRef.current = setTimeout(() => {
+      noteSaveTimerRef.current = null;
+      if (nextNote !== savedNoteRef.current) void persistNote(nextNote);
+    }, NOTE_AUTOSAVE_DELAY_MS);
+  }
+
+  function flushNoteSave() {
+    if (noteSaveTimerRef.current) {
+      clearTimeout(noteSaveTimerRef.current);
+      noteSaveTimerRef.current = null;
+    }
+    if (noteDraftRef.current !== savedNoteRef.current) {
+      void persistNote(noteDraftRef.current);
+    }
+  }
 
   async function handleRefreshKeepa() {
     if (!asin || refreshing) return;
@@ -186,6 +271,52 @@ export default function BookDetail() {
             Data as of {data.latest_snapshot}
           </span>
         )}
+      </div>
+
+      <div className="card" style={{ padding: "1rem", marginBottom: "1.5rem" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.75rem",
+            marginBottom: "0.5rem",
+            flexWrap: "wrap",
+          }}
+        >
+          <h3 style={{ margin: 0 }}>Book notes</h3>
+          <span className="muted" style={{ fontSize: "0.85rem" }}>
+            {noteSaveState === "saving"
+              ? "Saving..."
+              : noteSaveState === "saved"
+                ? "Saved"
+                : noteSaveState === "error"
+                  ? "Save failed"
+                  : "Auto-saves"}
+          </span>
+        </div>
+        <label
+          htmlFor="book-note"
+          className="muted"
+          style={{ display: "block", marginBottom: "0.4rem" }}
+        >
+          Book notes
+        </label>
+        <textarea
+          id="book-note"
+          value={noteDraft}
+          onChange={(event) => {
+            const nextValue = event.target.value;
+            noteDraftRef.current = nextValue;
+            setNoteDraft(nextValue);
+            setNoteSaveState("idle");
+            scheduleNoteSave(nextValue);
+          }}
+          onBlur={flushNoteSave}
+          rows={5}
+          placeholder="Add your notes for this book..."
+          style={{ width: "100%", resize: "vertical" }}
+        />
       </div>
 
       {/* BSR Charts */}
