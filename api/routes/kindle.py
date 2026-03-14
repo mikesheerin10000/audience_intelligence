@@ -34,9 +34,7 @@ MAX_KEEPA_CATEGORY_CONTEXT_ITEMS = 2000
 _keepa_category_context_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
 _keepa_category_context_cache_lock = threading.Lock()
 _NOISY_CATEGORY_NAMES = {"custom stores", "self service", "whispersync for voice"}
-_SYSTEM_CATEGORY_RE = re.compile(
-    r"^[0-9a-f]{8}-[0-9a-f-]{20,}_[0-9]+$", re.IGNORECASE
-)
+_SYSTEM_CATEGORY_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f-]{20,}_[0-9]+$", re.IGNORECASE)
 _ROOT_CATEGORY_NAMES = {"kindle store", "categories", "books", "subjects"}
 
 
@@ -510,7 +508,9 @@ def _normalize_book_categories(
     if not normalized and enriched_raw:
         fallback = max(enriched_raw, key=_category_sort_key)
         fallback_name = str(
-            fallback.get("resolved_name") or fallback.get("category_name") or "Amazon category"
+            fallback.get("resolved_name")
+            or fallback.get("category_name")
+            or "Amazon category"
         )
         normalized = [_build_normalized_category(fallback_name, [fallback])]
         if normalized[0].get("note") is None:
