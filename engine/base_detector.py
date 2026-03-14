@@ -4,9 +4,6 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
 
-import requests
-
-from config.settings import SERPAPI_KEY
 from db.connection import execute_write
 
 logger = logging.getLogger(__name__)
@@ -68,90 +65,25 @@ def store_unified_alert(alert: DetectedAlert):
 
 
 def corroborate(title, author=None):
+    from engine.corroboration import (
+        corroborate_google_trends,
+        corroborate_reddit,
+        corroborate_wikipedia,
+    )
+
     results = {}
 
-    if SERPAPI_KEY:
-        try:
-            search_term = f"{title} {author}" if author else title
-            resp = requests.get(
-                "https://serpapi.com/search.json",
-                params={
-                    "engine": "google_trends",
-                    "q": search_term,
-                    "api_key": SERPAPI_KEY,
-                },
-                timeout=15,
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                interest = data.get("interest_over_time", {})
-                timeline = interest.get("timeline_data", [])
-                if timeline:
-                    recent_values = [
-                        t["values"][0]["extracted_value"]
-                        for t in timeline[-4:]
-                        if t.get("values")
-                    ]
-                    if recent_values:
-                        results["google_trends"] = {
-                            "recent_avg": _mean(recent_values),
-                            "data_points": len(timeline),
-                        }
-        except Exception as e:
-            logger.warning("Google Trends corroboration failed for %s: %s", title, e)
+    gt = corroborate_google_trends(title, author)
+    if gt:
+        results["google_trends"] = gt
 
-    try:
-        wiki_title = title.replace(" ", "_")
-        today = date.today()
-        from datetime import timedelta
+    wiki = corroborate_wikipedia(title)
+    if wiki:
+        results["wikipedia"] = wiki
 
-        start = (today - timedelta(days=30)).strftime("%Y%m%d00")
-        end = today.strftime("%Y%m%d00")
-        resp = requests.get(
-            f"https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/"
-            f"en.wikipedia/all-access/all-agents/{wiki_title}/daily/{start}/{end}",
-            headers={"User-Agent": "audience-intelligence/1.0"},
-            timeout=10,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            items = data.get("items", [])
-            if items:
-                views = [i["views"] for i in items]
-                results["wikipedia"] = {
-                    "avg_daily_views": round(_mean(views), 1),
-                    "total_views": sum(views),
-                    "data_points": len(views),
-                }
-    except Exception as e:
-        logger.warning("Wikipedia corroboration failed for %s: %s", title, e)
-
-    try:
-        search_term = f'"{title}"'
-        resp = requests.get(
-            "https://www.reddit.com/search.json",
-            params={"q": search_term, "sort": "new", "limit": 25, "t": "month"},
-            headers={"User-Agent": "audience-intelligence:v1.0"},
-            timeout=10,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            posts = data.get("data", {}).get("children", [])
-            if posts:
-                subreddits = set()
-                total_score = 0
-                for p in posts:
-                    pd = p.get("data", {})
-                    subreddits.add(pd.get("subreddit", ""))
-                    total_score += pd.get("score", 0)
-                results["reddit"] = {
-                    "recent_posts": len(posts),
-                    "unique_subreddits": len(subreddits),
-                    "total_score": total_score,
-                    "subreddits": list(subreddits)[:10],
-                }
-    except Exception as e:
-        logger.warning("Reddit corroboration failed for %s: %s", title, e)
+    reddit = corroborate_reddit(title)
+    if reddit:
+        results["reddit"] = reddit
 
     from config.settings import ENSEMBLEDATA_API_TOKEN
 

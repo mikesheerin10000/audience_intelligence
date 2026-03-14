@@ -3,25 +3,25 @@ from __future__ import annotations
 import logging
 import os
 import re
-import threading
 import time
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import requests
 from fastapi import HTTPException
 
 from api.helpers import _safe_query
+from api.utils.cache import TTLCache
 
 logger = logging.getLogger(__name__)
 
 KEEPA_API_BASE = "https://api.keepa.com"
-# Short TTL bounds staleness for category changes created outside this module.
 KINDLE_CATEGORIES_CACHE_TTL_SECONDS = int(
     os.getenv("KINDLE_CATEGORIES_CACHE_TTL_SECONDS", "60")
 )
-_kindle_categories_cache_lock = threading.Lock()
-_kindle_categories_cache: tuple[datetime, tuple[dict[str, object], ...]] | None = None
+_kindle_categories_cache = TTLCache(
+    ttl=timedelta(seconds=max(KINDLE_CATEGORIES_CACHE_TTL_SECONDS, 1))
+)
 KEEPA_CATEGORY_CONTEXT_CACHE_TTL = timedelta(hours=24)
 MAX_KEEPA_CATEGORY_CONTEXT_ITEMS = 2000
 KEEPA_CATEGORY_CONTEXT_MAX_LINEAGE_DEPTH = 6
@@ -31,8 +31,9 @@ KEEPA_CATEGORY_CONTEXT_REQUEST_TIMEOUT_SECONDS = float(
 KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS = float(
     os.getenv("KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS", "8")
 )
-_keepa_category_context_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
-_keepa_category_context_cache_lock = threading.Lock()
+_keepa_category_context_cache = TTLCache(
+    ttl=KEEPA_CATEGORY_CONTEXT_CACHE_TTL, max_items=MAX_KEEPA_CATEGORY_CONTEXT_ITEMS
+)
 _NOISY_CATEGORY_NAMES = {"custom stores", "self service", "whispersync for voice"}
 _SYSTEM_CATEGORY_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f-]{20,}_[0-9]+$", re.IGNORECASE)
 _ROOT_CATEGORY_NAMES = {"kindle store", "categories", "books", "subjects"}
@@ -42,42 +43,23 @@ CATEGORY_CLEANUP_NOTE = (
 )
 _category_context_monotonic = time.monotonic
 
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+_CATEGORIES_CACHE_KEY = "__all__"
 
 
 def _get_cached_kindle_categories() -> list[dict[str, object]] | None:
     if KINDLE_CATEGORIES_CACHE_TTL_SECONDS <= 0:
         return None
-    with _kindle_categories_cache_lock:
-        global _kindle_categories_cache
-        cached = _kindle_categories_cache
-        if not cached:
-            return None
-        expires_at, payload = cached
-        if expires_at <= _utcnow():
-            _kindle_categories_cache = None
-            return None
-        return [dict(row) for row in payload]
+    return _kindle_categories_cache.get(_CATEGORIES_CACHE_KEY)
 
 
 def _set_cached_kindle_categories(rows: list[dict[str, object]]) -> None:
     if KINDLE_CATEGORIES_CACHE_TTL_SECONDS <= 0:
         return
-    with _kindle_categories_cache_lock:
-        global _kindle_categories_cache
-        snapshot = tuple(dict(row) for row in rows)
-        _kindle_categories_cache = (
-            _utcnow() + timedelta(seconds=KINDLE_CATEGORIES_CACHE_TTL_SECONDS),
-            snapshot,
-        )
+    _kindle_categories_cache.set(_CATEGORIES_CACHE_KEY, [dict(row) for row in rows])
 
 
 def _invalidate_kindle_categories_cache() -> None:
-    with _kindle_categories_cache_lock:
-        global _kindle_categories_cache
-        _kindle_categories_cache = None
+    _kindle_categories_cache.invalidate()
 
 
 def _keepa_json(
@@ -133,15 +115,7 @@ def _get_cached_keepa_category_context(
     key = str(amazon_node_id or "")
     if not key:
         return None
-    with _keepa_category_context_cache_lock:
-        cached = _keepa_category_context_cache.get(key)
-        if not cached:
-            return None
-        expires_at, payload = cached
-        if expires_at <= _utcnow():
-            _keepa_category_context_cache.pop(key, None)
-            return None
-        return deepcopy(payload)
+    return _keepa_category_context_cache.get(key)
 
 
 def _set_cached_keepa_category_context(
@@ -150,23 +124,7 @@ def _set_cached_keepa_category_context(
     key = str(amazon_node_id or "")
     if not key:
         return
-    with _keepa_category_context_cache_lock:
-        now = _utcnow()
-        while _keepa_category_context_cache:
-            oldest_key = next(iter(_keepa_category_context_cache))
-            expires_at, _ = _keepa_category_context_cache[oldest_key]
-            if expires_at > now:
-                break
-            _keepa_category_context_cache.pop(oldest_key, None)
-        if key in _keepa_category_context_cache:
-            _keepa_category_context_cache.pop(key, None)
-        while len(_keepa_category_context_cache) >= MAX_KEEPA_CATEGORY_CONTEXT_ITEMS:
-            oldest_key = next(iter(_keepa_category_context_cache))
-            _keepa_category_context_cache.pop(oldest_key, None)
-        _keepa_category_context_cache[key] = (
-            now + KEEPA_CATEGORY_CONTEXT_CACHE_TTL,
-            deepcopy(payload),
-        )
+    _keepa_category_context_cache.set(key, payload)
 
 
 def _lineage_part(node: dict[str, object]) -> str | None:
@@ -612,5 +570,4 @@ __all__ = [
     "_normalize_book_categories",
     "_set_cached_keepa_category_context",
     "_set_cached_kindle_categories",
-    "_utcnow",
 ]
