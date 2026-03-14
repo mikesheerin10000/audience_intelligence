@@ -21,22 +21,6 @@ beforeEach(() => {
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
 
-    if (url.includes("/api/alerts/counts")) return jsonResponse({});
-    if (url.includes("/api/alerts?source=kindle")) {
-      return jsonResponse({
-        items: [
-          {
-            id: 42,
-            source: "kindle",
-            status: "new",
-            subject_title: "Fourth Wing",
-            subject_author: "Rebecca Yarros",
-            source_ref: { asin: "B000TEST" },
-            topic_id: null,
-          },
-        ],
-      });
-    }
     if (url.includes("/api/kindle/categories/history")) {
       return jsonResponse({
         items: [
@@ -64,12 +48,6 @@ beforeEach(() => {
             tracked: false,
           },
         ],
-      });
-    }
-    if (url.includes("/api/daily-brief/inbox")) {
-      return jsonResponse({
-        google_trends: [],
-        youtube: [],
       });
     }
     return jsonResponse({});
@@ -100,5 +78,7 @@ describe("KindleDiscovery", () => {
     expect(screen.getByText(/Keepa API/i)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Inbox" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Warm up Kindle history" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Warm up selected" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "main scan page" }).getAttribute("href")).toBe("/kindle");
   });
 });
