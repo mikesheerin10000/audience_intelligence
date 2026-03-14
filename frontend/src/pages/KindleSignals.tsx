@@ -26,7 +26,7 @@ const AGE_OPTIONS = [
   { value: 30, label: "Last 30 days" },
   { value: 60, label: "Last 60 days" },
   { value: 90, label: "Last 90 days" },
-  { value: 180, label: "Last 6 months" },
+  { value: 180, label: "Last 180 days" },
   { value: 0, label: "All time" },
 ] as const;
 
@@ -1184,8 +1184,8 @@ export default function KindleSignals() {
           </div>
 
           {totalPages > 1 && (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", marginTop: "1rem", flexWrap: "wrap" }}>
-              <button className="button ghost" disabled={page <= 1} onClick={() => setPage(1)} title="First page">
+            <nav aria-label="Pagination" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", marginTop: "1rem", flexWrap: "wrap" }}>
+              <button className="button ghost" disabled={page <= 1} onClick={() => setPage(1)} title="First page" aria-label="First page">
                 &laquo;
               </button>
               <button className="button ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
@@ -1214,6 +1214,8 @@ export default function KindleSignals() {
                         fontWeight: p === page ? 700 : 400,
                         textDecoration: p === page ? "underline" : "none",
                       }}
+                      aria-current={p === page ? "page" : undefined}
+                      aria-label={`Page ${p}`}
                       onClick={() => setPage(p)}
                     >
                       {p}
@@ -1224,7 +1226,7 @@ export default function KindleSignals() {
               <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
                 Next
               </button>
-              <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage(totalPages)} title="Last page">
+              <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage(totalPages)} title="Last page" aria-label="Last page">
                 &raquo;
               </button>
               <form
@@ -1245,11 +1247,12 @@ export default function KindleSignals() {
                   min={1}
                   max={totalPages}
                   placeholder={`${page}`}
+                  aria-label="Go to page"
                   style={{ width: "3.5rem", fontSize: "0.85rem", textAlign: "center" }}
                 />
                 <button type="submit" className="button ghost" style={{ fontSize: "0.8rem" }}>Go</button>
               </form>
-            </div>
+            </nav>
           )}
         </div>
     </section>
