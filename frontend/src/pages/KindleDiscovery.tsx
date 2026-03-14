@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import type { KindleCategory, KindleCategoryHistory } from "../lib/types";
@@ -182,7 +182,7 @@ export default function KindleDiscovery() {
           <h3>How this works</h3>
           <p className="muted">We use the Keepa API to pull bestseller rankings for the Kindle categories you track.</p>
           <p className="muted">Those rankings are stored as BSR history so the app can spot unusual organic movement over time.</p>
-          <p className="muted">When a title breaks out, it shows up in the Kindle inbox on the main scan page, where you can review it and promote it into a topic.</p>
+          <p className="muted">When a title breaks out, it shows up in the Kindle inbox on the <Link to="/kindle">main scan page</Link>, where you can review it and promote it into a topic.</p>
         </div>
       </div>
 
