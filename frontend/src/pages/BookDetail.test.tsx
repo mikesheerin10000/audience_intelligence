@@ -473,4 +473,59 @@ describe("BookDetail notes", () => {
       expect(screen.getByText("Auto-saves")).toBeTruthy();
     }, { timeout: 3500 });
   });
+
+  it("preserves an unsaved local draft when refreshed book data changes the note prop", async () => {
+    const refreshResponse = deferredResponse();
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse({
+          ...buildBookResponse({ reddit: { recent_posts: 2 } }),
+          book: {
+            ...buildBookResponse().book,
+            note: "Existing saved note",
+            note_updated_at: "2026-03-14T12:05:00+00:00",
+          },
+        });
+      }
+      if (url.includes("/api/kindle/book/B000TEST/full?refresh=true")) {
+        return refreshResponse.promise;
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    const textarea = await screen.findByLabelText("Book notes") as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "Local unsaved draft" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from Keepa" }));
+    expect(screen.getByRole("button", { name: "Refreshing..." })).toBeTruthy();
+
+    await act(async () => {
+      refreshResponse.resolve(
+        new Response(
+          JSON.stringify({
+            ...buildBookResponse({ reddit: { recent_posts: 2 } }),
+            book: {
+              ...buildBookResponse().book,
+              note: "Remote refreshed note",
+              note_updated_at: "2026-03-14T12:06:00+00:00",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Refresh from Keepa" })).toBeTruthy();
+    });
+
+    expect((screen.getByLabelText("Book notes") as HTMLTextAreaElement).value).toBe(
+      "Local unsaved draft",
+    );
+  });
 });

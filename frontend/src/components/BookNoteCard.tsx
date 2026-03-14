@@ -74,6 +74,27 @@ export default function BookNoteCard({
 
   useEffect(() => {
     const nextNote = note ?? "";
+    const hasLocalEdits = (
+      noteDraftRef.current !== savedNoteRef.current
+      || pendingNoteSaveRef.current !== null
+      || noteSaveTimerRef.current !== null
+    );
+
+    // Parent refreshes can re-send the saved note while the user is typing.
+    // Preserve the local draft until the editor is back in sync or the user saves.
+    if (hasLocalEdits && nextNote !== noteDraftRef.current) {
+      return;
+    }
+
+    if (
+      nextNote === savedNoteRef.current
+      && nextNote === noteDraftRef.current
+      && pendingNoteSaveRef.current === null
+      && noteSaveTimerRef.current === null
+    ) {
+      return;
+    }
+
     if (noteSaveTimerRef.current) {
       clearTimeout(noteSaveTimerRef.current);
       noteSaveTimerRef.current = null;

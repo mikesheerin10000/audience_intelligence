@@ -41,6 +41,9 @@ def _topic_primary_asin(source_config: object) -> str | None:
         return None
 
     if isinstance(asins, dict):
+        # source_config is stored as JSONB, so object key order is not a stable
+        # proxy for "first configured". Until we persist an explicit primary ASIN,
+        # canonicalize to the lexicographically smallest non-empty key.
         candidates = sorted(
             key.strip()
             for key in asins.keys()
@@ -59,6 +62,9 @@ def _topic_book_note(primary_asin: str | None) -> dict[str, object | None]:
             "book_note_updated_at": None,
         }
 
+    # This helper only runs on the single-topic detail endpoint. If we ever need
+    # book note hydration in list endpoints, fold this into the main query to
+    # avoid per-row lookups.
     rows = _safe_query(
         """
         SELECT note, note_updated_at
