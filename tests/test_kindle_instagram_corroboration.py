@@ -1,3 +1,4 @@
+from itertools import chain, repeat
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
@@ -132,7 +133,7 @@ def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
             ],
         },
     ]
-    monotonic_values = iter([0.0, 0.2, 0.3, 1.2])
+    monotonic_values = chain([0.0, 0.2, 0.3], repeat(1.2))
     keepa_calls = []
 
     def fake_monotonic():
@@ -175,6 +176,30 @@ def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
     assert raw_by_id[201]["resolved_name"] == "Resolved 111"
     assert raw_by_id[202]["visible_in_default"] is False
     assert "could not be resolved" in raw_by_id[202]["note"]
+
+
+def test_get_keepa_category_context_logs_budget_exhaustion(caplog, monkeypatch):
+    caplog.set_level("DEBUG", logger=kindle_route.logger.name)
+
+    monkeypatch.setattr(kindle_route, "_category_context_monotonic", lambda: 5.0)
+    monkeypatch.setattr(kindle_route, "_get_cached_keepa_category_context", lambda _: None)
+    monkeypatch.setattr(
+        kindle_route, "_set_cached_keepa_category_context", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(
+        kindle_route,
+        "_keepa_json",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("Keepa should not be called after the budget is exhausted")
+        ),
+    )
+    monkeypatch.setattr(settings, "KEEPA_API_KEY", "test-keepa")
+
+    payload = kindle_route._get_keepa_category_context("12345", deadline=5.0)
+
+    assert payload["amazon_node_id"] == "12345"
+    assert payload["resolved"] is False
+    assert "request budget is exhausted" in caplog.text
 
 
 def test_build_normalized_category_prefers_primary_node_on_overlapping_dates():

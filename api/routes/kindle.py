@@ -292,6 +292,10 @@ def _get_keepa_category_context(
         return payload
 
     if deadline is not None and _category_context_monotonic() >= deadline:
+        logger.debug(
+            "Skipping Keepa category lookup for node_id=%s because the request budget is exhausted",
+            node_id,
+        )
         return _default_keepa_category_context(node_id)
 
     lineage: list[dict[str, object]] = []
@@ -344,6 +348,13 @@ def _get_keepa_category_context(
             "Unexpected Keepa category lookup failure for node_id=%s",
             node_id,
             exc_info=True,
+        )
+
+    if budget_exhausted:
+        logger.debug(
+            "Keepa category lookup budget exhausted for node_id=%s after %s lineage hops",
+            node_id,
+            len(lineage),
         )
 
     if not lineage:
