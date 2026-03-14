@@ -22,7 +22,7 @@ const sections: FaqSection[] = [
         id: "kindle-what",
         question: "What exactly is the Kindle data? Is it sales figures?",
         answer:
-          "No. Amazon doesn't publish sales numbers. We track Best Seller Rank (BSR) via Keepa, which is a relative ranking within categories. A BSR of 500 means it's the 500th best-selling book in that category. Lower is better. BSR updates every few hours and reflects recent sales velocity, not lifetime sales.",
+          "No. Amazon doesn't publish sales numbers. We track Best Seller Rank (BSR) via Keepa API, which is a relative ranking within categories. A BSR of 500 means it's the 500th best-selling book in that category. Lower is better. BSR updates every few hours and reflects recent sales velocity, not lifetime sales.",
       },
       {
         id: "kindle-ku",

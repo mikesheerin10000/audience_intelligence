@@ -742,7 +742,7 @@ export default function KindleSignals() {
       {scanOpen && (
         <div className="card" style={{ marginBottom: "1rem" }}>
           <p className="muted" style={{ marginBottom: "0.75rem" }}>
-            Fetches top N bestsellers from tracked Kindle categories via Keepa, stores BSR history, then detects organic spikes.
+            Pulls top N bestsellers from tracked Kindle categories via Keepa API, stores BSR history, and then flags organic spikes for review.
           </p>
           <div style={{ display: "flex", gap: "1rem", alignItems: "flex-end", flexWrap: "wrap" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>

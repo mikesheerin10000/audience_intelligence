@@ -104,6 +104,36 @@ describe("routing", () => {
     });
   });
 
+  it("/kindle scan settings describe the Keepa API", async () => {
+    await renderAt("/kindle");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Scan settings" }));
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/tracked Kindle categories via Keepa API/i)).toBeTruthy();
+    });
+  });
+
+  it("/kindle/categories renders the category setup page", async () => {
+    await renderAt("/kindle/categories");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Manage Kindle categories" })).toBeTruthy();
+    });
+  });
+
+  it("/about-the-data explains Kindle BSR via the Keepa API", async () => {
+    await renderAt("/about-the-data");
+    const kindleQuestion = await screen.findByRole("button", {
+      name: "What exactly is the Kindle data? Is it sales figures?",
+    });
+    await act(async () => {
+      fireEvent.click(kindleQuestion);
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Keepa API/i)).toBeTruthy();
+    });
+  });
+
   it("/topics redirects to /kindle", async () => {
     const loc = await renderAt("/topics");
     await waitFor(() => {

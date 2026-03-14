@@ -189,7 +189,7 @@ export default function BookDetail() {
           {acting ? "Working..." : alert?.topic_id ? "Open Topic" : "Track"}
         </button>
         <button className="button ghost" onClick={handleRefreshKeepa} disabled={refreshing}>
-          {refreshing ? "Refreshing..." : "Refresh from Keepa"}
+          {refreshing ? "Refreshing..." : "Refresh from Keepa API"}
         </button>
         {alert && alert.status !== "dismissed" && (
           <button className="button ghost" onClick={handleDismiss} disabled={acting}>
