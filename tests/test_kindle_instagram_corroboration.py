@@ -29,9 +29,7 @@ def test_sanitize_instagram_hashtags_caps_to_maximum():
 
     cleaned = bsr_detector._sanitize_instagram_hashtags(raw)
 
-    assert cleaned == [
-        f"tag{i}" for i in range(bsr_detector.MAX_INSTAGRAM_HASHTAGS)
-    ]
+    assert cleaned == [f"tag{i}" for i in range(bsr_detector.MAX_INSTAGRAM_HASHTAGS)]
 
 
 def test_build_instagram_corroboration_payload_returns_empty_status():
