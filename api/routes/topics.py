@@ -25,6 +25,56 @@ class CreateTopicRequest(BaseModel):
     category: Optional[str] = None
 
 
+def _topic_primary_asin(source_config: object) -> str | None:
+    if not isinstance(source_config, dict):
+        return None
+
+    keepa = source_config.get("keepa")
+    if not isinstance(keepa, dict):
+        return None
+
+    asins = keepa.get("asins")
+    if isinstance(asins, list):
+        for candidate in asins:
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate.strip()
+        return None
+
+    if isinstance(asins, dict):
+        candidates = sorted(
+            key.strip()
+            for key in asins.keys()
+            if isinstance(key, str) and key.strip()
+        )
+        return candidates[0] if candidates else None
+
+    return None
+
+
+def _topic_book_note(primary_asin: str | None) -> dict[str, object | None]:
+    if not primary_asin:
+        return {
+            "primary_asin": None,
+            "book_note": None,
+            "book_note_updated_at": None,
+        }
+
+    rows = _safe_query(
+        """
+        SELECT note, note_updated_at
+        FROM kindle_book
+        WHERE asin = %s
+        """,
+        [primary_asin],
+    )
+    row = rows[0] if rows else {}
+    return {
+        "primary_asin": primary_asin,
+        "book_note": row.get("note"),
+        "book_note_updated_at": row.get("note_updated_at"),
+    }
+
+
 @router.get("/api/topics")
 def list_topics(
     status: Optional[str] = Query("active"),
@@ -107,7 +157,9 @@ def get_topic(topic_id: int):
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Topic not found")
-    return rows[0]
+    topic = rows[0]
+    topic.update(_topic_book_note(_topic_primary_asin(topic.get("source_config"))))
+    return topic
 
 
 @router.get("/api/topics/{topic_id:int}/scores")

@@ -21,6 +21,9 @@ export type TopicDetail = {
   source_config: Record<string, unknown> | null;
   first_detected: string;
   updated_at: string;
+  primary_asin: string | null;
+  book_note: string | null;
+  book_note_updated_at: string | null;
 };
 
 export type Summary = {
