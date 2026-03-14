@@ -9,5 +9,6 @@ export const CORR_SOURCE_LABELS: Record<string, string> = {
   wikipedia: "Wikipedia",
   reddit: "Reddit",
   tiktok: "TikTok",
+  instagram: "Instagram",
   kindle: "Kindle BSR",
 };

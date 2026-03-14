@@ -111,6 +111,21 @@ describe("routing", () => {
       expect(screen.getByText("Kindle signals first")).toBeTruthy();
     });
   });
+
+  it("does not show Instagram in primary navigation", async () => {
+    mqMatches = false;
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.queryAllByRole("link", { name: "Instagram", hidden: true }).length).toBe(0);
+    });
+  });
+
+  it("does not show Instagram as a dashboard source card", async () => {
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.queryByText("Emerging creators and hashtag momentum")).toBeNull();
+    });
+  });
 });
 
 describe("mobile drawer", () => {

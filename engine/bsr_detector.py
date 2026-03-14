@@ -1,9 +1,12 @@
+import json
 import logging
+import re
+from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, SERPAPI_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
@@ -12,6 +15,216 @@ MIN_BSR_IMPROVEMENT = 0.5
 MIN_VELOCITY_RATIO = 1.5
 PROMO_PRICE_DROP_THRESHOLD = 0.3
 PROMO_PRICE_FLOOR = 1.00
+MAX_INSTAGRAM_HASHTAGS = 6
+MAX_INSTAGRAM_TOP_POSTS = 3
+INSTAGRAM_REFRESH_COOLDOWN = timedelta(minutes=15)
+_GENERIC_INSTAGRAM_HASHTAGS = {
+    "bookstagram",
+    "books",
+    "book",
+    "booklover",
+    "booklovers",
+    "bookrecommendations",
+    "bookrecommendation",
+    "bookrecs",
+    "bookcommunity",
+    "kindlereads",
+    "kindlebooks",
+    "romancebooks",
+    "readersofinstagram",
+}
+_INSTAGRAM_HASHTAG_PROMPT = """\
+You generate Instagram hashtags for one exact book.
+
+Rules:
+- Return JSON only: {"hashtags": ["tag1", "tag2", "tag3"]}
+- Provide 3 to 6 hashtags maximum.
+- Use only book-specific hashtags tied to the exact title, author, or series.
+- Reject broad genre or reading-community hashtags such as bookstagram, books, romancebooks, fantasybooks, kindlereads.
+- Do not include the # symbol.
+- Prefer precision over recall.
+"""
+
+
+def _sanitize_instagram_hashtags(tags):
+    cleaned = []
+    seen = set()
+    for raw in tags or []:
+        tag = str(raw or "").strip().lstrip("#").lower()
+        if not tag or tag in _GENERIC_INSTAGRAM_HASHTAGS or tag in seen:
+            continue
+        seen.add(tag)
+        cleaned.append(tag)
+        if len(cleaned) >= MAX_INSTAGRAM_HASHTAGS:
+            break
+    return cleaned
+
+
+def _instagram_utcnow():
+    return datetime.now(timezone.utc)
+
+
+def _build_instagram_corroboration_payload(
+    generated_hashtags, hashtag_results, refreshed_at
+):
+    matched_hashtags = []
+    all_posts = []
+    creators = set()
+
+    for result in hashtag_results or []:
+        hashtag = str(result.get("hashtag") or "").strip().lstrip("#").lower()
+        posts = result.get("sample_posts") or []
+        media_count = int(result.get("media_count") or 0)
+        if hashtag:
+            matched_hashtags.append(
+                {
+                    "hashtag": hashtag,
+                    "media_count": media_count,
+                    "sample_post_count": len(posts),
+                }
+            )
+        for post in posts:
+            all_posts.append(dict(post))
+            author = str(post.get("author") or "").strip()
+            if author:
+                creators.add(author)
+
+    all_posts.sort(key=lambda post: int(post.get("likes") or 0), reverse=True)
+    total_likes = sum(int(post.get("likes") or 0) for post in all_posts)
+    total_comments = sum(int(post.get("comments") or 0) for post in all_posts)
+
+    status = "ready" if matched_hashtags or all_posts else "empty"
+    return {
+        "status": status,
+        "generated_hashtags": list(generated_hashtags or []),
+        "matched_hashtags": matched_hashtags,
+        "summary": {
+            "sample_post_count": len(all_posts),
+            "total_likes": total_likes,
+            "total_comments": total_comments,
+            "unique_creators": len(creators),
+        },
+        "top_posts": all_posts[:MAX_INSTAGRAM_TOP_POSTS],
+        "refreshed_at": refreshed_at,
+        "source_api": "ensembledata_instagram_search",
+    }
+
+
+def _extract_json_object(text):
+    cleaned = text.strip()
+    if "```" in cleaned:
+        match = re.search(r"```(?:json)?\s*(.*?)\s*```", cleaned, re.DOTALL)
+        if match:
+            cleaned = match.group(1).strip()
+    if not cleaned.startswith("{"):
+        match = re.search(r"\{.*\}", cleaned, re.DOTALL)
+        if match:
+            cleaned = match.group(0)
+    return json.loads(cleaned)
+
+
+def _parse_instagram_refreshed_at(payload):
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("refreshed_at")
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _reuse_recent_instagram_payload(existing_instagram):
+    refreshed_at = _parse_instagram_refreshed_at(existing_instagram)
+    if refreshed_at is None:
+        return None
+    age = _instagram_utcnow() - refreshed_at
+    if age <= INSTAGRAM_REFRESH_COOLDOWN:
+        return deepcopy(existing_instagram)
+    return None
+
+
+def _generate_instagram_hashtags(title, author):
+    if not OPENROUTER_API_KEY or not title:
+        return []
+
+    from openai import OpenAI
+
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+    )
+    user_msg = f"Title: {title}\nAuthor: {author or ''}\n"
+    response = client.chat.completions.create(
+        model="anthropic/claude-sonnet-4",
+        max_tokens=256,
+        messages=[
+            {"role": "system", "content": _INSTAGRAM_HASHTAG_PROMPT},
+            {"role": "user", "content": user_msg},
+        ],
+    )
+    text = response.choices[0].message.content.strip()
+    parsed = _extract_json_object(text)
+    return _sanitize_instagram_hashtags(parsed.get("hashtags") or [])
+
+
+def _fetch_instagram_hashtag_signal(hashtag):
+    if not ENSEMBLEDATA_API_TOKEN or not hashtag:
+        return None
+
+    from sources.instagram import (
+        _extract_hashtag_metrics,
+        _sample_posts_from_search,
+        fetch_hashtag_recent_posts,
+        get_top_posts,
+    )
+
+    search_results = fetch_hashtag_recent_posts(hashtag)
+    hashtag_meta = _extract_hashtag_metrics(hashtag, search_results) or {}
+    sampled_posts = _sample_posts_from_search(search_results, max_users=2, depth=1)
+    return {
+        "hashtag": hashtag,
+        "media_count": int(hashtag_meta.get("media_count") or 0),
+        "sample_posts": get_top_posts(sampled_posts, n=MAX_INSTAGRAM_TOP_POSTS),
+    }
+
+
+def _corroborate_instagram(title, author):
+    refreshed_at = _instagram_utcnow().isoformat()
+    if not OPENROUTER_API_KEY or not ENSEMBLEDATA_API_TOKEN:
+        payload = _build_instagram_corroboration_payload([], [], refreshed_at)
+        payload["status"] = "unavailable"
+        return payload
+
+    try:
+        hashtags = _generate_instagram_hashtags(title, author)
+        results = []
+        for hashtag in hashtags:
+            signal = _fetch_instagram_hashtag_signal(hashtag)
+            if signal:
+                results.append(signal)
+        return _build_instagram_corroboration_payload(hashtags, results, refreshed_at)
+    except Exception as e:
+        logger.warning("Instagram corroboration failed for %s: %s", title, e)
+        payload = _build_instagram_corroboration_payload([], [], refreshed_at)
+        payload["status"] = "error"
+        payload["error"] = "instagram_corroboration_failed"
+        return payload
+
+
+def corroborate_instagram_for_book(
+    asin, title, author, force=False, existing_instagram=None
+):
+    del asin  # Reserved for future persistence/caching hooks.
+    if not force:
+        reusable = _reuse_recent_instagram_payload(existing_instagram)
+        if reusable is not None:
+            return reusable
+    return _corroborate_instagram(title, author)
 
 
 def get_book_bsr_history(book_id, category_id, as_of_date, days=90):
@@ -438,14 +651,18 @@ def corroborate_spike(asin, title, author):
         "wikipedia": lambda: corroborate_wikipedia(title),
         "reddit": lambda: corroborate_reddit(title),
         "tiktok": lambda: _corroborate_tiktok(title),
+        "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
     }
 
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
         for future in as_completed(futures):
             key = futures[future]
             try:
                 result = future.result()
+                if key == "instagram" and isinstance(result, dict):
+                    if result.get("status") == "error":
+                        continue
                 if result:
                     results[key] = result
             except Exception as e:

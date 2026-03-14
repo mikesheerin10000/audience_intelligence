@@ -29,7 +29,6 @@ const navSections = [
       { path: "/", label: "Dashboard" },
       { path: "/kindle", label: "Kindle" },
       { path: "/tiktok", label: "TikTok" },
-      { path: "/instagram", label: "Instagram" },
     ],
   },
   {

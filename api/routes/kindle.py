@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
 import threading
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 import requests
@@ -43,7 +45,7 @@ def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
             _corroboration_cache.pop(asin, None)
             return None
         # Return a copy so callers cannot mutate cache state by reference.
-        return dict(payload)
+        return deepcopy(payload)
 
 
 def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> None:
@@ -56,8 +58,39 @@ def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> N
             _corroboration_cache.pop(oldest_key, None)
         _corroboration_cache[asin] = (
             _utcnow() + CORROBORATION_CACHE_TTL,
-            dict(payload or {}),
+            deepcopy(payload or {}),
         )
+
+
+def _merge_corroboration(
+    current: dict[str, object] | None, instagram_payload: dict[str, object]
+) -> dict[str, object]:
+    merged = deepcopy(current or {})
+    merged["instagram"] = deepcopy(instagram_payload or {})
+    return merged
+
+
+def _persist_instagram_corroboration(
+    asin: str, instagram_payload: dict[str, object]
+) -> None:
+    # jsonb || is intentionally shallow here: we want to replace the top-level
+    # instagram payload atomically rather than deep-merge nested summary/post keys.
+    _safe_write(
+        """
+        WITH latest AS (
+            SELECT id
+            FROM discovery_alert
+            WHERE source = 'kindle' AND source_ref->>'asin' = %s
+            ORDER BY detected_date DESC
+            LIMIT 1
+        )
+        UPDATE discovery_alert da
+        SET corroboration = COALESCE(da.corroboration, '{}'::jsonb) || %s::jsonb
+        FROM latest
+        WHERE da.id = latest.id
+        """,
+        [asin, json.dumps({"instagram": instagram_payload})],
+    )
 
 
 def _get_cached_kindle_categories() -> list[dict[str, object]] | None:
@@ -751,6 +784,50 @@ def kindle_book_summary(asin: str):
     if result is None:
         raise HTTPException(status_code=404, detail="Book not found")
     return result
+
+
+@router.post("/api/kindle/book/{asin}/instagram/refresh")
+def kindle_book_refresh_instagram(asin: str, force: bool = Query(False)):
+    summary = _build_book_summary(asin)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    from engine.bsr_detector import corroborate_instagram_for_book
+
+    book = summary.get("book") if isinstance(summary.get("book"), dict) else {}
+    current_corroboration = (
+        summary.get("corroboration")
+        if isinstance(summary.get("corroboration"), dict)
+        else None
+    )
+    existing_instagram = (
+        current_corroboration.get("instagram")
+        if isinstance(current_corroboration, dict)
+        and isinstance(current_corroboration.get("instagram"), dict)
+        else None
+    )
+    instagram = corroborate_instagram_for_book(
+        asin,
+        str(book.get("title", "")),
+        str(book.get("author", "")),
+        force=force,
+        existing_instagram=existing_instagram,
+    )
+    if not isinstance(instagram, dict):
+        instagram = {}
+
+    merged = _merge_corroboration(
+        current_corroboration,
+        instagram,
+    )
+    _set_cached_corroboration(asin, merged)
+    _persist_instagram_corroboration(asin, instagram)
+    summary["corroboration"] = merged
+
+    return {
+        "instagram": instagram,
+        "corroboration": merged,
+    }
 
 
 @router.get("/api/kindle/book/{asin}/full")
