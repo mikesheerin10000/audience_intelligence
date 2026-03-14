@@ -36,11 +36,17 @@ def test_book_summary_endpoint_includes_note_fields(monkeypatch):
         raise AssertionError(f"unexpected query: {sql}")
 
     monkeypatch.setattr(kindle_route, "_safe_query", fake_query)
-    monkeypatch.setattr(kindle_route, "_book_categories_with_timeline", lambda _book_id: [])
+    monkeypatch.setattr(
+        kindle_route, "_book_categories_with_timeline", lambda _book_id: []
+    )
     monkeypatch.setattr(
         kindle_route,
         "_normalize_book_categories",
-        lambda _categories: {"categories": [], "raw_categories": [], "category_note": None},
+        lambda _categories: {
+            "categories": [],
+            "raw_categories": [],
+            "category_note": None,
+        },
     )
     monkeypatch.setattr(kindle_route, "_get_cached_corroboration", lambda _asin: None)
 
