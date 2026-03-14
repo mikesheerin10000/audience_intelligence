@@ -4,8 +4,15 @@ from fastapi.testclient import TestClient
 
 from api.app import app
 from api.routes import kindle as kindle_route
+from api.services import kindle_books
 
 client = TestClient(app)
+
+
+def test_book_service_exports_build_book_summary():
+    from api.services.kindle_books import build_book_summary
+
+    assert callable(build_book_summary)
 
 
 def test_book_summary_endpoint_includes_note_fields(monkeypatch):
@@ -35,12 +42,12 @@ def test_book_summary_endpoint_includes_note_fields(monkeypatch):
             return []
         raise AssertionError(f"unexpected query: {sql}")
 
-    monkeypatch.setattr(kindle_route, "_safe_query", fake_query)
+    monkeypatch.setattr(kindle_books, "_safe_query", fake_query)
     monkeypatch.setattr(
-        kindle_route, "_book_categories_with_timeline", lambda _book_id: []
+        kindle_books, "_book_categories_with_timeline", lambda _book_id: []
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books,
         "_normalize_book_categories",
         lambda _categories: {
             "categories": [],
@@ -48,7 +55,7 @@ def test_book_summary_endpoint_includes_note_fields(monkeypatch):
             "category_note": None,
         },
     )
-    monkeypatch.setattr(kindle_route, "_get_cached_corroboration", lambda _asin: None)
+    monkeypatch.setattr(kindle_books, "_get_cached_corroboration", lambda _asin: None)
 
     response = client.get("/api/kindle/book/B000TEST/summary")
 

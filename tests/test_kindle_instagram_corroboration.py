@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from api.app import app
 from api.routes import kindle as kindle_route
+from api.services import kindle_books
 from api.services import kindle_categories
 from config import settings
 from engine import bsr_detector
@@ -311,13 +312,13 @@ def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
             return []
         raise AssertionError(f"unexpected query: {sql}")
 
-    monkeypatch.setattr(kindle_route, "_safe_query", fake_query)
+    monkeypatch.setattr(kindle_books, "_safe_query", fake_query)
     monkeypatch.setattr(
-        kindle_route, "_book_categories_with_timeline", lambda book_id: raw_categories
+        kindle_books, "_book_categories_with_timeline", lambda book_id: raw_categories
     )
-    monkeypatch.setattr(kindle_route, "_get_cached_corroboration", lambda asin: None)
+    monkeypatch.setattr(kindle_books, "_get_cached_corroboration", lambda asin: None)
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books,
         "_normalize_book_categories",
         lambda categories: {
             "categories": [
@@ -350,7 +351,7 @@ def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
         },
     )
 
-    summary = kindle_route._build_book_summary("B000TEST")
+    summary = kindle_books._build_book_summary("B000TEST")
 
     assert summary is not None
     assert summary["categories"][0]["category_name"] == "Contemporary Romance"
