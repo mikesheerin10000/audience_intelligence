@@ -19,6 +19,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+__all__ = [
+    "router",
+    "_normalize_book_categories",
+    "_build_book_summary",
+    "_get_keepa_category_context",
+]
+
 KEEPA_API_BASE = "https://api.keepa.com"
 CORROBORATION_CACHE_TTL = timedelta(hours=6)
 MAX_CORROBORATION_CACHE_ITEMS = 500
