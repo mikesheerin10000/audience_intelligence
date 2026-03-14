@@ -136,7 +136,7 @@ export default function BookSearchBar({
         setKeepaResults([]);
         if (err instanceof ApiError) {
           const msg = err.message.toLowerCase().includes("token")
-            ? "Amazon search temporarily unavailable (Keepa tokens exhausted)."
+            ? "Amazon search temporarily unavailable (Keepa API tokens exhausted)."
             : `Amazon search error (${err.status}).`;
           setKeepaError(msg);
         } else {

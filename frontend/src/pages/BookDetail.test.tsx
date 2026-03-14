@@ -500,7 +500,7 @@ describe("BookDetail notes", () => {
     const textarea = await screen.findByLabelText("Book notes") as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: "Local unsaved draft" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh from Keepa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh from Keepa API" }));
     expect(screen.getByRole("button", { name: "Refreshing..." })).toBeTruthy();
 
     await act(async () => {
@@ -521,7 +521,7 @@ describe("BookDetail notes", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Refresh from Keepa" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Refresh from Keepa API" })).toBeTruthy();
     });
 
     expect((screen.getByLabelText("Book notes") as HTMLTextAreaElement).value).toBe(

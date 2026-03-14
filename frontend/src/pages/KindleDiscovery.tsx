@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
-import type { UnifiedAlert, KindleCategory, KindleCategoryHistory } from "../lib/types";
-import UnifiedAlertCard from "../components/UnifiedAlertCard";
+import type { KindleCategory, KindleCategoryHistory } from "../lib/types";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
+import Breadcrumb from "../components/Breadcrumb";
 import PageHeader from "../components/PageHeader";
 
 const CATEGORY_OPTIONS = [
@@ -27,12 +27,6 @@ const CATEGORY_OPTIONS = [
 
 export default function KindleDiscovery() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const initialStatus = searchParams.get("status") ?? "new";
-  const [statusFilter, setStatusFilter] = useState(initialStatus);
-  const [counts, setCounts] = useState<Record<string, number>>({});
-  const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
-  const [search, setSearch] = useState("");
   const [categories, setCategories] = useState<KindleCategory[]>([]);
   const [categorySelection, setCategorySelection] = useState<number[]>([]);
   const [categorySearch, setCategorySearch] = useState("");
@@ -45,21 +39,10 @@ export default function KindleDiscovery() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState(CATEGORY_OPTIONS[0]);
-  const [otherDiscoveries, setOtherDiscoveries] = useState<any>(null);
 
   const handleJobDone = useCallback(() => {
     setRefreshKey((k) => k + 1);
   }, []);
-
-  useEffect(() => {
-    getJson<Record<string, number>>("/api/alerts/counts?source=kindle").then(setCounts).catch(() => null);
-  }, [refreshKey]);
-
-  useEffect(() => {
-    getJson<{ items: UnifiedAlert[] }>(`/api/alerts?source=kindle&status=${statusFilter}`)
-      .then((resp) => setAlerts(resp.items))
-      .catch(() => setAlerts([]));
-  }, [statusFilter, refreshKey]);
 
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories").then((resp) => {
@@ -70,23 +53,6 @@ export default function KindleDiscovery() {
       .then((resp) => setCategoryHistory(resp.items))
       .catch(() => null);
   }, [refreshKey]);
-
-  useEffect(() => {
-    getJson("/api/daily-brief/inbox").then(setOtherDiscoveries).catch(() => null);
-  }, [refreshKey]);
-
-  const filteredAlerts = useMemo(() => {
-    if (!search.trim()) return alerts;
-    const term = search.trim().toLowerCase();
-    return alerts.filter((alert) => {
-      const asin = String(alert.source_ref?.asin ?? "");
-      return (
-        alert.subject_title?.toLowerCase().includes(term) ||
-        (alert.subject_author ?? "").toLowerCase().includes(term) ||
-        asin.toLowerCase().includes(term)
-      );
-    });
-  }, [alerts, search]);
 
   const trackedIds = new Set(categories.filter((c) => c.tracked).map((c) => c.id));
 
@@ -166,11 +132,6 @@ export default function KindleDiscovery() {
     setJobId(resp.job_id);
   };
 
-  const handleScan = async () => {
-    const resp = await postJson<{ job_id: string }>("/api/operations/kindle/scan", {});
-    setJobId(resp.job_id);
-  };
-
   const handleCreateTopic = async () => {
     if (!newTitle.trim()) return;
     const resp = await postJson<{ topic_id: number }>("/api/topics", {
@@ -181,74 +142,24 @@ export default function KindleDiscovery() {
     navigate(`/topics/${resp.topic_id}`);
   };
 
-  const handleUpdateStatus = async (alertId: number, status: string) => {
-    try {
-      await postJson(`/api/alerts/${alertId}/status`, { status });
-    } catch (err) {
-      if (!((err as any).status === 404)) throw err;
-    }
-    setRefreshKey((k) => k + 1);
-  };
-
-  const handleTrack = async (alertId: number, autoSetup: boolean) => {
-    const resp = await postJson<{ topic_id: number; job_id?: string | null }>(
-      `/api/alerts/${alertId}/promote`,
-      { auto_setup: autoSetup }
-    );
-    if (resp.job_id) {
-      setJobId(resp.job_id);
-    }
-    navigate(`/topics/${resp.topic_id}`);
-  };
-
-  const handleAutoSetup = async (topicId: number) => {
-    const resp = await postJson<{ job_id: string }>(`/api/topics/${topicId}/setup`);
-    setJobId(resp.job_id);
-  };
-
-  const trackDiscovery = async (type: "google-trends" | "youtube", title: string) => {
-    const resp = await postJson<{ topic_id: number }>(`/api/discoveries/${type}/track`, { title });
-    navigate(`/topics/${resp.topic_id}`);
-  };
-
   return (
     <section className="page">
+      <Breadcrumb crumbs={[
+        { label: "Kindle", to: "/kindle" },
+        { label: "Manage categories" },
+      ]} />
       <PageHeader
-        eyebrow="Kindle Discovery"
-        title="Detect organic BSR spikes and promote winners"
-        subtitle="Triaging spikes is the fastest way to find new IPs to track."
-        actions={
-          <button className="button" onClick={handleScan}>
-            Scan Kindle categories
-          </button>
-        }
+        eyebrow="Kindle Setup"
+        title="Manage Kindle categories"
+        subtitle="Choose tracked categories, warm up history, and understand how Kindle scans feed the discovery workflow."
       />
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 
-      <div className="grid grid-4">
-        <div className="card">
-          <h3>New Alerts</h3>
-          <p className="metric">{counts.new ?? 0}</p>
-        </div>
-        <div className="card">
-          <h3>Later</h3>
-          <p className="metric">{counts.investigating ?? 0}</p>
-        </div>
-        <div className="card">
-          <h3>Tracked</h3>
-          <p className="metric">{counts.promoted ?? 0}</p>
-        </div>
-        <div className="card">
-          <h3>Dismissed</h3>
-          <p className="metric">{counts.dismissed ?? 0}</p>
-        </div>
-      </div>
-
       <div className="grid grid-2">
         <div className="card">
           <h3>Track a book/IP manually</h3>
-          <p className="muted">Use this when a title didn’t come from a Kindle spike alert.</p>
+          <p className="muted">Use this when a title didn’t come through the Kindle inbox but you still want to start a topic.</p>
           <div className="form-grid">
             <input
               placeholder="Title (book or IP)"
@@ -269,9 +180,9 @@ export default function KindleDiscovery() {
         </div>
         <div className="card accent">
           <h3>How this works</h3>
-          <p className="muted">
-            Keepa Kindle Scan → kindle_ranking → spike detector → discovery_alert → Track → Topic Detail → Daily Brief
-          </p>
+          <p className="muted">We use the Keepa API to pull bestseller rankings for the Kindle categories you track.</p>
+          <p className="muted">Those rankings are stored as BSR history so the app can spot unusual organic movement over time.</p>
+          <p className="muted">When a title breaks out, it shows up in the Kindle inbox on the main scan page, where you can review it and promote it into a topic.</p>
         </div>
       </div>
 
@@ -391,110 +302,6 @@ export default function KindleDiscovery() {
       </div>
 
       <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
-
-      <div className="card">
-        <div className="row-between">
-          <div>
-            <h3>Inbox</h3>
-            <p className="muted">Keep Kindle as the entry point: Track → Topic Detail.</p>
-          </div>
-          <div>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              <option value="new">New</option>
-              <option value="investigating">Later</option>
-              <option value="promoted">Tracked</option>
-              <option value="dismissed">Dismissed</option>
-            </select>
-          </div>
-        </div>
-        <input
-          placeholder="Filter by title/author/ASIN"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-
-        {filteredAlerts.length ? (
-          <div className="alert-list">
-            {filteredAlerts.map((alert) => (
-              <UnifiedAlertCard
-                key={alert.id}
-                alert={alert}
-                actions={
-                  <>
-                    <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "dismissed")}>
-                      Dismiss
-                    </button>
-                    <button className="button ghost" onClick={() => handleUpdateStatus(alert.id, "investigating")}>
-                      Later
-                    </button>
-                    {alert.topic_id ? (
-                      <>
-                        <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
-                          Open Topic
-                        </button>
-                        <button className="button ghost" onClick={() => alert.topic_id && handleAutoSetup(alert.topic_id)}>
-                          Auto-Setup
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button className="button" onClick={() => handleTrack(alert.id, false)}>
-                          Track
-                        </button>
-                        <button className="button ghost" onClick={() => handleTrack(alert.id, true)}>
-                          Track + Auto-Setup
-                        </button>
-                      </>
-                    )}
-                  </>
-                }
-              />
-            ))}
-          </div>
-        ) : (
-          <p className="muted">No alerts in this queue.</p>
-        )}
-      </div>
-
-      <div className="card">
-        <h3>Other discoveries (optional)</h3>
-        {otherDiscoveries?.google_trends?.length ? (
-          <div className="list-block">
-            <strong>Google Trends</strong>
-            {otherDiscoveries.google_trends.map((item: any, idx: number) => (
-              <div key={`gt-${idx}`} className="row-between">
-                <span>
-                  {item.growth_label ? `${item.growth_label} ` : ""}
-                  {item.topic_title} ({item.query_category})
-                </span>
-                <button className="button ghost" onClick={() => trackDiscovery("google-trends", item.topic_title)}>
-                  Track
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        {otherDiscoveries?.youtube?.length ? (
-          <div className="list-block">
-            <strong>YouTube</strong>
-            {otherDiscoveries.youtube.map((item: any, idx: number) => (
-              <div key={`yt-${idx}`} className="row-between">
-                <span>
-                  {item.topic_title} ({item.query_category})
-                </span>
-                <button className="button ghost" onClick={() => trackDiscovery("youtube", item.topic_title)}>
-                  Track
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        {!otherDiscoveries?.google_trends?.length && !otherDiscoveries?.youtube?.length && (
-          <p className="muted">No unresolved discoveries. Run the pipeline to detect new trends.</p>
-        )}
-      </div>
     </section>
   );
 }
@@ -537,4 +344,3 @@ function WarmupPanel({
     </div>
   );
 }
-
