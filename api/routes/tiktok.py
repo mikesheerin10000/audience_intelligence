@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field
 from rapidfuzz import fuzz
 from rapidfuzz import process as fuzz_process
 
-from api.helpers import PYTHON, _safe_query, _safe_write, start_job
+from api.helpers import PYTHON, _safe_query, _safe_write
+from api.jobs import start_job
 
 logger = logging.getLogger(__name__)
 

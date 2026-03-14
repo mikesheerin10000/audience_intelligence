@@ -4,7 +4,8 @@ from itertools import chain, repeat
 from fastapi.testclient import TestClient
 
 from api.app import app
-from api.routes import kindle as kindle_route
+from api.routes.kindle import books as kindle_books_route
+from api.services import kindle_books, kindle_categories
 from config import settings
 from engine import bsr_detector
 
@@ -84,12 +85,12 @@ def test_normalize_book_categories_resolves_duplicate_labels_and_hides_unmapped(
     }
 
     monkeypatch.setattr(
-        kindle_route,
+        kindle_categories,
         "_get_keepa_category_context",
         lambda amazon_node_id, deadline=None: context.get(str(amazon_node_id)),
     )
 
-    normalized = kindle_route._normalize_book_categories(raw_categories)
+    normalized = kindle_categories._normalize_book_categories(raw_categories)
 
     assert sorted(c["category_name"] for c in normalized["categories"]) == [
         "Contemporary Christian Romance",
@@ -105,7 +106,7 @@ def test_normalize_book_categories_resolves_duplicate_labels_and_hides_unmapped(
     assert raw_by_id[103]["category_name"] == "cat_8917424011"
     assert raw_by_id[103]["visible_in_default"] is False
     assert "could not be resolved" in raw_by_id[103]["note"]
-    assert normalized["category_note"] == kindle_route.CATEGORY_CLEANUP_NOTE
+    assert normalized["category_note"] == kindle_categories.CATEGORY_CLEANUP_NOTE
 
 
 def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
@@ -152,22 +153,24 @@ def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
             }
         }
 
-    monkeypatch.setattr(kindle_route, "_category_context_monotonic", fake_monotonic)
     monkeypatch.setattr(
-        kindle_route, "KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS", 1.0
-    )
-    monkeypatch.setattr(kindle_route, "_keepa_json", fake_keepa_json)
-    monkeypatch.setattr(
-        kindle_route, "_get_cached_keepa_category_context", lambda _: None
+        kindle_categories, "_category_context_monotonic", fake_monotonic
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_categories, "KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS", 1.0
+    )
+    monkeypatch.setattr(kindle_categories, "_keepa_json", fake_keepa_json)
+    monkeypatch.setattr(
+        kindle_categories, "_get_cached_keepa_category_context", lambda _: None
+    )
+    monkeypatch.setattr(
+        kindle_categories,
         "_set_cached_keepa_category_context",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(settings, "KEEPA_API_KEY", "test-keepa")
 
-    normalized = kindle_route._normalize_book_categories(raw_categories)
+    normalized = kindle_categories._normalize_book_categories(raw_categories)
 
     assert [call[1] for call in keepa_calls] == ["111"]
     raw_by_id = {
@@ -179,19 +182,19 @@ def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
 
 
 def test_get_keepa_category_context_logs_budget_exhaustion(caplog, monkeypatch):
-    caplog.set_level("DEBUG", logger=kindle_route.logger.name)
+    caplog.set_level("DEBUG", logger=kindle_categories.logger.name)
 
-    monkeypatch.setattr(kindle_route, "_category_context_monotonic", lambda: 5.0)
+    monkeypatch.setattr(kindle_categories, "_category_context_monotonic", lambda: 5.0)
     monkeypatch.setattr(
-        kindle_route, "_get_cached_keepa_category_context", lambda _: None
+        kindle_categories, "_get_cached_keepa_category_context", lambda _: None
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_categories,
         "_set_cached_keepa_category_context",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_categories,
         "_keepa_json",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(
             AssertionError("Keepa should not be called after the budget is exhausted")
@@ -199,7 +202,7 @@ def test_get_keepa_category_context_logs_budget_exhaustion(caplog, monkeypatch):
     )
     monkeypatch.setattr(settings, "KEEPA_API_KEY", "test-keepa")
 
-    payload = kindle_route._get_keepa_category_context("12345", deadline=5.0)
+    payload = kindle_categories._get_keepa_category_context("12345", deadline=5.0)
 
     assert payload["amazon_node_id"] == "12345"
     assert payload["resolved"] is False
@@ -207,7 +210,7 @@ def test_get_keepa_category_context_logs_budget_exhaustion(caplog, monkeypatch):
 
 
 def test_build_normalized_category_prefers_primary_node_on_overlapping_dates():
-    normalized = kindle_route._build_normalized_category(
+    normalized = kindle_categories._build_normalized_category(
         "Romance",
         [
             {
@@ -244,7 +247,7 @@ def test_build_normalized_category_prefers_primary_node_on_overlapping_dates():
 
 
 def test_build_normalized_category_skips_missing_ids():
-    normalized = kindle_route._build_normalized_category(
+    normalized = kindle_categories._build_normalized_category(
         "Romance",
         [
             {
@@ -310,13 +313,13 @@ def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
             return []
         raise AssertionError(f"unexpected query: {sql}")
 
-    monkeypatch.setattr(kindle_route, "_safe_query", fake_query)
+    monkeypatch.setattr(kindle_books, "_safe_query", fake_query)
     monkeypatch.setattr(
-        kindle_route, "_book_categories_with_timeline", lambda book_id: raw_categories
+        kindle_books, "_book_categories_with_timeline", lambda book_id: raw_categories
     )
-    monkeypatch.setattr(kindle_route, "_get_cached_corroboration", lambda asin: None)
+    monkeypatch.setattr(kindle_books, "_get_cached_corroboration", lambda asin: None)
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books,
         "_normalize_book_categories",
         lambda categories: {
             "categories": [
@@ -345,16 +348,16 @@ def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
                     ),
                 }
             ],
-            "category_note": kindle_route.CATEGORY_CLEANUP_NOTE,
+            "category_note": kindle_categories.CATEGORY_CLEANUP_NOTE,
         },
     )
 
-    summary = kindle_route._build_book_summary("B000TEST")
+    summary = kindle_books._build_book_summary("B000TEST")
 
     assert summary is not None
     assert summary["categories"][0]["category_name"] == "Contemporary Romance"
     assert summary["raw_categories"][0]["category_name"] == "Contemporary"
-    assert summary["category_note"] == kindle_route.CATEGORY_CLEANUP_NOTE
+    assert summary["category_note"] == kindle_categories.CATEGORY_CLEANUP_NOTE
     assert summary["latest_snapshot"] == "2026-03-14"
 
 
@@ -580,7 +583,7 @@ def test_refresh_instagram_endpoint_updates_corroboration(monkeypatch):
     captured = {}
 
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_build_book_summary",
         lambda asin: {
             "book": {
@@ -595,12 +598,12 @@ def test_refresh_instagram_endpoint_updates_corroboration(monkeypatch):
         },
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_set_cached_corroboration",
         lambda asin, payload: captured.setdefault("cache", (asin, payload)),
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_persist_instagram_corroboration",
         lambda asin, instagram_payload: captured.setdefault(
             "persist", (asin, instagram_payload)
@@ -668,7 +671,7 @@ def test_refresh_instagram_endpoint_passes_existing_payload_when_present(monkeyp
     }
 
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_build_book_summary",
         lambda asin: {
             "book": {
@@ -683,10 +686,10 @@ def test_refresh_instagram_endpoint_passes_existing_payload_when_present(monkeyp
         },
     )
     monkeypatch.setattr(
-        kindle_route, "_set_cached_corroboration", lambda asin, payload: None
+        kindle_books_route, "_set_cached_corroboration", lambda asin, payload: None
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_persist_instagram_corroboration",
         lambda asin, instagram_payload: None,
     )
@@ -726,7 +729,7 @@ def test_refresh_instagram_endpoint_passes_force_query(monkeypatch):
     }
 
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_build_book_summary",
         lambda asin: {
             "book": {
@@ -741,10 +744,10 @@ def test_refresh_instagram_endpoint_passes_force_query(monkeypatch):
         },
     )
     monkeypatch.setattr(
-        kindle_route, "_set_cached_corroboration", lambda asin, payload: None
+        kindle_books_route, "_set_cached_corroboration", lambda asin, payload: None
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_persist_instagram_corroboration",
         lambda asin, instagram_payload: None,
     )

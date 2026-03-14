@@ -12,8 +12,8 @@ from api.helpers import (
     WatchlistStateRequest,
     _safe_query,
     _safe_write,
-    start_job,
 )
+from api.jobs import start_job
 
 logger = logging.getLogger(__name__)
 

@@ -5,7 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from api.helpers import PYTHON, _safe_query, get_job, job_to_response, start_job
+from api.helpers import PYTHON, _safe_query
+from api.jobs import get_job, job_to_response, start_job
 
 router = APIRouter()
 
