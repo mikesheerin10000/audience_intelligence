@@ -27,3 +27,7 @@ def test_category_service_exports_normalization_api():
     from api.services.kindle_categories import normalize_book_categories
 
     assert callable(normalize_book_categories)
+
+
+def test_kindle_module_is_package_compatible():
+    assert hasattr(kindle, "__path__")
