@@ -229,7 +229,6 @@ export default function BookDetail() {
 type CategoryChartCardProps = {
   title: string;
   subtitle?: string | null;
-  note?: string | null;
   dataPoints: number;
   timeline: BookCategory["timeline"];
 };
@@ -237,7 +236,6 @@ type CategoryChartCardProps = {
 function CategoryChartCard({
   title,
   subtitle = null,
-  note = null,
   dataPoints,
   timeline,
 }: CategoryChartCardProps) {
@@ -256,11 +254,6 @@ function CategoryChartCard({
       {subtitle && (
         <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
           {subtitle}
-        </p>
-      )}
-      {note && note !== subtitle && (
-        <p className="muted" style={{ margin: "0 0 0.75rem", fontSize: "0.85rem" }}>
-          {note}
         </p>
       )}
       <ChartBoundary>

@@ -243,7 +243,7 @@ describe("BookDetail Instagram corroboration", () => {
               category_id: 101,
               category_name: "Contemporary Romance",
               data_points: 2,
-              note: "Shown as Contemporary Romance in the cleaned view.",
+              note: "Amazon labels this category inconsistently, so we show the more specific category name here.",
               timeline: [
                 { snapshot_date: "2026-03-01", bsr: 120, price: 4.99 },
                 { snapshot_date: "2026-03-02", bsr: 110, price: 4.99 },
@@ -258,7 +258,7 @@ describe("BookDetail Instagram corroboration", () => {
               resolved_name: "Contemporary Romance",
               visible_in_default: true,
               data_points: 2,
-              note: "Shown as Contemporary Romance in the cleaned view.",
+              note: "Amazon labels this category inconsistently, so we show the more specific category name here.",
               timeline: [
                 { snapshot_date: "2026-03-01", bsr: 120, price: 4.99 },
                 { snapshot_date: "2026-03-02", bsr: 110, price: 4.99 },
@@ -288,6 +288,7 @@ describe("BookDetail Instagram corroboration", () => {
 
     expect(await screen.findByText(/we clean those up here/i)).toBeTruthy();
     expect(screen.getByText("Contemporary Romance")).toBeTruthy();
+    expect(screen.getByText(/more specific category name here/i)).toBeTruthy();
     expect(screen.queryByText(/Show raw Amazon category nodes/i)).toBeNull();
     expect(screen.queryByText("cat_8917424011")).toBeNull();
   });

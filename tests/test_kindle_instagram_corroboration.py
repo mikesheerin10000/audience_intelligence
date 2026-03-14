@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from api.app import app
 from api.routes import kindle as kindle_route
+from config import settings
 from engine import bsr_detector
 
 client = TestClient(app)
@@ -84,7 +85,7 @@ def test_normalize_book_categories_resolves_duplicate_labels_and_hides_unmapped(
     monkeypatch.setattr(
         kindle_route,
         "_get_keepa_category_context",
-        lambda amazon_node_id: context.get(str(amazon_node_id)),
+        lambda amazon_node_id, deadline=None: context.get(str(amazon_node_id)),
     )
 
     normalized = kindle_route._normalize_book_categories(raw_categories)
@@ -96,13 +97,146 @@ def test_normalize_book_categories_resolves_duplicate_labels_and_hides_unmapped(
     raw_by_id = {c["category_id"]: c for c in normalized["raw_categories"]}
     assert raw_by_id[102]["resolved_name"] == "Contemporary Christian Romance"
     assert raw_by_id[102]["visible_in_default"] is True
+    assert raw_by_id[102]["note"] == (
+        "Amazon labels this category inconsistently, so we show the more "
+        "specific category name here."
+    )
     assert raw_by_id[103]["category_name"] == "cat_8917424011"
     assert raw_by_id[103]["visible_in_default"] is False
     assert "could not be resolved" in raw_by_id[103]["note"]
-    assert normalized["category_note"] == (
-        "Amazon/Keepa sometimes returns overlapping or raw category nodes. "
-        "We clean those up here so you see the clearest category view."
+    assert normalized["category_note"] == kindle_route.CATEGORY_CLEANUP_NOTE
+
+
+def test_normalize_book_categories_caps_keepa_resolution_budget(monkeypatch):
+    raw_categories = [
+        {
+            "category_id": 201,
+            "amazon_node_id": "111",
+            "category_name": "cat_111",
+            "category_path": "Kindle Store > cat_111",
+            "parent_path": None,
+            "data_points": 1,
+            "timeline": [
+                {"snapshot_date": "2026-03-01", "bsr": 120, "price": 4.99},
+            ],
+        },
+        {
+            "category_id": 202,
+            "amazon_node_id": "222",
+            "category_name": "cat_222",
+            "category_path": "Kindle Store > cat_222",
+            "parent_path": None,
+            "data_points": 1,
+            "timeline": [
+                {"snapshot_date": "2026-03-01", "bsr": 220, "price": 4.99},
+            ],
+        },
+    ]
+    monotonic_values = iter([0.0, 0.2, 0.3, 1.2])
+    keepa_calls = []
+
+    def fake_monotonic():
+        return next(monotonic_values)
+
+    def fake_keepa_json(endpoint, params, timeout=0):
+        keepa_calls.append((endpoint, params["category"], timeout))
+        category_id = str(params["category"])
+        return {
+            "categories": {
+                category_id: {
+                    "name": f"Resolved {category_id}",
+                    "contextFreeName": f"Resolved {category_id}",
+                    "parent": 0,
+                }
+            }
+        }
+
+    monkeypatch.setattr(kindle_route, "_category_context_monotonic", fake_monotonic)
+    monkeypatch.setattr(
+        kindle_route, "KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS", 1.0
     )
+    monkeypatch.setattr(kindle_route, "_keepa_json", fake_keepa_json)
+    monkeypatch.setattr(kindle_route, "_get_cached_keepa_category_context", lambda _: None)
+    monkeypatch.setattr(
+        kindle_route, "_set_cached_keepa_category_context", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(settings, "KEEPA_API_KEY", "test-keepa")
+
+    normalized = kindle_route._normalize_book_categories(raw_categories)
+
+    assert [call[1] for call in keepa_calls] == ["111"]
+    raw_by_id = {category["category_id"]: category for category in normalized["raw_categories"]}
+    assert raw_by_id[201]["resolved_name"] == "Resolved 111"
+    assert raw_by_id[202]["visible_in_default"] is False
+    assert "could not be resolved" in raw_by_id[202]["note"]
+
+
+def test_build_normalized_category_prefers_primary_node_on_overlapping_dates():
+    normalized = kindle_route._build_normalized_category(
+        "Romance",
+        [
+            {
+                "category_id": 301,
+                "amazon_node_id": "alpha",
+                "category_name": "Romance",
+                "data_points": 3,
+                "timeline": [
+                    {"snapshot_date": "2026-03-01", "bsr": 100, "price": 4.99},
+                    {"snapshot_date": "2026-03-02", "bsr": 90, "price": 4.99},
+                ],
+                "note": None,
+            },
+            {
+                "category_id": 302,
+                "amazon_node_id": "beta",
+                "category_name": "Romance",
+                "data_points": 1,
+                "timeline": [
+                    {"snapshot_date": "2026-03-02", "bsr": 5000, "price": 2.99},
+                    {"snapshot_date": "2026-03-03", "bsr": 80, "price": 2.99},
+                ],
+                "note": None,
+            },
+        ],
+    )
+
+    assert normalized["timeline"] == [
+        {"snapshot_date": "2026-03-01", "bsr": 100, "price": 4.99},
+        {"snapshot_date": "2026-03-02", "bsr": 90, "price": 4.99},
+        {"snapshot_date": "2026-03-03", "bsr": 80, "price": 2.99},
+    ]
+    assert "Overlapping dates keep the primary node" in normalized["note"]
+
+
+def test_build_normalized_category_skips_missing_ids():
+    normalized = kindle_route._build_normalized_category(
+        "Romance",
+        [
+            {
+                "category_id": "401",
+                "amazon_node_id": "12345",
+                "category_name": "Romance",
+                "data_points": 2,
+                "timeline": [
+                    {"snapshot_date": "2026-03-01", "bsr": 100, "price": 4.99},
+                ],
+                "note": None,
+            },
+            {
+                "category_id": None,
+                "amazon_node_id": None,
+                "category_name": "Romance",
+                "data_points": 1,
+                "timeline": [
+                    {"snapshot_date": "2026-03-02", "bsr": 120, "price": 4.99},
+                ],
+                "note": None,
+            },
+        ],
+    )
+
+    assert normalized["source_category_ids"] == [401]
+    assert normalized["source_node_ids"] == ["12345"]
 
 
 def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
@@ -170,13 +304,13 @@ def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
                     "visible_in_default": True,
                     "data_points": 2,
                     "timeline": raw_categories[0]["timeline"],
-                    "note": "Shown as Contemporary Romance in the cleaned view.",
+                    "note": (
+                        "Amazon labels this category inconsistently, so we show "
+                        "the more specific category name here."
+                    ),
                 }
             ],
-            "category_note": (
-                "Amazon/Keepa sometimes returns overlapping or raw category nodes. "
-                "We clean those up here so you see the clearest category view."
-            ),
+            "category_note": kindle_route.CATEGORY_CLEANUP_NOTE,
         },
     )
 
@@ -185,10 +319,7 @@ def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
     assert summary is not None
     assert summary["categories"][0]["category_name"] == "Contemporary Romance"
     assert summary["raw_categories"][0]["category_name"] == "Contemporary"
-    assert summary["category_note"] == (
-        "Amazon/Keepa sometimes returns overlapping or raw category nodes. "
-        "We clean those up here so you see the clearest category view."
-    )
+    assert summary["category_note"] == kindle_route.CATEGORY_CLEANUP_NOTE
     assert summary["latest_snapshot"] == "2026-03-14"
 
 
