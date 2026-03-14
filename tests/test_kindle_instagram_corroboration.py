@@ -4,7 +4,7 @@ from itertools import chain, repeat
 from fastapi.testclient import TestClient
 
 from api.app import app
-from api.routes import kindle as kindle_route
+from api.routes.kindle import books as kindle_books_route
 from api.services import kindle_books
 from api.services import kindle_categories
 from config import settings
@@ -582,7 +582,7 @@ def test_refresh_instagram_endpoint_updates_corroboration(monkeypatch):
     captured = {}
 
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_build_book_summary",
         lambda asin: {
             "book": {
@@ -597,12 +597,12 @@ def test_refresh_instagram_endpoint_updates_corroboration(monkeypatch):
         },
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_set_cached_corroboration",
         lambda asin, payload: captured.setdefault("cache", (asin, payload)),
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_persist_instagram_corroboration",
         lambda asin, instagram_payload: captured.setdefault(
             "persist", (asin, instagram_payload)
@@ -670,7 +670,7 @@ def test_refresh_instagram_endpoint_passes_existing_payload_when_present(monkeyp
     }
 
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_build_book_summary",
         lambda asin: {
             "book": {
@@ -685,10 +685,10 @@ def test_refresh_instagram_endpoint_passes_existing_payload_when_present(monkeyp
         },
     )
     monkeypatch.setattr(
-        kindle_route, "_set_cached_corroboration", lambda asin, payload: None
+        kindle_books_route, "_set_cached_corroboration", lambda asin, payload: None
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_persist_instagram_corroboration",
         lambda asin, instagram_payload: None,
     )
@@ -728,7 +728,7 @@ def test_refresh_instagram_endpoint_passes_force_query(monkeypatch):
     }
 
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_build_book_summary",
         lambda asin: {
             "book": {
@@ -743,10 +743,10 @@ def test_refresh_instagram_endpoint_passes_force_query(monkeypatch):
         },
     )
     monkeypatch.setattr(
-        kindle_route, "_set_cached_corroboration", lambda asin, payload: None
+        kindle_books_route, "_set_cached_corroboration", lambda asin, payload: None
     )
     monkeypatch.setattr(
-        kindle_route,
+        kindle_books_route,
         "_persist_instagram_corroboration",
         lambda asin, instagram_payload: None,
     )

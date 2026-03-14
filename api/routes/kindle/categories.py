@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from fastapi import Query
 from pydantic import BaseModel, Field
 
 from api.helpers import _safe_query, _safe_write

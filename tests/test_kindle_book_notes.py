@@ -3,16 +3,10 @@ from datetime import date, datetime, timezone
 from fastapi.testclient import TestClient
 
 from api.app import app
-from api.routes import kindle as kindle_route
+from api.routes.kindle import books as kindle_books_route
 from api.services import kindle_books
 
 client = TestClient(app)
-
-
-def test_book_service_exports_build_book_summary():
-    from api.services.kindle_books import build_book_summary
-
-    assert callable(build_book_summary)
 
 
 def test_book_summary_endpoint_includes_note_fields(monkeypatch):
@@ -79,7 +73,7 @@ def test_save_book_note_updates_book_by_asin(monkeypatch):
             }
         ]
 
-    monkeypatch.setattr(kindle_route, "_safe_write", fake_write)
+    monkeypatch.setattr(kindle_books_route, "_safe_write", fake_write)
 
     response = client.post(
         "/api/kindle/book/B000TEST/note",
@@ -102,7 +96,7 @@ def test_save_book_note_clears_blank_input(monkeypatch):
         captured["params"] = params
         return [{"note": None, "note_updated_at": updated_at}]
 
-    monkeypatch.setattr(kindle_route, "_safe_write", fake_write)
+    monkeypatch.setattr(kindle_books_route, "_safe_write", fake_write)
 
     response = client.post("/api/kindle/book/B000TEST/note", json={"note": "   "})
 
@@ -115,7 +109,7 @@ def test_save_book_note_clears_blank_input(monkeypatch):
 
 
 def test_save_book_note_returns_404_for_unknown_asin(monkeypatch):
-    monkeypatch.setattr(kindle_route, "_safe_write", lambda _sql, _params=None: [])
+    monkeypatch.setattr(kindle_books_route, "_safe_write", lambda _sql, _params=None: [])
 
     response = client.post("/api/kindle/book/MISSING/note", json={"note": "hello"})
 
@@ -126,7 +120,7 @@ def test_save_book_note_rejects_too_long_input(monkeypatch):
     def should_not_write(*_args, **_kwargs):
         raise AssertionError("note validation should reject before write")
 
-    monkeypatch.setattr(kindle_route, "_safe_write", should_not_write)
+    monkeypatch.setattr(kindle_books_route, "_safe_write", should_not_write)
 
     response = client.post("/api/kindle/book/B000TEST/note", json={"note": "x" * 10001})
 

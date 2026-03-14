@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import sys
-
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -22,13 +20,9 @@ from api.services.kindle_books import (
 from .router import router
 
 
-def _kindle_route_module():
-    return sys.modules[__package__]
-
-
 @router.get("/api/kindle/book/{asin}/summary")
 def kindle_book_summary(asin: str):
-    result = _kindle_route_module()._build_book_summary(asin)
+    result = _build_book_summary(asin)
     if result is None:
         raise HTTPException(status_code=404, detail="Book not found")
     return result
@@ -41,7 +35,7 @@ class BookNoteUpdateRequest(BaseModel):
 @router.post("/api/kindle/book/{asin}/note")
 def kindle_book_update_note(asin: str, payload: BookNoteUpdateRequest):
     normalized_note = payload.note if payload.note.strip() else None
-    rows = _kindle_route_module()._safe_write(
+    rows = _safe_write(
         """
         UPDATE kindle_book
         SET note = %s,
@@ -62,7 +56,7 @@ def kindle_book_update_note(asin: str, payload: BookNoteUpdateRequest):
 
 @router.post("/api/kindle/book/{asin}/instagram/refresh")
 def kindle_book_refresh_instagram(asin: str, force: bool = Query(False)):
-    summary = _kindle_route_module()._build_book_summary(asin)
+    summary = _build_book_summary(asin)
     if summary is None:
         raise HTTPException(status_code=404, detail="Book not found")
 
@@ -91,8 +85,8 @@ def kindle_book_refresh_instagram(asin: str, force: bool = Query(False)):
         instagram = {}
 
     merged = _merge_corroboration(current_corroboration, instagram)
-    _kindle_route_module()._set_cached_corroboration(asin, merged)
-    _kindle_route_module()._persist_instagram_corroboration(asin, instagram)
+    _set_cached_corroboration(asin, merged)
+    _persist_instagram_corroboration(asin, instagram)
     summary["corroboration"] = merged
 
     return {
@@ -109,7 +103,7 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
         raise HTTPException(status_code=503, detail="KEEPA_API_KEY not configured")
 
     if not refresh:
-        summary = _kindle_route_module()._build_book_summary(asin)
+        summary = _build_book_summary(asin)
         if summary is not None:
             if summary.get("corroboration") is None:
                 from engine.bsr_detector import corroborate_spike
@@ -121,7 +115,7 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
                     )
                     if not isinstance(corr, dict):
                         corr = {}
-                    _kindle_route_module()._set_cached_corroboration(asin, corr)
+                    _set_cached_corroboration(asin, corr)
                     summary["corroboration"] = corr
             return summary
 
@@ -209,7 +203,7 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
     corroboration = corroborate_spike(asin, title, author)
     if not isinstance(corroboration, dict):
         corroboration = {}
-    _kindle_route_module()._set_cached_corroboration(asin, corroboration)
+    _set_cached_corroboration(asin, corroboration)
 
     return {
         "book": book,

@@ -4,12 +4,13 @@ import json
 import logging
 import threading
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from api.helpers import _safe_query, _safe_write
 from api.services.kindle_categories import (
     _book_categories_with_timeline,
     _normalize_book_categories,
+    _utcnow,
 )
 
 logger = logging.getLogger(__name__)
@@ -18,10 +19,6 @@ CORROBORATION_CACHE_TTL = timedelta(hours=6)
 MAX_CORROBORATION_CACHE_ITEMS = 500
 _corroboration_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
 _corroboration_cache_lock = threading.Lock()
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
@@ -163,13 +160,10 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
     }
 
 
-build_book_summary = _build_book_summary
-
 __all__ = [
     "_build_book_summary",
     "_get_cached_corroboration",
     "_merge_corroboration",
     "_persist_instagram_corroboration",
     "_set_cached_corroboration",
-    "build_book_summary",
 ]

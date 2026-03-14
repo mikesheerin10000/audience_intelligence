@@ -597,10 +597,6 @@ def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
     return list(grouped.values())
 
 
-normalize_book_categories = _normalize_book_categories
-build_normalized_category = _build_normalized_category
-get_keepa_category_context = _get_keepa_category_context
-
 __all__ = [
     "CATEGORY_CLEANUP_NOTE",
     "KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS",
@@ -616,7 +612,5 @@ __all__ = [
     "_normalize_book_categories",
     "_set_cached_keepa_category_context",
     "_set_cached_kindle_categories",
-    "build_normalized_category",
-    "get_keepa_category_context",
-    "normalize_book_categories",
+    "_utcnow",
 ]
