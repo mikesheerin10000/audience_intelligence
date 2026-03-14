@@ -1,5 +1,5 @@
-from itertools import chain, repeat
 from datetime import datetime, timedelta, timezone
+from itertools import chain, repeat
 
 from fastapi.testclient import TestClient
 
@@ -182,9 +182,13 @@ def test_get_keepa_category_context_logs_budget_exhaustion(caplog, monkeypatch):
     caplog.set_level("DEBUG", logger=kindle_route.logger.name)
 
     monkeypatch.setattr(kindle_route, "_category_context_monotonic", lambda: 5.0)
-    monkeypatch.setattr(kindle_route, "_get_cached_keepa_category_context", lambda _: None)
     monkeypatch.setattr(
-        kindle_route, "_set_cached_keepa_category_context", lambda *_args, **_kwargs: None
+        kindle_route, "_get_cached_keepa_category_context", lambda _: None
+    )
+    monkeypatch.setattr(
+        kindle_route,
+        "_set_cached_keepa_category_context",
+        lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
         kindle_route,
