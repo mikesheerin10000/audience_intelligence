@@ -80,7 +80,13 @@ def list_alerts(
         )
         params.append(kindle_unlimited)
 
-    order = "improvement DESC" if sort == "biggest" else "detected_date DESC"
+    sort_map = {
+        "biggest": "improvement DESC",
+        "oldest": "detected_date ASC",
+        "best_bsr": "current_value ASC NULLS LAST",
+        "title": "subject_title ASC",
+    }
+    order = sort_map.get(sort, "detected_date DESC")
     where = " AND ".join(clauses)
 
     count_rows = _safe_query(
