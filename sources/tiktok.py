@@ -17,7 +17,11 @@ from db.connection import execute_batch, execute_query, execute_write
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 from sources.social_helpers import (
     already_fetched_today as _already_fetched_today_impl,
+)
+from sources.social_helpers import (
     ed_sleep as _ed_sleep,
+)
+from sources.social_helpers import (
     keyword_already_fetched_today as _keyword_already_fetched_today_impl,
 )
 
