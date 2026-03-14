@@ -372,6 +372,23 @@ export type BookCategory = {
   category_name: string;
   data_points: number;
   timeline: BsrTimelinePoint[];
+  note?: string | null;
+  source_category_ids?: number[];
+  source_node_ids?: string[];
+};
+
+export type RawBookCategory = {
+  category_id: number;
+  amazon_node_id: string;
+  category_name: string;
+  resolved_name: string | null;
+  visible_in_default: boolean;
+  data_points: number;
+  timeline: BsrTimelinePoint[];
+  note: string | null;
+  category_path?: string | null;
+  parent_path?: string | null;
+  resolved_path?: string | null;
 };
 
 export type BookFullResponse = {
@@ -386,6 +403,8 @@ export type BookFullResponse = {
     review_count: number | null;
   };
   categories: BookCategory[];
+  raw_categories: RawBookCategory[];
+  category_note: string | null;
   corroboration: Record<string, unknown> | null;
   alert: {
     id: number;

@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import threading
+import time
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
@@ -29,6 +30,25 @@ KINDLE_CATEGORIES_CACHE_TTL_SECONDS = int(
 )
 _kindle_categories_cache_lock = threading.Lock()
 _kindle_categories_cache: tuple[datetime, tuple[dict[str, object], ...]] | None = None
+KEEPA_CATEGORY_CONTEXT_CACHE_TTL = timedelta(hours=24)
+MAX_KEEPA_CATEGORY_CONTEXT_ITEMS = 2000
+KEEPA_CATEGORY_CONTEXT_MAX_LINEAGE_DEPTH = 6
+KEEPA_CATEGORY_CONTEXT_REQUEST_TIMEOUT_SECONDS = float(
+    os.getenv("KEEPA_CATEGORY_CONTEXT_REQUEST_TIMEOUT_SECONDS", "5")
+)
+KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS = float(
+    os.getenv("KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS", "8")
+)
+_keepa_category_context_cache: dict[str, tuple[datetime, dict[str, object]]] = {}
+_keepa_category_context_cache_lock = threading.Lock()
+_NOISY_CATEGORY_NAMES = {"custom stores", "self service", "whispersync for voice"}
+_SYSTEM_CATEGORY_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f-]{20,}_[0-9]+$", re.IGNORECASE)
+_ROOT_CATEGORY_NAMES = {"kindle store", "categories", "books", "subjects"}
+CATEGORY_CLEANUP_NOTE = (
+    "Amazon/Keepa sometimes returns overlapping or raw category nodes. "
+    "We clean those up here so you see the clearest category view."
+)
+_category_context_monotonic = time.monotonic
 
 
 def _utcnow() -> datetime:
@@ -50,14 +70,20 @@ def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
 
 def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> None:
     with _corroboration_cache_lock:
-        for key, (expires_at, _) in list(_corroboration_cache.items()):
-            if expires_at <= _utcnow():
-                _corroboration_cache.pop(key, None)
-        if len(_corroboration_cache) >= MAX_CORROBORATION_CACHE_ITEMS:
+        now = _utcnow()
+        while _corroboration_cache:
+            oldest_key = next(iter(_corroboration_cache))
+            expires_at, _ = _corroboration_cache[oldest_key]
+            if expires_at > now:
+                break
+            _corroboration_cache.pop(oldest_key, None)
+        if asin in _corroboration_cache:
+            _corroboration_cache.pop(asin, None)
+        while len(_corroboration_cache) >= MAX_CORROBORATION_CACHE_ITEMS:
             oldest_key = next(iter(_corroboration_cache))
             _corroboration_cache.pop(oldest_key, None)
         _corroboration_cache[asin] = (
-            _utcnow() + CORROBORATION_CACHE_TTL,
+            now + CORROBORATION_CACHE_TTL,
             deepcopy(payload or {}),
         )
 
@@ -128,7 +154,7 @@ def _invalidate_kindle_categories_cache() -> None:
 
 
 def _keepa_json(
-    path: str, params: dict[str, object], timeout: int
+    path: str, params: dict[str, object], timeout: float | int
 ) -> dict[str, object]:
     try:
         response = requests.get(
@@ -161,12 +187,442 @@ def _keepa_json(
     return data
 
 
+def _default_keepa_category_context(
+    amazon_node_id: str | int | None,
+) -> dict[str, object]:
+    return {
+        "amazon_node_id": str(amazon_node_id or ""),
+        "display_name": None,
+        "category_path": None,
+        "parent_path": None,
+        "resolved": False,
+        "is_noise": False,
+    }
+
+
+def _get_cached_keepa_category_context(
+    amazon_node_id: str | int | None,
+) -> dict[str, object] | None:
+    key = str(amazon_node_id or "")
+    if not key:
+        return None
+    with _keepa_category_context_cache_lock:
+        cached = _keepa_category_context_cache.get(key)
+        if not cached:
+            return None
+        expires_at, payload = cached
+        if expires_at <= _utcnow():
+            _keepa_category_context_cache.pop(key, None)
+            return None
+        return deepcopy(payload)
+
+
+def _set_cached_keepa_category_context(
+    amazon_node_id: str | int | None, payload: dict[str, object]
+) -> None:
+    key = str(amazon_node_id or "")
+    if not key:
+        return
+    with _keepa_category_context_cache_lock:
+        now = _utcnow()
+        while _keepa_category_context_cache:
+            oldest_key = next(iter(_keepa_category_context_cache))
+            expires_at, _ = _keepa_category_context_cache[oldest_key]
+            if expires_at > now:
+                break
+            _keepa_category_context_cache.pop(oldest_key, None)
+        if key in _keepa_category_context_cache:
+            _keepa_category_context_cache.pop(key, None)
+        while len(_keepa_category_context_cache) >= MAX_KEEPA_CATEGORY_CONTEXT_ITEMS:
+            oldest_key = next(iter(_keepa_category_context_cache))
+            _keepa_category_context_cache.pop(oldest_key, None)
+        _keepa_category_context_cache[key] = (
+            now + KEEPA_CATEGORY_CONTEXT_CACHE_TTL,
+            deepcopy(payload),
+        )
+
+
+def _lineage_part(node: dict[str, object]) -> str | None:
+    context = str(node.get("context") or "").strip()
+    name = str(node.get("name") or "").strip()
+    if context and context != name:
+        return context
+    return name or context or None
+
+
+def _looks_like_system_category(name: str | None) -> bool:
+    value = (name or "").strip()
+    if not value:
+        return False
+    return bool(_SYSTEM_CATEGORY_RE.match(value))
+
+
+def _clean_keepa_lineage_parts(lineage: list[dict[str, object]]) -> list[str]:
+    parts: list[str] = []
+    for node in reversed(lineage):
+        part = _lineage_part(node)
+        if not part:
+            continue
+        if part.lower() in _ROOT_CATEGORY_NAMES:
+            continue
+        if parts and parts[-1].lower() == part.lower():
+            continue
+        parts.append(part)
+    return parts
+
+
+def _get_keepa_category_context(
+    amazon_node_id: str | int | None, *, deadline: float | None = None
+) -> dict[str, object]:
+    cached = _get_cached_keepa_category_context(amazon_node_id)
+    if cached is not None:
+        return cached
+
+    node_id = str(amazon_node_id or "")
+    if not node_id:
+        payload = _default_keepa_category_context(amazon_node_id)
+        _set_cached_keepa_category_context(amazon_node_id, payload)
+        return payload
+
+    from config.settings import KEEPA_API_KEY
+
+    if not KEEPA_API_KEY:
+        payload = _default_keepa_category_context(node_id)
+        _set_cached_keepa_category_context(node_id, payload)
+        return payload
+
+    if deadline is not None and _category_context_monotonic() >= deadline:
+        logger.debug(
+            "Skipping Keepa category lookup for node_id=%s because the request budget is exhausted",
+            node_id,
+        )
+        return _default_keepa_category_context(node_id)
+
+    lineage: list[dict[str, object]] = []
+    budget_exhausted = False
+    current = node_id
+    try:
+        for _ in range(KEEPA_CATEGORY_CONTEXT_MAX_LINEAGE_DEPTH):
+            timeout = KEEPA_CATEGORY_CONTEXT_REQUEST_TIMEOUT_SECONDS
+            if deadline is not None:
+                remaining = deadline - _category_context_monotonic()
+                if remaining <= 0:
+                    budget_exhausted = True
+                    break
+                timeout = min(timeout, remaining)
+            if timeout <= 0:
+                budget_exhausted = True
+                break
+            data = _keepa_json(
+                "category",
+                {"key": KEEPA_API_KEY, "domain": 1, "category": current},
+                timeout=timeout,
+            )
+            categories = data.get("categories", {})
+            if not isinstance(categories, dict):
+                break
+            category = categories.get(current)
+            if not isinstance(category, dict):
+                break
+            lineage.append(
+                {
+                    "node_id": current,
+                    "name": category.get("name"),
+                    "context": category.get("contextFreeName"),
+                    "parent": category.get("parent"),
+                }
+            )
+            parent = category.get("parent")
+            if parent in (None, 0, "0"):
+                break
+            parent_id = str(parent)
+            if parent_id == current:
+                break
+            current = parent_id
+    except HTTPException:
+        logger.debug(
+            "Keepa category lookup failed for node_id=%s", node_id, exc_info=True
+        )
+    except Exception:
+        logger.debug(
+            "Unexpected Keepa category lookup failure for node_id=%s",
+            node_id,
+            exc_info=True,
+        )
+
+    if budget_exhausted:
+        logger.debug(
+            "Keepa category lookup budget exhausted for node_id=%s after %s lineage hops",
+            node_id,
+            len(lineage),
+        )
+
+    if not lineage:
+        payload = _default_keepa_category_context(node_id)
+        if not budget_exhausted:
+            _set_cached_keepa_category_context(node_id, payload)
+        return payload
+
+    parts = _clean_keepa_lineage_parts(lineage)
+    display_name = _lineage_part(lineage[0])
+    path = " > ".join(parts) if parts else None
+    parent_path = " > ".join(parts[:-1]) if len(parts) > 1 else None
+    lower_parts = [part.lower() for part in parts]
+    is_noise = any(part in _NOISY_CATEGORY_NAMES for part in lower_parts) or any(
+        _looks_like_system_category(part) for part in parts
+    )
+    payload = {
+        "amazon_node_id": node_id,
+        "display_name": display_name,
+        "category_path": path,
+        "parent_path": parent_path,
+        "resolved": bool(display_name),
+        "is_noise": is_noise,
+    }
+    _set_cached_keepa_category_context(node_id, payload)
+    return payload
+
+
+def _category_sort_key(category: dict[str, object]) -> tuple[int, str, int]:
+    timeline = category.get("timeline")
+    latest_snapshot = ""
+    if isinstance(timeline, list) and timeline:
+        latest_point = timeline[-1]
+        if isinstance(latest_point, dict):
+            latest_snapshot = str(latest_point.get("snapshot_date") or "")
+    category_id = category.get("category_id")
+    try:
+        sort_category_id = int(category_id or 0)
+    except (TypeError, ValueError):
+        sort_category_id = 0
+    return (
+        int(category.get("data_points") or 0),
+        latest_snapshot,
+        sort_category_id,
+    )
+
+
+def _merge_category_timelines(
+    categories: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    ordered_categories = sorted(categories, key=_category_sort_key, reverse=True)
+    merged: dict[str, dict[str, object]] = {}
+    for category in ordered_categories:
+        timeline = category.get("timeline")
+        if not isinstance(timeline, list):
+            continue
+        for point in timeline:
+            if not isinstance(point, dict):
+                continue
+            snapshot_value = point.get("snapshot_date")
+            snapshot_key = (
+                snapshot_value.isoformat()
+                if hasattr(snapshot_value, "isoformat")
+                else str(snapshot_value or "")
+            )
+            if not snapshot_key:
+                continue
+            existing = merged.get(snapshot_key)
+            price = point.get("price")
+            bsr = point.get("bsr")
+            if existing is None:
+                merged[snapshot_key] = {
+                    "snapshot_date": snapshot_key,
+                    "bsr": bsr,
+                    "price": price,
+                }
+                continue
+            if existing.get("bsr") is None and bsr is not None:
+                existing["bsr"] = bsr
+            if existing.get("price") is None and price is not None:
+                existing["price"] = price
+    return [merged[key] for key in sorted(merged)]
+
+
+def _enrich_raw_book_category(
+    category: dict[str, object],
+    duplicate_labels: dict[str, int],
+    resolution_deadline: float | None = None,
+) -> dict[str, object]:
+    raw_name = str(category.get("category_name") or "")
+    amazon_node_id = str(category.get("amazon_node_id") or "")
+    duplicate_count = duplicate_labels.get(raw_name, 0)
+    needs_context = raw_name.startswith("cat_") or duplicate_count > 1
+    context = (
+        _get_keepa_category_context(amazon_node_id, deadline=resolution_deadline)
+        if needs_context
+        else _default_keepa_category_context(amazon_node_id)
+    )
+
+    resolved_name = context.get("display_name")
+    if not isinstance(resolved_name, str) or not resolved_name.strip():
+        resolved_name = None
+    visible_in_default = True
+    note = None
+
+    if raw_name.startswith("cat_"):
+        if resolved_name and not context.get("is_noise"):
+            note = f"Resolved from raw Amazon node {amazon_node_id}."
+        else:
+            visible_in_default = False
+            note = (
+                f"Amazon node {amazon_node_id} could not be resolved to a stable "
+                "human label and is hidden by default."
+            )
+    elif context.get("is_noise"):
+        visible_in_default = False
+        note = (
+            f"Amazon node {amazon_node_id} appears to be a custom-store or "
+            "merchandising category and is hidden by default."
+        )
+    elif resolved_name and resolved_name != raw_name:
+        note = (
+            "Amazon labels this category inconsistently, so we show the more "
+            "specific category name here."
+        )
+    elif duplicate_count > 1:
+        note = (
+            "Amazon uses this same short label for multiple category nodes. "
+            "The cleaned view keeps the clearest breakdown."
+        )
+
+    return {
+        "category_id": category.get("category_id"),
+        "amazon_node_id": amazon_node_id,
+        "category_name": raw_name,
+        "resolved_name": resolved_name,
+        "visible_in_default": visible_in_default,
+        "data_points": int(category.get("data_points") or 0),
+        "timeline": deepcopy(category.get("timeline") or []),
+        "note": note,
+        "category_path": category.get("category_path"),
+        "parent_path": category.get("parent_path"),
+        "resolved_path": context.get("category_path"),
+    }
+
+
+def _build_normalized_category(
+    display_name: str, raw_categories: list[dict[str, object]]
+) -> dict[str, object]:
+    primary = max(raw_categories, key=_category_sort_key)
+    merged_timeline = _merge_category_timelines(raw_categories)
+    note = None
+    if len(raw_categories) > 1:
+        note = (
+            f"Merged {len(raw_categories)} Amazon category nodes that surface as "
+            f"{display_name}. Overlapping dates keep the primary node for "
+            "consistency."
+        )
+    elif isinstance(primary.get("note"), str):
+        note = primary["note"]
+    source_category_ids: list[int] = []
+    source_node_ids: list[str] = []
+    for category in raw_categories:
+        category_id = category.get("category_id")
+        try:
+            if category_id is not None:
+                source_category_ids.append(int(category_id))
+        except (TypeError, ValueError):
+            pass
+        amazon_node_id = category.get("amazon_node_id")
+        node_id = str(amazon_node_id).strip() if amazon_node_id is not None else ""
+        if node_id and node_id.lower() != "none":
+            source_node_ids.append(node_id)
+    return {
+        "category_id": primary.get("category_id"),
+        "category_name": display_name,
+        "data_points": len(merged_timeline),
+        "timeline": merged_timeline,
+        "note": note,
+        "source_category_ids": source_category_ids,
+        "source_node_ids": source_node_ids,
+    }
+
+
+def _normalize_book_categories(
+    raw_categories: list[dict[str, object]],
+) -> dict[str, object]:
+    if not raw_categories:
+        return {"categories": [], "raw_categories": [], "category_note": None}
+
+    duplicate_labels: dict[str, int] = {}
+    for category in raw_categories:
+        raw_name = str(category.get("category_name") or "")
+        duplicate_labels[raw_name] = duplicate_labels.get(raw_name, 0) + 1
+
+    resolution_deadline = None
+    if KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS > 0:
+        resolution_deadline = (
+            _category_context_monotonic() + KEEPA_CATEGORY_CONTEXT_TOTAL_TIMEOUT_SECONDS
+        )
+
+    enriched_raw = [
+        _enrich_raw_book_category(category, duplicate_labels, resolution_deadline)
+        for category in raw_categories
+    ]
+
+    grouped: dict[str, list[dict[str, object]]] = {}
+    for category in enriched_raw:
+        if not category.get("visible_in_default"):
+            continue
+        display_name = str(category.get("resolved_name") or category["category_name"])
+        grouped.setdefault(display_name, []).append(category)
+
+    normalized = [
+        _build_normalized_category(display_name, grouped[display_name])
+        for display_name in sorted(grouped)
+    ]
+
+    if not normalized and enriched_raw:
+        fallback = max(enriched_raw, key=_category_sort_key)
+        fallback_name = str(
+            fallback.get("resolved_name")
+            or fallback.get("category_name")
+            or "Amazon category"
+        )
+        normalized = [_build_normalized_category(fallback_name, [fallback])]
+        if normalized[0].get("note") is None:
+            normalized[0]["note"] = (
+                "Only raw Amazon category nodes were available for this book."
+            )
+
+    hidden_count = sum(
+        1 for category in enriched_raw if not category.get("visible_in_default")
+    )
+    renamed_count = sum(
+        1
+        for category in enriched_raw
+        if category.get("resolved_name")
+        and category["resolved_name"] != category["category_name"]
+    )
+    merged_count = sum(max(0, len(categories) - 1) for categories in grouped.values())
+    category_note = None
+    if hidden_count or renamed_count or merged_count:
+        category_note = CATEGORY_CLEANUP_NOTE
+
+    enriched_raw.sort(
+        key=lambda category: (
+            0 if category.get("visible_in_default") else 1,
+            -(int(category.get("data_points") or 0)),
+            str(category.get("resolved_name") or category.get("category_name") or ""),
+        )
+    )
+    return {
+        "categories": normalized,
+        "raw_categories": enriched_raw,
+        "category_note": category_note,
+    }
+
+
 def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
     rows = _safe_query(
         """
         SELECT
             kc.id AS category_id,
+            kc.amazon_node_id,
             kc.category_name,
+            kc.category_path,
+            kc.parent_path,
             kr.snapshot_date,
             kr.bsr,
             kr.price
@@ -185,7 +641,10 @@ def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
         if category is None:
             category = {
                 "category_id": cat_id,
+                "amazon_node_id": row.get("amazon_node_id"),
                 "category_name": row["category_name"],
+                "category_path": row.get("category_path"),
+                "parent_path": row.get("parent_path"),
                 "data_points": 0,
                 "timeline": [],
             }
@@ -198,7 +657,11 @@ def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
             category["timeline"] = timeline
         timeline.append(
             {
-                "snapshot_date": row["snapshot_date"],
+                "snapshot_date": (
+                    row["snapshot_date"].isoformat()
+                    if hasattr(row["snapshot_date"], "isoformat")
+                    else row["snapshot_date"]
+                ),
                 "bsr": row["bsr"],
                 "price": row["price"],
             }
@@ -737,7 +1200,8 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
     )
     latest_snapshot = latest_rows[0]["latest_snapshot"] if latest_rows else None
 
-    categories = _book_categories_with_timeline(book_id)
+    raw_categories = _book_categories_with_timeline(book_id)
+    normalized_categories = _normalize_book_categories(raw_categories)
 
     alert_rows = _safe_query(
         """
@@ -771,7 +1235,9 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
 
     return {
         "book": book,
-        "categories": categories,
+        "categories": normalized_categories["categories"],
+        "raw_categories": normalized_categories["raw_categories"],
+        "category_note": normalized_categories["category_note"],
         "corroboration": corroboration,
         "alert": alert,
         "latest_snapshot": latest_snapshot.isoformat() if latest_snapshot else None,
@@ -891,7 +1357,8 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
     # Refresh path can create categories via Keepa ingest helpers.
     _invalidate_kindle_categories_cache()
 
-    categories = _book_categories_with_timeline(book_id)
+    raw_categories = _book_categories_with_timeline(book_id)
+    normalized_categories = _normalize_book_categories(raw_categories)
 
     book_rows = _safe_query(
         """
@@ -932,7 +1399,9 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
 
     return {
         "book": book,
-        "categories": categories,
+        "categories": normalized_categories["categories"],
+        "raw_categories": normalized_categories["raw_categories"],
+        "category_note": normalized_categories["category_note"],
         "corroboration": corroboration,
         "alert": alert,
     }
