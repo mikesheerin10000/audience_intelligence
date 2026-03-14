@@ -85,7 +85,9 @@ def test_corroborate_instagram_returns_ready_payload(monkeypatch):
 
 
 def test_corroborate_spike_includes_instagram_payload(monkeypatch):
-    monkeypatch.setattr(bsr_detector, "corroborate_google_trends", lambda title, author: None)
+    monkeypatch.setattr(
+        bsr_detector, "corroborate_google_trends", lambda title, author: None
+    )
     monkeypatch.setattr(bsr_detector, "corroborate_wikipedia", lambda title: None)
     monkeypatch.setattr(bsr_detector, "corroborate_reddit", lambda title: None)
     monkeypatch.setattr(bsr_detector, "_corroborate_tiktok", lambda title: None)
@@ -108,7 +110,9 @@ def test_corroborate_spike_includes_instagram_payload(monkeypatch):
         },
     )
 
-    payload = bsr_detector.corroborate_spike("B000TEST", "Fourth Wing", "Rebecca Yarros")
+    payload = bsr_detector.corroborate_spike(
+        "B000TEST", "Fourth Wing", "Rebecca Yarros"
+    )
 
     assert payload["instagram"]["status"] == "ready"
     assert payload["instagram"]["generated_hashtags"] == ["fourthwing"]
