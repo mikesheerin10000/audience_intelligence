@@ -9,6 +9,7 @@ import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "
 import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
+import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
 import ChartBoundary from "../components/ChartBoundary";
 import JobConsole from "../components/JobConsole";
 import LineChart from "../components/LineChart";
@@ -506,15 +507,8 @@ export default function TopicDetailPage() {
 
   const topicLinks = useMemo(() => {
     if (!topic?.display_name) return null;
-    const cfg = topic.source_config as Record<string, Record<string, unknown>> | null;
-    const asins = cfg?.keepa?.asins;
-    const asin = asins && typeof asins === "object" && !Array.isArray(asins)
-      ? Object.keys(asins)[0] ?? null                       // dict: { ASIN: title }
-      : Array.isArray(asins) && typeof asins[0] === "string"
-        ? asins[0]                                           // legacy list
-        : null;
-    return bookSearchUrls(topic.display_name, null, asin);
-  }, [topic?.display_name, topic?.source_config]);
+    return bookSearchUrls(topic.display_name, null, topic.primary_asin);
+  }, [topic?.display_name, topic?.primary_asin]);
 
   const fetchData = useCallback(async () => {
     if (!topicId) return;
@@ -656,6 +650,18 @@ export default function TopicDetailPage() {
     fetchData();
   }, [fetchData]);
 
+  const handleBookNoteSaved = useCallback((resp: BookNoteSaveResponse) => {
+    setTopic((prev) => (
+      prev
+        ? {
+          ...prev,
+          book_note: resp.note,
+          book_note_updated_at: resp.note_updated_at,
+        }
+        : prev
+    ));
+  }, []);
+
   if (!topicId) {
     return (
       <section className="page">
@@ -748,6 +754,15 @@ export default function TopicDetailPage() {
             </details>
           )}
         </div>
+      )}
+
+      {topic?.primary_asin && (
+        <BookNoteCard
+          asin={topic.primary_asin}
+          note={topic.book_note}
+          onSaved={handleBookNoteSaved}
+          style={{ padding: "1rem", marginBottom: "1rem" }}
+        />
       )}
 
       <div className="grid grid-4">

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import { CORR_SOURCE_LABELS } from "../lib/format";
@@ -6,6 +6,7 @@ import type { BookCategory, BookFullResponse } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
+import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
 
 export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
@@ -121,6 +122,21 @@ export default function BookDetail() {
     }
   }
 
+  function handleBookNoteSaved(resp: BookNoteSaveResponse) {
+    setData((prev) => (
+      prev
+        ? {
+          ...prev,
+          book: {
+            ...prev.book,
+            note: resp.note,
+            note_updated_at: resp.note_updated_at,
+          },
+        }
+        : prev
+    ));
+  }
+
   if (loading) {
     return (
       <div style={{ padding: "2rem" }}>
@@ -187,6 +203,13 @@ export default function BookDetail() {
           </span>
         )}
       </div>
+
+      <BookNoteCard
+        asin={book.asin}
+        note={book.note}
+        onSaved={handleBookNoteSaved}
+        style={{ padding: "1rem", marginBottom: "1.5rem" }}
+      />
 
       {/* BSR Charts */}
       {categories.length > 0 && (
