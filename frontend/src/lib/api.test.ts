@@ -44,7 +44,7 @@ describe("error message sanitization", () => {
     }
   });
 
-  it("preserves short JSON error text", async () => {
+  it("preserves short plain-text error", async () => {
     fetchSpy.mockReturnValue(textResponse("Validation error: bad input", 422));
     await expect(getJson("/api/test")).rejects.toThrow(
       "Validation error: bad input",
@@ -55,28 +55,69 @@ describe("error message sanitization", () => {
     fetchSpy.mockReturnValue(textResponse("", 500));
     await expect(getJson("/api/test")).rejects.toThrow("Request failed (500)");
   });
+
+  it("extracts detail from FastAPI JSON error body", async () => {
+    fetchSpy.mockReturnValue(
+      textResponse(JSON.stringify({ detail: "Title required" }), 422),
+    );
+    await expect(getJson("/api/test")).rejects.toThrow("Title required");
+  });
+
+  it("extracts detail from generic 500 JSON body", async () => {
+    fetchSpy.mockReturnValue(
+      textResponse(
+        JSON.stringify({ detail: "An internal error occurred." }),
+        500,
+      ),
+    );
+    await expect(getJson("/api/test")).rejects.toThrow(
+      "An internal error occurred.",
+    );
+  });
+
+  it("truncates long detail field", async () => {
+    const longDetail = "d".repeat(500);
+    fetchSpy.mockReturnValue(
+      textResponse(JSON.stringify({ detail: longDetail }), 422),
+    );
+    try {
+      await getJson("/api/test");
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).message.length).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it("falls through on JSON without detail field", async () => {
+    fetchSpy.mockReturnValue(
+      textResponse(JSON.stringify({ error: "something" }), 400),
+    );
+    await expect(getJson("/api/test")).rejects.toThrow('{"error":"something"}');
+  });
+
+  it("falls through on malformed JSON", async () => {
+    fetchSpy.mockReturnValue(textResponse("{bad json", 500));
+    await expect(getJson("/api/test")).rejects.toThrow("{bad json");
+  });
 });
 
-describe("targeted cache invalidation on mutations", () => {
-  it("postJson only invalidates the relevant path prefix", async () => {
+describe("cache invalidation on mutations", () => {
+  it("postJson clears entire cache so cross-page data stays fresh", async () => {
     fetchSpy.mockImplementation(() => jsonResponse({ ok: true }));
 
     await getJson("/api/alerts?status=new");
     await getJson("/api/dashboard/summary");
-
     expect(fetchSpy).toHaveBeenCalledTimes(2);
 
-    fetchSpy.mockImplementation(() => jsonResponse({ ok: true }));
+    // Mutation via postJson
     await postJson("/api/alerts/123/status", { status: "dismissed" });
 
-    // alerts cache should be invalidated, dashboard should still be cached
-    fetchSpy.mockImplementation(() => jsonResponse({ ok: true }));
+    // Both cached entries should be invalidated
     await getJson("/api/alerts?status=new");
     await getJson("/api/dashboard/summary");
 
-    // alerts needed a re-fetch (invalidated), dashboard was still cached
-    // Total: 2 initial + 1 post + 1 alerts re-fetch + 0 dashboard = 4
-    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    // 2 initial + 1 post + 2 re-fetches = 5
+    expect(fetchSpy).toHaveBeenCalledTimes(5);
   });
 
   it("invalidateCache() with no args clears everything", async () => {
@@ -90,5 +131,18 @@ describe("targeted cache invalidation on mutations", () => {
     await getJson("/api/alerts?status=new");
     await getJson("/api/dashboard/summary");
     expect(fetchSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it("invalidateCache(prefix) only clears matching keys", async () => {
+    fetchSpy.mockImplementation(() => jsonResponse({ ok: true }));
+    await getJson("/api/alerts?status=new");
+    await getJson("/api/dashboard/summary");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    invalidateCache("/api/alerts");
+
+    await getJson("/api/alerts?status=new"); // re-fetched
+    await getJson("/api/dashboard/summary"); // still cached
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 });

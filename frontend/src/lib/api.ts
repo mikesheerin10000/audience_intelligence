@@ -15,6 +15,19 @@ function sanitizeErrorMessage(status: number, raw: string): string {
   if (trimmed.startsWith("<") || trimmed.startsWith("<!")) {
     return `Request failed (${status})`;
   }
+  // FastAPI returns JSON like {"detail": "..."} -- extract the detail field.
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed.detail === "string" && parsed.detail) {
+        return parsed.detail.length > 300
+          ? parsed.detail.slice(0, 300)
+          : parsed.detail;
+      }
+    } catch {
+      // Not valid JSON, fall through to raw text handling.
+    }
+  }
   if (trimmed.length > 300) return trimmed.slice(0, 300);
   return trimmed;
 }
@@ -97,12 +110,6 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   return request as Promise<T>;
 }
 
-function mutationPrefix(path: string): string {
-  const segments = path.split("/").filter(Boolean);
-  if (segments.length <= 2) return `/${segments.join("/")}`;
-  return `/${segments.slice(0, 2).join("/")}`;
-}
-
 export async function postJson<T>(
   path: string,
   body?: unknown,
@@ -123,7 +130,7 @@ export async function postJson<T>(
     throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
-  invalidateCache(mutationPrefix(path));
+  invalidateCache();
   return resp.json() as Promise<T>;
 }
 
@@ -141,7 +148,7 @@ export async function putJson<T>(path: string, body?: unknown): Promise<T> {
     throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
-  invalidateCache(mutationPrefix(path));
+  invalidateCache();
   return resp.json() as Promise<T>;
 }
 
@@ -158,6 +165,6 @@ export async function deleteJson<T>(path: string): Promise<T> {
     throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
-  invalidateCache(mutationPrefix(path));
+  invalidateCache();
   return resp.json() as Promise<T>;
 }

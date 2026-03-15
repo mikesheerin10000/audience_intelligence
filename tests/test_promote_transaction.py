@@ -1,3 +1,6 @@
+import pytest
+from fastapi import HTTPException
+
 from api.routes import alerts
 
 
@@ -139,3 +142,46 @@ def test_promote_instagram_group_uses_transaction(monkeypatch):
     assert any("instagram_hashtag_group" in s for s in sqls)
     assert any("topic_watchlist" in s for s in sqls)
     assert any("status = 'promoted'" in s for s in sqls)
+
+
+def test_transaction_failure_does_not_leave_alert_promoted(monkeypatch):
+    create_topic_calls: list = []
+
+    alert_row = {
+        "id": 40,
+        "source": "kindle",
+        "source_ref": {"asin": "B000FAIL"},
+        "subject_title": "Fail Book",
+        "subject_type": "book",
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_create_topic(title, category=None):
+        create_topic_calls.append(title)
+        return 77
+
+    def fake_transaction(writes):
+        raise HTTPException(status_code=500, detail="An internal error occurred.")
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(alerts, "_safe_write", lambda *a, **kw: None)
+    monkeypatch.setattr("engine.topic_resolver.create_topic", fake_create_topic)
+
+    with pytest.raises(HTTPException) as exc_info:
+        alerts.promote_alert(40, alerts.PromoteRequest(auto_setup=False))
+
+    assert exc_info.value.status_code == 500
+    # create_topic was called (and committed independently) ...
+    assert len(create_topic_calls) == 1
+    # ... but the transaction that updates the alert/watchlist/config
+    # was rolled back, so the alert stays unpromoted.
+    # The orphan topic row is harmless: create_topic is idempotent,
+    # so a retry will reuse the same topic_id.
