@@ -91,7 +91,7 @@ def test_topic_watchlist_activate_restores_dismissed_alerts_to_promoted(monkeypa
     ]
 
 
-def test_watchlist_remove_only_dismisses_new_alerts(monkeypatch):
+def test_watchlist_remove_dismisses_new_and_promoted_alerts(monkeypatch):
     captured_writes: list[list[tuple[str, list | None]]] = []
 
     def fake_transaction(writes):
@@ -112,14 +112,14 @@ def test_watchlist_remove_only_dismisses_new_alerts(monkeypatch):
                 [[456]],
             ),
             (
-                "UPDATE discovery_alert SET status = 'dismissed', updated_at = NOW() WHERE topic_id = ANY(%s) AND status = 'new'",
+                "UPDATE discovery_alert SET status = 'dismissed', updated_at = NOW() WHERE topic_id = ANY(%s) AND status IN ('new', 'promoted')",
                 [[456]],
             ),
         ]
     ]
 
 
-def test_topic_watchlist_deactivate_only_dismisses_new_alerts(monkeypatch):
+def test_topic_watchlist_deactivate_dismisses_new_and_promoted_alerts(monkeypatch):
     captured_writes: list[tuple[str, list | None]] = []
 
     def fake_write(sql, params=None):
@@ -137,7 +137,7 @@ def test_topic_watchlist_deactivate_only_dismisses_new_alerts(monkeypatch):
             [456],
         ),
         (
-            "UPDATE discovery_alert SET status = 'dismissed', updated_at = NOW() WHERE topic_id = %s AND status = 'new'",
+            "UPDATE discovery_alert SET status = 'dismissed', updated_at = NOW() WHERE topic_id = %s AND status IN ('new', 'promoted')",
             [456],
         ),
     ]
