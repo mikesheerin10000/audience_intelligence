@@ -2,6 +2,11 @@ from api.auth import service
 from api.auth.service import _row_to_user
 
 
+def test_session_cleanup_defaults_are_tuned_for_low_traffic():
+    assert service._SESSION_CLEANUP_SAMPLE_RATE == 0.1
+    assert service._SESSION_CLEANUP_MIN_INTERVAL_SECONDS == 60
+
+
 def test_row_to_user_exposes_auth_flags():
     user = _row_to_user(
         {

@@ -9,8 +9,8 @@ from api.auth.security import hash_password, hash_session_token, mint_session_to
 from api.helpers import _safe_query, _safe_write
 from config.settings import AUTH_SESSION_TTL_HOURS
 
-_SESSION_CLEANUP_SAMPLE_RATE = 0.01
-_SESSION_CLEANUP_MIN_INTERVAL_SECONDS = 300
+_SESSION_CLEANUP_SAMPLE_RATE = 0.1
+_SESSION_CLEANUP_MIN_INTERVAL_SECONDS = 60
 _session_cleanup_last_run = 0.0
 _session_cleanup_lock = threading.Lock()
 
