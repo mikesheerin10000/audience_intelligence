@@ -195,14 +195,13 @@ def health_sources():
     }
     for source, rows in raw_overrides.items():
         row = rows[0] if rows else {}
-        sources[source] = {
-            "last_date": str(row["last_date"])
-            if row and row.get("last_date")
-            else None,
-            "last_capture": str(row["last_capture"])
-            if row and row.get("last_capture")
-            else None,
-        }
+        if row and row.get("last_date"):
+            sources[source] = {
+                "last_date": str(row["last_date"]),
+                "last_capture": str(row["last_capture"])
+                if row.get("last_capture")
+                else None,
+            }
     return {"status": "ok", "sources": sources}
 
 
@@ -231,7 +230,7 @@ if _frontend_dist.is_dir():
 
     @app.get("/{path:path}")
     async def _spa_catch_all(path: str):
-        file = _frontend_dist / path
-        if file.is_file():
+        file = (_frontend_dist / path).resolve()
+        if file.is_file() and str(file).startswith(str(_frontend_dist.resolve())):
             return FileResponse(file)
         return FileResponse(_frontend_dist / "index.html")

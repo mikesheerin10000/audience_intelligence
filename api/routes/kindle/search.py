@@ -4,7 +4,7 @@ import re
 
 from fastapi import HTTPException, Query
 
-from api.helpers import _safe_query
+from api.helpers import _safe_query, escape_like
 from api.services.kindle_categories import _keepa_json
 
 from .router import router
@@ -95,7 +95,7 @@ def kindle_search(
     q: str = Query("", min_length=1),
     limit: int = Query(20, ge=1, le=100),
 ):
-    term = f"%{q}%"
+    term = f"%{escape_like(q)}%"
     kindle_rows = _safe_query(
         """
         SELECT
@@ -125,9 +125,9 @@ def kindle_search(
         ) la ON la.asin = kb.asin
         LEFT JOIN topic_watchlist tw
             ON tw.topic_id = la.topic_id AND la.topic_id IS NOT NULL
-        WHERE kb.title ILIKE %s
-           OR kb.author ILIKE %s
-           OR kb.asin ILIKE %s
+        WHERE kb.title ILIKE %s ESCAPE '\\'
+           OR kb.author ILIKE %s ESCAPE '\\'
+           OR kb.asin ILIKE %s ESCAPE '\\'
         ORDER BY la.detected_date DESC NULLS LAST, kb.title ASC
         LIMIT %s
         """,
@@ -165,8 +165,8 @@ def kindle_search(
             """
             SELECT book_title, book_author, post_count, total_views, topic_id
             FROM tiktok_book_mention
-            WHERE book_title ILIKE %s
-               OR book_author ILIKE %s
+            WHERE book_title ILIKE %s ESCAPE '\\'
+               OR book_author ILIKE %s ESCAPE '\\'
             ORDER BY total_views DESC
             LIMIT %s
             """,

@@ -56,6 +56,8 @@ export default function DigestSettings() {
   const [sending, setSending] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   useEffect(() => {
     getJson<DigestConfigResponse>("/api/digest/config")
@@ -72,6 +74,7 @@ export default function DigestSettings() {
   const handleSave = async () => {
     setSaving(true);
     setSaved(false);
+    setSaveError(null);
     try {
       let webhookValue: string | null = null;
       if (newWebhookUrl) {
@@ -92,16 +95,21 @@ export default function DigestSettings() {
       setWebhookSource(updated.slack_webhook_source);
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
-    } catch {}
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save settings");
+    }
     setSaving(false);
   };
 
   const handlePreview = async () => {
     setLoadingPreview(true);
+    setPreviewError(null);
     try {
       const data = await getJson<DigestPreview>("/api/digest/preview");
       setPreview(data);
-    } catch {}
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : "Failed to load preview");
+    }
     setLoadingPreview(false);
   };
 
@@ -230,6 +238,20 @@ export default function DigestSettings() {
           </button>
         </div>
       </div>
+
+      {saveError && (
+        <div className="callout error">
+          <strong>Save failed.</strong>
+          <span>{saveError}</span>
+        </div>
+      )}
+
+      {previewError && (
+        <div className="callout error">
+          <strong>Preview failed.</strong>
+          <span>{previewError}</span>
+        </div>
+      )}
 
       {sendResult && (
         <div className={`callout ${sendResult.email_error || sendResult.slack_error ? "warning" : ""}`}>

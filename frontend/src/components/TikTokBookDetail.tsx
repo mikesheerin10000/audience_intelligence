@@ -25,6 +25,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
   const [loading, setLoading] = useState(true);
   const [asinInput, setAsinInput] = useState("");
   const [tracking, setTracking] = useState(false);
+  const [trackError, setTrackError] = useState<string | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -37,6 +38,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
 
   const handleTrack = async (autoSetup: boolean) => {
     setTracking(true);
+    setTrackError(null);
     try {
       const resp = await postJson<{ topic_id: number; job_id?: string | null }>(
         "/api/tiktok/books/track",
@@ -49,7 +51,8 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
       );
       onTracked?.();
       navigate(`/topics/${resp.topic_id}`);
-    } catch {
+    } catch (err) {
+      setTrackError(err instanceof Error ? err.message : "Failed to track book");
       setTracking(false);
     }
   };
@@ -263,6 +266,9 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
                   Track + Auto-Setup
                 </button>
               </div>
+              {trackError && (
+                <p style={{ color: "var(--danger, #dc2626)", fontSize: "0.8rem", margin: "0.25rem 0 0" }}>{trackError}</p>
+              )}
 
               {kindleMatches.length > 0 && (
                 <>

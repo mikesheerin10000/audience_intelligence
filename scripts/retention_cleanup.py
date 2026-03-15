@@ -21,8 +21,13 @@ TABLES = [
     ("instagram_keyword_daily", "snapshot_date"),
 ]
 
+ALLOWED_TABLES = {(t, c) for t, c in TABLES}
+
 
 def count_old_rows(table: str, date_col: str, days: int) -> int:
+    assert (table, date_col) in ALLOWED_TABLES, (
+        f"Disallowed table/column: {table}.{date_col}"
+    )
     rows = execute_query(
         f"SELECT COUNT(*) AS n FROM {table} WHERE {date_col} < CURRENT_DATE - %s",
         [days],
@@ -31,6 +36,9 @@ def count_old_rows(table: str, date_col: str, days: int) -> int:
 
 
 def delete_old_rows(table: str, date_col: str, days: int) -> int:
+    assert (table, date_col) in ALLOWED_TABLES, (
+        f"Disallowed table/column: {table}.{date_col}"
+    )
     with get_cursor(commit=True) as cur:
         cur.execute(f"DELETE FROM {table} WHERE {date_col} < CURRENT_DATE - %s", [days])
         return cur.rowcount

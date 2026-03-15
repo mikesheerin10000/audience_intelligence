@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useCallback, useEffect } from "react";
-import { NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import Home from "./pages/Home";
 import KindleSignals from "./pages/KindleSignals";
@@ -123,7 +123,7 @@ export default function App() {
         <span className={`hamburger-bar${menuOpen ? " open" : ""}`} />
       </button>
 
-      {menuOpen && <div className="sidebar-overlay" onClick={closeMenu} />}
+      {menuOpen && <div className="sidebar-overlay" onClick={closeMenu} role="presentation" aria-hidden="true" />}
 
       <aside
         id="sidebar-nav"
@@ -185,6 +185,13 @@ export default function App() {
               <Route path="/kindle/categories" element={<KindleDiscovery />} />
               <Route path="/book/:asin" element={<BookDetail />} />
               <Route path="/about-the-data" element={<AboutTheData />} />
+              <Route path="*" element={
+                <section className="page">
+                  <h1>Page not found</h1>
+                  <p className="muted">The page you are looking for does not exist.</p>
+                  <Link to="/" className="button">Back to Dashboard</Link>
+                </section>
+              } />
             </Routes>
           </Suspense>
         </ErrorBoundary>

@@ -25,5 +25,5 @@ COPY --from=frontend-build /app/frontend/dist /app/frontend/dist
 
 EXPOSE ${PORT:-8000}
 
-CMD for f in db/migrations/*.sql; do echo "Applying $f ..."; psql "$DATABASE_URL" < "$f"; done \
+CMD uv run python -m db.migrate \
     && uv run uvicorn api.app:app --host 0.0.0.0 --port ${PORT:-8000}

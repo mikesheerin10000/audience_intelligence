@@ -98,22 +98,27 @@ def source_health():
     topic_counts = _safe_query(
         "SELECT status, COUNT(*) as cnt FROM topic GROUP BY status"
     )
+
+    def _count(sql: str) -> int:
+        rows = _safe_query(sql)
+        return rows[0]["cnt"] if rows else 0
+
     coverage = {
-        "gt_categories": _safe_query(
+        "gt_categories": _count(
             "SELECT COUNT(DISTINCT query_category) as cnt FROM google_trends_discovery"
-        )[0]["cnt"],
-        "yt_queries": _safe_query(
+        ),
+        "yt_queries": _count(
             "SELECT COUNT(DISTINCT search_query) as cnt FROM youtube_discovery"
-        )[0]["cnt"],
-        "reddit_subs": _safe_query(
+        ),
+        "reddit_subs": _count(
             "SELECT COUNT(*) as cnt FROM reddit_community WHERE tracked = TRUE"
-        )[0]["cnt"],
-        "kindle_cats": _safe_query(
+        ),
+        "kindle_cats": _count(
             "SELECT COUNT(*) as cnt FROM kindle_category WHERE tracked = TRUE"
-        )[0]["cnt"],
-        "ig_groups": _safe_query(
+        ),
+        "ig_groups": _count(
             "SELECT COUNT(*) as cnt FROM instagram_hashtag_group WHERE tracked = TRUE"
-        )[0]["cnt"],
+        ),
     }
     return {
         "source_stats": stats,

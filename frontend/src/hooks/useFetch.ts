@@ -31,6 +31,7 @@ export function useFetch<T>(
       })
       .catch((err) => {
         if (!cancelled) {
+          setData(null);
           setError(err instanceof Error ? err.message : "Request failed");
           setLoading(false);
         }

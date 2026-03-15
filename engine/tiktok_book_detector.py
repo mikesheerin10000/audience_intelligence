@@ -22,6 +22,10 @@ def _mean(values):
     return sum(values) / len(values)
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _corroborate_kindle(title, author=None, as_of_date=None):
     if as_of_date is None:
         as_of_date = date.today()
@@ -29,9 +33,9 @@ def _corroborate_kindle(title, author=None, as_of_date=None):
         if author:
             books = execute_query(
                 """SELECT id, asin, title FROM kindle_book
-                   WHERE title ILIKE %s AND author ILIKE %s
+                   WHERE title ILIKE %s ESCAPE '\\' AND author ILIKE %s ESCAPE '\\'
                    ORDER BY id LIMIT 1""",
-                [f"%{title}%", f"%{author}%"],
+                [f"%{_escape_like(title)}%", f"%{_escape_like(author)}%"],
             )
         else:
             books = None
@@ -39,8 +43,8 @@ def _corroborate_kindle(title, author=None, as_of_date=None):
         if not books:
             books = execute_query(
                 """SELECT id, asin, title FROM kindle_book
-                   WHERE title ILIKE %s ORDER BY id LIMIT 1""",
-                [f"%{title}%"],
+                   WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT 1""",
+                [f"%{_escape_like(title)}%"],
             )
         if not books:
             return None

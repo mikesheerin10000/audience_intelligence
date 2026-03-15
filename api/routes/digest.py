@@ -313,7 +313,7 @@ def render_digest_html(data: dict) -> str:
     """
 
 
-def send_email_digest(to_addr: str, subject: str, html: str, text: str) -> bool:
+def send_email_digest(to_addr: str, subject: str, html_body: str, text: str) -> bool:
     smtp_host = os.getenv("SMTP_HOST", "")
     smtp_port = int(os.getenv("SMTP_PORT", "587"))
     smtp_user = os.getenv("SMTP_USER", "")
@@ -328,7 +328,7 @@ def send_email_digest(to_addr: str, subject: str, html: str, text: str) -> bool:
     msg["From"] = smtp_from
     msg["To"] = to_addr
     msg.attach(MIMEText(text, "plain"))
-    msg.attach(MIMEText(html, "html"))
+    msg.attach(MIMEText(html_body, "html"))
 
     with smtplib.SMTP(smtp_host, smtp_port) as server:
         if smtp_port != 25:

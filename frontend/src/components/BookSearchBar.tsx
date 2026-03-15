@@ -206,24 +206,36 @@ export default function BookSearchBar({
     });
   };
 
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const handleRewatch = async (topicId: number) => {
-    await postJson("/api/watchlist/add", { topic_ids: [topicId] });
-    doSearch(query);
+    try {
+      setActionError(null);
+      await postJson("/api/watchlist/add", { topic_ids: [topicId] });
+      doSearch(query);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to re-watch topic");
+    }
   };
 
   const handleTrack = async (result: KindleSearchResult) => {
-    if (result.alert_id) {
-      const resp = await postJson<{ topic_id: number }>(
-        `/api/alerts/${result.alert_id}/promote`,
-        { auto_setup: true }
-      );
-      goToTopic(resp.topic_id);
-    } else {
-      const resp = await postJson<{ topic_id: number }>("/api/topics", {
-        title: result.title,
-        category: "Books",
-      });
-      goToTopic(resp.topic_id);
+    try {
+      setActionError(null);
+      if (result.alert_id) {
+        const resp = await postJson<{ topic_id: number }>(
+          `/api/alerts/${result.alert_id}/promote`,
+          { auto_setup: true }
+        );
+        goToTopic(resp.topic_id);
+      } else {
+        const resp = await postJson<{ topic_id: number }>("/api/topics", {
+          title: result.title,
+          category: "Books",
+        });
+        goToTopic(resp.topic_id);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to track book");
     }
   };
 
@@ -243,6 +255,9 @@ export default function BookSearchBar({
         }}
         style={{ width: "100%" }}
       />
+      {actionError && (
+        <p style={{ color: "var(--danger, #dc2626)", fontSize: "0.8rem", margin: "0.25rem 0 0" }}>{actionError}</p>
+      )}
       {(loading || keepaLoading) && (
         <span
           className="muted"

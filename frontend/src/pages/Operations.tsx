@@ -62,9 +62,16 @@ export default function Operations() {
   const topicOptions = useMemo(() => [...topics].sort((a, b) => a.display_name.localeCompare(b.display_name)), [topics]);
   const singleTopicRequired = backfillScope === "single";
 
+  const [error, setError] = useState<string | null>(null);
+
   const runJob = async (path: string, payload?: unknown) => {
-    const resp = await postJson<JobStartResponse>(path, payload);
-    setJobId(resp.job_id);
+    try {
+      setError(null);
+      const resp = await postJson<JobStartResponse>(path, payload);
+      setJobId(resp.job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start job");
+    }
   };
 
   return (
@@ -74,6 +81,13 @@ export default function Operations() {
         title="Run pipelines and backfills"
         subtitle="Trigger discovery runs, backfills, and scoring from a single console."
       />
+
+      {error && (
+        <div className="callout error">
+          <strong>Operation failed.</strong>
+          <span>{error}</span>
+        </div>
+      )}
 
       <div className="tabs">
         <button className={`tab${tab === "pipeline" ? " is-active" : ""}`} onClick={() => setTab("pipeline")}>

@@ -532,7 +532,7 @@ if __name__ == "__main__":
         description="Ingest Arctic Shift Reddit JSONL dumps into signal_snapshot"
     )
     parser.add_argument("--topic-id", type=int, help="Single topic ID")
-    parser.add_argument("--all", action="store_true", help="All 5 backtest topics")
+    parser.add_argument("--all", action="store_true", help="All 11 backtest topics")
     parser.add_argument(
         "--dedicated-only", action="store_true", help="Only ingest dedicated subs"
     )

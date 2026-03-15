@@ -141,10 +141,11 @@ class Job:
             except OSError:
                 pass
         self._append("Cancelled by user.")
-        self.status = "cancelled"
-        self.stage = "Cancelled"
-        self.returncode = -15
-        self.ended_at = time.time()
+        with self._lock:
+            self.status = "cancelled"
+            self.stage = "Cancelled"
+            self.returncode = -15
+            self.ended_at = time.time()
 
     def run(self):
         self._cancelled = False

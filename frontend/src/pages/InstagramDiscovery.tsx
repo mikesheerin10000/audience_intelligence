@@ -144,10 +144,15 @@ export default function InstagramDiscovery() {
   const [scanGroupId, setScanGroupId] = useState<number | null>(null);
 
   const handleScan = async () => {
-    const resp = await postJson<{ job_id?: string }>("/api/operations/instagram/scan", {
-      group_id: scanMode === "single" ? scanGroupId : null,
-    });
-    if (resp.job_id) setJobId(resp.job_id);
+    try {
+      setError(null);
+      const resp = await postJson<{ job_id?: string }>("/api/operations/instagram/scan", {
+        group_id: scanMode === "single" ? scanGroupId : null,
+      });
+      if (resp.job_id) setJobId(resp.job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start Instagram scan");
+    }
   };
 
   const handleJobDone = () => {
