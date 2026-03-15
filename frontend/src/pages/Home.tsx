@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import PageHeader from "../components/PageHeader";
@@ -142,16 +142,20 @@ export default function Home() {
       .finally(() => setLoading(false));
   }, [refreshKey]);
 
+  const [archivedError, setArchivedError] = useState(false);
   useEffect(() => {
+    setArchivedError(false);
     getJson<{ items: typeof archived }>("/api/watchlist/archived")
       .then((resp) => setArchived(resp.items))
-      .catch(() => setArchived([]));
+      .catch(() => { setArchived([]); setArchivedError(true); });
   }, [refreshKey]);
 
   const [rewatching, setRewatching] = useState<number | null>(null);
+  const rewatchingRef = useRef<number | null>(null);
 
   const handleRewatch = useCallback(async (topicId: number) => {
-    if (rewatching !== null) return;
+    if (rewatchingRef.current !== null) return;
+    rewatchingRef.current = topicId;
     setRewatching(topicId);
     try {
       await postJson(`/api/topics/${topicId}/watchlist`, { active: true });
@@ -159,9 +163,10 @@ export default function Home() {
     } catch {
       setError("Failed to re-watch topic. Try again.");
     } finally {
+      rewatchingRef.current = null;
       setRewatching(null);
     }
-  }, [rewatching]);
+  }, []);
 
   if (loading) {
     return (
@@ -249,6 +254,12 @@ export default function Home() {
             />
           </div>
         </section>
+      )}
+
+      {archivedError && (
+        <p className="muted" style={{ marginTop: "0.5rem", fontSize: "0.85rem" }}>
+          Could not load archived IPs.
+        </p>
       )}
 
       {archived.length > 0 && (

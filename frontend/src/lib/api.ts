@@ -9,6 +9,16 @@ export class ApiError extends Error {
   }
 }
 
+function sanitizeErrorMessage(status: number, raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return `Request failed (${status})`;
+  if (trimmed.startsWith("<") || trimmed.startsWith("<!")) {
+    return `Request failed (${status})`;
+  }
+  if (trimmed.length > 300) return trimmed.slice(0, 300);
+  return trimmed;
+}
+
 function withBase(path: string) {
   if (!path.startsWith("/")) return path;
   if (!API_BASE) return path;
@@ -65,7 +75,7 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
     .then(async (resp) => {
       if (!resp.ok) {
         const text = await resp.text();
-        throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+        throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
       }
       return resp.json() as Promise<T>;
     })
@@ -87,6 +97,12 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   return request as Promise<T>;
 }
 
+function mutationPrefix(path: string): string {
+  const segments = path.split("/").filter(Boolean);
+  if (segments.length <= 2) return `/${segments.join("/")}`;
+  return `/${segments.slice(0, 2).join("/")}`;
+}
+
 export async function postJson<T>(
   path: string,
   body?: unknown,
@@ -104,10 +120,10 @@ export async function postJson<T>(
 
   if (!resp.ok) {
     const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+    throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
-  invalidateCache();
+  invalidateCache(mutationPrefix(path));
   return resp.json() as Promise<T>;
 }
 
@@ -122,10 +138,10 @@ export async function putJson<T>(path: string, body?: unknown): Promise<T> {
 
   if (!resp.ok) {
     const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+    throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
-  invalidateCache();
+  invalidateCache(mutationPrefix(path));
   return resp.json() as Promise<T>;
 }
 
@@ -139,9 +155,9 @@ export async function deleteJson<T>(path: string): Promise<T> {
 
   if (!resp.ok) {
     const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+    throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
-  invalidateCache();
+  invalidateCache(mutationPrefix(path));
   return resp.json() as Promise<T>;
 }

@@ -1,0 +1,141 @@
+from api.routes import alerts
+
+
+def _normalize_sql(sql: str) -> str:
+    return " ".join(sql.split())
+
+
+def test_promote_kindle_alert_uses_single_transaction(monkeypatch):
+    captured_transactions: list[list[tuple[str, list | None]]] = []
+    captured_single_writes: list[tuple[str, list | None]] = []
+
+    alert_row = {
+        "id": 10,
+        "source": "kindle",
+        "source_ref": {"asin": "B000TEST"},
+        "subject_title": "Test Book",
+        "subject_type": "book",
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_transaction(writes):
+        captured_transactions.append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    def fake_write(sql, params=None):
+        captured_single_writes.append((_normalize_sql(sql), params))
+
+    def fake_create_topic(title, category=None):
+        return 42
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(alerts, "_safe_write", fake_write)
+    monkeypatch.setattr("engine.topic_resolver.create_topic", fake_create_topic)
+
+    result = alerts.promote_alert(10, alerts.PromoteRequest(auto_setup=False))
+
+    assert result["topic_id"] == 42
+    assert len(captured_transactions) == 1
+    assert len(captured_single_writes) == 0
+
+    writes = captured_transactions[0]
+    sqls = [sql for sql, _ in writes]
+
+    assert any("source_config" in s for s in sqls)
+    assert any("topic_watchlist" in s for s in sqls)
+    assert any("status = 'promoted'" in s for s in sqls)
+
+
+def test_promote_tiktok_group_backfills_outside_transaction(monkeypatch):
+    captured_transactions: list[list] = []
+    backfill_calls: list = []
+
+    alert_row = {
+        "id": 20,
+        "source": "tiktok_group",
+        "source_ref": {"group_id": 5},
+        "subject_title": "TikTok Topic",
+        "subject_type": "hashtag",
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_transaction(writes):
+        captured_transactions.append(writes)
+
+    def fake_backfill(topic_id, group_ids):
+        backfill_calls.append((topic_id, group_ids))
+
+    def fake_create_topic(title, category=None):
+        return 99
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(alerts, "_safe_write", lambda *a, **kw: None)
+    monkeypatch.setattr(alerts, "_backfill_tiktok_signals", fake_backfill)
+    monkeypatch.setattr("engine.topic_resolver.create_topic", fake_create_topic)
+
+    alerts.promote_alert(20, alerts.PromoteRequest(auto_setup=False))
+
+    assert len(captured_transactions) == 1
+    assert len(backfill_calls) == 1
+    assert backfill_calls[0] == (99, [5])
+
+
+def test_promote_instagram_group_uses_transaction(monkeypatch):
+    captured_transactions: list[list] = []
+
+    alert_row = {
+        "id": 30,
+        "source": "instagram_group",
+        "source_ref": {"group_id": 7},
+        "subject_title": "IG Topic",
+        "subject_type": "hashtag",
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_transaction(writes):
+        captured_transactions.append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    def fake_create_topic(title, category=None):
+        return 55
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(alerts, "_safe_write", lambda *a, **kw: None)
+    monkeypatch.setattr("engine.topic_resolver.create_topic", fake_create_topic)
+
+    result = alerts.promote_alert(30, alerts.PromoteRequest(auto_setup=False))
+
+    assert result["topic_id"] == 55
+    assert len(captured_transactions) == 1
+    writes = captured_transactions[0]
+    sqls = [sql for sql, _ in writes]
+
+    assert any("instagram_hashtag_group" in s for s in sqls)
+    assert any("topic_watchlist" in s for s in sqls)
+    assert any("status = 'promoted'" in s for s in sqls)
