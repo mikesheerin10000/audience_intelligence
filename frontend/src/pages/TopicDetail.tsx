@@ -504,6 +504,7 @@ export default function TopicDetailPage() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [settingUp, setSettingUp] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [metricDays, setMetricDays] = useState(90);
 
   const topicLinks = useMemo(() => {
     if (!topic?.display_name) return null;
@@ -515,7 +516,7 @@ export default function TopicDetailPage() {
     try {
       const [detail, metricsResp, latestResp, watchResp] = await Promise.all([
         getJson<TopicDetail>(`/api/topics/${topicId}`),
-        getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/metrics?days=90`),
+        getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/metrics?days=${metricDays}`),
         getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/latest-signals`),
         getJson<{ is_active: boolean }>(`/api/topics/${topicId}/watchlist`),
       ]);
@@ -529,7 +530,7 @@ export default function TopicDetailPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load topic");
     }
-  }, [topicId]);
+  }, [topicId, metricDays]);
 
   useEffect(() => {
     fetchData();
@@ -809,7 +810,20 @@ export default function TopicDetailPage() {
       </div>
 
       <div className="section">
-        <h3>Signals over time</h3>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.5rem" }}>
+          <h3 style={{ margin: 0 }}>Signals over time</h3>
+          <select
+            value={metricDays}
+            onChange={(e) => setMetricDays(Number(e.target.value))}
+            style={{ fontSize: "0.8rem", padding: "0.2rem 0.4rem" }}
+          >
+            <option value={30}>30 days</option>
+            <option value={90}>90 days</option>
+            <option value={180}>180 days</option>
+            <option value={365}>1 year</option>
+            <option value={730}>2 years</option>
+          </select>
+        </div>
         <div className="grid grid-2">
           {SOURCES.map((source) => {
             if (source.id === "kindle") {

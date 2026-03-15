@@ -283,6 +283,136 @@ class PromoteRequest(BaseModel):
     auto_setup: bool = False
 
 
+def _load_topic_config(topic_id: int) -> dict:
+    existing = _safe_query("SELECT source_config FROM topic WHERE id = %s", [topic_id])
+    if existing and existing[0].get("source_config"):
+        raw = existing[0]["source_config"]
+        return raw if isinstance(raw, dict) else json.loads(raw)
+    return {}
+
+
+def _build_promote_writes(
+    topic_id: int, alert_id: int, source: str, ref: dict, alert: dict
+) -> list[tuple[str, list | None]]:
+    writes: list[tuple[str, list | None]] = []
+
+    if source == "kindle":
+        asin = ref.get("asin")
+        if asin:
+            config = _load_topic_config(topic_id)
+            keepa_cfg = config.get("keepa", {})
+            existing_asins = keepa_cfg.get("asins", {})
+            if isinstance(existing_asins, list):
+                existing_asins = {a: "" for a in existing_asins}
+            elif not isinstance(existing_asins, dict):
+                existing_asins = {}
+            existing_asins[asin] = alert["subject_title"]
+            keepa_cfg["asins"] = existing_asins
+            config["keepa"] = keepa_cfg
+            writes.append(
+                (
+                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                    [json.dumps(config), topic_id],
+                )
+            )
+
+    elif source == "tiktok_group":
+        group_id = ref.get("group_id")
+        if group_id:
+            writes.append(
+                (
+                    "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s",
+                    [topic_id, group_id],
+                )
+            )
+            config = _load_topic_config(topic_id)
+            tiktok_cfg = config.get("tiktok", {})
+            group_ids = tiktok_cfg.get("group_ids", [])
+            if group_id not in group_ids:
+                group_ids.append(group_id)
+            tiktok_cfg["group_ids"] = group_ids
+            config["tiktok"] = tiktok_cfg
+            writes.append(
+                (
+                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                    [json.dumps(config), topic_id],
+                )
+            )
+
+    elif source == "tiktok_book":
+        group_ids = ref.get("group_ids", [])
+        book_title = ref.get("book_title", alert["subject_title"])
+        writes.append(
+            (
+                "UPDATE tiktok_book_mention SET topic_id = %s WHERE book_title = %s AND topic_id IS NULL",
+                [topic_id, book_title],
+            )
+        )
+        if group_ids:
+            for gid in group_ids:
+                writes.append(
+                    (
+                        "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s AND topic_id IS NULL",
+                        [topic_id, gid],
+                    )
+                )
+            config = _load_topic_config(topic_id)
+            tiktok_cfg = config.get("tiktok", {})
+            current_ids = tiktok_cfg.get("group_ids", [])
+            for gid in group_ids:
+                if gid not in current_ids:
+                    current_ids.append(gid)
+            tiktok_cfg["group_ids"] = current_ids
+            config["tiktok"] = tiktok_cfg
+            writes.append(
+                (
+                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                    [json.dumps(config), topic_id],
+                )
+            )
+
+    elif source == "instagram_group":
+        group_id = ref.get("group_id")
+        if group_id:
+            writes.append(
+                (
+                    "UPDATE instagram_hashtag_group SET topic_id = %s WHERE id = %s",
+                    [topic_id, group_id],
+                )
+            )
+            config = _load_topic_config(topic_id)
+            ig_cfg = config.get("instagram", {})
+            ig_group_ids = ig_cfg.get("group_ids", [])
+            if group_id not in ig_group_ids:
+                ig_group_ids.append(group_id)
+            ig_cfg["group_ids"] = ig_group_ids
+            config["instagram"] = ig_cfg
+            writes.append(
+                (
+                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                    [json.dumps(config), topic_id],
+                )
+            )
+
+    writes.append(
+        (
+            """
+        INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+        VALUES (%s, TRUE, NOW())
+        ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE
+        """,
+            [topic_id],
+        )
+    )
+    writes.append(
+        (
+            "UPDATE discovery_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",
+            [topic_id, alert_id],
+        )
+    )
+    return writes
+
+
 @router.post("/api/alerts/{alert_id}/promote")
 def promote_alert(alert_id: int, payload: PromoteRequest):
     from engine.topic_resolver import create_topic as create_topic_impl
@@ -305,143 +435,14 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
     category = "Books" if alert["subject_type"] == "book" else None
     topic_id = create_topic_impl(alert["subject_title"], category=category)
 
-    if source == "kindle":
-        asin = ref.get("asin")
-        if asin:
-            asin_config = {asin: alert["subject_title"]}
-            existing = _safe_query(
-                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
-            )
-            config = {}
-            if existing and existing[0].get("source_config"):
-                raw = existing[0]["source_config"]
-                config = raw if isinstance(raw, dict) else json.loads(raw)
-            keepa_cfg = config.get("keepa", {})
-            existing_asins = keepa_cfg.get("asins", {})
-            if isinstance(existing_asins, list):
-                existing_asins = {a: "" for a in existing_asins}
-            elif not isinstance(existing_asins, dict):
-                existing_asins = {}
-            existing_asins.update(asin_config)
-            keepa_cfg["asins"] = existing_asins
-            config["keepa"] = keepa_cfg
-            _safe_write(
-                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                [json.dumps(config), topic_id],
-            )
+    writes = _build_promote_writes(topic_id, alert_id, source, ref, alert)
+    _safe_transaction(writes)
 
-    elif source == "tiktok_group":
-        group_id = ref.get("group_id")
-        if group_id:
-            _safe_write(
-                "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s",
-                [topic_id, group_id],
-            )
-            existing = _safe_query(
-                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
-            )
-            config = {}
-            if existing and existing[0].get("source_config"):
-                raw = existing[0]["source_config"]
-                config = raw if isinstance(raw, dict) else json.loads(raw)
-            tiktok_cfg = config.get("tiktok", {})
-            group_ids = tiktok_cfg.get("group_ids", [])
-            if group_id not in group_ids:
-                group_ids.append(group_id)
-            tiktok_cfg["group_ids"] = group_ids
-            config["tiktok"] = tiktok_cfg
-            _safe_write(
-                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                [json.dumps(config), topic_id],
-            )
-
-    elif source == "tiktok_book":
-        group_ids = ref.get("group_ids", [])
-        book_title = ref.get("book_title", alert["subject_title"])
-
-        _safe_write(
-            """
-            UPDATE tiktok_book_mention SET topic_id = %s
-            WHERE book_title = %s AND topic_id IS NULL
-            """,
-            [topic_id, book_title],
-        )
-
-        if group_ids:
-            for gid in group_ids:
-                _safe_write(
-                    "UPDATE tiktok_hashtag_group SET topic_id = %s WHERE id = %s AND topic_id IS NULL",
-                    [topic_id, gid],
-                )
-            existing = _safe_query(
-                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
-            )
-            config = {}
-            if existing and existing[0].get("source_config"):
-                raw = existing[0]["source_config"]
-                config = raw if isinstance(raw, dict) else json.loads(raw)
-            tiktok_cfg = config.get("tiktok", {})
-            current_ids = tiktok_cfg.get("group_ids", [])
-            for gid in group_ids:
-                if gid not in current_ids:
-                    current_ids.append(gid)
-            tiktok_cfg["group_ids"] = current_ids
-            config["tiktok"] = tiktok_cfg
-            _safe_write(
-                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                [json.dumps(config), topic_id],
-            )
-
-            _backfill_tiktok_signals(topic_id, group_ids)
-
-    if source in ("tiktok_group",) and ref.get("group_id"):
+    # Backfill TikTok signals outside the transaction (non-critical, best-effort)
+    if source == "tiktok_group" and ref.get("group_id"):
         _backfill_tiktok_signals(topic_id, [ref["group_id"]])
-
-    elif source == "instagram_group":
-        group_id = ref.get("group_id")
-        if group_id:
-            _safe_write(
-                "UPDATE instagram_hashtag_group SET topic_id = %s WHERE id = %s",
-                [topic_id, group_id],
-            )
-            existing = _safe_query(
-                "SELECT source_config FROM topic WHERE id = %s", [topic_id]
-            )
-            config = {}
-            if existing and existing[0].get("source_config"):
-                raw = existing[0]["source_config"]
-                config = raw if isinstance(raw, dict) else json.loads(raw)
-            ig_cfg = config.get("instagram", {})
-            ig_group_ids = ig_cfg.get("group_ids", [])
-            if group_id not in ig_group_ids:
-                ig_group_ids.append(group_id)
-            ig_cfg["group_ids"] = ig_group_ids
-            config["instagram"] = ig_cfg
-            _safe_write(
-                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                [json.dumps(config), topic_id],
-            )
-
-    try:
-        _safe_write(
-            """
-            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-            VALUES (%s, TRUE, NOW())
-            ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE
-            """,
-            [topic_id],
-        )
-    except Exception:
-        logger.warning(
-            "Failed to auto-add topic %s to watchlist during promote",
-            topic_id,
-            exc_info=True,
-        )
-
-    _safe_write(
-        "UPDATE discovery_alert SET status = 'promoted', topic_id = %s, updated_at = NOW() WHERE id = %s",
-        [topic_id, alert_id],
-    )
+    elif source == "tiktok_book" and ref.get("group_ids"):
+        _backfill_tiktok_signals(topic_id, ref["group_ids"])
 
     job_id = None
     if payload.auto_setup:

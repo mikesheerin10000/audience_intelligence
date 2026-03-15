@@ -6,11 +6,11 @@ type HealthData = { status: string; sources: Record<string, SourceInfo> };
 
 function daysSince(dateStr: string | null): number {
   if (!dateStr) return Infinity;
-  const [y, m, d] = dateStr.split("-").map(Number);
+  const parsed = new Date(dateStr + "T00:00:00");
+  if (isNaN(parsed.getTime())) return Infinity;
   const now = new Date();
   const todayLocal = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const dateLocal = new Date(y, m - 1, d);
-  return Math.floor((todayLocal.getTime() - dateLocal.getTime()) / 86400000);
+  return Math.floor((todayLocal.getTime() - parsed.getTime()) / 86400000);
 }
 
 function freshnessLabel(lastDate: string | null): string {

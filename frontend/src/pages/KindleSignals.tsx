@@ -230,7 +230,7 @@ export default function KindleSignals() {
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
       .then((resp) => setAllCategories(resp.items))
-      .catch(() => null)
+      .catch(() => setError("Failed to load categories"))
       .finally(() => markInitialLoadDone("categories"));
   }, [catRefreshKey, markInitialLoadDone]);
 
@@ -268,7 +268,7 @@ export default function KindleSignals() {
   useEffect(() => {
     getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageQuery}&source=kindle`)
       .then((resp) => setCounts(resp))
-      .catch(() => null)
+      .catch(() => setError("Failed to load alert counts"))
       .finally(() => markInitialLoadDone("counts"));
   }, [refreshKey, ageQuery, markInitialLoadDone]);
 

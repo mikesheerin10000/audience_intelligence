@@ -9,6 +9,41 @@ export class ApiError extends Error {
   }
 }
 
+function sanitizeErrorMessage(status: number, raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return `Request failed (${status})`;
+  if (trimmed.startsWith("<") || trimmed.startsWith("<!")) {
+    return `Request failed (${status})`;
+  }
+  // FastAPI returns {"detail": "..."} for HTTPException and
+  // {"detail": [{"msg": "...", ...}]} for Pydantic validation errors.
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed.detail === "string" && parsed.detail) {
+        return parsed.detail.length > 300
+          ? parsed.detail.slice(0, 300)
+          : parsed.detail;
+      }
+      if (Array.isArray(parsed.detail) && parsed.detail.length > 0) {
+        const msgs = parsed.detail
+          .map((e: Record<string, unknown>) =>
+            typeof e.msg === "string" ? e.msg : null,
+          )
+          .filter(Boolean) as string[];
+        if (msgs.length > 0) {
+          const joined = msgs.join("; ");
+          return joined.length > 300 ? joined.slice(0, 300) : joined;
+        }
+      }
+    } catch {
+      // Not valid JSON, fall through to raw text handling.
+    }
+  }
+  if (trimmed.length > 300) return trimmed.slice(0, 300);
+  return trimmed;
+}
+
 function withBase(path: string) {
   if (!path.startsWith("/")) return path;
   if (!API_BASE) return path;
@@ -65,7 +100,7 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
     .then(async (resp) => {
       if (!resp.ok) {
         const text = await resp.text();
-        throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+        throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
       }
       return resp.json() as Promise<T>;
     })
@@ -104,7 +139,7 @@ export async function postJson<T>(
 
   if (!resp.ok) {
     const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+    throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
   invalidateCache();
@@ -122,7 +157,7 @@ export async function putJson<T>(path: string, body?: unknown): Promise<T> {
 
   if (!resp.ok) {
     const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+    throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
   invalidateCache();
@@ -139,7 +174,7 @@ export async function deleteJson<T>(path: string): Promise<T> {
 
   if (!resp.ok) {
     const text = await resp.text();
-    throw new ApiError(resp.status, text || `Request failed (${resp.status})`);
+    throw new ApiError(resp.status, sanitizeErrorMessage(resp.status, text));
   }
 
   invalidateCache();
