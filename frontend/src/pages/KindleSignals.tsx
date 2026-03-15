@@ -20,15 +20,22 @@ type TabId = (typeof TABS)[number]["id"];
 const TAB_IDS = TABS.map((t) => t.id) as readonly TabId[];
 
 const AGE_OPTIONS = [
+  { value: 3, label: "Last 3 days" },
   { value: 7, label: "Last 7 days" },
+  { value: 14, label: "Last 14 days" },
   { value: 30, label: "Last 30 days" },
+  { value: 60, label: "Last 60 days" },
   { value: 90, label: "Last 90 days" },
+  { value: 180, label: "Last 180 days" },
   { value: 0, label: "All time" },
 ] as const;
 
 const SORT_OPTIONS = [
   { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
   { value: "biggest", label: "Biggest spike" },
+  { value: "best_bsr", label: "Best BSR" },
+  { value: "title", label: "Title A-Z" },
 ] as const;
 
 const SPIKE_TYPE_OPTIONS = [
@@ -1177,15 +1184,75 @@ export default function KindleSignals() {
           </div>
 
           {totalPages > 1 && (
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "1rem", marginTop: "1rem" }}>
+            <nav aria-label="Pagination" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", marginTop: "1rem", flexWrap: "wrap" }}>
+              <button className="button ghost" disabled={page <= 1} onClick={() => setPage(1)} title="First page" aria-label="First page">
+                &laquo;
+              </button>
               <button className="button ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
                 Prev
               </button>
-              <span className="muted">Page {page} of {totalPages}</span>
+              {(() => {
+                const pages: (number | "...")[] = [];
+                if (totalPages <= 7) {
+                  for (let i = 1; i <= totalPages; i++) pages.push(i);
+                } else {
+                  pages.push(1);
+                  if (page > 3) pages.push("...");
+                  for (let i = Math.max(2, page - 1); i <= Math.min(totalPages - 1, page + 1); i++) pages.push(i);
+                  if (page < totalPages - 2) pages.push("...");
+                  pages.push(totalPages);
+                }
+                return pages.map((p, idx) =>
+                  p === "..." ? (
+                    <span key={`ellipsis-${idx}`} className="muted" style={{ padding: "0 0.15rem" }}>&hellip;</span>
+                  ) : (
+                    <button
+                      key={p}
+                      className={`button ghost${p === page ? " active" : ""}`}
+                      style={{
+                        minWidth: "2rem",
+                        fontWeight: p === page ? 700 : 400,
+                        textDecoration: p === page ? "underline" : "none",
+                      }}
+                      aria-current={p === page ? "page" : undefined}
+                      aria-label={`Page ${p}`}
+                      onClick={() => setPage(p)}
+                    >
+                      {p}
+                    </button>
+                  )
+                );
+              })()}
               <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
                 Next
               </button>
-            </div>
+              <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage(totalPages)} title="Last page" aria-label="Last page">
+                &raquo;
+              </button>
+              <form
+                style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", marginLeft: "0.5rem" }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const input = (e.target as HTMLFormElement).elements.namedItem("goPage") as HTMLInputElement;
+                  const val = parseInt(input.value, 10);
+                  if (val >= 1 && val <= totalPages) {
+                    setPage(val);
+                    input.value = "";
+                  }
+                }}
+              >
+                <input
+                  name="goPage"
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  placeholder={`${page}`}
+                  aria-label="Go to page"
+                  style={{ width: "3.5rem", fontSize: "0.85rem", textAlign: "center" }}
+                />
+                <button type="submit" className="button ghost" style={{ fontSize: "0.8rem" }}>Go</button>
+              </form>
+            </nav>
           )}
         </div>
     </section>
