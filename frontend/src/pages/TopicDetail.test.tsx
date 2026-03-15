@@ -78,6 +78,51 @@ afterEach(() => {
 });
 
 describe("TopicDetail book notes", () => {
+  it("shows the topic update time instead of a future latest-signal date", async () => {
+    const now = new Date();
+    const updatedAt = new Date(now.getTime() - 86400000).toISOString();
+    const futureSignalDate = new Date(now.getTime() + (13 * 86400000)).toISOString().slice(0, 10);
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({
+          items: [
+            {
+              source: "google_trends",
+              metric_name: "interest",
+              metric_value: 72,
+              snapshot_date: futureSignalDate,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          updated_at: updatedAt,
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Updated: 1d ago")).toBeTruthy();
+    expect(screen.queryByText(`Updated: ${futureSignalDate}`)).toBeNull();
+  });
+
   it("renders the linked book note editor and auto-saves edits", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);

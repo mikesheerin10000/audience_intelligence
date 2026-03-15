@@ -579,11 +579,7 @@ export default function TopicDetailPage() {
     return grouped;
   }, [latestSignals]);
 
-  const lastRefreshDate = useMemo(() => {
-    if (!latestSignals.length) return null;
-    return latestSignals.reduce((max, row) =>
-      row.snapshot_date > max ? row.snapshot_date : max, latestSignals[0].snapshot_date);
-  }, [latestSignals]);
+  const lastRefreshDate = topic?.updated_at ?? null;
 
   const pickSeries = (source: string, prefs: readonly string[]) => {
     const actualSource = source === "amazon_reviews" ? "kindle" : source;
