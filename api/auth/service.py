@@ -109,7 +109,9 @@ def touch_last_login(user_id: int) -> None:
     )
 
 
-def create_session(*, user_id: int, ip: str | None = None, user_agent: str | None = None) -> str:
+def create_session(
+    *, user_id: int, ip: str | None = None, user_agent: str | None = None
+) -> str:
     token = mint_session_token()
     token_hash = hash_session_token(token)
     expires_at = _utcnow() + timedelta(hours=AUTH_SESSION_TTL_HOURS)
@@ -182,7 +184,9 @@ def get_user_by_session_token(token: str | None) -> dict | None:
     return _row_to_user(rows[0])
 
 
-def change_password(user_id: int, new_password: str, *, must_change_password: bool = False) -> dict:
+def change_password(
+    user_id: int, new_password: str, *, must_change_password: bool = False
+) -> dict:
     rows = _safe_write(
         """
         UPDATE user_account
