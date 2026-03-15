@@ -146,6 +146,7 @@ def test_promote_instagram_group_uses_transaction(monkeypatch):
 
 def test_transaction_failure_does_not_leave_alert_promoted(monkeypatch):
     create_topic_calls: list = []
+    committed_writes: list[tuple[str, list | None]] = []
 
     alert_row = {
         "id": 40,
@@ -170,9 +171,12 @@ def test_transaction_failure_does_not_leave_alert_promoted(monkeypatch):
     def fake_transaction(writes):
         raise HTTPException(status_code=500, detail="An internal error occurred.")
 
+    def fake_write(sql, params=None):
+        committed_writes.append((_normalize_sql(sql), params))
+
     monkeypatch.setattr(alerts, "_safe_query", fake_query)
     monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
-    monkeypatch.setattr(alerts, "_safe_write", lambda *a, **kw: None)
+    monkeypatch.setattr(alerts, "_safe_write", fake_write)
     monkeypatch.setattr("engine.topic_resolver.create_topic", fake_create_topic)
 
     with pytest.raises(HTTPException) as exc_info:
@@ -181,7 +185,48 @@ def test_transaction_failure_does_not_leave_alert_promoted(monkeypatch):
     assert exc_info.value.status_code == 500
     # create_topic was called (and committed independently) ...
     assert len(create_topic_calls) == 1
-    # ... but the transaction that updates the alert/watchlist/config
-    # was rolled back, so the alert stays unpromoted.
-    # The orphan topic row is harmless: create_topic is idempotent,
-    # so a retry will reuse the same topic_id.
+    # ... but _safe_write was never called -- the alert status update
+    # and all config writes live inside the transaction, which rolled back.
+    assert len(committed_writes) == 0
+
+
+def test_alert_promoted_write_is_inside_transaction(monkeypatch):
+    captured_transaction_writes: list[list[tuple[str, list | None]]] = []
+
+    alert_row = {
+        "id": 50,
+        "source": "kindle",
+        "source_ref": {"asin": "B000CHECK"},
+        "subject_title": "Check Book",
+        "subject_type": "book",
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_transaction(writes):
+        captured_transaction_writes.append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    def fake_create_topic(title, category=None):
+        return 88
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(alerts, "_safe_write", lambda *a, **kw: None)
+    monkeypatch.setattr("engine.topic_resolver.create_topic", fake_create_topic)
+
+    alerts.promote_alert(50, alerts.PromoteRequest(auto_setup=False))
+
+    assert len(captured_transaction_writes) == 1
+    sqls = [sql for sql, _ in captured_transaction_writes[0]]
+    # The alert status write ("promoted") must be inside the transaction.
+    assert any("status = 'promoted'" in sql for sql in sqls)
+    # The watchlist upsert must also be inside the transaction.
+    assert any("topic_watchlist" in sql for sql in sqls)

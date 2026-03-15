@@ -88,6 +88,37 @@ describe("error message sanitization", () => {
     }
   });
 
+  it("extracts msg fields from Pydantic array-shaped detail", async () => {
+    const pydanticBody = {
+      detail: [
+        { loc: ["body", "title"], msg: "Field required", type: "missing" },
+        { loc: ["body", "status"], msg: "Invalid value", type: "value_error" },
+      ],
+    };
+    fetchSpy.mockReturnValue(
+      textResponse(JSON.stringify(pydanticBody), 422),
+    );
+    await expect(getJson("/api/test")).rejects.toThrow(
+      "Field required; Invalid value",
+    );
+  });
+
+  it("handles single-item Pydantic validation array", async () => {
+    const body = {
+      detail: [{ loc: ["query", "limit"], msg: "Input should be >= 1", type: "greater_than_equal" }],
+    };
+    fetchSpy.mockReturnValue(textResponse(JSON.stringify(body), 422));
+    await expect(getJson("/api/test")).rejects.toThrow("Input should be >= 1");
+  });
+
+  it("falls through on empty detail array", async () => {
+    fetchSpy.mockReturnValue(
+      textResponse(JSON.stringify({ detail: [] }), 422),
+    );
+    // Empty array has no msg fields, falls through to raw text
+    await expect(getJson("/api/test")).rejects.toThrow('{"detail":[]}');
+  });
+
   it("falls through on JSON without detail field", async () => {
     fetchSpy.mockReturnValue(
       textResponse(JSON.stringify({ error: "something" }), 400),

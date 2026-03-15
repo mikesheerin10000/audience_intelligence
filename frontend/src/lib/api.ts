@@ -15,7 +15,8 @@ function sanitizeErrorMessage(status: number, raw: string): string {
   if (trimmed.startsWith("<") || trimmed.startsWith("<!")) {
     return `Request failed (${status})`;
   }
-  // FastAPI returns JSON like {"detail": "..."} -- extract the detail field.
+  // FastAPI returns {"detail": "..."} for HTTPException and
+  // {"detail": [{"msg": "...", ...}]} for Pydantic validation errors.
   if (trimmed.startsWith("{")) {
     try {
       const parsed = JSON.parse(trimmed);
@@ -23,6 +24,17 @@ function sanitizeErrorMessage(status: number, raw: string): string {
         return parsed.detail.length > 300
           ? parsed.detail.slice(0, 300)
           : parsed.detail;
+      }
+      if (Array.isArray(parsed.detail) && parsed.detail.length > 0) {
+        const msgs = parsed.detail
+          .map((e: Record<string, unknown>) =>
+            typeof e.msg === "string" ? e.msg : null,
+          )
+          .filter(Boolean) as string[];
+        if (msgs.length > 0) {
+          const joined = msgs.join("; ");
+          return joined.length > 300 ? joined.slice(0, 300) : joined;
+        }
       }
     } catch {
       // Not valid JSON, fall through to raw text handling.
