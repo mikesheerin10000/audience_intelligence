@@ -204,7 +204,7 @@ def watchlist_remove(payload: WatchlistUpdate):
                     """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
-                WHERE topic_id = ANY(%s) AND status = 'new'
+                WHERE topic_id = ANY(%s) AND status IN ('new', 'promoted')
                 """,
                     [payload.topic_ids],
                 ),
@@ -228,7 +228,7 @@ def watchlist_clear(payload: WatchlistUpdate):
                     """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
-                WHERE topic_id = ANY(%s) AND status = 'new'
+                WHERE topic_id = ANY(%s) AND status IN ('new', 'promoted')
                 """,
                     [payload.topic_ids],
                 ),
@@ -245,7 +245,7 @@ def watchlist_clear(payload: WatchlistUpdate):
                     """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
-                WHERE status = 'new'
+                WHERE status IN ('new', 'promoted')
                   AND topic_id IN (SELECT topic_id FROM topic_watchlist)
                 """,
                     None,

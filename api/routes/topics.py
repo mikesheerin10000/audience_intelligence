@@ -366,7 +366,7 @@ def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
             """
             UPDATE discovery_alert
             SET status = 'dismissed', updated_at = NOW()
-            WHERE topic_id = %s AND status = 'new'
+            WHERE topic_id = %s AND status IN ('new', 'promoted')
             """,
             [topic_id],
         )
