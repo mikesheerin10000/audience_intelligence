@@ -296,7 +296,7 @@ def daily_brief_inbox(limit: int = Query(20, ge=1, le=100)):
                da.details->>'category_name' AS category_name
         FROM discovery_alert da
         WHERE da.source = 'kindle'
-          AND da.status IN ('new', 'investigating')
+          AND da.status = 'new'
         ORDER BY da.status ASC, da.detected_date DESC, da.improvement DESC NULLS LAST
         LIMIT %s
         """,

@@ -352,7 +352,7 @@ def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
         _safe_write(
             """
             UPDATE discovery_alert
-            SET status = 'investigating', updated_at = NOW()
+            SET status = 'new', updated_at = NOW()
             WHERE topic_id = %s AND status = 'dismissed'
             """,
             [topic_id],
@@ -366,7 +366,7 @@ def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
             """
             UPDATE discovery_alert
             SET status = 'dismissed', updated_at = NOW()
-            WHERE topic_id = %s AND status IN ('new', 'investigating')
+            WHERE topic_id = %s AND status = 'new'
             """,
             [topic_id],
         )
