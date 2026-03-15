@@ -11,11 +11,11 @@ export default function SourceConfig() {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    getJson<{ items: any[]; labels: string[] }>("/api/source-config/coverage").then(setCoverage).catch(() => null);
+    getJson<{ items: any[]; labels: string[] }>("/api/source-config/coverage").then(setCoverage).catch((e) => setError(e instanceof Error ? e.message : "Failed to load coverage"));
     getJson<{ items: any[] }>("/api/source-config/topics").then((resp) => {
       setTopics(resp.items);
       if (resp.items.length) setSelectedSlug(resp.items[0].slug);
-    });
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load topics"));
   }, []);
 
   useEffect(() => {

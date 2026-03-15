@@ -231,6 +231,7 @@ if _frontend_dist.is_dir():
     @app.get("/{path:path}")
     async def _spa_catch_all(path: str):
         file = (_frontend_dist / path).resolve()
-        if file.is_file() and str(file).startswith(str(_frontend_dist.resolve())):
+        root = _frontend_dist.resolve()
+        if file.is_file() and file.is_relative_to(root):
             return FileResponse(file)
         return FileResponse(_frontend_dist / "index.html")

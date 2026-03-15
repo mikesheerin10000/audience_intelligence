@@ -49,10 +49,10 @@ export default function KindleDiscovery() {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories").then((resp) => {
       setCategories(resp.items);
       setCategorySelection(resp.items.filter((c) => c.tracked).map((c) => c.id));
-    });
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load categories"));
     getJson<{ items: KindleCategoryHistory[] }>("/api/kindle/categories/history")
       .then((resp) => setCategoryHistory(resp.items))
-      .catch(() => null);
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load category history"));
   }, [refreshKey]);
 
   const trackedIds = new Set(categories.filter((c) => c.tracked).map((c) => c.id));

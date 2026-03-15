@@ -41,12 +41,12 @@ export default function Operations() {
   const [scanTopN, setScanTopN] = useState(50);
 
   useEffect(() => {
-    getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items)).catch(() => null);
+    getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items)).catch((e) => setError(e instanceof Error ? e.message : "Failed to load topics"));
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories/tracked").then((resp) => {
       setCategories(resp.items);
-    }).catch(() => null);
-    getJson<DiscoveryConfig>("/api/config/discovery").then(setConfig).catch(() => null);
-    getJson<{ missing: string[] }>("/api/system/api-keys").then((resp) => setMissingKeys(resp.missing)).catch(() => null);
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load categories"));
+    getJson<DiscoveryConfig>("/api/config/discovery").then(setConfig).catch((e) => setError(e instanceof Error ? e.message : "Failed to load config"));
+    getJson<{ missing: string[] }>("/api/system/api-keys").then((resp) => setMissingKeys(resp.missing)).catch((e) => setError(e instanceof Error ? e.message : "Failed to check API keys"));
   }, [jobId, refreshKey]);
 
   useEffect(() => {
