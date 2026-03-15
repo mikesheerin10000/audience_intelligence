@@ -20,7 +20,14 @@ export default function SourceConfig() {
 
   useEffect(() => {
     if (!selectedSlug) return;
-    getJson<{ yaml_text: string }>(`/api/source-config/topic/${selectedSlug}`).then((resp) => setYamlText(resp.yaml_text));
+    setYamlText("");
+    setError(null);
+    getJson<{ yaml_text: string }>(`/api/source-config/topic/${selectedSlug}`)
+      .then((resp) => setYamlText(resp.yaml_text))
+      .catch((e) => {
+        setYamlText("");
+        setError(e instanceof Error ? e.message : `Failed to load config for ${selectedSlug}`);
+      });
   }, [selectedSlug]);
 
   const [error, setError] = useState<string | null>(null);
