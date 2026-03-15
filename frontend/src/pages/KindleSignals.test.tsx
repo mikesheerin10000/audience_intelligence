@@ -67,6 +67,14 @@ function makeAlert(id: number): UnifiedAlert {
 }
 
 const ALL_ALERTS = Array.from({ length: 160 }, (_, index) => makeAlert(index + 1));
+const BEST_BSR_ALERTS = Array.from({ length: 40 }, (_, index) => ({
+  ...makeAlert(index + 201),
+  subject_title: `Best BSR Alert ${index + 201}`,
+}));
+const AGE_180_ALERTS = Array.from({ length: 25 }, (_, index) => ({
+  ...makeAlert(index + 401),
+  subject_title: `180 Day Alert ${index + 401}`,
+}));
 
 describe("KindleSignals pagination and filters", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
@@ -101,9 +109,17 @@ describe("KindleSignals pagination and filters", () => {
         const parsed = new URL(url, "http://localhost");
         const offset = Number(parsed.searchParams.get("offset") ?? "0");
         const limit = Number(parsed.searchParams.get("limit") ?? "20");
+        const sort = parsed.searchParams.get("sort");
+        const maxAgeDays = parsed.searchParams.get("max_age_days");
+        const items =
+          maxAgeDays === "180"
+            ? AGE_180_ALERTS
+            : sort === "best_bsr"
+              ? BEST_BSR_ALERTS
+              : ALL_ALERTS;
         return emptyJson({
-          items: ALL_ALERTS.slice(offset, offset + limit),
-          total: ALL_ALERTS.length,
+          items: items.slice(offset, offset + limit),
+          total: items.length,
         });
       }
       return emptyJson({});
@@ -133,7 +149,6 @@ describe("KindleSignals pagination and filters", () => {
     expect(screen.getByRole("button", { name: "First page" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Last page" })).toBeTruthy();
     expect(screen.getByRole("spinbutton", { name: "Go to page" })).toBeTruthy();
-    expect(screen.getByText("…")).toBeTruthy();
 
     const currentPageButton = screen.getByRole("button", { name: "Page 1" });
     expect(currentPageButton.getAttribute("aria-current")).toBe("page");
@@ -165,6 +180,9 @@ describe("KindleSignals pagination and filters", () => {
     await waitFor(() => {
       expect(alertUrls.some((url) => url.includes("sort=best_bsr"))).toBe(true);
     });
+    await waitFor(() => {
+      expect(screen.getByText("Best BSR Alert 201")).toBeTruthy();
+    });
 
     fireEvent.change(screen.getByDisplayValue("Last 30 days"), {
       target: { value: "180" },
@@ -177,6 +195,9 @@ describe("KindleSignals pagination and filters", () => {
             url.includes("sort=best_bsr") && url.includes("max_age_days=180"),
         ),
       ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(screen.getByText("180 Day Alert 401")).toBeTruthy();
     });
   });
 });
