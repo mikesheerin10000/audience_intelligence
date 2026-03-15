@@ -177,3 +177,16 @@ describe("cache invalidation on mutations", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 });
+
+describe("request credentials", () => {
+  it("includes cookies on json requests", async () => {
+    fetchSpy.mockImplementation(() => jsonResponse({ ok: true }));
+
+    await getJson("/api/auth/me");
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.stringContaining("/api/auth/me"),
+      expect.objectContaining({ credentials: "include" }),
+    );
+  });
+});

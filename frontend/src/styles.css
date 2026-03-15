@@ -1698,3 +1698,29 @@ a.button.ghost {
     transform: none;
   }
 }
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 2rem;
+}
+
+.auth-card {
+  width: min(100%, 28rem);
+}
+
+.account-panel {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.account-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.account-actions {
+  display: grid;
+  gap: 0.5rem;
+}

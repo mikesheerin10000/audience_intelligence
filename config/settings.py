@@ -36,6 +36,14 @@ SLACK_WEBHOOK_URL = os.getenv("SLACK_WEBHOOK_URL", "")
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
+AUTH_SESSION_COOKIE_NAME = os.getenv("AUTH_SESSION_COOKIE_NAME", "audience_session")
+AUTH_SESSION_TTL_HOURS = int(os.getenv("AUTH_SESSION_TTL_HOURS", "168"))
+AUTH_COOKIE_SECURE = os.getenv("AUTH_COOKIE_SECURE", "").lower() in (
+    "1",
+    "true",
+    "yes",
+)
+
 
 TIKTOK_HASHTAG_MAX_CURSOR = 150
 TIKTOK_COMMENT_POSTS_PER_GROUP = 5
