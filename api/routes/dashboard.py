@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from datetime import date, timedelta
 
@@ -10,16 +11,19 @@ from api.helpers import _safe_query
 router = APIRouter()
 
 _cache: dict[str, tuple[float, object]] = {}
+_cache_lock = threading.Lock()
 _CACHE_TTL = 30
 
 
 def _cached(key: str, ttl: int, fn):
     now = time.monotonic()
-    entry = _cache.get(key)
-    if entry and now - entry[0] < ttl:
-        return entry[1]
+    with _cache_lock:
+        entry = _cache.get(key)
+        if entry and now - entry[0] < ttl:
+            return entry[1]
     result = fn()
-    _cache[key] = (now, result)
+    with _cache_lock:
+        _cache[key] = (now, result)
     return result
 
 

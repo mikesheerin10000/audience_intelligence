@@ -23,7 +23,7 @@ METRIC_COLUMNS = {
 }
 
 
-def _fmt(val: float) -> str:
+def _fmt(val: float | None) -> str:
     if val is None:
         return "-"
     if val >= 10000:

@@ -180,12 +180,20 @@ def get_alert(alert_id: int):
     return rows[0]
 
 
+VALID_ALERT_STATUSES = {"new", "promoted", "dismissed", "archived"}
+
+
 class AlertStatusUpdate(BaseModel):
     status: str
 
 
 @router.post("/api/alerts/{alert_id}/status")
 def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
+    if payload.status not in VALID_ALERT_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid status. Must be one of: {', '.join(sorted(VALID_ALERT_STATUSES))}",
+        )
     check = _safe_query(
         "SELECT id, topic_id FROM discovery_alert WHERE id = %s", [alert_id]
     )

@@ -21,14 +21,16 @@ export default function Settings() {
     ).then((resp) => {
       setWeights(resp.source_weights);
       setMultipliers(resp.breadth_multipliers);
-    });
-    getJson<{ items: any[] }>("/api/topics/manage").then((resp) => setTopics(resp.items));
+    }).catch((err) => setError(err instanceof Error ? err.message : "Failed to load scoring config"));
+    getJson<{ items: any[] }>("/api/topics/manage")
+      .then((resp) => setTopics(resp.items))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load topics"));
     getJson<{ trend_categories: Record<string, number>; genre_search_queries: string[] }>(
       "/api/config/search-queries"
     ).then((resp) => {
       setCategories(resp.trend_categories);
       setQueries(resp.genre_search_queries);
-    });
+    }).catch((err) => setError(err instanceof Error ? err.message : "Failed to load search queries"));
   }, [refreshKey]);
 
   const updateStatus = async (topicId: number, status: string) => {

@@ -196,7 +196,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--topic-id", type=int, help="Single topic ID to backfill")
     parser.add_argument(
-        "--all", action="store_true", help="Backfill all 5 backtest topics"
+        "--all", action="store_true", help="Backfill all 7 backtest topics"
     )
     args = parser.parse_args()
 

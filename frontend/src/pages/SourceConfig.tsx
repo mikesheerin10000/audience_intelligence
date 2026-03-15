@@ -11,27 +11,46 @@ export default function SourceConfig() {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    getJson<{ items: any[]; labels: string[] }>("/api/source-config/coverage").then(setCoverage).catch(() => null);
+    getJson<{ items: any[]; labels: string[] }>("/api/source-config/coverage").then(setCoverage).catch((e) => setError(e instanceof Error ? e.message : "Failed to load coverage"));
     getJson<{ items: any[] }>("/api/source-config/topics").then((resp) => {
       setTopics(resp.items);
       if (resp.items.length) setSelectedSlug(resp.items[0].slug);
-    });
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load topics"));
   }, []);
 
   useEffect(() => {
     if (!selectedSlug) return;
-    getJson<{ yaml_text: string }>(`/api/source-config/topic/${selectedSlug}`).then((resp) => setYamlText(resp.yaml_text));
+    setYamlText("");
+    setError(null);
+    getJson<{ yaml_text: string }>(`/api/source-config/topic/${selectedSlug}`)
+      .then((resp) => setYamlText(resp.yaml_text))
+      .catch((e) => {
+        setYamlText("");
+        setError(e instanceof Error ? e.message : `Failed to load config for ${selectedSlug}`);
+      });
   }, [selectedSlug]);
+
+  const [error, setError] = useState<string | null>(null);
 
   const handleSave = async () => {
     setMessage(null);
-    await postJson("/api/source-config/topic", { yaml_text: yamlText });
-    setMessage("Saved and synced.");
+    setError(null);
+    try {
+      await postJson("/api/source-config/topic", { yaml_text: yamlText });
+      setMessage("Saved and synced.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save config");
+    }
   };
 
   const handleExport = async () => {
-    const resp = await postJson<{ path: string }>("/api/source-config/export");
-    setMessage(`Exported to ${resp.path}`);
+    setError(null);
+    try {
+      const resp = await postJson<{ path: string }>("/api/source-config/export");
+      setMessage(`Exported to ${resp.path}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export config");
+    }
   };
 
   return (
@@ -47,6 +66,12 @@ export default function SourceConfig() {
         }
       />
 
+      {error && (
+        <div className="callout error">
+          <strong>Error.</strong>
+          <span>{error}</span>
+        </div>
+      )}
       {message && <div className="callout">{message}</div>}
 
       {coverage && (

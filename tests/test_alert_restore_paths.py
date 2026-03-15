@@ -68,26 +68,30 @@ def test_watchlist_add_restores_dismissed_topic_alerts_to_promoted(monkeypatch):
 
 
 def test_topic_watchlist_activate_restores_dismissed_alerts_to_promoted(monkeypatch):
-    captured_writes: list[tuple[str, list | None]] = []
+    captured_writes: list[list[tuple[str, list | None]]] = []
 
-    def fake_write(sql, params=None):
-        captured_writes.append((_normalize_sql(sql), params))
+    def fake_transaction(writes):
+        captured_writes.append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
 
     monkeypatch.setattr(watchlist, "watchlist_supported", lambda: True)
-    monkeypatch.setattr(topics, "_safe_write", fake_write)
+    monkeypatch.setattr(topics, "_safe_transaction", fake_transaction)
 
     response = topics.topic_watchlist_set(456, WatchlistStateRequest(active=True))
 
     assert response == {"ok": True}
     assert captured_writes == [
-        (
-            "INSERT INTO topic_watchlist (topic_id, is_active, added_at) VALUES (%s, TRUE, NOW()) ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE",
-            [456],
-        ),
-        (
-            "UPDATE discovery_alert SET status = 'promoted', updated_at = NOW() WHERE topic_id = %s AND status = 'dismissed'",
-            [456],
-        ),
+        [
+            (
+                "INSERT INTO topic_watchlist (topic_id, is_active, added_at) VALUES (%s, TRUE, NOW()) ON CONFLICT (topic_id) DO UPDATE SET is_active = TRUE",
+                [456],
+            ),
+            (
+                "UPDATE discovery_alert SET status = 'promoted', updated_at = NOW() WHERE topic_id = %s AND status = 'dismissed'",
+                [456],
+            ),
+        ]
     ]
 
 
@@ -120,24 +124,28 @@ def test_watchlist_remove_dismisses_new_and_promoted_alerts(monkeypatch):
 
 
 def test_topic_watchlist_deactivate_dismisses_new_and_promoted_alerts(monkeypatch):
-    captured_writes: list[tuple[str, list | None]] = []
+    captured_writes: list[list[tuple[str, list | None]]] = []
 
-    def fake_write(sql, params=None):
-        captured_writes.append((_normalize_sql(sql), params))
+    def fake_transaction(writes):
+        captured_writes.append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
 
     monkeypatch.setattr(watchlist, "watchlist_supported", lambda: True)
-    monkeypatch.setattr(topics, "_safe_write", fake_write)
+    monkeypatch.setattr(topics, "_safe_transaction", fake_transaction)
 
     response = topics.topic_watchlist_set(456, WatchlistStateRequest(active=False))
 
     assert response == {"ok": True}
     assert captured_writes == [
-        (
-            "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
-            [456],
-        ),
-        (
-            "UPDATE discovery_alert SET status = 'dismissed', updated_at = NOW() WHERE topic_id = %s AND status IN ('new', 'promoted')",
-            [456],
-        ),
+        [
+            (
+                "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
+                [456],
+            ),
+            (
+                "UPDATE discovery_alert SET status = 'dismissed', updated_at = NOW() WHERE topic_id = %s AND status IN ('new', 'promoted')",
+                [456],
+            ),
+        ]
     ]

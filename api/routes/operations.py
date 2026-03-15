@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -18,6 +19,12 @@ class PipelineRequest(BaseModel):
 
 @router.post("/api/operations/pipeline")
 def operations_pipeline(payload: PipelineRequest):
+    try:
+        date.fromisoformat(payload.date)
+    except ValueError:
+        raise HTTPException(
+            status_code=422, detail=f"Invalid date format: {payload.date!r}"
+        )
     cmd = [PYTHON, "-m", "jobs.daily_discovery", "--date", payload.date]
     if payload.quick:
         cmd.insert(3, "--quick")

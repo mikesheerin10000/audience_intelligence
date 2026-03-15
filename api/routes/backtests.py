@@ -394,7 +394,10 @@ def time_machine_bsr(topic_id: int, as_of: str = Query(...), days: int = Query(1
     if topic_id not in BACKTEST_TOPICS:
         raise HTTPException(status_code=404, detail="Topic not in backtest set")
 
-    as_of_date = date.fromisoformat(as_of)
+    try:
+        as_of_date = date.fromisoformat(as_of)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"Invalid date format: {as_of!r}")
     start_date = as_of_date - timedelta(days=days)
 
     # Overall BSR (best across all ASINs)
@@ -484,7 +487,10 @@ def time_machine_signals(topic_id: int, as_of: str = Query(...), days: int = Que
     from engine.cross_platform import compute_composite_score
     from engine.spike_detector import compute_all_velocities
 
-    as_of_date = date.fromisoformat(as_of)
+    try:
+        as_of_date = date.fromisoformat(as_of)
+    except ValueError:
+        raise HTTPException(status_code=422, detail=f"Invalid date format: {as_of!r}")
     start_date = as_of_date - timedelta(days=days)
 
     metrics = _safe_query(

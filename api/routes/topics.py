@@ -11,7 +11,9 @@ from api.helpers import (
     PYTHON,
     WatchlistStateRequest,
     _safe_query,
+    _safe_transaction,
     _safe_write,
+    escape_like,
 )
 from api.jobs import start_job
 
@@ -92,8 +94,11 @@ def list_topics(
         where.append("t.status = %s")
         params.append(status)
     if q:
-        where.append("(t.display_name ILIKE %s OR t.slug ILIKE %s)")
-        params.extend([f"%{q}%", f"%{q}%"])
+        escaped_q = escape_like(q)
+        where.append(
+            "(t.display_name ILIKE %s ESCAPE '\\' OR t.slug ILIKE %s ESCAPE '\\')"
+        )
+        params.extend([f"%{escaped_q}%", f"%{escaped_q}%"])
 
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
     params.extend([limit, offset])
@@ -340,35 +345,43 @@ def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
     if not watchlist_supported():
         return {"ok": False}
     if payload.active:
-        _safe_write(
-            """
-            INSERT INTO topic_watchlist (topic_id, is_active, added_at)
-            VALUES (%s, TRUE, NOW())
-            ON CONFLICT (topic_id) DO UPDATE
-            SET is_active = TRUE
-            """,
-            [topic_id],
-        )
-        _safe_write(
-            """
-            UPDATE discovery_alert
-            SET status = 'promoted', updated_at = NOW()
-            WHERE topic_id = %s AND status = 'dismissed'
-            """,
-            [topic_id],
+        _safe_transaction(
+            [
+                (
+                    """
+                INSERT INTO topic_watchlist (topic_id, is_active, added_at)
+                VALUES (%s, TRUE, NOW())
+                ON CONFLICT (topic_id) DO UPDATE
+                SET is_active = TRUE
+                """,
+                    [topic_id],
+                ),
+                (
+                    """
+                UPDATE discovery_alert
+                SET status = 'promoted', updated_at = NOW()
+                WHERE topic_id = %s AND status = 'dismissed'
+                """,
+                    [topic_id],
+                ),
+            ]
         )
     else:
-        _safe_write(
-            "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
-            [topic_id],
-        )
-        _safe_write(
-            """
-            UPDATE discovery_alert
-            SET status = 'dismissed', updated_at = NOW()
-            WHERE topic_id = %s AND status IN ('new', 'promoted')
-            """,
-            [topic_id],
+        _safe_transaction(
+            [
+                (
+                    "UPDATE topic_watchlist SET is_active = FALSE WHERE topic_id = %s",
+                    [topic_id],
+                ),
+                (
+                    """
+                UPDATE discovery_alert
+                SET status = 'dismissed', updated_at = NOW()
+                WHERE topic_id = %s AND status IN ('new', 'promoted')
+                """,
+                    [topic_id],
+                ),
+            ]
         )
     return {"ok": True}
 

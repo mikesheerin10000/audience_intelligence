@@ -13,6 +13,10 @@ PYTHON = sys.executable
 logger = logging.getLogger(__name__)
 
 
+def escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _safe_query(sql: str, params=None):
     try:
         return execute_query(sql, params)

@@ -143,20 +143,21 @@ def tiktok_book_detail(
                 asins = raw_asins
             else:
                 asins = []
-            placeholders = ", ".join(["%s"] * len(asins))
-            corr_rows = _safe_query(
-                f"""
-                SELECT corroboration
-                FROM discovery_alert
-                WHERE source = 'kindle'
-                  AND source_ref->>'asin' IN ({placeholders})
-                ORDER BY detected_date DESC
-                LIMIT 1
-                """,
-                asins,
-            )
-            if corr_rows and corr_rows[0].get("corroboration"):
-                corroboration = corr_rows[0]["corroboration"]
+            if asins:
+                placeholders = ", ".join(["%s"] * len(asins))
+                corr_rows = _safe_query(
+                    f"""
+                    SELECT corroboration
+                    FROM discovery_alert
+                    WHERE source = 'kindle'
+                      AND source_ref->>'asin' IN ({placeholders})
+                    ORDER BY detected_date DESC
+                    LIMIT 1
+                    """,
+                    asins,
+                )
+                if corr_rows and corr_rows[0].get("corroboration"):
+                    corroboration = corr_rows[0]["corroboration"]
 
     kindle_matches = _fuzzy_kindle_matches(book_title)
 

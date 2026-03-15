@@ -1,3 +1,4 @@
+import calendar
 import json
 import logging
 import re
@@ -306,7 +307,8 @@ def backfill_topic(topic_id, cfg, _args=None):
 
     for month_start in sorted(monthly):
         count = monthly[month_start]
-        snapshot_date = date(month_start.year, month_start.month, 28)
+        last_day = calendar.monthrange(month_start.year, month_start.month)[1]
+        snapshot_date = date(month_start.year, month_start.month, last_day)
         execute_write(
             UPSERT_SQL,
             (

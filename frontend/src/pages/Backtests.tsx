@@ -34,20 +34,33 @@ type BacktestData = {
 export default function Backtests() {
   const [topics, setTopics] = useState<BacktestTopic[]>([]);
   const [summary, setSummary] = useState<SummaryRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    getJson<{ items: BacktestTopic[] }>("/api/backtests/topics").then((resp) => setTopics(resp.items));
+    getJson<{ items: BacktestTopic[] }>("/api/backtests/topics")
+      .then((resp) => setTopics(resp.items))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load backtest topics"));
   }, []);
 
   useEffect(() => {
     if (!topics.length) return;
     const load = async () => {
-      const rows: SummaryRow[] = [];
-      for (const topic of topics) {
-        const data = await getJson<BacktestData>(`/api/backtests/${topic.topic_id}`);
-        rows.push(buildSummaryRow(data));
+      try {
+        const results = await Promise.allSettled(
+          topics.map((topic) => getJson<BacktestData>(`/api/backtests/${topic.topic_id}`))
+        );
+        const rows: SummaryRow[] = [];
+        for (const result of results) {
+          if (result.status === "fulfilled") rows.push(buildSummaryRow(result.value));
+        }
+        setSummary(rows);
+        const failures = results.filter((r) => r.status === "rejected");
+        if (failures.length > 0) {
+          setError(`Failed to load ${failures.length} of ${topics.length} backtests`);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load backtest summaries");
       }
-      setSummary(rows);
     };
     load();
   }, [topics]);
@@ -59,6 +72,13 @@ export default function Backtests() {
         title="Backtest Results"
         subtitle="Historical validation across 12 book-to-screen adaptations: did organic interest accelerate before the adaptation was announced?"
       />
+
+      {error && (
+        <div className="callout error">
+          <strong>Error loading backtests.</strong>
+          <span>{error}</span>
+        </div>
+      )}
 
       <details className="card">
         <summary>How it works</summary>

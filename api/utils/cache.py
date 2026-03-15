@@ -59,7 +59,7 @@ class TTLCache:
             now = self._now()
             self._evict_expired(now)
             self._data[key] = (now + self._ttl, deepcopy(value))
-            return value
+            return deepcopy(value)
 
     def invalidate(self, key: str | None = None) -> None:
         with self._lock:

@@ -1,7 +1,7 @@
 import json
 import logging
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import requests
 
@@ -100,7 +100,7 @@ def store_timeseries(topic_id: int, data: dict, keyword: str):
         ts = int(point.get("timestamp", 0))
         if ts == 0:
             continue
-        snapshot_date = datetime.utcfromtimestamp(ts).date()
+        snapshot_date = datetime.fromtimestamp(ts, tz=timezone.utc).date()
 
         values = point.get("values", [])
         if not values:

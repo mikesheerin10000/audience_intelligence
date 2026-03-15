@@ -39,6 +39,7 @@ export default function KindleDiscovery() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState(CATEGORY_OPTIONS[0]);
+  const [error, setError] = useState<string | null>(null);
 
   const handleJobDone = useCallback(() => {
     setRefreshKey((k) => k + 1);
@@ -48,10 +49,10 @@ export default function KindleDiscovery() {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories").then((resp) => {
       setCategories(resp.items);
       setCategorySelection(resp.items.filter((c) => c.tracked).map((c) => c.id));
-    });
+    }).catch((e) => setError(e instanceof Error ? e.message : "Failed to load categories"));
     getJson<{ items: KindleCategoryHistory[] }>("/api/kindle/categories/history")
       .then((resp) => setCategoryHistory(resp.items))
-      .catch(() => null);
+      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load category history"));
   }, [refreshKey]);
 
   const trackedIds = new Set(categories.filter((c) => c.tracked).map((c) => c.id));
@@ -94,12 +95,17 @@ export default function KindleDiscovery() {
   }, [categories, categorySelection, trackedSearch]);
 
   const handleSaveCategories = async () => {
-    const toTrack = categorySelection.filter((id) => !trackedIds.has(id));
-    const toUntrack = Array.from(trackedIds).filter((id) => !categorySelection.includes(id));
-    await postJson("/api/kindle/categories/set-tracked", { track_ids: toTrack, untrack_ids: toUntrack });
-    const refreshed = await getJson<{ items: KindleCategory[] }>("/api/kindle/categories");
-    setCategories(refreshed.items);
-    setCategorySelection(refreshed.items.filter((c) => c.tracked).map((c) => c.id));
+    try {
+      setError(null);
+      const toTrack = categorySelection.filter((id) => !trackedIds.has(id));
+      const toUntrack = Array.from(trackedIds).filter((id) => !categorySelection.includes(id));
+      await postJson("/api/kindle/categories/set-tracked", { track_ids: toTrack, untrack_ids: toUntrack });
+      const refreshed = await getJson<{ items: KindleCategory[] }>("/api/kindle/categories");
+      setCategories(refreshed.items);
+      setCategorySelection(refreshed.items.filter((c) => c.tracked).map((c) => c.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save categories");
+    }
   };
 
   const addSelected = () => {
@@ -125,21 +131,31 @@ export default function KindleDiscovery() {
   };
 
   const handleWarmup = async (ids: number[], topN: number) => {
-    const resp = await postJson<{ job_id: string }>("/api/operations/kindle/warmup", {
-      category_ids: ids,
-      top_n: topN,
-    });
-    setJobId(resp.job_id);
+    try {
+      setError(null);
+      const resp = await postJson<{ job_id: string }>("/api/operations/kindle/warmup", {
+        category_ids: ids,
+        top_n: topN,
+      });
+      setJobId(resp.job_id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to start warmup");
+    }
   };
 
   const handleCreateTopic = async () => {
     if (!newTitle.trim()) return;
-    const resp = await postJson<{ topic_id: number }>("/api/topics", {
-      title: newTitle.trim(),
-      category: newCategory,
-    });
-    setNewTitle("");
-    navigate(`/topics/${resp.topic_id}`);
+    try {
+      setError(null);
+      const resp = await postJson<{ topic_id: number }>("/api/topics", {
+        title: newTitle.trim(),
+        category: newCategory,
+      });
+      setNewTitle("");
+      navigate(`/topics/${resp.topic_id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create topic");
+    }
   };
 
   return (
@@ -155,6 +171,13 @@ export default function KindleDiscovery() {
       />
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
+
+      {error && (
+        <div className="callout error">
+          <strong>Error.</strong>
+          <span>{error}</span>
+        </div>
+      )}
 
       <div className="grid grid-2">
         <div className="card">
