@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import random
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 from api.auth.security import hash_password, hash_session_token, mint_session_token
 from api.helpers import _safe_query, _safe_write
 from config.settings import AUTH_SESSION_TTL_HOURS
+
+_SESSION_CLEANUP_SAMPLE_RATE = 0.01
+_SESSION_CLEANUP_MIN_INTERVAL_SECONDS = 300
+_session_cleanup_last_run = 0.0
+_session_cleanup_lock = threading.Lock()
 
 
 def _utcnow() -> datetime:
@@ -13,6 +21,22 @@ def _utcnow() -> datetime:
 
 def _normalize_username(username: str) -> str:
     return username.strip().lower()
+
+
+def _should_cleanup_expired_sessions() -> bool:
+    global _session_cleanup_last_run
+    now = time.monotonic()
+    with _session_cleanup_lock:
+        if now - _session_cleanup_last_run < _SESSION_CLEANUP_MIN_INTERVAL_SECONDS:
+            return False
+        if random.random() >= _SESSION_CLEANUP_SAMPLE_RATE:
+            return False
+        _session_cleanup_last_run = now
+        return True
+
+
+def _cleanup_expired_sessions() -> None:
+    _safe_write("DELETE FROM user_session WHERE expires_at <= NOW()")
 
 
 def _row_to_user(row: dict) -> dict:
@@ -158,7 +182,9 @@ def delete_other_sessions(user_id: int, *, keep_token: str | None = None) -> Non
 def get_user_by_session_token(token: str | None) -> dict | None:
     if not token:
         return None
-    _safe_write("DELETE FROM user_session WHERE expires_at <= NOW()")
+    token_hash = hash_session_token(token)
+    if _should_cleanup_expired_sessions():
+        _cleanup_expired_sessions()
     rows = _safe_query(
         """
         SELECT ua.id, ua.username, ua.must_change_password, ua.is_admin, ua.is_active
@@ -169,7 +195,7 @@ def get_user_by_session_token(token: str | None) -> dict | None:
           AND ua.is_active = TRUE
         LIMIT 1
         """,
-        [hash_session_token(token)],
+        [token_hash],
     )
     if not rows:
         return None
@@ -179,7 +205,7 @@ def get_user_by_session_token(token: str | None) -> dict | None:
         SET last_seen_at = NOW()
         WHERE session_token_hash = %s
         """,
-        [hash_session_token(token)],
+        [token_hash],
     )
     return _row_to_user(rows[0])
 

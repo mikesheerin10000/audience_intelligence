@@ -4,6 +4,20 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+
+def _env_flag(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.lower() in ("1", "true", "yes")
+
+
+def _default_auth_cookie_secure() -> bool:
+    raw = os.getenv("AUTH_COOKIE_SECURE")
+    if raw is not None:
+        return _env_flag("AUTH_COOKIE_SECURE")
+    return bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
+
 DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql://user:pass@localhost:5432/fandom_radar"
 )
@@ -38,11 +52,7 @@ LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 
 AUTH_SESSION_COOKIE_NAME = os.getenv("AUTH_SESSION_COOKIE_NAME", "audience_session")
 AUTH_SESSION_TTL_HOURS = int(os.getenv("AUTH_SESSION_TTL_HOURS", "168"))
-AUTH_COOKIE_SECURE = os.getenv("AUTH_COOKIE_SECURE", "").lower() in (
-    "1",
-    "true",
-    "yes",
-)
+AUTH_COOKIE_SECURE = _default_auth_cookie_secure()
 
 
 TIKTOK_HASHTAG_MAX_CURSOR = 150

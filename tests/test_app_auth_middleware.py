@@ -32,3 +32,19 @@ def test_protected_api_allows_valid_session(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["user"]["username"] == "owner"
+
+
+def test_startup_bootstrap_runs_when_auth_and_env_are_enabled(monkeypatch):
+    called = {"bootstrap": False}
+
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", True)
+    monkeypatch.setattr(app_mod, "bootstrap_admin_configured", lambda: True)
+    monkeypatch.setattr(
+        app_mod,
+        "ensure_bootstrap_admin",
+        lambda: called.__setitem__("bootstrap", True),
+    )
+
+    app_mod._bootstrap_admin_on_startup()
+
+    assert called["bootstrap"] is True

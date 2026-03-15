@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -13,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from api.auth.bootstrap import bootstrap_admin_configured, ensure_bootstrap_admin
 from api.auth.dependencies import resolve_current_user
 from api.routes import (
     alerts,
@@ -48,6 +50,7 @@ _PUBLIC_API_PATHS = {
 }
 
 _RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "120"))
+_AUTH_LOGIN_RATE_LIMIT_RPM = int(os.getenv("AUTH_LOGIN_RATE_LIMIT_RPM", "10"))
 _TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() in (
     "1",
     "true",
@@ -67,12 +70,20 @@ def _get_client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _rate_limit_for_request(request: Request) -> tuple[str, int]:
+    if request.url.path == "/api/auth/login" and _AUTH_LOGIN_RATE_LIMIT_RPM > 0:
+        return ("login", _AUTH_LOGIN_RATE_LIMIT_RPM)
+    return ("default", _RATE_LIMIT_RPM)
+
+
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         global _rate_last_prune
-        if _RATE_LIMIT_RPM <= 0:
+        scope, request_limit = _rate_limit_for_request(request)
+        if request_limit <= 0:
             return await call_next(request)
         client_ip = _get_client_ip(request)
+        bucket_key = f"{scope}:{client_ip}"
         now = time.monotonic()
         cutoff = now - 60
 
@@ -83,14 +94,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                     del _rate_buckets[k]
                 _rate_last_prune = now
 
-            window = _rate_buckets.get(client_ip)
+            window = _rate_buckets.get(bucket_key)
             if window is None:
                 window = []
-                _rate_buckets[client_ip] = window
+                _rate_buckets[bucket_key] = window
             else:
-                _rate_buckets[client_ip] = window = [t for t in window if t > cutoff]
+                _rate_buckets[bucket_key] = window = [t for t in window if t > cutoff]
 
-            if len(window) >= _RATE_LIMIT_RPM:
+            if len(window) >= request_limit:
                 return Response(
                     status_code=429,
                     content="Rate limit exceeded. Try again shortly.",
@@ -121,7 +132,19 @@ class SessionAuthMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-app = FastAPI(title="Audience Intelligence API", version="0.2.0")
+def _bootstrap_admin_on_startup() -> None:
+    if not _AUTH_REQUIRED or not bootstrap_admin_configured():
+        return
+    ensure_bootstrap_admin()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    _bootstrap_admin_on_startup()
+    yield
+
+
+app = FastAPI(title="Audience Intelligence API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(SessionAuthMiddleware)
 app.add_middleware(RateLimitMiddleware)
 

@@ -12,6 +12,15 @@ _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SALT_BYTES = 16
 _SESSION_TOKEN_BYTES = 32
+MIN_PASSWORD_LENGTH = 8
+
+
+def validate_password(password: str) -> str:
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise ValueError(
+            f"Password must be at least {MIN_PASSWORD_LENGTH} characters long"
+        )
+    return password
 
 
 def hash_password(password: str) -> str:

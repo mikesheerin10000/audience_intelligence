@@ -4,9 +4,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from api.auth.bootstrap import ensure_bootstrap_admin
 from api.auth.dependencies import require_admin_user, require_current_user
-from api.auth.security import verify_password
+from api.auth.security import validate_password, verify_password
 from api.auth.service import (
     change_password,
     create_session,
@@ -84,18 +83,17 @@ def _clear_session_cookie(response: JSONResponse) -> None:
 
 
 def _require_reasonable_password(password: str) -> str:
-    trimmed = password.strip()
-    if len(trimmed) < 8:
+    try:
+        return validate_password(password)
+    except ValueError as exc:
         raise HTTPException(
             status_code=422,
-            detail="Password must be at least 8 characters long",
-        )
-    return trimmed
+            detail=str(exc),
+        ) from exc
 
 
 @router.post("/api/auth/login")
 def login(payload: LoginRequest, request: Request):
-    ensure_bootstrap_admin()
     user = get_user_by_username(payload.username)
     if (
         user is None

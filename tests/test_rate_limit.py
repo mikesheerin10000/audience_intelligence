@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 import api.app as app_mod
 from api.app import app
+from api.routes import auth as auth_route
 
 
 @pytest.fixture(autouse=True)
@@ -39,6 +40,40 @@ class TestRateLimiting:
         for _ in range(20):
             resp = client.get("/healthz")
             assert resp.status_code == 200
+
+    def test_login_endpoint_has_tighter_limit(self, monkeypatch):
+        monkeypatch.setattr(app_mod, "_RATE_LIMIT_RPM", 120)
+        monkeypatch.setattr(app_mod, "_AUTH_LOGIN_RATE_LIMIT_RPM", 2)
+        monkeypatch.setattr(
+            auth_route,
+            "get_user_by_username",
+            lambda username: {
+                "id": 1,
+                "username": username,
+                "password_hash": "stored-hash",
+                "must_change_password": False,
+                "is_admin": True,
+                "is_active": True,
+            },
+        )
+        monkeypatch.setattr(auth_route, "verify_password", lambda password, encoded: True)
+        monkeypatch.setattr(auth_route, "create_session", lambda **kwargs: "session-token")
+        monkeypatch.setattr(auth_route, "touch_last_login", lambda user_id: None)
+
+        client = TestClient(app)
+
+        for _ in range(2):
+            resp = client.post(
+                "/api/auth/login",
+                json={"username": "owner", "password": "valid-pass-123"},
+            )
+            assert resp.status_code == 200
+
+        resp = client.post(
+            "/api/auth/login",
+            json={"username": "owner", "password": "valid-pass-123"},
+        )
+        assert resp.status_code == 429
 
 
 class TestBucketPruning:
