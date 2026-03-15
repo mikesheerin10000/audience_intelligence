@@ -56,8 +56,12 @@ class TestRateLimiting:
                 "is_active": True,
             },
         )
-        monkeypatch.setattr(auth_route, "verify_password", lambda password, encoded: True)
-        monkeypatch.setattr(auth_route, "create_session", lambda **kwargs: "session-token")
+        monkeypatch.setattr(
+            auth_route, "verify_password", lambda password, encoded: True
+        )
+        monkeypatch.setattr(
+            auth_route, "create_session", lambda **kwargs: "session-token"
+        )
         monkeypatch.setattr(auth_route, "touch_last_login", lambda user_id: None)
 
         client = TestClient(app)

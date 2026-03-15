@@ -18,6 +18,7 @@ def _default_auth_cookie_secure() -> bool:
         return _env_flag("AUTH_COOKIE_SECURE")
     return bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
 
+
 DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql://user:pass@localhost:5432/fandom_radar"
 )

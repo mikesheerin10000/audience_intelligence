@@ -18,7 +18,9 @@ def test_row_to_user_exposes_auth_flags():
     assert user["is_admin"] is True
 
 
-def test_get_user_by_session_token_hashes_once_and_skips_cleanup_when_not_due(monkeypatch):
+def test_get_user_by_session_token_hashes_once_and_skips_cleanup_when_not_due(
+    monkeypatch,
+):
     hash_calls: list[str] = []
     writes: list[tuple[str, list | None]] = []
 

@@ -18,7 +18,9 @@ def test_bootstrap_rejects_short_password(monkeypatch):
     monkeypatch.setattr(
         bootstrap,
         "create_user",
-        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("should not create user")),
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("should not create user")
+        ),
     )
 
     with pytest.raises(RuntimeError, match="BOOTSTRAP_ADMIN_PASSWORD"):
