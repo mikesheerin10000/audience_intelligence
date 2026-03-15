@@ -12,7 +12,6 @@ import { SkeletonCard, SkeletonText } from "../components/Skeleton";
 
 const TABS = [
   { id: "new", label: "New" },
-  { id: "investigating", label: "Reviewing" },
   { id: "dismissed", label: "Dismissed" },
 ] as const;
 
@@ -389,11 +388,9 @@ export default function KindleSignals() {
     const actionLabel =
       nextStatus === "dismissed"
         ? "Dismissed"
-        : nextStatus === "investigating"
-          ? "Moved to Reviewing"
-          : nextStatus === "new"
-            ? "Restored to New"
-            : `Moved to ${nextStatus}`;
+        : nextStatus === "new"
+          ? "Restored to New"
+          : `Moved to ${nextStatus}`;
     showToast(
       actionLabel,
       nextStatus !== currentStatus
@@ -422,7 +419,7 @@ export default function KindleSignals() {
 
   const handleBulkStatus = useCallback(async (
     selectedIds: number[],
-    nextStatus: "new" | "dismissed" | "investigating"
+    nextStatus: "new" | "dismissed"
   ) => {
     if (selectedIds.length === 0 || bulkUpdating) return;
     setBulkUpdating(true);
@@ -441,7 +438,7 @@ export default function KindleSignals() {
       setRefreshKey((k) => k + 1);
       if (successCount > 0 && failCount === 0) {
         showToast(
-          `${successCount} alert${successCount === 1 ? "" : "s"} updated to ${nextStatus === "investigating" ? "Reviewing" : nextStatus === "dismissed" ? "Dismissed" : "New"}.`
+          `${successCount} alert${successCount === 1 ? "" : "s"} updated to ${nextStatus === "dismissed" ? "Dismissed" : "New"}.`
         );
       } else if (successCount > 0) {
         showToast(
@@ -630,9 +627,6 @@ export default function KindleSignals() {
       if (key === "x") {
         event.preventDefault();
         handleToggleSelection(activeAlert.id);
-      } else if (key === "r") {
-        event.preventDefault();
-        void handleStatus(activeAlert.id, "investigating", activeAlert.status);
       } else if (key === "d") {
         event.preventDefault();
         const nextStatus = activeTab === "dismissed" ? "new" : "dismissed";
@@ -915,7 +909,7 @@ export default function KindleSignals() {
         </span>
       </div>
       <p className="muted" style={{ fontSize: "0.8rem", marginTop: "-1rem" }}>
-        Shortcuts: ↑/↓ (or j/k) move, x select, r review, {keyboardHintDismissAction}, t track/open, u undo.
+        Shortcuts: ↑/↓ (or j/k) move, x select, {keyboardHintDismissAction}, t track/open, u undo.
       </p>
 
       <div className="card">
@@ -1075,15 +1069,6 @@ export default function KindleSignals() {
                   >
                     {bulkTracking ? "Tracking..." : "Track selected"}
                   </button>
-                  {activeTab === "new" && (
-                    <button
-                      className="button ghost"
-                      onClick={() => handleBulkStatus(selectedIds, "investigating")}
-                      disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
-                    >
-                      {bulkUpdating ? "Applying..." : "Review selected"}
-                    </button>
-                  )}
                   {activeTab === "dismissed" ? (
                     <button
                       className="button ghost"
@@ -1160,11 +1145,6 @@ export default function KindleSignals() {
                       ) : (
                         <button className="button" onClick={() => handlePromote(alert.id)}>
                           Track
-                        </button>
-                      )}
-                      {activeTab === "new" && (
-                        <button className="button ghost" onClick={() => handleStatus(alert.id, "investigating", alert.status)}>
-                          Review
                         </button>
                       )}
                       {activeTab === "dismissed" ? (

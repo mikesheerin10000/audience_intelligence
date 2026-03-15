@@ -211,11 +211,24 @@ def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
                     """
                 UPDATE discovery_alert
                 SET status = 'dismissed', updated_at = NOW()
-                WHERE topic_id = %s AND id != %s AND status IN ('new', 'investigating')
+                WHERE topic_id = %s AND id != %s AND status = 'new'
                 """,
                     [topic_id, alert_id],
                 )
             )
+        _safe_transaction(writes)
+    elif payload.status == "new" and check[0].get("topic_id"):
+        topic_id = check[0]["topic_id"]
+        writes = [
+            (
+                "UPDATE discovery_alert SET status = 'promoted', updated_at = NOW() WHERE id = %s",
+                [alert_id],
+            ),
+            (
+                "UPDATE topic_watchlist SET is_active = TRUE WHERE topic_id = %s",
+                [topic_id],
+            ),
+        ]
         _safe_transaction(writes)
     else:
         _safe_write(

@@ -346,16 +346,6 @@ export default function TikTokDiscovery() {
     if (book.alert_status === "dismissed") {
       return <span className="chip muted">Dismissed</span>;
     }
-    if (book.alert_status === "investigating") {
-      return (
-        <span
-          className="chip"
-          style={{ background: "rgba(37,99,235,0.1)", color: "var(--link, #2563eb)" }}
-        >
-          Reviewing
-        </span>
-      );
-    }
     if (book.alert_status === "new") {
       return (
         <span

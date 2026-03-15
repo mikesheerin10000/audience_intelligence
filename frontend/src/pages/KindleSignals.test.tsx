@@ -98,7 +98,6 @@ describe("KindleSignals pagination and filters", () => {
       if (url.includes("/api/alerts/counts")) {
         return emptyJson({
           new: ALL_ALERTS.length,
-          investigating: 0,
           dismissed: 0,
           _last_scan_date: "2026-03-13",
         });
