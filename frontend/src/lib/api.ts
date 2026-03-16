@@ -1,5 +1,5 @@
 const API_BASE =
-  import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
+  import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? "http://localhost:8000" : "");
 
 export class ApiError extends Error {
   status: number;

@@ -185,7 +185,7 @@ describe("request credentials", () => {
     await getJson("/api/auth/me");
 
     expect(fetchSpy).toHaveBeenCalledWith(
-      expect.stringContaining("/api/auth/me"),
+      "http://localhost:8000/api/auth/me",
       expect.objectContaining({ credentials: "include" }),
     );
   });
