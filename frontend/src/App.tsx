@@ -340,7 +340,7 @@ export default function App() {
               <Route path="/operations" element={<Operations />} />
               <Route path="/source-health" element={<SourceHealth />} />
               <Route path="/source-config" element={<SourceConfig />} />
-              <Route path="/settings" element={<Settings />} />
+              <Route path="/settings" element={<Settings authUser={authUser} />} />
               <Route path="/digest" element={<DigestSettings />} />
               <Route path="/kindle/categories" element={<KindleDiscovery />} />
               <Route path="/book/:asin" element={<BookDetail />} />

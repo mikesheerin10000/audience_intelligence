@@ -12,6 +12,10 @@ function userFromResponse(body: { user: AuthUser }) {
   return body.user;
 }
 
+function usersFromResponse(body: { items: AuthUser[] }) {
+  return body.items;
+}
+
 export async function getCurrentUser(): Promise<AuthUser | null> {
   try {
     return userFromResponse(await getJson<{ user: AuthUser }>("/api/auth/me"));
@@ -42,5 +46,39 @@ export async function changePassword(
       current_password: currentPassword,
       new_password: newPassword,
     }),
+  );
+}
+
+export async function listManagedUsers(): Promise<AuthUser[]> {
+  return usersFromResponse(await getJson<{ items: AuthUser[] }>("/api/auth/users"));
+}
+
+export async function createManagedUser(
+  username: string,
+  temporaryPassword: string,
+): Promise<AuthUser> {
+  return userFromResponse(
+    await postJson<{ user: AuthUser }>("/api/auth/users", {
+      username,
+      temporary_password: temporaryPassword,
+      is_admin: false,
+    }),
+  );
+}
+
+export async function resetManagedUserPassword(
+  userId: number,
+  temporaryPassword: string,
+): Promise<AuthUser> {
+  return userFromResponse(
+    await postJson<{ user: AuthUser }>(`/api/auth/users/${userId}/reset-password`, {
+      temporary_password: temporaryPassword,
+    }),
+  );
+}
+
+export async function deactivateManagedUser(userId: number): Promise<AuthUser> {
+  return userFromResponse(
+    await postJson<{ user: AuthUser }>(`/api/auth/users/${userId}/deactivate`),
   );
 }

@@ -1,3 +1,0 @@
-{$ROUTE_URL} {
-    reverse_proxy {$BACKEND_HOST}:{$BACKEND_PORT}
-}

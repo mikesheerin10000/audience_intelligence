@@ -21,18 +21,8 @@ After `bootstrap-demo` completes, the **Scan** page shows detected BSR spikes an
 The app now uses database-backed accounts and session cookies instead of `AUTH_USERS` basic auth.
 
 - Set `BOOTSTRAP_ADMIN_USERNAME` and `BOOTSTRAP_ADMIN_PASSWORD` in your environment to create the first admin account.
-- The bootstrap admin is created lazily on the first login attempt if no active admin exists yet.
+- The bootstrap admin is created on app startup if no active admin exists yet.
 - Admin-created users must change their temporary password on first sign-in.
-
-## Reverse Proxy
-
-`reverse_proxy/` contains a minimal Caddy setup for Railway or any other edge proxy deployment:
-
-```bash
-docker build -f reverse_proxy/Dockerfile reverse_proxy
-```
-
-It only proxies traffic to the backend. Authentication stays in FastAPI.
 
 ## Commands
 

@@ -2,16 +2,34 @@ import { useEffect, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
 import PageHeader from "../components/PageHeader";
+import {
+  AuthUser,
+  createManagedUser,
+  deactivateManagedUser,
+  listManagedUsers,
+  resetManagedUserPassword,
+} from "../lib/auth";
 
 const STATUS_OPTIONS = ["active", "watching", "paused", "archived", "draft"] as const;
 
-export default function Settings() {
-  const [tab, setTab] = useState<"weights" | "topics" | "categories">("weights");
+type SettingsProps = {
+  authUser?: AuthUser | null;
+};
+
+export default function Settings({ authUser = null }: SettingsProps) {
+  const isAdmin = authUser?.is_admin ?? false;
+  const [tab, setTab] = useState<"weights" | "topics" | "categories" | "admin-users">("weights");
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [multipliers, setMultipliers] = useState<Record<string, number>>({});
   const [topics, setTopics] = useState<any[]>([]);
   const [categories, setCategories] = useState<any>(null);
   const [queries, setQueries] = useState<string[]>([]);
+  const [managedUsers, setManagedUsers] = useState<AuthUser[]>([]);
+  const [managedUsersLoaded, setManagedUsersLoaded] = useState(false);
+  const [managedUsersLoading, setManagedUsersLoading] = useState(false);
+  const [createUsername, setCreateUsername] = useState("");
+  const [createPassword, setCreatePassword] = useState("");
+  const [resetPasswords, setResetPasswords] = useState<Record<number, string>>({});
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,6 +51,26 @@ export default function Settings() {
     }).catch((err) => setError(err instanceof Error ? err.message : "Failed to load search queries"));
   }, [refreshKey]);
 
+  useEffect(() => {
+    if (!isAdmin || tab !== "admin-users" || managedUsersLoaded || managedUsersLoading) {
+      return;
+    }
+    void loadManagedUsers();
+  }, [isAdmin, managedUsersLoaded, managedUsersLoading, tab]);
+
+  const loadManagedUsers = async () => {
+    try {
+      setManagedUsersLoading(true);
+      setError(null);
+      setManagedUsers(await listManagedUsers());
+      setManagedUsersLoaded(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load users");
+    } finally {
+      setManagedUsersLoading(false);
+    }
+  };
+
   const updateStatus = async (topicId: number, status: string) => {
     try {
       setError(null);
@@ -51,6 +89,43 @@ export default function Settings() {
       setRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add alias");
+    }
+  };
+
+  const createUser = async () => {
+    if (!createUsername.trim() || !createPassword) return;
+    try {
+      setError(null);
+      await createManagedUser(createUsername.trim(), createPassword);
+      setCreateUsername("");
+      setCreatePassword("");
+      await loadManagedUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create user");
+    }
+  };
+
+  const resetUserPassword = async (userId: number) => {
+    const password = resetPasswords[userId] ?? "";
+    if (!password) return;
+    try {
+      setError(null);
+      await resetManagedUserPassword(userId, password);
+      setResetPasswords((current) => ({ ...current, [userId]: "" }));
+      await loadManagedUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reset password");
+    }
+  };
+
+  const deactivateUser = async (userId: number, username: string) => {
+    if (!window.confirm(`Deactivate ${username}?`)) return;
+    try {
+      setError(null);
+      await deactivateManagedUser(userId);
+      await loadManagedUsers();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to deactivate user");
     }
   };
 
@@ -79,6 +154,14 @@ export default function Settings() {
         <button className={`tab${tab === "categories" ? " is-active" : ""}`} onClick={() => setTab("categories")}>
           Categories
         </button>
+        {isAdmin && (
+          <button
+            className={`tab${tab === "admin-users" ? " is-active" : ""}`}
+            onClick={() => setTab("admin-users")}
+          >
+            Admin Users
+          </button>
+        )}
       </div>
 
       {tab === "weights" && (
@@ -170,6 +253,91 @@ export default function Settings() {
               ))}
             </ul>
           </details>
+        </div>
+      )}
+
+      {tab === "admin-users" && isAdmin && (
+        <div className="card">
+          <h3>Admin Users</h3>
+
+          <div className="card inner">
+            <h4>Create user</h4>
+            <div className="form-grid">
+              <label>
+                Username
+                <input
+                  value={createUsername}
+                  onChange={(e) => setCreateUsername(e.target.value)}
+                  placeholder="new-user"
+                />
+              </label>
+              <label>
+                Temporary password
+                <input
+                  type="password"
+                  value={createPassword}
+                  onChange={(e) => setCreatePassword(e.target.value)}
+                  placeholder="temp-pass-123"
+                />
+              </label>
+            </div>
+            <div className="button-row">
+              <button className="button" onClick={() => void createUser()}>
+                Create user
+              </button>
+            </div>
+          </div>
+
+          <div className="divider" />
+          <h4>Existing users</h4>
+          {managedUsersLoading ? (
+            <p className="muted">Loading users...</p>
+          ) : (
+            <div className="grid">
+              {managedUsers.map((user) => (
+                <div key={user.id} className="card inner" data-testid={`user-row-${user.id}`}>
+                  <div className="grid grid-2">
+                    <div>
+                      <strong>{user.username}</strong>
+                      <p className="muted">{user.is_admin ? "Admin" : "Member"}</p>
+                      <p className="muted">{user.is_active ? "Active" : "Inactive"}</p>
+                      <p className="muted">
+                        {user.must_change_password ? "Must change password" : "Password set"}
+                      </p>
+                    </div>
+                    <div className="form-grid">
+                      <label>
+                        New temporary password
+                        <input
+                          type="password"
+                          value={resetPasswords[user.id] ?? ""}
+                          onChange={(e) =>
+                            setResetPasswords((current) => ({
+                              ...current,
+                              [user.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="replacement-pass-123"
+                        />
+                      </label>
+                      <div className="button-row">
+                        <button className="button ghost" onClick={() => void resetUserPassword(user.id)}>
+                          Reset password
+                        </button>
+                        <button
+                          className="button ghost"
+                          disabled={!user.is_active}
+                          onClick={() => void deactivateUser(user.id, user.username)}
+                        >
+                          Deactivate user
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </section>

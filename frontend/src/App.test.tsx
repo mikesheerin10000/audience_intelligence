@@ -44,7 +44,11 @@ function simulateMediaChange(matches: boolean) {
 }
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
-let authState: "authenticated" | "unauthenticated" | "must_change_password" = "authenticated";
+let authState:
+  | "authenticated"
+  | "authenticated_non_admin"
+  | "unauthenticated"
+  | "must_change_password" = "authenticated";
 
 beforeAll(() => {
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
@@ -55,13 +59,20 @@ beforeAll(() => {
         user: {
           id: 1,
           username: "owner",
-          is_admin: true,
+          is_admin: authState !== "authenticated_non_admin",
           is_active: true,
           must_change_password: authState === "must_change_password",
         },
       });
     }
     if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+    if (url.includes("/api/config/scoring")) {
+      return emptyJson({ source_weights: { reddit: 1 }, breadth_multipliers: { "1": 1 } });
+    }
+    if (url.includes("/api/topics/manage")) return emptyJson({ items: [] });
+    if (url.includes("/api/config/search-queries")) {
+      return emptyJson({ trend_categories: { Books: 1 }, genre_search_queries: ["romance books"] });
+    }
     if (url.includes("/api/alerts/counts")) return emptyJson({});
     if (url.includes("/api/alerts")) return emptyJson({ items: [], total: 0 });
     if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
@@ -195,6 +206,22 @@ describe("auth routing", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Change your password" })).toBeTruthy();
     });
+  });
+
+  it("shows the admin users settings tab for admin accounts", async () => {
+    await renderAt("/settings");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Admin Users" })).toBeTruthy();
+    });
+  });
+
+  it("hides the admin users settings tab for non-admin accounts", async () => {
+    authState = "authenticated_non_admin";
+    await renderAt("/settings");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Scoring weights, topics, and categories" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: "Admin Users" })).toBeNull();
   });
 });
 
