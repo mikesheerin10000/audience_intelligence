@@ -31,6 +31,7 @@ REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT", "audience-intelligence:v1.0")
 
 
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
+LLM_MODEL = os.getenv("LLM_MODEL", "anthropic/claude-sonnet-4.6")
 
 SERPAPI_KEY = os.getenv("SERPAPI_KEY", "")
 

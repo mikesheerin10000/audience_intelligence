@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, LLM_MODEL, OPENROUTER_API_KEY, SERPAPI_KEY
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +161,7 @@ def _generate_instagram_hashtags(title, author):
     )
     user_msg = f"Title: {title}\nAuthor: {author or ''}\n"
     response = client.chat.completions.create(
-        model="anthropic/claude-sonnet-4",
+        model=LLM_MODEL,
         max_tokens=256,
         messages=[
             {"role": "system", "content": _INSTAGRAM_HASHTAG_PROMPT},

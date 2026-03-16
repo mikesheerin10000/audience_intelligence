@@ -4,12 +4,12 @@ from datetime import date, datetime
 
 from openai import APIError, OpenAI
 
-from config.settings import OPENROUTER_API_KEY
+from config.settings import LLM_MODEL, OPENROUTER_API_KEY
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
 
-MODEL = "anthropic/claude-sonnet-4.5"
+MODEL = LLM_MODEL
 PROMPT_VERSION = "v1.0"
 
 PROFILE_SCHEMA_DESCRIPTION = """
