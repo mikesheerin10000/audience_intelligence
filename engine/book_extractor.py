@@ -4,13 +4,13 @@ from datetime import date
 
 from openai import APIError, OpenAI
 
-from config.settings import OPENROUTER_API_KEY
+from config.settings import LLM_MODEL, OPENROUTER_API_KEY
 from db.connection import execute_batch, execute_query, execute_write
 from engine.topic_resolver import find_matching_topic
 
 logger = logging.getLogger(__name__)
 
-MODEL = "anthropic/claude-sonnet-4"
+MODEL = LLM_MODEL
 BATCH_SIZE = 50
 
 

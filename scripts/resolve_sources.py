@@ -6,7 +6,12 @@ import time
 
 import requests
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, TUMBLR_API_KEY
+from config.settings import (
+    ENSEMBLEDATA_API_TOKEN,
+    LLM_MODEL,
+    OPENROUTER_API_KEY,
+    TUMBLR_API_KEY,
+)
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
@@ -98,7 +103,7 @@ def call_claude(topic):
 
     logger.info("Calling Claude to propose source identifiers...")
     response = client.chat.completions.create(
-        model="anthropic/claude-sonnet-4",
+        model=LLM_MODEL,
         max_tokens=1024,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
