@@ -1,11 +1,15 @@
 import { lazy, Suspense, useState, useCallback, useEffect } from "react";
-import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import Home from "./pages/Home";
 import KindleSignals from "./pages/KindleSignals";
 import ThemeToggle from "./components/ThemeToggle";
 import BackendStatus from "./components/BackendStatus";
 import ErrorBoundary from "./components/ErrorBoundary";
+import ChangePassword from "./pages/ChangePassword";
+import Login from "./pages/Login";
+import { AuthUser, changePassword, getCurrentUser, login, logout } from "./lib/auth";
+import { ApiError } from "./lib/api";
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
 const Backtests = lazy(() => import("./pages/Backtests"));
@@ -22,7 +26,7 @@ const AboutTheData = lazy(() => import("./pages/AboutTheData"));
 const BookDetail = lazy(() => import("./pages/BookDetail"));
 const KindleDiscovery = lazy(() => import("./pages/KindleDiscovery"));
 
-const navSections = [
+const baseNavSections = [
   {
     label: "Main",
     items: [
@@ -72,11 +76,52 @@ function RouteLoadingFallback() {
   );
 }
 
+function LoadingScreen() {
+  return (
+    <section className="auth-page">
+      <div className="card auth-card">
+        <h1>Loading your account</h1>
+        <p className="muted">Checking your session.</p>
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const location = useLocation();
+  const navigate = useNavigate();
   const isMobile = useMobileMatch();
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  useEffect(() => {
+    let ignore = false;
+
+    setAuthLoading(true);
+    getCurrentUser()
+      .then((user) => {
+        if (ignore) return;
+        setAuthUser(user);
+      })
+      .catch((err) => {
+        if (ignore) return;
+        setAuthError(err instanceof Error ? err.message : "Failed to load session");
+        setAuthUser(null);
+      })
+      .finally(() => {
+        if (!ignore) {
+          setAuthLoading(false);
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   // Close drawer on route change
   useEffect(() => {
@@ -105,6 +150,101 @@ export default function App() {
     }
     return () => { document.body.style.overflow = ""; };
   }, [menuOpen]);
+
+  const submitLogin = useCallback(async (username: string, password: string) => {
+    try {
+      setAuthBusy(true);
+      setAuthError(null);
+      const user = await login(username, password);
+      setAuthUser(user);
+      navigate(user.must_change_password ? "/change-password" : "/", { replace: true });
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Failed to sign in");
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [navigate]);
+
+  const submitPasswordChange = useCallback(
+    async (currentPassword: string, newPassword: string) => {
+      try {
+        setAuthBusy(true);
+        setAuthError(null);
+        const user = await changePassword(currentPassword, newPassword);
+        setAuthUser(user);
+        navigate("/", { replace: true });
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : "Failed to update password");
+      } finally {
+        setAuthBusy(false);
+      }
+    },
+    [navigate],
+  );
+
+  const submitLogout = useCallback(async () => {
+    try {
+      setAuthBusy(true);
+      setAuthError(null);
+      await logout();
+      setAuthUser(null);
+      setMenuOpen(false);
+      navigate("/login", { replace: true });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setAuthError(err.message);
+      } else {
+        setAuthError("Failed to log out");
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }, [navigate]);
+
+  if (authLoading) {
+    return <LoadingScreen />;
+  }
+
+  if (!authUser) {
+    return (
+      <Routes>
+        <Route
+          path="/login"
+          element={<Login busy={authBusy} error={authError} onSubmit={submitLogin} />}
+        />
+        <Route path="*" element={<Navigate replace to="/login" />} />
+      </Routes>
+    );
+  }
+
+  if (authUser.must_change_password && location.pathname !== "/change-password") {
+    return (
+      <Routes>
+        <Route
+          path="/change-password"
+          element={
+            <ChangePassword
+              busy={authBusy}
+              error={authError}
+              forced
+              onSubmit={submitPasswordChange}
+            />
+          }
+        />
+        <Route path="*" element={<Navigate replace to="/change-password" />} />
+      </Routes>
+    );
+  }
+
+  const navSections = authUser.is_admin
+    ? [
+        ...baseNavSections,
+        {
+          label: "Admin",
+          items: [{ path: "/settings", label: "Settings" }],
+        },
+      ]
+    : baseNavSections;
 
   return (
     <div className="app-shell">
@@ -162,6 +302,24 @@ export default function App() {
         <div className="sidebar-footer">
           <ThemeToggle />
           <BackendStatus />
+          <div className="account-panel">
+            <div className="account-name">{authUser.username}</div>
+            <div className="account-actions">
+              <button
+                className="button ghost"
+                onClick={() => {
+                  setAuthError(null);
+                  navigate("/change-password");
+                }}
+                type="button"
+              >
+                Change password
+              </button>
+              <button className="button ghost" onClick={submitLogout} type="button">
+                Log out
+              </button>
+            </div>
+          </div>
         </div>
       </aside>
 
@@ -169,6 +327,18 @@ export default function App() {
         <ErrorBoundary key={location.pathname}>
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes>
+              <Route path="/login" element={<Navigate to="/" replace />} />
+              <Route
+                path="/change-password"
+                element={
+                  <ChangePassword
+                    busy={authBusy}
+                    error={authError}
+                    forced={authUser.must_change_password}
+                    onSubmit={submitPasswordChange}
+                  />
+                }
+              />
               <Route path="/" element={<Home />} />
               <Route path="/kindle" element={<KindleSignals />} />
               <Route path="/topics" element={<Navigate to="/kindle" replace />} />
@@ -180,7 +350,7 @@ export default function App() {
               <Route path="/operations" element={<Operations />} />
               <Route path="/source-health" element={<SourceHealth />} />
               <Route path="/source-config" element={<SourceConfig />} />
-              <Route path="/settings" element={<Settings />} />
+              <Route path="/settings" element={<Settings authUser={authUser} />} />
               <Route path="/digest" element={<DigestSettings />} />
               <Route path="/kindle/categories" element={<KindleDiscovery />} />
               <Route path="/book/:asin" element={<BookDetail />} />

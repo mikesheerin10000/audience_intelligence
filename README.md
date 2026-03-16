@@ -16,6 +16,14 @@ just frontend          # start Vite dev server (http://localhost:5173)
 
 After `bootstrap-demo` completes, the **Scan** page shows detected BSR spikes and the **Time Machine** page lets you replay historical spike detection at any past date.
 
+## Authentication
+
+The app now uses database-backed accounts and session cookies instead of `AUTH_USERS` basic auth.
+
+- Set `BOOTSTRAP_ADMIN_USERNAME` and `BOOTSTRAP_ADMIN_PASSWORD` in your environment to create the first admin account.
+- The bootstrap admin is created on app startup if no active admin exists yet.
+- Admin-created users must change their temporary password on first sign-in.
+
 ## Commands
 
 Run `just --list` for all available commands. Key ones:

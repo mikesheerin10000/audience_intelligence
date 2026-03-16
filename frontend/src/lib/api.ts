@@ -1,5 +1,5 @@
 const API_BASE =
-  import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
+  import.meta.env.VITE_API_ORIGIN ?? (import.meta.env.DEV ? "http://localhost:8000" : "");
 
 export class ApiError extends Error {
   status: number;
@@ -91,6 +91,7 @@ export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   const request = fetch(withBase(path), {
+    credentials: init?.credentials ?? "include",
     ...init,
     headers: {
       Accept: "application/json",
@@ -128,6 +129,7 @@ export async function postJson<T>(
   init?: RequestInit,
 ): Promise<T> {
   const resp = await fetch(withBase(path), {
+    credentials: init?.credentials ?? "include",
     ...init,
     method: "POST",
     headers: {
@@ -148,6 +150,7 @@ export async function postJson<T>(
 
 export async function putJson<T>(path: string, body?: unknown): Promise<T> {
   const resp = await fetch(withBase(path), {
+    credentials: "include",
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -166,6 +169,7 @@ export async function putJson<T>(path: string, body?: unknown): Promise<T> {
 
 export async function deleteJson<T>(path: string): Promise<T> {
   const resp = await fetch(withBase(path), {
+    credentials: "include",
     method: "DELETE",
     headers: {
       "Content-Type": "application/json",

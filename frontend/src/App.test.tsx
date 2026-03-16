@@ -2,10 +2,17 @@ import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import App from "./App";
+import { invalidateCache } from "./lib/api";
 
 const emptyJson = (body: unknown = {}) =>
   Promise.resolve(new Response(JSON.stringify(body), {
     status: 200,
+    headers: { "Content-Type": "application/json" },
+  }));
+
+const unauthorizedJson = () =>
+  Promise.resolve(new Response(JSON.stringify({ detail: "Unauthorized" }), {
+    status: 401,
     headers: { "Content-Type": "application/json" },
   }));
 
@@ -37,11 +44,35 @@ function simulateMediaChange(matches: boolean) {
 }
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
+let authState:
+  | "authenticated"
+  | "authenticated_non_admin"
+  | "unauthenticated"
+  | "must_change_password" = "authenticated";
 
 beforeAll(() => {
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    if (url.includes("/api/auth/me")) {
+      if (authState === "unauthenticated") return unauthorizedJson();
+      return emptyJson({
+        user: {
+          id: 1,
+          username: "owner",
+          is_admin: authState !== "authenticated_non_admin",
+          is_active: true,
+          must_change_password: authState === "must_change_password",
+        },
+      });
+    }
     if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+    if (url.includes("/api/config/scoring")) {
+      return emptyJson({ source_weights: { reddit: 1 }, breadth_multipliers: { "1": 1 } });
+    }
+    if (url.includes("/api/topics/manage")) return emptyJson({ items: [] });
+    if (url.includes("/api/config/search-queries")) {
+      return emptyJson({ trend_categories: { Books: 1 }, genre_search_queries: ["romance books"] });
+    }
     if (url.includes("/api/alerts/counts")) return emptyJson({});
     if (url.includes("/api/alerts")) return emptyJson({ items: [], total: 0 });
     if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
@@ -53,8 +84,10 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  invalidateCache();
   mqListeners = [];
   mqMatches = true;
+  authState = "authenticated";
   document.body.style.overflow = "";
 });
 
@@ -155,6 +188,60 @@ describe("routing", () => {
     await waitFor(() => {
       expect(screen.queryByText("Emerging creators and hashtag momentum")).toBeNull();
     });
+  });
+});
+
+describe("auth routing", () => {
+  it("redirects unauthenticated users to the login screen", async () => {
+    authState = "unauthenticated";
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+    });
+  });
+
+  it("forces users with temporary passwords onto the change-password screen", async () => {
+    authState = "must_change_password";
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Change your password" })).toBeTruthy();
+    });
+  });
+
+  it("shows the admin users settings tab for admin accounts", async () => {
+    await renderAt("/settings");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Admin Users" })).toBeTruthy();
+    });
+  });
+
+  it("hides the admin users settings tab for non-admin accounts", async () => {
+    authState = "authenticated_non_admin";
+    await renderAt("/settings");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Scoring weights, topics, and categories" })).toBeTruthy();
+    });
+    expect(screen.queryByRole("button", { name: "Admin Users" })).toBeNull();
+  });
+
+  it("shows an admin navigation section with settings for admin accounts", async () => {
+    mqMatches = false;
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByText("Admin")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    });
+  });
+
+  it("hides the admin navigation section for non-admin accounts", async () => {
+    authState = "authenticated_non_admin";
+    mqMatches = false;
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    });
+    expect(screen.queryByText("Admin")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 });
 
