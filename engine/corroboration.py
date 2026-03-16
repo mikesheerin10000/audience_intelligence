@@ -6,7 +6,12 @@ from datetime import date, datetime, timedelta, timezone
 
 import requests
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, LLM_MODEL, OPENROUTER_API_KEY, SERPAPI_KEY
+from config.settings import (
+    ENSEMBLEDATA_API_TOKEN,
+    LLM_MODEL,
+    OPENROUTER_API_KEY,
+    SERPAPI_KEY,
+)
 
 logger = logging.getLogger(__name__)
 

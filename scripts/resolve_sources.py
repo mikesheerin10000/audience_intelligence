@@ -6,7 +6,12 @@ import time
 
 import requests
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, LLM_MODEL, OPENROUTER_API_KEY, TUMBLR_API_KEY
+from config.settings import (
+    ENSEMBLEDATA_API_TOKEN,
+    LLM_MODEL,
+    OPENROUTER_API_KEY,
+    TUMBLR_API_KEY,
+)
 from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
