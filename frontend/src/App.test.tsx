@@ -223,6 +223,26 @@ describe("auth routing", () => {
     });
     expect(screen.queryByRole("button", { name: "Admin Users" })).toBeNull();
   });
+
+  it("shows an admin navigation section with settings for admin accounts", async () => {
+    mqMatches = false;
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByText("Admin")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
+    });
+  });
+
+  it("hides the admin navigation section for non-admin accounts", async () => {
+    authState = "authenticated_non_admin";
+    mqMatches = false;
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    });
+    expect(screen.queryByText("Admin")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+  });
 });
 
 describe("mobile drawer", () => {

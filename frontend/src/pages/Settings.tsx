@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { getJson, postJson } from "../lib/api";
 import PageHeader from "../components/PageHeader";
@@ -29,6 +29,7 @@ export default function Settings({ authUser = null }: SettingsProps) {
   const [managedUsersLoading, setManagedUsersLoading] = useState(false);
   const [createUsername, setCreateUsername] = useState("");
   const [createPassword, setCreatePassword] = useState("");
+  const [createError, setCreateError] = useState<string | null>(null);
   const [resetPasswords, setResetPasswords] = useState<Record<number, string>>({});
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -51,25 +52,28 @@ export default function Settings({ authUser = null }: SettingsProps) {
     }).catch((err) => setError(err instanceof Error ? err.message : "Failed to load search queries"));
   }, [refreshKey]);
 
-  useEffect(() => {
-    if (!isAdmin || tab !== "admin-users" || managedUsersLoaded || managedUsersLoading) {
-      return;
-    }
-    void loadManagedUsers();
-  }, [isAdmin, managedUsersLoaded, managedUsersLoading, tab]);
-
-  const loadManagedUsers = async () => {
+  const loadManagedUsers = useCallback(async () => {
     try {
       setManagedUsersLoading(true);
       setError(null);
-      setManagedUsers(await listManagedUsers());
+      const users = await listManagedUsers();
+      setManagedUsers(
+        authUser ? users.filter((user) => user.id !== authUser.id) : users,
+      );
       setManagedUsersLoaded(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load users");
     } finally {
       setManagedUsersLoading(false);
     }
-  };
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!isAdmin || tab !== "admin-users" || managedUsersLoaded || managedUsersLoading) {
+      return;
+    }
+    void loadManagedUsers();
+  }, [isAdmin, loadManagedUsers, managedUsersLoaded, managedUsersLoading, tab]);
 
   const updateStatus = async (topicId: number, status: string) => {
     try {
@@ -96,12 +100,13 @@ export default function Settings({ authUser = null }: SettingsProps) {
     if (!createUsername.trim() || !createPassword) return;
     try {
       setError(null);
+      setCreateError(null);
       await createManagedUser(createUsername.trim(), createPassword);
       setCreateUsername("");
       setCreatePassword("");
       await loadManagedUsers();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create user");
+      setCreateError(err instanceof Error ? err.message : "Failed to create user");
     }
   };
 
@@ -267,7 +272,10 @@ export default function Settings({ authUser = null }: SettingsProps) {
                 Username
                 <input
                   value={createUsername}
-                  onChange={(e) => setCreateUsername(e.target.value)}
+                  onChange={(e) => {
+                    setCreateUsername(e.target.value);
+                    if (createError) setCreateError(null);
+                  }}
                   placeholder="new-user"
                 />
               </label>
@@ -276,11 +284,20 @@ export default function Settings({ authUser = null }: SettingsProps) {
                 <input
                   type="password"
                   value={createPassword}
-                  onChange={(e) => setCreatePassword(e.target.value)}
+                  onChange={(e) => {
+                    setCreatePassword(e.target.value);
+                    if (createError) setCreateError(null);
+                  }}
                   placeholder="temp-pass-123"
                 />
               </label>
             </div>
+            {createError && (
+              <div className="callout error">
+                <strong>Create user failed.</strong>
+                <span>{createError}</span>
+              </div>
+            )}
             <div className="button-row">
               <button className="button" onClick={() => void createUser()}>
                 Create user

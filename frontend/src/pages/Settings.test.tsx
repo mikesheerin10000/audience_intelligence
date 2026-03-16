@@ -47,9 +47,11 @@ describe("Settings admin users", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
   let confirmSpy: ReturnType<typeof vi.spyOn>;
   let users: TestUser[];
+  let createUserError: string | null;
 
   beforeEach(() => {
     invalidateCache();
+    createUserError = null;
     users = [
       adminUser,
       {
@@ -87,6 +89,14 @@ describe("Settings admin users", () => {
           temporary_password: string;
           is_admin: boolean;
         };
+        if (createUserError) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ detail: createUserError }), {
+              status: 422,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
         const createdUser: TestUser = {
           id: users.length + 1,
           username: payload.username,
@@ -132,6 +142,7 @@ describe("Settings admin users", () => {
 
     await waitFor(() => {
       expect(screen.getByText("teammate")).toBeTruthy();
+      expect(screen.queryByTestId("user-row-1")).toBeNull();
       expect(fetchSpy).toHaveBeenCalledWith(
         "http://localhost:8000/api/auth/users",
         expect.objectContaining({ credentials: "include" }),
@@ -169,6 +180,27 @@ describe("Settings admin users", () => {
         method: "POST",
       }),
     );
+  });
+
+  it("shows create-user validation errors inline", async () => {
+    createUserError = "Password must be at least 8 characters long";
+    render(<Settings {...({ authUser: adminUser } as any)} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Admin Users" }));
+    await screen.findByText("teammate");
+
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "new-user" },
+    });
+    fireEvent.change(screen.getByLabelText("Temporary password"), {
+      target: { value: "short" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create user" }));
+
+    const createCard = screen.getByRole("heading", { name: "Create user" }).closest(".card") as HTMLElement;
+    await waitFor(() => {
+      expect(within(createCard).getByText("Password must be at least 8 characters long")).toBeTruthy();
+    });
   });
 
   it("resets a user's password from the admin users tab", async () => {

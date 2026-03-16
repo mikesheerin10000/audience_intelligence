@@ -26,7 +26,7 @@ const AboutTheData = lazy(() => import("./pages/AboutTheData"));
 const BookDetail = lazy(() => import("./pages/BookDetail"));
 const KindleDiscovery = lazy(() => import("./pages/KindleDiscovery"));
 
-const navSections = [
+const baseNavSections = [
   {
     label: "Main",
     items: [
@@ -235,6 +235,16 @@ export default function App() {
       </Routes>
     );
   }
+
+  const navSections = authUser.is_admin
+    ? [
+        ...baseNavSections,
+        {
+          label: "Admin",
+          items: [{ path: "/settings", label: "Settings" }],
+        },
+      ]
+    : baseNavSections;
 
   return (
     <div className="app-shell">
