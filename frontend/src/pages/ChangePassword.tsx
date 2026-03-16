@@ -1,5 +1,7 @@
 import { FormEvent, useState } from "react";
 
+import PasswordInput from "../components/PasswordInput";
+
 type ChangePasswordProps = {
   busy: boolean;
   error: string | null;
@@ -40,21 +42,19 @@ export default function ChangePassword({
         <form className="form-grid" onSubmit={handleSubmit}>
           <label>
             Current password
-            <input
+            <PasswordInput
               autoComplete="current-password"
               disabled={busy}
-              onChange={(event) => setCurrentPassword(event.target.value)}
-              type="password"
+              onChange={setCurrentPassword}
               value={currentPassword}
             />
           </label>
           <label>
             New password
-            <input
+            <PasswordInput
               autoComplete="new-password"
               disabled={busy}
-              onChange={(event) => setNewPassword(event.target.value)}
-              type="password"
+              onChange={setNewPassword}
               value={newPassword}
             />
           </label>

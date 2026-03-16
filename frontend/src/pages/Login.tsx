@@ -1,5 +1,7 @@
 import { FormEvent, useState } from "react";
 
+import PasswordInput from "../components/PasswordInput";
+
 type LoginProps = {
   error: string | null;
   busy: boolean;
@@ -41,11 +43,10 @@ export default function Login({ error, busy, onSubmit }: LoginProps) {
           </label>
           <label>
             Password
-            <input
+            <PasswordInput
               autoComplete="current-password"
               disabled={busy}
-              onChange={(event) => setPassword(event.target.value)}
-              type="password"
+              onChange={setPassword}
               value={password}
             />
           </label>

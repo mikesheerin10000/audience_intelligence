@@ -148,6 +148,50 @@ def test_change_password_updates_password_and_clears_force_flag(monkeypatch):
     assert captured == {"user_id": 1, "keep_token": "keep-me"}
 
 
+def test_change_password_rejects_reused_password(monkeypatch):
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", True)
+    monkeypatch.setattr(
+        app_mod,
+        "resolve_current_user",
+        lambda request: {
+            "id": 1,
+            "username": "owner",
+            "must_change_password": True,
+            "is_admin": True,
+            "is_active": True,
+        },
+    )
+    monkeypatch.setattr(
+        auth_route,
+        "get_user_auth_record",
+        lambda user_id: {
+            "id": user_id,
+            "username": "owner",
+            "password_hash": "stored-hash",
+            "must_change_password": True,
+            "is_admin": True,
+            "is_active": True,
+        },
+    )
+    monkeypatch.setattr(
+        auth_route,
+        "verify_password",
+        lambda password, encoded: True,
+    )
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/auth/change-password",
+        json={
+            "current_password": "same-password-123",
+            "new_password": "same-password-123",
+        },
+    )
+
+    assert response.status_code == 422
+    assert "different" in response.json()["detail"].lower()
+
+
 def test_admin_can_create_user(monkeypatch):
     monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", True)
     monkeypatch.setattr(

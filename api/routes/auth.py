@@ -137,6 +137,12 @@ def auth_change_password(payload: ChangePasswordRequest, request: Request):
     ):
         raise HTTPException(status_code=401, detail="Current password is incorrect")
 
+    if verify_password(payload.new_password, auth_record["password_hash"]):
+        raise HTTPException(
+            status_code=422,
+            detail="New password must be different from your current password",
+        )
+
     new_password = _require_reasonable_password(payload.new_password)
     updated_user = change_password(
         int(current_user["id"]),
