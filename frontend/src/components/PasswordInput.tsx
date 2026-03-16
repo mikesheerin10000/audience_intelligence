@@ -18,9 +18,12 @@ export default function PasswordInput({
   return (
     <div className="password-input-wrapper">
       <input
+        autoCapitalize="none"
         autoComplete={autoComplete}
+        autoCorrect="off"
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
+        spellCheck={false}
         type={visible ? "text" : "password"}
         value={value}
       />
