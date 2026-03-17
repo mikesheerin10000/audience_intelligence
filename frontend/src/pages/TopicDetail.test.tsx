@@ -342,6 +342,116 @@ describe("TopicDetail Kindle BSR grouping", () => {
     expect(screen.getByText("Kindle BSR -- Romantic Comedy")).toBeTruthy();
   });
 
+  it("merges duplicate category labels and excludes Kindle Store from category ranks", async () => {
+    const metricItems = [
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST",
+        snapshot_date: "2026-02-01",
+        metric_value: 150,
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST",
+        snapshot_date: "2026-02-02",
+        metric_value: 120,
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_10",
+        snapshot_date: "2026-02-01",
+        metric_value: 4000,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "10",
+          category_name: "Sports",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_10",
+        snapshot_date: "2026-02-02",
+        metric_value: 3800,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "10",
+          category_name: "Sports",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_11",
+        snapshot_date: "2026-02-02",
+        metric_value: 40,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "11",
+          category_name: "Sports",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_11",
+        snapshot_date: "2026-02-03",
+        metric_value: 3,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "11",
+          category_name: "Sports",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_12",
+        snapshot_date: "2026-02-01",
+        metric_value: 220,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "12",
+          category_name: "Kindle Store",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_12",
+        snapshot_date: "2026-02-02",
+        metric_value: 180,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "12",
+          category_name: "Kindle Store",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+    ];
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: metricItems });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse());
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Category ranks")).toBeTruthy();
+    expect(screen.getAllByText("Kindle BSR -- Sports")).toHaveLength(1);
+    expect(screen.queryByText("Kindle BSR -- Kindle Store")).toBeNull();
+  });
+
   it("falls back deterministically when no primary asin is present", async () => {
     const metricItems = [
       buildMetricPoint({

@@ -210,6 +210,61 @@ function kindleEditionLabel(series: MetricSeries): string {
   return kindleBsrLabel(series);
 }
 
+function kindleCategorySortKey(series: MetricSeries): [number, string, string] {
+  const dataPoints = series.values.reduce<number>((count, value) => (
+    value == null ? count : count + 1
+  ), 0);
+  const latestSnapshot = [...series.labels].reverse().find((label) => label) ?? "";
+  return [dataPoints, latestSnapshot, series.metricName];
+}
+
+function mergeKindleCategorySeries(seriesList: MetricSeries[]): MetricSeries[] {
+  const grouped = new Map<string, MetricSeries[]>();
+
+  for (const series of seriesList) {
+    const label = kindleBsrLabel(series).trim();
+    if (!label || label === "Kindle Store") continue;
+    const existing = grouped.get(label);
+    if (existing) existing.push(series);
+    else grouped.set(label, [series]);
+  }
+
+  return Array.from(grouped.entries())
+    .sort(([labelA], [labelB]) => labelA.localeCompare(labelB))
+    .map(([, groupedSeries]) => {
+      const ordered = [...groupedSeries].sort((a, b) => {
+        const [aPoints, aLatest, aName] = kindleCategorySortKey(a);
+        const [bPoints, bLatest, bName] = kindleCategorySortKey(b);
+        if (aPoints !== bPoints) return bPoints - aPoints;
+        if (aLatest !== bLatest) return bLatest.localeCompare(aLatest);
+        return bName.localeCompare(aName);
+      });
+      const primary = ordered[0];
+      const mergedBySnapshot = new Map<string, number | null>();
+
+      for (const series of ordered) {
+        series.labels.forEach((snapshot, index) => {
+          if (!snapshot) return;
+          const nextValue = series.values[index] ?? null;
+          if (!mergedBySnapshot.has(snapshot)) {
+            mergedBySnapshot.set(snapshot, nextValue);
+            return;
+          }
+          if (mergedBySnapshot.get(snapshot) == null && nextValue != null) {
+            mergedBySnapshot.set(snapshot, nextValue);
+          }
+        });
+      }
+
+      const labels = Array.from(mergedBySnapshot.keys()).sort((a, b) => a.localeCompare(b));
+      return {
+        ...primary,
+        labels,
+        values: labels.map((label) => mergedBySnapshot.get(label) ?? null),
+      };
+    });
+}
+
 function groupKindleBsrSeries(
   seriesList: MetricSeries[],
   primaryAsin: string | null | undefined,
@@ -221,9 +276,9 @@ function groupKindleBsrSeries(
   const overall = seriesList
     .filter((series) => isKindleOverallBsr(series))
     .sort((a, b) => a.metricName.localeCompare(b.metricName));
-  const categorySeries = seriesList
-    .filter((series) => isKindleCategoryBsr(series))
-    .sort((a, b) => kindleBsrLabel(a).localeCompare(kindleBsrLabel(b)));
+  const categorySeries = mergeKindleCategorySeries(
+    seriesList.filter((series) => isKindleCategoryBsr(series)),
+  );
 
   if (!overall.length) {
     return { primaryOverall: null, otherOverall: [], categorySeries };
