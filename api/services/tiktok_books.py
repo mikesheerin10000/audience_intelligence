@@ -1,10 +1,86 @@
 from __future__ import annotations
 
+import re
+
 from fastapi import HTTPException
 from rapidfuzz import fuzz
 from rapidfuzz import process as fuzz_process
 
-from api.helpers import _safe_query
+from api.helpers import _safe_query, escape_like
+
+_EXACT_TITLE_CANDIDATE_LIMIT = 25
+_FUZZY_FALLBACK_LIMIT_MULTIPLIER = 5
+_FUZZY_TITLE_SCORE_CUTOFF = 85
+
+
+def _normalize_match_text(value: str | None) -> str:
+    tokens = re.findall(r"[^\W_]+", (value or "").casefold(), flags=re.UNICODE)
+    return " ".join(tokens)
+
+
+def _author_match_score(
+    query_author: str | None, candidate_author: str | None
+) -> float:
+    if not query_author or not candidate_author:
+        return 0.0
+    return float(
+        fuzz.token_set_ratio(
+            _normalize_match_text(query_author),
+            _normalize_match_text(candidate_author),
+        )
+    )
+
+
+def _kindle_match_payload(
+    book: dict,
+    title_score: float,
+    author_score: float = 0.0,
+) -> dict:
+    overall_score = title_score
+    if author_score > 0:
+        overall_score = min(100.0, (title_score * 0.45) + (author_score * 0.55))
+    return {
+        "id": book["id"],
+        "asin": book["asin"],
+        "title": book["title"],
+        "author": book["author"],
+        "score": round(overall_score, 1),
+    }
+
+
+def _rank_kindle_match(
+    book: dict,
+    normalized_title: str,
+    author: str | None,
+    title_score: float,
+    contains_title: bool = False,
+) -> tuple[tuple[float, int, int, float, int], dict]:
+    candidate_title = _normalize_match_text(book["title"])
+    author_score = _author_match_score(author, book.get("author"))
+    return (
+        (
+            author_score,
+            int(candidate_title == normalized_title),
+            int(contains_title),
+            title_score,
+            -abs(len(candidate_title) - len(normalized_title)),
+        ),
+        _kindle_match_payload(book, title_score, author_score),
+    )
+
+
+def _dedupe_ranked_matches(
+    ranked_matches: list[tuple[tuple[float, int, int, float, int], dict]], limit: int
+) -> list[dict]:
+    best_by_asin: dict[str, tuple[tuple[float, int, int, float, int], dict]] = {}
+    for ranked in ranked_matches:
+        asin = ranked[1]["asin"]
+        current = best_by_asin.get(asin)
+        if current is None or ranked[0] > current[0]:
+            best_by_asin[asin] = ranked
+
+    ordered = sorted(best_by_asin.values(), key=lambda item: item[0], reverse=True)
+    return [payload for _, payload in ordered[:limit]]
 
 
 def _enrich_alert_status(
@@ -62,24 +138,70 @@ def _enrich_alert_status(
         r["watchlist_active"] = watchlist_active.get(tid, False) if tid else False
 
 
-def _fuzzy_kindle_matches(title: str, limit: int = 5) -> list[dict]:
-    books = _safe_query("SELECT id, asin, title, author FROM kindle_book ORDER BY id")
-    if not books:
+def _fuzzy_kindle_matches(
+    title: str, author: str | None = None, limit: int = 5
+) -> list[dict]:
+    normalized_title = _normalize_match_text(title)
+    if not normalized_title:
         return []
-    choices = {i: b["title"] for i, b in enumerate(books)}
-    results = fuzz_process.extract(
-        title, choices, scorer=fuzz.token_sort_ratio, limit=limit, score_cutoff=50
+
+    ranked_matches: list[tuple[tuple[float, int, int, float, int], dict]] = []
+    exact_candidates = _safe_query(
+        """
+        SELECT id, asin, title, author
+        FROM kindle_book
+        WHERE title ILIKE %s ESCAPE '\\'
+        ORDER BY id
+        LIMIT %s
+        """,
+        [f"%{escape_like(title)}%", _EXACT_TITLE_CANDIDATE_LIMIT],
     )
-    matches = []
-    for match_title, score, idx in results:
-        b = books[idx]
-        matches.append(
-            {
-                "id": b["id"],
-                "asin": b["asin"],
-                "title": b["title"],
-                "author": b["author"],
-                "score": round(score, 1),
-            }
+    if exact_candidates:
+        for book in exact_candidates:
+            candidate_title = _normalize_match_text(book["title"])
+            ranked_matches.append(
+                _rank_kindle_match(
+                    book,
+                    normalized_title,
+                    author,
+                    float(fuzz.token_sort_ratio(normalized_title, candidate_title)),
+                    contains_title=normalized_title in candidate_title,
+                )
+            )
+
+    needs_global_fallback = (
+        not exact_candidates or len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT
+    )
+    if needs_global_fallback:
+        books = _safe_query(
+            "SELECT id, asin, title, author FROM kindle_book ORDER BY id"
         )
-    return matches
+        if books:
+            choices = {
+                i: _normalize_match_text(b["title"]) for i, b in enumerate(books)
+            }
+            fallback_limit = max(limit * _FUZZY_FALLBACK_LIMIT_MULTIPLIER, limit)
+            if (
+                exact_candidates
+                and len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT
+            ):
+                fallback_limit = len(books)
+            results = fuzz_process.extract(
+                normalized_title,
+                choices,
+                scorer=fuzz.token_set_ratio,
+                limit=fallback_limit,
+                score_cutoff=_FUZZY_TITLE_SCORE_CUTOFF,
+            )
+            for _match_title, score, idx in results:
+                ranked_matches.append(
+                    _rank_kindle_match(
+                        books[idx],
+                        normalized_title,
+                        author,
+                        float(score),
+                        contains_title=normalized_title in choices[idx],
+                    )
+                )
+
+    return _dedupe_ranked_matches(ranked_matches, limit)
