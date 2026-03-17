@@ -42,6 +42,12 @@ type DashboardData = {
 };
 
 type TopicSortKey = "score" | "momentum" | "updated" | "sources" | "alphabetical";
+type ArchivedTopicSortKey = "default" | "az" | "za";
+type ArchivedTopic = {
+  id: number;
+  display_name: string;
+  category: string | null;
+};
 
 const DEFAULT_TOPIC_SORT: TopicSortKey = "score";
 const RECENTLY_UPDATED_DAYS = 7;
@@ -156,6 +162,31 @@ function topicCountLabel(visibleCount: number, totalCount: number, filtered: boo
   return `${visibleCount} of ${totalCount} ${suffix}`;
 }
 
+function archivedSearchText(topic: ArchivedTopic): string {
+  return [topic.display_name, topic.category]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function compareArchivedTopics(a: ArchivedTopic, b: ArchivedTopic, sortKey: ArchivedTopicSortKey): number {
+  if (sortKey === "az") {
+    return a.display_name.localeCompare(b.display_name);
+  }
+
+  if (sortKey === "za") {
+    return b.display_name.localeCompare(a.display_name);
+  }
+
+  return 0;
+}
+
+function archivedCountLabel(visibleCount: number, totalCount: number, filtered: boolean): string {
+  const suffix = totalCount === 1 ? "archived IP" : "archived IPs";
+  if (!filtered) return `${totalCount} ${suffix}`;
+  return `${visibleCount} of ${totalCount} ${suffix}`;
+}
+
 const TOPIC_COLUMNS = [
   {
     key: "name",
@@ -235,7 +266,7 @@ export default function Home() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [archived, setArchived] = useState<{ id: number; display_name: string; category: string | null }[]>([]);
+  const [archived, setArchived] = useState<ArchivedTopic[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
@@ -244,6 +275,9 @@ export default function Home() {
   const [hasBsrOnly, setHasBsrOnly] = useState(false);
   const [recentOnly, setRecentOnly] = useState(false);
   const [minSources, setMinSources] = useState("0");
+  const [archivedSearchQuery, setArchivedSearchQuery] = useState("");
+  const [archivedCategory, setArchivedCategory] = useState("all");
+  const [archivedSortKey, setArchivedSortKey] = useState<ArchivedTopicSortKey>("default");
 
   useEffect(() => {
     getJson<DashboardData>("/api/dashboard/summary")
@@ -325,6 +359,27 @@ export default function Home() {
       return true;
     })
     .sort((a, b) => compareTopics(a, b, topicSortKey));
+  const normalizedArchivedSearchQuery = archivedSearchQuery.trim().toLowerCase();
+  const archivedCategoryOptions = Array.from(
+    new Set(archived.map((topic) => topic.category || "Uncategorized")),
+  ).sort((a, b) => a.localeCompare(b));
+  const archivedFiltersChanged =
+    normalizedArchivedSearchQuery.length > 0 ||
+    archivedCategory !== "all";
+  const archivedControlsChanged =
+    archivedFiltersChanged ||
+    archivedSortKey !== "default";
+  const visibleArchived = archived
+    .filter((topic) => {
+      if (normalizedArchivedSearchQuery && !archivedSearchText(topic).includes(normalizedArchivedSearchQuery)) {
+        return false;
+      }
+      if (archivedCategory !== "all" && (topic.category || "Uncategorized") !== archivedCategory) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => compareArchivedTopics(a, b, archivedSortKey));
 
   function clearTopicControls() {
     setSearchQuery("");
@@ -334,6 +389,12 @@ export default function Home() {
     setHasBsrOnly(false);
     setRecentOnly(false);
     setMinSources("0");
+  }
+
+  function clearArchivedControls() {
+    setArchivedSearchQuery("");
+    setArchivedCategory("all");
+    setArchivedSortKey("default");
   }
 
   return (
@@ -595,31 +656,106 @@ export default function Home() {
             <p className="muted" style={{ marginBottom: "0.75rem" }}>
               Previously tracked IPs. Re-watch to resume monitoring.
             </p>
-            <div className="list">
-              {archived.map((topic) => (
-                <div key={topic.id} className="list-item" style={{ cursor: "default" }}>
-                  <div>
-                    <div className="list-title">{topic.display_name}</div>
-                    <div className="list-subtitle">{topic.category ?? "Uncategorized"}</div>
-                  </div>
-                  <div className="button-row">
-                    <button
-                      className="button ghost"
-                      onClick={() => navigate(`/topics/${topic.id}`)}
-                    >
-                      View
-                    </button>
-                    <button
-                      className="button"
-                      onClick={() => handleRewatch(topic.id)}
-                      disabled={rewatching !== null}
-                    >
-                      {rewatching === topic.id ? "Re-watching..." : "Re-watch"}
-                    </button>
-                  </div>
-                </div>
-              ))}
+            <div className="tracked-topics-toolbar">
+              <div className="filters tracked-topics-controls">
+                <label className="tracked-topics-field tracked-topics-search">
+                  Search
+                  <input
+                    aria-label="Search archived IPs"
+                    type="search"
+                    value={archivedSearchQuery}
+                    placeholder="Search archived IPs"
+                    onChange={(e) => setArchivedSearchQuery(e.target.value)}
+                  />
+                </label>
+                <label className="tracked-topics-field">
+                  Category
+                  <select
+                    aria-label="Archived category"
+                    value={archivedCategory}
+                    onChange={(e) => setArchivedCategory(e.target.value)}
+                  >
+                    <option value="all">All categories</option>
+                    {archivedCategoryOptions.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="tracked-topics-field">
+                  Sort by
+                  <select
+                    aria-label="Archived sort by"
+                    value={archivedSortKey}
+                    onChange={(e) => setArchivedSortKey(e.target.value as ArchivedTopicSortKey)}
+                  >
+                    <option value="default">Default order</option>
+                    <option value="az">A-Z</option>
+                    <option value="za">Z-A</option>
+                  </select>
+                </label>
+              </div>
+              <div className="tracked-topics-meta">
+                <span className="muted tracked-topics-count">
+                  {archivedCountLabel(visibleArchived.length, archived.length, archivedFiltersChanged)}
+                </span>
+                {archivedControlsChanged && (
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={clearArchivedControls}
+                  >
+                    Clear archived filters
+                  </button>
+                )}
+              </div>
             </div>
+            {visibleArchived.length > 0 ? (
+              <div className="list">
+                {visibleArchived.map((topic) => (
+                  <div key={topic.id} className="list-item" style={{ cursor: "default" }}>
+                    <div>
+                      <div className="list-title">{topic.display_name}</div>
+                      <div className="list-subtitle">{topic.category ?? "Uncategorized"}</div>
+                    </div>
+                    <div className="button-row">
+                      <button
+                        className="button ghost"
+                        onClick={() => navigate(`/topics/${topic.id}`)}
+                      >
+                        View
+                      </button>
+                      <button
+                        className="button"
+                        onClick={() => handleRewatch(topic.id)}
+                        disabled={rewatching !== null}
+                      >
+                        {rewatching === topic.id ? "Re-watching..." : "Re-watch"}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="tracked-topics-empty">
+                <div>
+                  <strong>No archived IPs match these filters.</strong>
+                  <p className="muted" style={{ margin: "0.35rem 0 0" }}>
+                    Try a broader search or clear the current controls.
+                  </p>
+                </div>
+                <div className="button-row">
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={clearArchivedControls}
+                  >
+                    Clear archived filters
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}

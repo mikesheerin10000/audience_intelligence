@@ -65,6 +65,12 @@ const dashboardPayload = {
   summary_line: "Tracking 3 IPs",
 };
 
+const archivedPayload = [
+  { id: 101, display_name: "Zeta Files", category: "Fantasy" },
+  { id: 102, display_name: "Arc Light", category: "Romance" },
+  { id: 103, display_name: "Moon Harbor", category: "Fantasy" },
+];
+
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -76,7 +82,7 @@ beforeEach(() => {
       return jsonResponse(dashboardPayload);
     }
     if (url.includes("/api/watchlist/archived")) {
-      return jsonResponse({ items: [] });
+      return jsonResponse({ items: archivedPayload });
     }
     return jsonResponse({});
   });
@@ -108,6 +114,17 @@ function trackedIpOrder() {
     const [nameCell] = within(row).getAllByRole("cell");
     return nameCell.textContent?.trim() ?? "";
   });
+}
+
+function archivedSection() {
+  return screen.getByRole("heading", { name: "Archived IPs" }).closest("section") as HTMLElement;
+}
+
+function archivedIpOrder() {
+  return Array.from(
+    archivedSection().querySelectorAll(".list-title"),
+    (node) => node.textContent?.trim() ?? "",
+  );
 }
 
 describe("Home tracked IP controls", () => {
@@ -193,5 +210,61 @@ describe("Home tracked IP controls", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Home archived IP controls", () => {
+  it("filters archived IPs by search and category, sorts them, and clears back to the full list", async () => {
+    await renderPage();
+
+    expect(archivedIpOrder()).toEqual([
+      "Zeta Files",
+      "Arc Light",
+      "Moon Harbor",
+    ]);
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search archived IPs" }), {
+      target: { value: "moon" },
+    });
+
+    expect(archivedIpOrder()).toEqual(["Moon Harbor"]);
+    expect(screen.getByText("1 of 3 archived IPs")).toBeTruthy();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search archived IPs" }), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Archived category" }), {
+      target: { value: "Fantasy" },
+    });
+
+    expect(archivedIpOrder()).toEqual([
+      "Zeta Files",
+      "Moon Harbor",
+    ]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear archived filters" }));
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Archived sort by" }), {
+      target: { value: "za" },
+    });
+
+    expect(archivedIpOrder()).toEqual([
+      "Zeta Files",
+      "Moon Harbor",
+      "Arc Light",
+    ]);
+    expect(screen.getByText("3 archived IPs")).toBeTruthy();
+  });
+
+  it("keeps archived actions available on filtered rows", async () => {
+    await renderPage();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search archived IPs" }), {
+      target: { value: "arc" },
+    });
+
+    const archived = archivedSection();
+    expect(within(archived).getByRole("button", { name: "View" })).toBeTruthy();
+    expect(within(archived).getByRole("button", { name: "Re-watch" })).toBeTruthy();
   });
 });
