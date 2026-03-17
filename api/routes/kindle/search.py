@@ -7,6 +7,7 @@ from api.services.keepa_search import search_keepa_books
 
 from .router import router
 
+
 @router.get("/api/kindle/search")
 def kindle_search(
     q: str = Query("", min_length=1),
