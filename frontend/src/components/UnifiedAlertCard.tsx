@@ -45,6 +45,7 @@ function KindleDetails({
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
   const [otherCats, setOtherCats] = useState<CategoryWithTimeline[]>([]);
   const [categoryNote, setCategoryNote] = useState<string | null>(null);
+  const [otherError, setOtherError] = useState<string | null>(null);
   const [resolvedNames, setResolvedNames] = useState<Record<number, string>>({});
   const [timelineByCategoryId, setTimelineByCategoryId] = useState<Record<number, BsrTimelinePoint[]>>({});
   const [otherLoading, setOtherLoading] = useState(false);
@@ -60,6 +61,7 @@ function KindleDetails({
   function loadOtherCategories() {
     if (otherCats.length > 0 || !ref.book_id) return;
     setOtherLoading(true);
+    setOtherError(null);
     getJson<{ items: CategoryWithTimeline[]; category_note?: string | null }>(
       `/api/kindle/book/${ref.book_id}/all-categories`
     )
@@ -92,7 +94,7 @@ function KindleDetails({
           return true;
         }));
       })
-      .catch(() => {})
+      .catch(() => setOtherError("Failed to load other categories."))
       .finally(() => setOtherLoading(false));
   }
 
@@ -185,6 +187,11 @@ function KindleDetails({
           </summary>
           {categoryNote && (
             <p className="muted" style={{ fontSize: "0.75rem", margin: "0.25rem 0 0" }}>{categoryNote}</p>
+          )}
+          {otherError && (
+            <p className="muted" style={{ fontSize: "0.75rem", margin: "0.25rem 0 0", color: "var(--danger, #b91c1c)" }}>
+              {otherError}
+            </p>
           )}
           {otherCats.length > 0 && (
             <div className="table-scroll">
