@@ -180,6 +180,55 @@ describe("TikTokDiscovery", () => {
     fetchSpy.mockRestore();
   });
 
+  it("shows a loading shell before the first TikTok data load finishes", async () => {
+    const pendingResolvers: Array<(value: Response) => void> = [];
+
+    fetchSpy.mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (
+        url.includes("/api/tiktok/groups")
+        || url.includes("/api/tiktok/groups/stats")
+        || url.includes("/api/tiktok/books/trending")
+        || url.includes("/api/tiktok/books/spiking")
+      ) {
+        return new Promise<Response>((resolve) => {
+          pendingResolvers.push(resolve);
+        });
+      }
+
+      return jsonResponse({ items: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Loading TikTok discovery...")).toBeTruthy();
+    expect(screen.queryByText("Start by creating a hashtag group below, then scan to detect spikes.")).toBeNull();
+    expect(screen.queryByText("No spikes detected yet. This requires 2-3 weeks of daily scans to build a 30-day baseline.")).toBeNull();
+
+    pendingResolvers.forEach((resolve) => {
+      resolve(
+        new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Quick-add groups" })).toBeTruthy();
+    });
+  });
+
   it("keeps discovery first while preserving group-management controls", async () => {
     render(
       <MemoryRouter>

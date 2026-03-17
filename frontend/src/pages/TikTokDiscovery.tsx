@@ -21,6 +21,7 @@ import JobConsole from "../components/JobConsole";
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
 import PageHeader from "../components/PageHeader";
+import { SkeletonCard, SkeletonText } from "../components/Skeleton";
 
 const HASHTAG_COLORS = [
   "#e74c3c", "#3498db", "#2ecc71", "#9b59b6", "#f39c12",
@@ -58,6 +59,57 @@ type SelectedTikTokBook = {
   groupOptions?: Array<{ id: number; name: string }>;
 };
 
+function TikTokDiscoveryLoadingShell() {
+  return (
+    <>
+      <div className="tiktok-summary-grid" aria-hidden="true">
+        <SkeletonCard count={4} />
+      </div>
+      <div className="card accent" aria-hidden="true">
+        <SkeletonText width="11rem" />
+        <div style={{ marginTop: "0.75rem" }}>
+          <SkeletonText width="88%" />
+        </div>
+        <div style={{ marginTop: "0.5rem" }}>
+          <SkeletonText width="72%" />
+        </div>
+        <div style={{ marginTop: "1rem" }}>
+          <SkeletonCard count={1} />
+        </div>
+      </div>
+      <div className="grid grid-2 tiktok-operations-grid" aria-hidden="true">
+        <div className="card">
+          <SkeletonText width="12rem" />
+          <div style={{ marginTop: "0.75rem" }}>
+            <SkeletonText width="84%" />
+          </div>
+          <div style={{ marginTop: "1rem" }}>
+            <SkeletonCard count={1} />
+          </div>
+        </div>
+        <div className="card">
+          <SkeletonText width="14rem" />
+          <div style={{ marginTop: "0.75rem" }}>
+            <SkeletonText width="78%" />
+          </div>
+          <div style={{ marginTop: "1rem" }}>
+            <SkeletonCard count={1} />
+          </div>
+        </div>
+      </div>
+      <div className="card" aria-hidden="true">
+        <SkeletonText width="13rem" />
+        <div style={{ marginTop: "0.75rem" }}>
+          <SkeletonText width="86%" />
+        </div>
+        <div style={{ marginTop: "1rem" }}>
+          <SkeletonCard count={2} />
+        </div>
+      </div>
+    </>
+  );
+}
+
 export default function TikTokDiscovery() {
   const navigate = useNavigate();
   const [groups, setGroups] = useState<TikTokHashtagGroup[]>([]);
@@ -87,6 +139,8 @@ export default function TikTokDiscovery() {
   const [trendingBooks, setTrendingBooks] = useState<TikTokTrendingBook[]>([]);
   const [trendingSort, setTrendingSort] = useState<"velocity" | "recency">("velocity");
   const [spikingBooks, setSpikingBooks] = useState<TikTokSpikingBook[]>([]);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isRefreshingCore, setIsRefreshingCore] = useState(false);
 
   const [completedKey, setCompletedKey] = useState(0);
   const refreshKey = completedKey;
@@ -95,30 +149,50 @@ export default function TikTokDiscovery() {
     setCompletedKey((k) => k + 1);
   }, []);
 
-  const refreshGroups = async () => {
+  const fetchGroupsData = async () => {
     const [gResp, sResp] = await Promise.all([
       getJson<{ items: TikTokHashtagGroup[] }>("/api/tiktok/groups").catch(() => ({ items: [] })),
       getJson<{ items: TikTokGroupStats[] }>("/api/tiktok/groups/stats").catch(() => ({ items: [] })),
     ]);
-    setGroups(gResp.items);
-    setGroupStats(sResp.items);
+    return { groups: gResp.items, groupStats: sResp.items };
+  };
+
+  const refreshGroups = async () => {
+    const resp = await fetchGroupsData();
+    setGroups(resp.groups);
+    setGroupStats(resp.groupStats);
   };
 
   useEffect(() => {
-    refreshGroups();
-  }, [refreshKey]);
+    let cancelled = false;
 
-  useEffect(() => {
-    getJson<{ items: TikTokTrendingBook[] }>(`/api/tiktok/books/trending?sort=${trendingSort}`)
-      .then((resp) => setTrendingBooks(resp.items))
-      .catch(() => setTrendingBooks([]));
+    const loadCoreData = async () => {
+      if (!isInitialLoading) {
+        setIsRefreshingCore(true);
+      }
+
+      const [groupsResp, trendingResp, spikingResp] = await Promise.all([
+        fetchGroupsData(),
+        getJson<{ items: TikTokTrendingBook[] }>(`/api/tiktok/books/trending?sort=${trendingSort}`).catch(() => ({ items: [] })),
+        getJson<{ items: TikTokSpikingBook[] }>("/api/tiktok/books/spiking").catch(() => ({ items: [] })),
+      ]);
+
+      if (cancelled) return;
+
+      setGroups(groupsResp.groups);
+      setGroupStats(groupsResp.groupStats);
+      setTrendingBooks(trendingResp.items);
+      setSpikingBooks(spikingResp.items);
+      setIsInitialLoading(false);
+      setIsRefreshingCore(false);
+    };
+
+    loadCoreData();
+
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKey, trendingSort]);
-
-  useEffect(() => {
-    getJson<{ items: TikTokSpikingBook[] }>("/api/tiktok/books/spiking")
-      .then((resp) => setSpikingBooks(resp.items))
-      .catch(() => setSpikingBooks([]));
-  }, [refreshKey]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
@@ -401,7 +475,9 @@ export default function TikTokDiscovery() {
         eyebrow="TikTok Discovery"
         title="Monitor TikTok hashtags for engagement spikes"
         subtitle={
-          !hasGroups
+          isInitialLoading
+            ? "Loading TikTok discovery..."
+            : !hasGroups
             ? "Start by creating a hashtag group below, then scan to detect spikes."
             : !hasTrackedGroups
             ? "You have groups but none are tracked. Enable tracking, then scan."
@@ -410,6 +486,17 @@ export default function TikTokDiscovery() {
       />
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
+
+      {isRefreshingCore && !isInitialLoading && (
+        <p className="muted" aria-live="polite" style={{ marginTop: "-0.5rem", marginBottom: "1rem" }}>
+          Refreshing TikTok data...
+        </p>
+      )}
+
+      {isInitialLoading && <TikTokDiscoveryLoadingShell />}
+
+      {!isInitialLoading && (
+        <>
 
       <div className="tiktok-summary-grid">
         {summaryItems.map((item) => (
@@ -1097,6 +1184,8 @@ export default function TikTokDiscovery() {
               .catch(() => {});
           }}
         />
+      )}
+      </>
       )}
     </section>
   );
