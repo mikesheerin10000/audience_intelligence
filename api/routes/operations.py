@@ -128,12 +128,11 @@ class KindleScanRequest(BaseModel):
 
 def _kindle_completion_threshold(top_n: int) -> int:
     import math
+
     return max(1, math.ceil(top_n * 0.8))
 
 
-def _kindle_already_scanned_today(
-    category_id: int | None, top_n: int
-) -> dict | None:
+def _kindle_already_scanned_today(category_id: int | None, top_n: int) -> dict | None:
     threshold = _kindle_completion_threshold(top_n)
 
     if category_id:
