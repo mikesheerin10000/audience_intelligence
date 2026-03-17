@@ -4,9 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api.app as app_mod
+import engine.tiktok_book_detector as detector
 from api.app import app
 from api.routes.tiktok import books as tiktok_books_route
-import engine.tiktok_book_detector as detector
 
 client = TestClient(app)
 
@@ -30,7 +30,12 @@ def test_spiking_books_response_includes_group_ids(monkeypatch):
         "_bulk_books_and_groups",
         lambda: (
             [{"book_title": "Skybound", "book_author": "N. Ray"}],
-            {"Skybound": [{"id": 11, "name": "Romantasy"}, {"id": 12, "name": "BookTok General"}]},
+            {
+                "Skybound": [
+                    {"id": 11, "name": "Romantasy"},
+                    {"id": 12, "name": "BookTok General"},
+                ]
+            },
         ),
     )
     monkeypatch.setattr(
@@ -38,13 +43,27 @@ def test_spiking_books_response_includes_group_ids(monkeypatch):
         "_bulk_daily_activity",
         lambda _as_of_date: {
             "Skybound": [
-                {"snapshot_date": today - timedelta(days=20), "post_count": 1, "total_views": 100},
-                {"snapshot_date": today - timedelta(days=10), "post_count": 1, "total_views": 120},
-                {"snapshot_date": today - timedelta(days=1), "post_count": 5, "total_views": 900},
+                {
+                    "snapshot_date": today - timedelta(days=20),
+                    "post_count": 1,
+                    "total_views": 100,
+                },
+                {
+                    "snapshot_date": today - timedelta(days=10),
+                    "post_count": 1,
+                    "total_views": 120,
+                },
+                {
+                    "snapshot_date": today - timedelta(days=1),
+                    "post_count": 5,
+                    "total_views": 900,
+                },
             ]
         },
     )
-    monkeypatch.setattr(detector, "date", type("FrozenDate", (), {"today": staticmethod(lambda: today)}))
+    monkeypatch.setattr(
+        detector, "date", type("FrozenDate", (), {"today": staticmethod(lambda: today)})
+    )
 
     response = client.get("/api/tiktok/books/spiking")
 
@@ -130,9 +149,15 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
         }
 
         if "FROM tiktok_book_mention" in normalized:
-            return [mention_rows[group_id] for group_id in group_ids if group_id in mention_rows]
+            return [
+                mention_rows[group_id]
+                for group_id in group_ids
+                if group_id in mention_rows
+            ]
         if "FROM tiktok_post" in normalized:
-            return [row for group_id in group_ids for row in post_rows.get(group_id, [])]
+            return [
+                row for group_id in group_ids for row in post_rows.get(group_id, [])
+            ]
         if "FROM signal_snapshot" in normalized:
             return []
         if "FROM topic" in normalized:
@@ -144,7 +169,9 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
     monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
     monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
 
-    response = client.get("/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12")
+    response = client.get(
+        "/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12"
+    )
 
     assert response.status_code == 200
     body = response.json()

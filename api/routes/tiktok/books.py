@@ -24,10 +24,14 @@ def _aggregate_book_mentions(rows: list[dict]) -> dict | None:
     if not rows:
         return None
 
-    first_seen = min((r["first_seen"] for r in rows if r.get("first_seen")), default=None)
+    first_seen = min(
+        (r["first_seen"] for r in rows if r.get("first_seen")), default=None
+    )
     last_seen = max((r["last_seen"] for r in rows if r.get("last_seen")), default=None)
     topic_id = next((r.get("topic_id") for r in rows if r.get("topic_id")), None)
-    book_author = next((r.get("book_author") for r in rows if r.get("book_author")), None)
+    book_author = next(
+        (r.get("book_author") for r in rows if r.get("book_author")), None
+    )
 
     return {
         "book_title": rows[0]["book_title"],
