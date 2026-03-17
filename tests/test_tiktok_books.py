@@ -155,9 +155,11 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
                 if group_id in mention_rows
             ]
         if "FROM tiktok_post" in normalized:
-            return [
+            assert "ORDER BY play_count DESC LIMIT 20" in normalized
+            rows = [
                 row for group_id in group_ids for row in post_rows.get(group_id, [])
             ]
+            return sorted(rows, key=lambda row: row["play_count"], reverse=True)
         if "FROM signal_snapshot" in normalized:
             return []
         if "FROM topic" in normalized:
@@ -185,6 +187,35 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
         "topic_id": 77,
     }
     assert [post["tiktok_id"] for post in body["posts"]] == ["b2", "a1"]
+    assert body["kindle_matches"] == []
+    assert body["adaptation_buzz_score"] is None
+    assert body["adaptation_sample_comments"] == []
+
+
+def test_book_detail_handles_missing_single_group_mention(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM tiktok_book_mention" in normalized:
+            return []
+        if "FROM tiktok_post" in normalized:
+            return []
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+
+    response = client.get("/api/tiktok/books/detail?book_title=Skybound&group_id=11")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mention"] is None
+    assert body["posts"] == []
     assert body["kindle_matches"] == []
     assert body["adaptation_buzz_score"] is None
     assert body["adaptation_sample_comments"] == []

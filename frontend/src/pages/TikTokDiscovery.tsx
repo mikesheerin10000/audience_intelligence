@@ -598,7 +598,10 @@ export default function TikTokDiscovery() {
             <div className="form-grid">
               <label>
                 Scope
-                <select value={scanMode} onChange={(e) => setScanMode(e.target.value as any)}>
+                <select
+                  value={scanMode}
+                  onChange={(e) => setScanMode(e.target.value as "all" | "single")}
+                >
                   <option value="all">All tracked groups</option>
                   <option value="single">Single group</option>
                 </select>

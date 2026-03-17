@@ -126,8 +126,7 @@ def tiktok_book_detail(
         [book_title, *group_ids],
     )
     mention = (
-        mention_rows[0]
-        if len(group_ids) == 1
+        mention_rows[0] if mention_rows and len(group_ids) == 1
         else _aggregate_book_mentions(mention_rows)
     )
 
@@ -139,11 +138,10 @@ def tiktok_book_detail(
         FROM tiktok_post
         WHERE book_title = %s AND group_id IN ({group_placeholders})
         ORDER BY play_count DESC
-        LIMIT 50
+        LIMIT 20
         """,
         [book_title, *group_ids],
     )
-    posts = sorted(posts, key=lambda row: row.get("play_count") or 0, reverse=True)[:20]
 
     kindle_signals: list[dict] = []
     corroboration = None
