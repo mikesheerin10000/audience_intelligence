@@ -1,0 +1,159 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { invalidateCache } from "../lib/api";
+import Home from "./Home";
+
+function jsonResponse(body: unknown, status = 200) {
+  return Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+}
+
+const dashboardPayload = {
+  topics: [
+    {
+      id: 1,
+      display_name: "Alpha Saga",
+      category: "Fantasy",
+      subcategory: "Epic Fantasy",
+      composite_score: 61,
+      platform_count: 3,
+      active_sources: 2,
+      score_change_pct: 0.12,
+      momentum: "Growing (+12%)",
+      best_bsr: null,
+      bsr_label: "No BSR data",
+      last_updated: "2026-03-10",
+    },
+    {
+      id: 3,
+      display_name: "Gamma Files",
+      category: "Fantasy",
+      subcategory: "Paranormal",
+      composite_score: 74,
+      platform_count: 5,
+      active_sources: 4,
+      score_change_pct: 1.6,
+      momentum: "Surging (+160%)",
+      best_bsr: 3200,
+      bsr_label: "#3,200 -- Strong",
+      last_updated: "2026-03-15",
+    },
+    {
+      id: 2,
+      display_name: "Beta Chronicles",
+      category: "Romance",
+      subcategory: "Contemporary",
+      composite_score: 92,
+      platform_count: 4,
+      active_sources: 5,
+      score_change_pct: 0.03,
+      momentum: "Steady",
+      best_bsr: 950,
+      bsr_label: "#950 -- Top seller",
+      last_updated: "2026-03-16",
+    },
+  ],
+  portfolio_signals: [],
+  new_discoveries: [],
+  new_alert_count: 0,
+  summary_line: "Tracking 3 IPs",
+};
+
+let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  invalidateCache();
+  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+
+    if (url.includes("/api/dashboard/summary")) {
+      return jsonResponse(dashboardPayload);
+    }
+    if (url.includes("/api/watchlist/archived")) {
+      return jsonResponse({ items: [] });
+    }
+    return jsonResponse({});
+  });
+});
+
+afterEach(() => {
+  invalidateCache();
+  fetchSpy.mockRestore();
+});
+
+async function renderPage() {
+  render(
+    <MemoryRouter initialEntries={["/"]}>
+      <Home />
+    </MemoryRouter>,
+  );
+
+  await screen.findByRole("heading", { name: "Tracked IPs" });
+}
+
+function trackedIpOrder() {
+  const table = screen.getByRole("table");
+  const rows = within(table).getAllByRole("row").slice(1);
+  return rows.map((row) => {
+    const [nameCell] = within(row).getAllByRole("cell");
+    return nameCell.textContent?.trim() ?? "";
+  });
+}
+
+describe("Home tracked IP controls", () => {
+  it("shows highest score first by default and can switch to momentum sort", async () => {
+    await renderPage();
+
+    expect(trackedIpOrder()).toEqual([
+      "Beta Chronicles",
+      "Gamma Files",
+      "Alpha Saga",
+    ]);
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort by" }), {
+      target: { value: "momentum" },
+    });
+
+    expect(trackedIpOrder()).toEqual([
+      "Gamma Files",
+      "Alpha Saga",
+      "Beta Chronicles",
+    ]);
+  });
+
+  it("filters tracked IPs by search and category and clears back to the full list", async () => {
+    await renderPage();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search tracked IPs" }), {
+      target: { value: "beta" },
+    });
+
+    expect(trackedIpOrder()).toEqual(["Beta Chronicles"]);
+    expect(screen.getByText("1 of 3 IPs")).toBeTruthy();
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search tracked IPs" }), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Category" }), {
+      target: { value: "Fantasy" },
+    });
+
+    expect(trackedIpOrder()).toEqual(["Gamma Files", "Alpha Saga"]);
+    expect(screen.getByText("2 of 3 IPs")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+
+    expect(trackedIpOrder()).toEqual([
+      "Beta Chronicles",
+      "Gamma Files",
+      "Alpha Saga",
+    ]);
+    expect(screen.getByText("3 IPs")).toBeTruthy();
+  });
+});

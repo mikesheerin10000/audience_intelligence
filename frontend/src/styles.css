@@ -871,6 +871,63 @@ pre {
   font-family: "Space Grotesk", sans-serif;
 }
 
+.filters input:not([type="checkbox"]) {
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-family: "Space Grotesk", sans-serif;
+}
+
+.tracked-topics-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.tracked-topics-controls {
+  flex: 1 1 34rem;
+}
+
+.tracked-topics-field {
+  min-width: 11rem;
+}
+
+.tracked-topics-field input,
+.tracked-topics-field select {
+  width: 100%;
+  background: var(--card-strong);
+}
+
+.tracked-topics-search {
+  flex: 1 1 15rem;
+}
+
+.tracked-topics-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-left: auto;
+}
+
+.tracked-topics-count {
+  white-space: nowrap;
+}
+
+.tracked-topics-advanced {
+  margin-bottom: 0.75rem;
+}
+
+.tracked-topics-empty {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.2rem;
+}
+
 .toggle {
   display: inline-flex;
   align-items: center;
