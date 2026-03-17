@@ -126,7 +126,8 @@ def tiktok_book_detail(
         [book_title, *group_ids],
     )
     mention = (
-        mention_rows[0] if mention_rows and len(group_ids) == 1
+        mention_rows[0]
+        if mention_rows and len(group_ids) == 1
         else _aggregate_book_mentions(mention_rows)
     )
 
