@@ -170,15 +170,21 @@ def _fuzzy_kindle_matches(
             )
 
     needs_global_fallback = (
-        not exact_candidates
-        or len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT
+        not exact_candidates or len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT
     )
     if needs_global_fallback:
-        books = _safe_query("SELECT id, asin, title, author FROM kindle_book ORDER BY id")
+        books = _safe_query(
+            "SELECT id, asin, title, author FROM kindle_book ORDER BY id"
+        )
         if books:
-            choices = {i: _normalize_match_text(b["title"]) for i, b in enumerate(books)}
+            choices = {
+                i: _normalize_match_text(b["title"]) for i, b in enumerate(books)
+            }
             fallback_limit = max(limit * _FUZZY_FALLBACK_LIMIT_MULTIPLIER, limit)
-            if exact_candidates and len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT:
+            if (
+                exact_candidates
+                and len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT
+            ):
                 fallback_limit = len(books)
             results = fuzz_process.extract(
                 normalized_title,
