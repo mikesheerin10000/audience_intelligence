@@ -176,6 +176,7 @@ describe("routing", () => {
   });
 
   it("renders Portfolio Signals and New Discoveries sections", async () => {
+    const original = fetchSpy.getMockImplementation()!;
     fetchSpy.mockImplementation((input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       if (url.includes("/api/auth/me")) return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
@@ -194,14 +195,18 @@ describe("routing", () => {
       });
       return emptyJson({});
     });
-    await renderAt("/");
-    await waitFor(() => {
-      expect(screen.getByText("Portfolio Signals")).toBeTruthy();
-      expect(screen.getByText("New Discoveries")).toBeTruthy();
-      expect(screen.getByText("Test IP")).toBeTruthy();
-      expect(screen.getByText("Breakout signal")).toBeTruthy();
-      expect(screen.getByText(/New signal: New Book/)).toBeTruthy();
-    });
+    try {
+      await renderAt("/");
+      await waitFor(() => {
+        expect(screen.getByText("Portfolio Signals")).toBeTruthy();
+        expect(screen.getByText("New Discoveries")).toBeTruthy();
+        expect(screen.getByText("Test IP")).toBeTruthy();
+        expect(screen.getByText("Breakout signal")).toBeTruthy();
+        expect(screen.getByText(/New signal: New Book/)).toBeTruthy();
+      });
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
   });
 
   it("does not show Instagram in primary navigation", async () => {

@@ -278,10 +278,9 @@ def _build_summary():
             }
         )
     portfolio_signals.sort(key=lambda s: s["ratio"], reverse=True)
-    portfolio_signals = portfolio_signals[:5]
 
     new_discoveries = []
-    for a in new_alerts[:5]:
+    for a in new_alerts:
         imp_val = a.get("improvement")
         imp_f = float(imp_val) if imp_val else 0
         imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
