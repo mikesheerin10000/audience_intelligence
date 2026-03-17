@@ -40,6 +40,21 @@ function buildTopicResponse(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function buildMetricPoint(overrides: Record<string, unknown> = {}) {
+  return {
+    source: "kindle",
+    metric_name: "bsr_A000FIRST",
+    snapshot_date: "2026-03-10",
+    metric_value: 150,
+    metadata: {
+      asin: "A000FIRST",
+      book_title: "Fourth Wing",
+      metric_detail: "best_seller_rank",
+    },
+    ...overrides,
+  };
+}
+
 async function renderTopicDetail() {
   let result: ReturnType<typeof render> | undefined;
   await act(async () => {
@@ -206,5 +221,194 @@ describe("TopicDetail book notes", () => {
     await screen.findByRole("heading", { name: "Fourth Wing" });
     expect(screen.queryByLabelText("Book notes")).toBeNull();
     expect(screen.queryByText("Auto-saves")).toBeNull();
+  });
+});
+
+describe("TopicDetail Kindle BSR grouping", () => {
+  it("shows one default overall Kindle chart and tucks other editions behind a disclosure", async () => {
+    const metricItems = [
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST",
+        snapshot_date: "2026-03-09",
+        metric_value: 220,
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST",
+        snapshot_date: "2026-03-10",
+        metric_value: 150,
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_B000SECOND",
+        snapshot_date: "2026-03-09",
+        metric_value: 280,
+        metadata: {
+          asin: "B000SECOND",
+          book_title: "Fourth Wing Special Edition",
+          metric_detail: "best_seller_rank",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_B000SECOND",
+        snapshot_date: "2026-03-10",
+        metric_value: 200,
+        metadata: {
+          asin: "B000SECOND",
+          book_title: "Fourth Wing Special Edition",
+          metric_detail: "best_seller_rank",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_100",
+        snapshot_date: "2026-03-09",
+        metric_value: 10,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "100",
+          category_name: "Contemporary",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_100",
+        snapshot_date: "2026-03-10",
+        metric_value: 8,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "100",
+          category_name: "Contemporary",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_200",
+        snapshot_date: "2026-03-09",
+        metric_value: 6,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "200",
+          category_name: "Romantic Comedy",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST_cat_200",
+        snapshot_date: "2026-03-10",
+        metric_value: 5,
+        metadata: {
+          asin: "A000FIRST",
+          category_id: "200",
+          category_name: "Romantic Comedy",
+          metric_detail: "subcategory_bsr",
+        },
+      }),
+    ];
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: metricItems });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse());
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Overall Kindle Store rank")).toBeTruthy();
+    expect(screen.getByText("Category ranks")).toBeTruthy();
+    expect(screen.getByText("Other editions (1)")).toBeTruthy();
+    expect(screen.queryByText("Fourth Wing Special Edition (B000SECOND)")).toBeNull();
+    expect(screen.getByText("Kindle BSR -- Contemporary")).toBeTruthy();
+    expect(screen.getByText("Kindle BSR -- Romantic Comedy")).toBeTruthy();
+  });
+
+  it("falls back deterministically when no primary asin is present", async () => {
+    const metricItems = [
+      buildMetricPoint({
+        metric_name: "bsr_Z000SECOND",
+        snapshot_date: "2026-03-09",
+        metric_value: 240,
+        metadata: {
+          asin: "Z000SECOND",
+          book_title: "Fourth Wing Collector Edition",
+          metric_detail: "best_seller_rank",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_Z000SECOND",
+        snapshot_date: "2026-03-10",
+        metric_value: 180,
+        metadata: {
+          asin: "Z000SECOND",
+          book_title: "Fourth Wing Collector Edition",
+          metric_detail: "best_seller_rank",
+        },
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST",
+        snapshot_date: "2026-03-09",
+        metric_value: 220,
+      }),
+      buildMetricPoint({
+        metric_name: "bsr_A000FIRST",
+        snapshot_date: "2026-03-10",
+        metric_value: 150,
+      }),
+    ];
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: metricItems });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          source_config: {
+            keepa: {
+              asins: {
+                Z000SECOND: "Fourth Wing Collector Edition",
+                A000FIRST: "Fourth Wing",
+              },
+            },
+          },
+          primary_asin: null,
+          book_note: null,
+          book_note_updated_at: null,
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Overall Kindle Store rank")).toBeTruthy();
+    expect(screen.getAllByText("Overall Kindle Store rank")).toHaveLength(1);
+    expect(screen.getByText("Other editions (1)")).toBeTruthy();
   });
 });

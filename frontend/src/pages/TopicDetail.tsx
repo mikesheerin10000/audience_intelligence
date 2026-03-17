@@ -180,12 +180,105 @@ function kindleBsrLabel(series: MetricSeries): string {
   return series.metricName.replace(/^bsr_/, "BSR ");
 }
 
+function extractKindleSeriesAsin(series: MetricSeries): string | null {
+  const meta = series.metadata as Record<string, unknown> | null | undefined;
+  if (typeof meta?.asin === "string" && meta.asin.trim()) return meta.asin.trim();
+  if (/^bsr_[A-Za-z0-9]+$/.test(series.metricName)) return series.metricName.replace(/^bsr_/, "");
+  return null;
+}
+
+function isKindleCategoryBsr(series: MetricSeries): boolean {
+  const meta = series.metadata as Record<string, unknown> | null | undefined;
+  return series.metricName.includes("_cat_") || typeof meta?.category_name === "string";
+}
+
+function isKindleOverallBsr(series: MetricSeries): boolean {
+  return series.metricName === "bsr" || /^bsr_[A-Za-z0-9]+$/.test(series.metricName);
+}
+
+function kindleEditionLabel(series: MetricSeries): string {
+  const meta = series.metadata as Record<string, unknown> | null | undefined;
+  const asin = extractKindleSeriesAsin(series);
+  if (typeof meta?.book_title === "string" && meta.book_title.trim() && asin) {
+    return `${meta.book_title.trim()} (${asin})`;
+  }
+  if (asin) return asin;
+  return kindleBsrLabel(series);
+}
+
+function groupKindleBsrSeries(
+  seriesList: MetricSeries[],
+  primaryAsin: string | null | undefined,
+): {
+  primaryOverall: MetricSeries | null;
+  otherOverall: MetricSeries[];
+  categorySeries: MetricSeries[];
+} {
+  const overall = seriesList
+    .filter((series) => isKindleOverallBsr(series))
+    .sort((a, b) => a.metricName.localeCompare(b.metricName));
+  const categorySeries = seriesList
+    .filter((series) => isKindleCategoryBsr(series))
+    .sort((a, b) => kindleBsrLabel(a).localeCompare(kindleBsrLabel(b)));
+
+  if (!overall.length) {
+    return { primaryOverall: null, otherOverall: [], categorySeries };
+  }
+
+  const primaryIndex = primaryAsin
+    ? overall.findIndex((series) => extractKindleSeriesAsin(series) === primaryAsin)
+    : -1;
+  const selectedIndex = primaryIndex >= 0 ? primaryIndex : 0;
+
+  return {
+    primaryOverall: overall[selectedIndex] ?? null,
+    otherOverall: overall.filter((_, index) => index !== selectedIndex),
+    categorySeries,
+  };
+}
+
+function KindleBsrCard({
+  title,
+  series,
+  subtitle,
+}: {
+  title: string;
+  series: MetricSeries;
+  subtitle?: string;
+}) {
+  return (
+    <div className="card inner">
+      <strong>{title}</strong>
+      <p className="muted" style={{ fontSize: "0.7rem", margin: "0.15rem 0 0.3rem" }}>
+        {subtitle ?? "Lower rank = more sales. Scale is logarithmic."}
+      </p>
+      <ChartBoundary>
+        <LineChart
+          labels={series.labels}
+          series={[{
+            label: "BSR",
+            data: series.values,
+            borderColor: "#FF9900",
+          }]}
+          height={220}
+          yReverse
+          yLog
+          yLabel="Amazon Rank"
+        />
+      </ChartBoundary>
+    </div>
+  );
+}
+
 function KindleCharts({
   metricsBySource,
+  primaryAsin,
 }: {
   metricsBySource: Record<string, Record<string, MetricSeries>>;
+  primaryAsin: string | null | undefined;
 }) {
   const byMetric = metricsBySource["kindle"];
+  const [showOtherEditions, setShowOtherEditions] = useState(false);
   if (!byMetric) {
     return (
       <div className="card inner">
@@ -197,12 +290,15 @@ function KindleCharts({
 
   const bsrSeries = Object.entries(byMetric)
     .filter(([name, s]) => name.startsWith("bsr") && s.labels.length >= 2)
-    .sort(([a], [b]) => a.localeCompare(b));
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, s]) => s);
 
   const otherSeries = Object.entries(byMetric)
     .filter(([name, s]) => !name.startsWith("bsr") && !name.startsWith("review_count_") && s.labels.length >= 2);
 
-  if (bsrSeries.length === 0 && otherSeries.length === 0) {
+  const { primaryOverall, otherOverall, categorySeries } = groupKindleBsrSeries(bsrSeries, primaryAsin);
+
+  if (!primaryOverall && categorySeries.length === 0 && otherSeries.length === 0) {
     return (
       <div className="card inner">
         <strong>Kindle</strong>
@@ -213,26 +309,49 @@ function KindleCharts({
 
   return (
     <>
-      {bsrSeries.map(([, s]) => (
-        <div key={s.metricName} className="card inner">
-          <strong>Kindle BSR -- {kindleBsrLabel(s)}</strong>
-          <p className="muted" style={{ fontSize: "0.7rem", margin: "0.15rem 0 0.3rem" }}>Lower rank = more sales. Scale is logarithmic.</p>
-          <ChartBoundary>
-            <LineChart
-              labels={s.labels}
-              series={[{
-                label: "BSR",
-                data: s.values,
-                borderColor: "#FF9900",
-              }]}
-              height={220}
-              yReverse
-              yLog
-              yLabel="Amazon Rank"
-            />
-          </ChartBoundary>
+      {primaryOverall && (
+        <KindleBsrCard title="Overall Kindle Store rank" series={primaryOverall} />
+      )}
+      {otherOverall.length > 0 && (
+        <div className="card inner">
+          <button
+            className="button ghost"
+            onClick={() => setShowOtherEditions((current) => !current)}
+            style={{ fontSize: "0.8rem", marginBottom: showOtherEditions ? "0.75rem" : 0 }}
+          >
+            {showOtherEditions ? `Hide other editions (${otherOverall.length})` : `Other editions (${otherOverall.length})`}
+          </button>
+          {showOtherEditions && (
+            <div style={{ display: "grid", gap: "0.75rem" }}>
+              {otherOverall.map((series) => (
+                <KindleBsrCard
+                  key={series.metricName}
+                  title={kindleEditionLabel(series)}
+                  series={series}
+                  subtitle="Alternate Kindle edition rank. Lower rank = more sales. Scale is logarithmic."
+                />
+              ))}
+            </div>
+          )}
         </div>
-      ))}
+      )}
+      {categorySeries.length > 0 && (
+        <div className="card inner">
+          <strong>Category ranks</strong>
+          <p className="muted" style={{ fontSize: "0.7rem", margin: "0.15rem 0 0.75rem" }}>
+            Category-level Kindle BSR can diverge from the overall store rank.
+          </p>
+          <div style={{ display: "grid", gap: "0.75rem" }}>
+            {categorySeries.map((series) => (
+              <KindleBsrCard
+                key={series.metricName}
+                title={`Kindle BSR -- ${kindleBsrLabel(series)}`}
+                series={series}
+              />
+            ))}
+          </div>
+        </div>
+      )}
       {otherSeries.map(([, s]) => {
         const meta = getChartMeta("kindle", s.metricName);
         return (
@@ -823,7 +942,7 @@ export default function TopicDetailPage() {
         <div className="grid grid-2">
           {SOURCES.map((source) => {
             if (source.id === "kindle") {
-              return <KindleCharts key="kindle" metricsBySource={metricsBySource} />;
+              return <KindleCharts key="kindle" metricsBySource={metricsBySource} primaryAsin={topic?.primary_asin} />;
             }
             if (source.id === "tiktok") {
               return <TikTokCharts key="tiktok" topicId={topicId} metricsBySource={metricsBySource} />;
