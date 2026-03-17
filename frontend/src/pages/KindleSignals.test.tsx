@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { invalidateCache } from "../lib/api";
 import type { UnifiedAlert } from "../lib/types";
 import KindleSignals from "./KindleSignals";
 
@@ -81,6 +82,7 @@ describe("KindleSignals pagination and filters", () => {
   let alertUrls: string[];
 
   beforeEach(() => {
+    invalidateCache();
     Object.defineProperty(window.Element.prototype, "scrollIntoView", {
       configurable: true,
       value: vi.fn(),
@@ -126,6 +128,7 @@ describe("KindleSignals pagination and filters", () => {
   });
 
   afterEach(() => {
+    invalidateCache();
     fetchSpy.mockRestore();
   });
 
@@ -197,6 +200,89 @@ describe("KindleSignals pagination and filters", () => {
     });
     await waitFor(() => {
       expect(screen.getByText("180 Day Alert 401")).toBeTruthy();
+    });
+  });
+});
+
+describe("KindleSignals scan deduplication", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  const scanBodies: Array<{ top_n: number; force: boolean }> = [];
+
+  beforeEach(() => {
+    invalidateCache();
+    Object.defineProperty(window.Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    scanBodies.length = 0;
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/kindle/categories")) {
+        return emptyJson({
+          items: [
+            {
+              id: 42,
+              amazon_node_id: "12345",
+              category_name: "Fantasy",
+              tracked: true,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 0,
+          dismissed: 0,
+          _last_scan_date: "2026-03-16",
+        });
+      }
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts?")) return emptyJson({ items: [], total: 0 });
+      if (url.includes("/api/operations/kindle/scan") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body ?? "{}")) as { top_n: number; force: boolean };
+        scanBodies.push(body);
+        if (body.force) return emptyJson({ job_id: "job-force" });
+        return emptyJson({ skipped: true, reason: "Already scanned today" });
+      }
+      return emptyJson({});
+    });
+  });
+
+  afterEach(() => {
+    invalidateCache();
+    fetchSpy.mockRestore();
+  });
+
+  it("shows the skip message and force re-scan flow", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    const runButton = await screen.findByRole("button", { name: "Run Kindle scan" });
+    fireEvent.click(runButton);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Already scanned today\. Re-scanning will consume Keepa API tokens for no new data\./),
+      ).toBeTruthy();
+    });
+    expect(scanBodies).toEqual([{ top_n: 50, force: false }]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Force Re-scan" }));
+
+    await waitFor(() => {
+      expect(scanBodies).toEqual([
+        { top_n: 50, force: false },
+        { top_n: 50, force: true },
+      ]);
     });
   });
 });
