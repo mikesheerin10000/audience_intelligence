@@ -193,7 +193,11 @@ function isKindleCategoryBsr(series: MetricSeries): boolean {
 }
 
 function isKindleOverallBsr(series: MetricSeries): boolean {
-  return series.metricName === "bsr" || /^bsr_[A-Za-z0-9]+$/.test(series.metricName);
+  // Overall Kindle BSR metrics are the plain store rank or single-ASIN series.
+  // Category series also start with "bsr", so exclude them explicitly rather than
+  // relying on the regex rejecting "_cat_" suffixes.
+  return !isKindleCategoryBsr(series)
+    && (series.metricName === "bsr" || /^bsr_[A-Za-z0-9]+$/.test(series.metricName));
 }
 
 function kindleEditionLabel(series: MetricSeries): string {
@@ -279,6 +283,17 @@ function KindleCharts({
 }) {
   const byMetric = metricsBySource["kindle"];
   const [showOtherEditions, setShowOtherEditions] = useState(false);
+  const kindleSeriesSignature = byMetric
+    ? Object.keys(byMetric)
+      .filter((name) => name.startsWith("bsr"))
+      .sort()
+      .join("|")
+    : "";
+
+  useEffect(() => {
+    setShowOtherEditions(false);
+  }, [primaryAsin, kindleSeriesSignature]);
+
   if (!byMetric) {
     return (
       <div className="card inner">

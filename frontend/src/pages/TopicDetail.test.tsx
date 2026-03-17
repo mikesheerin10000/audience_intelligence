@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateCache } from "../lib/api";
 import TopicDetail from "./TopicDetail";
+import { useNavigate } from "react-router-dom";
 
 function jsonResponse(body: unknown, status = 200) {
   return Promise.resolve(
@@ -67,6 +68,11 @@ async function renderTopicDetail() {
     );
   });
   return result!;
+}
+
+function TopicNavButton({ to, label }: { to: string; label: string }) {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(to)}>{label}</button>;
 }
 
 function findTopicNoteSaveCall() {
@@ -410,5 +416,158 @@ describe("TopicDetail Kindle BSR grouping", () => {
     expect(await screen.findByText("Overall Kindle Store rank")).toBeTruthy();
     expect(screen.getAllByText("Overall Kindle Store rank")).toHaveLength(1);
     expect(screen.getByText("Other editions (1)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Other editions (1)" }));
+
+    expect(await screen.findByText("Fourth Wing Collector Edition (Z000SECOND)")).toBeTruthy();
+    expect(screen.queryByText("Fourth Wing (A000FIRST)")).toBeNull();
+  });
+
+  it("resets the other editions disclosure when navigating between topics", async () => {
+    const metricsByTopic: Record<string, unknown[]> = {
+      "3380": [
+        buildMetricPoint({
+          metric_name: "bsr_A000FIRST",
+          snapshot_date: "2026-03-09",
+          metric_value: 220,
+        }),
+        buildMetricPoint({
+          metric_name: "bsr_A000FIRST",
+          snapshot_date: "2026-03-10",
+          metric_value: 150,
+        }),
+        buildMetricPoint({
+          metric_name: "bsr_B000SECOND",
+          snapshot_date: "2026-03-09",
+          metric_value: 280,
+          metadata: {
+            asin: "B000SECOND",
+            book_title: "Fourth Wing Special Edition",
+            metric_detail: "best_seller_rank",
+          },
+        }),
+        buildMetricPoint({
+          metric_name: "bsr_B000SECOND",
+          snapshot_date: "2026-03-10",
+          metric_value: 200,
+          metadata: {
+            asin: "B000SECOND",
+            book_title: "Fourth Wing Special Edition",
+            metric_detail: "best_seller_rank",
+          },
+        }),
+      ],
+      "3381": [
+        buildMetricPoint({
+          metric_name: "bsr_C000THIRD",
+          snapshot_date: "2026-03-09",
+          metric_value: 320,
+          metadata: {
+            asin: "C000THIRD",
+            book_title: "Iron Flame",
+            metric_detail: "best_seller_rank",
+          },
+        }),
+        buildMetricPoint({
+          metric_name: "bsr_C000THIRD",
+          snapshot_date: "2026-03-10",
+          metric_value: 240,
+          metadata: {
+            asin: "C000THIRD",
+            book_title: "Iron Flame",
+            metric_detail: "best_seller_rank",
+          },
+        }),
+        buildMetricPoint({
+          metric_name: "bsr_D000FOURTH",
+          snapshot_date: "2026-03-09",
+          metric_value: 440,
+          metadata: {
+            asin: "D000FOURTH",
+            book_title: "Iron Flame Deluxe Edition",
+            metric_detail: "best_seller_rank",
+          },
+        }),
+        buildMetricPoint({
+          metric_name: "bsr_D000FOURTH",
+          snapshot_date: "2026-03-10",
+          metric_value: 360,
+          metadata: {
+            asin: "D000FOURTH",
+            book_title: "Iron Flame Deluxe Edition",
+            metric_detail: "best_seller_rank",
+          },
+        }),
+      ],
+    };
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const match = url.match(/\/api\/topics\/(\d+)/);
+      const topicId = match?.[1];
+      if (topicId && url.includes(`/api/topics/${topicId}/metrics`)) {
+        return jsonResponse({ items: metricsByTopic[topicId] ?? [] });
+      }
+      if (topicId && url.includes(`/api/topics/${topicId}/latest-signals`)) {
+        return jsonResponse({ items: [] });
+      }
+      if (topicId && url.includes(`/api/topics/${topicId}/watchlist`)) {
+        return jsonResponse({ is_active: false });
+      }
+      if (topicId && url.includes(`/api/topics/${topicId}/interpretations`)) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (topicId && url.endsWith(`/api/topics/${topicId}`) && init?.method !== "POST") {
+        if (topicId === "3381") {
+          return jsonResponse(buildTopicResponse({
+            id: 3381,
+            slug: "iron-flame",
+            display_name: "Iron Flame",
+            primary_asin: "C000THIRD",
+            source_config: {
+              keepa: {
+                asins: {
+                  C000THIRD: "Iron Flame",
+                  D000FOURTH: "Iron Flame Deluxe Edition",
+                },
+              },
+            },
+            book_note: null,
+            book_note_updated_at: null,
+          }));
+        }
+        return jsonResponse(buildTopicResponse());
+      }
+      return jsonResponse({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/topics/3380"]}>
+        <Routes>
+          <Route
+            path="/topics/:topicId"
+            element={(
+              <>
+                <TopicNavButton to="/topics/3381" label="Go to second topic" />
+                <TopicDetail />
+              </>
+            )}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Overall Kindle Store rank")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Other editions (1)" }));
+    expect(await screen.findByText("Fourth Wing Special Edition (B000SECOND)")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Go to second topic" }));
+
+    expect(await screen.findByRole("heading", { name: "Iron Flame" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Other editions (1)" })).toBeTruthy();
+    expect(screen.queryByText("Iron Flame Deluxe Edition (D000FOURTH)")).toBeNull();
   });
 });
