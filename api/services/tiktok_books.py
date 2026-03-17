@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 
 from fastapi import HTTPException
@@ -7,10 +8,13 @@ from rapidfuzz import fuzz
 from rapidfuzz import process as fuzz_process
 
 from api.helpers import _safe_query, escape_like
+from api.services.keepa_search import search_keepa_books
 
 _EXACT_TITLE_CANDIDATE_LIMIT = 25
 _FUZZY_FALLBACK_LIMIT_MULTIPLIER = 5
 _FUZZY_TITLE_SCORE_CUTOFF = 85
+
+logger = logging.getLogger(__name__)
 
 
 def _normalize_match_text(value: str | None) -> str:
@@ -81,6 +85,64 @@ def _dedupe_ranked_matches(
 
     ordered = sorted(best_by_asin.values(), key=lambda item: item[0], reverse=True)
     return [payload for _, payload in ordered[:limit]]
+
+
+def _keepa_kindle_matches(
+    title: str, author: str | None = None, limit: int = 5
+) -> list[dict]:
+    queries = []
+    if title and author:
+        queries.append(f"{title} {author}")
+    if title:
+        queries.append(title)
+
+    seen_queries: set[str] = set()
+    synthetic_id = -1
+    weak_matches: list[dict] = []
+    for query in queries:
+        normalized_query = query.strip()
+        if not normalized_query or normalized_query in seen_queries:
+            continue
+        seen_queries.add(normalized_query)
+        try:
+            response = search_keepa_books(normalized_query, limit=limit)
+        except HTTPException:
+            logger.warning(
+                "Keepa fallback unavailable for TikTok book query=%r",
+                normalized_query,
+                exc_info=True,
+            )
+            return []
+
+        items = response.get("items") if isinstance(response, dict) else None
+        if not isinstance(items, list) or not items:
+            continue
+        meta = response.get("meta") if isinstance(response, dict) else None
+        used_ranked_fallback = bool(
+            meta.get("used_ranked_fallback") if isinstance(meta, dict) else False
+        )
+
+        matches = []
+        for item in items[:limit]:
+            if not isinstance(item, dict) or not item.get("asin"):
+                continue
+            matches.append(
+                {
+                    "id": synthetic_id,
+                    "asin": item["asin"],
+                    "title": item.get("title"),
+                    "author": item.get("author"),
+                    "score": round(float(item.get("score") or 0), 1),
+                }
+            )
+            synthetic_id -= 1
+        if matches and used_ranked_fallback and not weak_matches:
+            weak_matches = matches
+            continue
+        if matches:
+            return matches
+
+    return weak_matches
 
 
 def _enrich_alert_status(
@@ -204,4 +266,8 @@ def _fuzzy_kindle_matches(
                     )
                 )
 
-    return _dedupe_ranked_matches(ranked_matches, limit)
+    matches = _dedupe_ranked_matches(ranked_matches, limit)
+    if matches:
+        return matches
+
+    return _keepa_kindle_matches(title, author=author, limit=limit)
