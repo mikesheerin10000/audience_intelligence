@@ -221,8 +221,8 @@ export default function Home() {
                 className={`alert-card ${signalClass(item.signal_level)}`}
                 style={{ padding: "0.6rem 1rem" }}
               >
-                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <span className="chip muted" style={{ fontSize: "0.65rem" }}>
+                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
+                  <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
                     {item.source.replace(/_/g, " ").toUpperCase()}
                   </span>
                   {item.topic_id ? (
@@ -235,6 +235,11 @@ export default function Home() {
                   {item.prior_val != null && item.current_val != null && (
                     <span className="muted" style={{ fontSize: "0.8rem" }}>
                       {item.prior_val} → {item.current_val} ({item.ratio}x)
+                    </span>
+                  )}
+                  {item.signal_level && (
+                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
+                      {item.signal_level}
                     </span>
                   )}
                 </span>
@@ -254,8 +259,8 @@ export default function Home() {
                 className={`alert-card ${signalClass(item.signal_level)}`}
                 style={{ padding: "0.6rem 1rem" }}
               >
-                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <span className="chip muted" style={{ fontSize: "0.65rem" }}>
+                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
+                  <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
                     {item.source.replace(/_/g, " ").toUpperCase()}
                   </span>
                   {item.topic_id ? (

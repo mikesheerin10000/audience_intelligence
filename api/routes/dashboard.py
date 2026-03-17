@@ -277,6 +277,7 @@ def _build_summary():
                 "ratio": round(ratio, 1),
             }
         )
+    portfolio_signals.sort(key=lambda s: s["ratio"], reverse=True)
     portfolio_signals = portfolio_signals[:5]
 
     new_discoveries = []

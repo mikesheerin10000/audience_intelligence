@@ -77,7 +77,7 @@ beforeAll(() => {
     if (url.includes("/api/alerts")) return emptyJson({ items: [], total: 0 });
     if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
     if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
-    if (url.includes("/api/dashboard")) return emptyJson({ topics: [], whats_new: [], new_alert_count: 0, summary_line: "" });
+    if (url.includes("/api/dashboard")) return emptyJson({ topics: [], portfolio_signals: [], new_discoveries: [], new_alert_count: 0, summary_line: "" });
     if (url.includes("/api/health")) return emptyJson({ status: "ok", sources: {} });
     return emptyJson({});
   });
@@ -172,6 +172,35 @@ describe("routing", () => {
     await waitFor(() => {
       expect(loc.path).toBe("/kindle");
       expect(screen.getByText("Kindle signals first")).toBeTruthy();
+    });
+  });
+
+  it("renders Portfolio Signals and New Discoveries sections", async () => {
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) return emptyJson({});
+      if (url.includes("/api/dashboard")) return emptyJson({
+        topics: [],
+        portfolio_signals: [
+          { topic_id: 1, display_name: "Test IP", headline: "Test IP -- Reddit: 5 -> 25 (5.0x)", source: "reddit", signal_level: "Breakout signal", current_val: 25, prior_val: 5, ratio: 5.0 },
+        ],
+        new_discoveries: [
+          { topic_id: null, display_name: "New Book", headline: "New signal: New Book", source: "kindle", signal_level: "New signal" },
+        ],
+        new_alert_count: 1,
+        summary_line: "Tracking 0 IPs",
+      });
+      return emptyJson({});
+    });
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByText("Portfolio Signals")).toBeTruthy();
+      expect(screen.getByText("New Discoveries")).toBeTruthy();
+      expect(screen.getByText("Test IP")).toBeTruthy();
+      expect(screen.getByText("Breakout signal")).toBeTruthy();
+      expect(screen.getByText(/New signal: New Book/)).toBeTruthy();
     });
   });
 
