@@ -91,7 +91,8 @@ def _build_summary():
     if not topics:
         return {
             "topics": [],
-            "whats_new": [],
+            "portfolio_signals": [],
+            "new_discoveries": [],
             "new_alert_count": 0,
             "summary_line": "No IPs tracked yet.",
         }
@@ -252,9 +253,11 @@ def _build_summary():
         [topic_ids, topic_ids, week_ago, week_ago - timedelta(days=7)],
     )
 
-    whats_new = []
+    portfolio_signals = []
     for r in metric_changes:
-        ratio = float(r["current_val"]) / float(r["prior_val"])
+        current = float(r["current_val"])
+        prior = float(r["prior_val"])
+        ratio = current / prior
         if ratio >= 5.0:
             signal_level = "Breakout signal"
         elif ratio >= 2.5:
@@ -262,16 +265,22 @@ def _build_summary():
         else:
             signal_level = "Worth watching"
         source_label = r["source"].replace("_", " ").title()
-        whats_new.append(
+        portfolio_signals.append(
             {
                 "topic_id": r["topic_id"],
                 "display_name": r["display_name"],
-                "headline": f"{signal_level}: {r['display_name']} -- {source_label} is {ratio:.1f}x its level from last week",
+                "headline": f"{r['display_name']} -- {source_label}: {prior:g} -> {current:g} ({ratio:.1f}x)",
                 "source": r["source"],
                 "signal_level": signal_level,
+                "current_val": current,
+                "prior_val": prior,
+                "ratio": round(ratio, 1),
             }
         )
-    for a in new_alerts[:5]:
+    portfolio_signals.sort(key=lambda s: s["ratio"], reverse=True)
+
+    new_discoveries = []
+    for a in new_alerts:
         imp_val = a.get("improvement")
         imp_f = float(imp_val) if imp_val else 0
         imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
@@ -281,7 +290,7 @@ def _build_summary():
             signal_level = "Early but rising"
         else:
             signal_level = "New signal"
-        whats_new.append(
+        new_discoveries.append(
             {
                 "topic_id": a.get("topic_id"),
                 "display_name": a["subject_title"],
@@ -312,7 +321,8 @@ def _build_summary():
 
     return {
         "topics": enriched,
-        "whats_new": whats_new[:8],
+        "portfolio_signals": portfolio_signals,
+        "new_discoveries": new_discoveries,
         "new_alert_count": len(new_alerts),
         "summary_line": summary_line,
     }
