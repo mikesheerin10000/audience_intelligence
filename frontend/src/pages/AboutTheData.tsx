@@ -213,6 +213,36 @@ const sections: FaqSection[] = [
     ],
   },
   {
+    id: "dashboard-signals",
+    title: "Dashboard Signals",
+    items: [
+      {
+        id: "signal-levels",
+        question: "What do the signal levels mean (Breakout, Early but rising, etc.)?",
+        answer:
+          "Signal levels indicate how much a metric changed week-over-week. \"Breakout signal\" means the metric jumped 5x or more vs. the prior week \u2014 a dramatic spike. \"Early but rising\" is 2.5x to under 5x \u2014 notable acceleration. \"Worth watching\" is 2x to under 2.5x \u2014 the minimum threshold to surface on the dashboard. Anything below 2x doesn't appear. These only apply to Portfolio Signals (metrics on your tracked IPs).",
+      },
+      {
+        id: "discovery-signals",
+        question: "What about New Discoveries \u2014 how are those scored?",
+        answer:
+          "New Discoveries come from scan alerts (Kindle BSR spikes, TikTok trending, etc.) and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. These are IPs you haven't triaged yet \u2014 they may or may not be worth tracking.",
+      },
+      {
+        id: "signal-colors",
+        question: "What do the card colors mean?",
+        answer:
+          "Red = Breakout (strongest, needs attention). Yellow = default mid-level signal. Green = mildest (new platform appearance or low-severity alert). The signal level label is also shown as text on each card so the meaning isn't conveyed by color alone.",
+      },
+      {
+        id: "portfolio-vs-discovery",
+        question: "What's the difference between Portfolio Signals and New Discoveries?",
+        answer:
+          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are untriaged alerts from scans \u2014 IPs the system found that you haven't evaluated yet. They may or may not be linked to a tracked topic.",
+      },
+    ],
+  },
+  {
     id: "limitations",
     title: "Limitations",
     items: [

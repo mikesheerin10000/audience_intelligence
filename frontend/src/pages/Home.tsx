@@ -239,7 +239,7 @@ export default function Home() {
                   )}
                   {item.signal_level && (
                     <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
-                      {item.signal_level}
+                      {item.signal_level} ({portfolioTooltip(item.signal_level)})
                     </span>
                   )}
                 </span>
@@ -269,6 +269,11 @@ export default function Home() {
                     </Link>
                   ) : (
                     item.headline
+                  )}
+                  {item.signal_level && (
+                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
+                      {item.signal_level} ({discoveryTooltip(item.signal_level)})
+                    </span>
                   )}
                 </span>
               </div>
@@ -368,4 +373,18 @@ function signalClass(level?: string): string {
   if (level === "Breakout signal") return "breakout";
   if (level === "Early but rising") return "";
   return "new_platform";
+}
+
+function portfolioTooltip(level?: string): string {
+  if (level === "Breakout signal") return "5x+ vs. prior week";
+  if (level === "Early but rising") return "2.5x to under 5x vs. prior week";
+  if (level === "Worth watching") return "2x to under 2.5x vs. prior week";
+  return "";
+}
+
+function discoveryTooltip(level?: string): string {
+  if (level === "Breakout signal") return "+200%+ over baseline";
+  if (level === "Early but rising") return "+50% to under +200% over baseline";
+  if (level === "New signal") return "low or no improvement data";
+  return "";
 }
