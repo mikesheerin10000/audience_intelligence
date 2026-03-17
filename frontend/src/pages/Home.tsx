@@ -41,6 +41,12 @@ type DashboardData = {
   summary_line: string;
 };
 
+type TopicSortKey = "score" | "momentum" | "updated" | "sources" | "alphabetical";
+
+const DEFAULT_TOPIC_SORT: TopicSortKey = "score";
+const RECENTLY_UPDATED_DAYS = 7;
+const ADVANCED_TRACKED_FILTERS_ID = "tracked-topics-advanced-filters";
+
 function momentumColorVar(momentum: string): string {
   if (momentum.startsWith("Surging")) return "var(--momentum-surging)";
   if (momentum.startsWith("Accelerating")) return "var(--momentum-accelerating)";
@@ -62,6 +68,92 @@ function discoveryHref(item: WhatsNewItem): string | null {
   if (item.topic_id) return `/topics/${item.topic_id}`;
   if (item.asin) return `/book/${item.asin}`;
   return null;
+}
+
+function categoryLabel(topic: TrackedTopic): string {
+  return topic.category || topic.subcategory || "Uncategorized";
+}
+
+function topicSearchText(topic: TrackedTopic): string {
+  return [topic.display_name, topic.category, topic.subcategory]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
+function parseTopicDate(value: string | null): Date | null {
+  if (!value) return null;
+  const dateOnlyMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    const [, year, month, day] = dateOnlyMatch;
+    return new Date(Number(year), Number(month) - 1, Number(day));
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed;
+}
+
+function toTimestamp(value: string | null): number {
+  const parsed = parseTopicDate(value);
+  return parsed ? parsed.getTime() : Number.NEGATIVE_INFINITY;
+}
+
+function compareNumbersDesc(a: number | null | undefined, b: number | null | undefined): number {
+  const left = a ?? Number.NEGATIVE_INFINITY;
+  const right = b ?? Number.NEGATIVE_INFINITY;
+  return right - left;
+}
+
+function compareTopics(a: TrackedTopic, b: TrackedTopic, sortKey: TopicSortKey): number {
+  if (sortKey === "alphabetical") {
+    return a.display_name.localeCompare(b.display_name);
+  }
+
+  if (sortKey === "momentum") {
+    return (
+      compareNumbersDesc(a.score_change_pct, b.score_change_pct) ||
+      compareNumbersDesc(a.composite_score, b.composite_score) ||
+      a.display_name.localeCompare(b.display_name)
+    );
+  }
+
+  if (sortKey === "updated") {
+    return (
+      compareNumbersDesc(toTimestamp(a.last_updated), toTimestamp(b.last_updated)) ||
+      compareNumbersDesc(a.composite_score, b.composite_score) ||
+      a.display_name.localeCompare(b.display_name)
+    );
+  }
+
+  if (sortKey === "sources") {
+    return (
+      compareNumbersDesc(a.active_sources, b.active_sources) ||
+      compareNumbersDesc(a.composite_score, b.composite_score) ||
+      a.display_name.localeCompare(b.display_name)
+    );
+  }
+
+  return (
+    compareNumbersDesc(a.composite_score, b.composite_score) ||
+    compareNumbersDesc(a.score_change_pct, b.score_change_pct) ||
+    a.display_name.localeCompare(b.display_name)
+  );
+}
+
+function wasUpdatedRecently(value: string | null): boolean {
+  const parsed = parseTopicDate(value);
+  if (!parsed) return false;
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - RECENTLY_UPDATED_DAYS);
+  cutoff.setHours(0, 0, 0, 0);
+  return parsed.getTime() >= cutoff.getTime();
+}
+
+function topicCountLabel(visibleCount: number, totalCount: number, filtered: boolean): string {
+  const suffix = totalCount === 1 ? "IP" : "IPs";
+  if (!filtered) return `${totalCount} ${suffix}`;
+  return `${visibleCount} of ${totalCount} ${suffix}`;
 }
 
 const TOPIC_COLUMNS = [
@@ -145,6 +237,13 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [archived, setArchived] = useState<{ id: number; display_name: string; category: string | null }[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("all");
+  const [topicSortKey, setTopicSortKey] = useState<TopicSortKey>(DEFAULT_TOPIC_SORT);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
+  const [hasBsrOnly, setHasBsrOnly] = useState(false);
+  const [recentOnly, setRecentOnly] = useState(false);
+  const [minSources, setMinSources] = useState("0");
 
   useEffect(() => {
     getJson<DashboardData>("/api/dashboard/summary")
@@ -206,6 +305,36 @@ export default function Home() {
   const portfolio = data?.portfolio_signals ?? [];
   const discoveries = data?.new_discoveries ?? [];
   const bookLinkState = { returnTo: "/", returnLabel: "Dashboard" };
+  const normalizedSearchQuery = searchQuery.trim().toLowerCase();
+  const categoryOptions = Array.from(new Set(topics.map(categoryLabel))).sort((a, b) => a.localeCompare(b));
+  const hasAdvancedFilters = hasBsrOnly || recentOnly || minSources !== "0";
+  const topicFiltersChanged =
+    normalizedSearchQuery.length > 0 ||
+    selectedCategory !== "all" ||
+    hasAdvancedFilters;
+  const topicControlsChanged =
+    topicFiltersChanged ||
+    topicSortKey !== DEFAULT_TOPIC_SORT;
+  const visibleTopics = topics
+    .filter((topic) => {
+      if (normalizedSearchQuery && !topicSearchText(topic).includes(normalizedSearchQuery)) return false;
+      if (selectedCategory !== "all" && categoryLabel(topic) !== selectedCategory) return false;
+      if (hasBsrOnly && topic.best_bsr == null) return false;
+      if (recentOnly && !wasUpdatedRecently(topic.last_updated)) return false;
+      if (Number(minSources) > 0 && topic.active_sources < Number(minSources)) return false;
+      return true;
+    })
+    .sort((a, b) => compareTopics(a, b, topicSortKey));
+
+  function clearTopicControls() {
+    setSearchQuery("");
+    setSelectedCategory("all");
+    setTopicSortKey(DEFAULT_TOPIC_SORT);
+    setAdvancedFiltersOpen(false);
+    setHasBsrOnly(false);
+    setRecentOnly(false);
+    setMinSources("0");
+  }
 
   return (
     <div className="page">
@@ -314,13 +443,141 @@ export default function Home() {
           <p className="muted" style={{ margin: "0 0 0.75rem" }}>
             Composite Score is the weighted 0-100 signal score across active sources, adjusted for how many platforms are active.
           </p>
+          <div className="tracked-topics-toolbar">
+            <div className="filters tracked-topics-controls">
+              <label className="tracked-topics-field tracked-topics-search">
+                Search
+                <input
+                  aria-label="Search tracked IPs"
+                  type="search"
+                  value={searchQuery}
+                  placeholder="Search IP, category, or subcategory"
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </label>
+              <label className="tracked-topics-field">
+                Category
+                <select
+                  aria-label="Category"
+                  value={selectedCategory}
+                  onChange={(e) => setSelectedCategory(e.target.value)}
+                >
+                  <option value="all">All categories</option>
+                  {categoryOptions.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="tracked-topics-field">
+                Sort by
+                <select
+                  aria-label="Sort by"
+                  value={topicSortKey}
+                  onChange={(e) => setTopicSortKey(e.target.value as TopicSortKey)}
+                >
+                  <option value="score">Highest score</option>
+                  <option value="momentum">Momentum</option>
+                  <option value="updated">Recently updated</option>
+                  <option value="sources">Most sources</option>
+                  <option value="alphabetical">A-Z</option>
+                </select>
+              </label>
+            </div>
+            <div className="tracked-topics-meta">
+              <span className="muted tracked-topics-count">
+                {topicCountLabel(visibleTopics.length, topics.length, topicFiltersChanged)}
+              </span>
+              <button
+                type="button"
+                className="button ghost"
+                aria-expanded={advancedFiltersOpen}
+                aria-controls={ADVANCED_TRACKED_FILTERS_ID}
+                onClick={() => setAdvancedFiltersOpen((open) => !open)}
+              >
+                {advancedFiltersOpen ? "Hide advanced filters" : "Advanced filters"}
+              </button>
+              {topicControlsChanged && (
+                <button
+                  type="button"
+                  className="button ghost"
+                  onClick={clearTopicControls}
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          </div>
+
+          {advancedFiltersOpen && (
+            <div
+              id={ADVANCED_TRACKED_FILTERS_ID}
+              className="card inner tracked-topics-advanced filters"
+              role="region"
+              aria-label="Advanced tracked IP filters"
+            >
+              <label className="toggle">
+                <input
+                  aria-label="Only with Kindle BSR"
+                  type="checkbox"
+                  checked={hasBsrOnly}
+                  onChange={(e) => setHasBsrOnly(e.target.checked)}
+                />
+                Only with Kindle BSR
+              </label>
+              <label className="toggle">
+                <input
+                  aria-label={`Updated in last ${RECENTLY_UPDATED_DAYS} days`}
+                  type="checkbox"
+                  checked={recentOnly}
+                  onChange={(e) => setRecentOnly(e.target.checked)}
+                />
+                Updated in last {RECENTLY_UPDATED_DAYS} days
+              </label>
+              <label className="tracked-topics-field">
+                Minimum sources
+                <select
+                  aria-label="Minimum active sources"
+                  value={minSources}
+                  onChange={(e) => setMinSources(e.target.value)}
+                >
+                  <option value="0">Any</option>
+                  <option value="2">2+</option>
+                  <option value="3">3+</option>
+                  <option value="5">5+</option>
+                </select>
+              </label>
+            </div>
+          )}
+
           <div className="card" style={{ padding: 0 }}>
-            <DataTable
-              columns={TOPIC_COLUMNS}
-              rows={topics}
-              rowKey={(t) => t.id}
-              onRowClick={(t) => navigate(`/topics/${t.id}`)}
-            />
+            {visibleTopics.length > 0 ? (
+              <DataTable
+                columns={TOPIC_COLUMNS}
+                rows={visibleTopics}
+                rowKey={(t) => t.id}
+                onRowClick={(t) => navigate(`/topics/${t.id}`)}
+              />
+            ) : (
+              <div className="tracked-topics-empty">
+                <div>
+                  <strong>No tracked IPs match these filters.</strong>
+                  <p className="muted" style={{ margin: "0.35rem 0 0" }}>
+                    Try a broader search or clear the current controls.
+                  </p>
+                </div>
+                <div className="button-row">
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={clearTopicControls}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}
