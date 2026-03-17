@@ -15,6 +15,12 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def _disable_auth(monkeypatch):
     monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
+    monkeypatch.setattr(
+        tiktok_books_service,
+        "search_keepa_books",
+        lambda *_args, **_kwargs: {"items": []},
+        raising=False,
+    )
 
 
 def test_spiking_books_response_includes_group_ids(monkeypatch):
@@ -415,6 +421,49 @@ def test_fuzzy_kindle_matches_preserves_unicode_titles_and_authors(monkeypatch):
     matches = tiktok_books_service._fuzzy_kindle_matches("東京", author="山田太郎")
 
     assert [match["asin"] for match in matches] == ["B0UNICODE"]
+
+
+def test_fuzzy_kindle_matches_falls_back_to_keepa_when_local_matches_are_empty(
+    monkeypatch,
+):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return []
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_service,
+        "search_keepa_books",
+        lambda q, limit=5: {
+            "items": [
+                {
+                    "asin": "B0KEEPA",
+                    "title": "Crescent City",
+                    "author": "Sarah J. Maas",
+                    "image_url": None,
+                    "score": 97,
+                }
+            ]
+        },
+        raising=False,
+    )
+
+    matches = tiktok_books_service._fuzzy_kindle_matches(
+        "Crescent City", author="Sarah J. Maas"
+    )
+
+    assert len(matches) == 1
+    assert matches[0]["asin"] == "B0KEEPA"
+    assert matches[0]["title"] == "Crescent City"
+    assert matches[0]["author"] == "Sarah J. Maas"
+    assert matches[0]["score"] == 97
 
 
 def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
