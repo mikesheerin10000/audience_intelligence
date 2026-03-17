@@ -26,6 +26,7 @@ type WhatsNewItem = {
   display_name: string;
   headline: string;
   source: string;
+  asin?: string | null;
   signal_level?: string;
   current_val?: number;
   prior_val?: number;
@@ -57,6 +58,12 @@ function sourceDotColor(count: number): string {
   return "var(--sources-low)";
 }
 
+function discoveryHref(item: WhatsNewItem): string | null {
+  if (item.topic_id) return `/topics/${item.topic_id}`;
+  if (item.asin) return `/book/${item.asin}`;
+  return null;
+}
+
 const TOPIC_COLUMNS = [
   {
     key: "name",
@@ -78,7 +85,7 @@ const TOPIC_COLUMNS = [
   },
   {
     key: "score",
-    header: "Score",
+    header: "Composite Score",
     align: "center" as const,
     render: (t: TrackedTopic) => <ScoreBar score={t.composite_score} />,
   },
@@ -198,6 +205,7 @@ export default function Home() {
   const topics = data?.topics ?? [];
   const portfolio = data?.portfolio_signals ?? [];
   const discoveries = data?.new_discoveries ?? [];
+  const bookLinkState = { returnTo: "/", returnLabel: "Dashboard" };
 
   return (
     <div className="page">
@@ -253,31 +261,38 @@ export default function Home() {
         <section>
           <h2 className="section-title">New Discoveries</h2>
           <div className="alert-list" style={{ gap: "0.4rem" }}>
-            {discoveries.map((item, i) => (
-              <div
-                key={i}
-                className={`alert-card ${signalClass(item.signal_level)}`}
-                style={{ padding: "0.6rem 1rem" }}
-              >
-                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
-                  <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
-                    {item.source.replace(/_/g, " ").toUpperCase()}
-                  </span>
-                  {item.topic_id ? (
-                    <Link to={`/topics/${item.topic_id}`} style={{ color: "inherit", textDecoration: "none", fontWeight: 600 }}>
-                      {item.headline}
-                    </Link>
-                  ) : (
-                    item.headline
-                  )}
-                  {item.signal_level && (
-                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
-                      {item.signal_level} ({discoveryTooltip(item.signal_level)})
+            {discoveries.map((item, i) => {
+              const href = discoveryHref(item);
+              return (
+                <div
+                  key={i}
+                  className={`alert-card ${signalClass(item.signal_level)}`}
+                  style={{ padding: "0.6rem 1rem" }}
+                >
+                  <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
+                    <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
+                      {item.source.replace(/_/g, " ").toUpperCase()}
                     </span>
-                  )}
-                </span>
-              </div>
-            ))}
+                    {href ? (
+                      <Link
+                        to={href}
+                        state={item.topic_id ? undefined : bookLinkState}
+                        style={{ color: "inherit", textDecoration: "none", fontWeight: 600 }}
+                      >
+                        {item.headline}
+                      </Link>
+                    ) : (
+                      item.headline
+                    )}
+                    {item.signal_level && (
+                      <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
+                        {item.signal_level} ({discoveryTooltip(item.signal_level)})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
@@ -296,6 +311,9 @@ export default function Home() {
       ) : (
         <section>
           <h2 className="section-title">Tracked IPs</h2>
+          <p className="muted" style={{ margin: "0 0 0.75rem" }}>
+            Composite Score is the weighted 0-100 signal score across active sources, adjusted for how many platforms are active.
+          </p>
           <div className="card" style={{ padding: 0 }}>
             <DataTable
               columns={TOPIC_COLUMNS}

@@ -13,7 +13,7 @@ export default function ScoreBar({ score }: { score: number | null }) {
       aria-valuenow={score}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-label={`Score: ${score.toFixed(0)} out of 100`}
+      aria-label={`Composite score: ${score.toFixed(0)} out of 100`}
     >
       <div className="score-meter-track">
         <div

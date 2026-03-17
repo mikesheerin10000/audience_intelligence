@@ -210,6 +210,76 @@ describe("routing", () => {
     }
   });
 
+  it("links Kindle discoveries to book detail when the discovery is not yet tracked", async () => {
+    const original = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) return emptyJson({});
+      if (url.includes("/api/dashboard")) return emptyJson({
+        topics: [],
+        portfolio_signals: [],
+        new_discoveries: [
+          { topic_id: null, display_name: "New Book", headline: "New Book (+80%)", source: "kindle", signal_level: "Early but rising", asin: "B000TEST" },
+        ],
+        new_alert_count: 1,
+        summary_line: "Tracking 0 IPs / 1 new alerts this week",
+      });
+      return emptyJson({});
+    });
+    try {
+      await renderAt("/");
+      await waitFor(() => {
+        expect(screen.getByRole("link", { name: /New Book/i }).getAttribute("href")).toBe("/book/B000TEST");
+      });
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
+  it("labels and explains Composite Score on the dashboard", async () => {
+    const original = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) return emptyJson({});
+      if (url.includes("/api/dashboard")) return emptyJson({
+        topics: [
+          {
+            id: 1,
+            display_name: "Tracked Book",
+            category: "Books",
+            subcategory: null,
+            composite_score: 68,
+            platform_count: 2,
+            active_sources: 2,
+            score_change_pct: 0.5,
+            momentum: "Accelerating (+50%)",
+            best_bsr: 1200,
+            bsr_label: "#1,200 -- Strong",
+            last_updated: "2026-03-16",
+          },
+        ],
+        portfolio_signals: [],
+        new_discoveries: [],
+        new_alert_count: 0,
+        summary_line: "Tracking 1 IP",
+      });
+      return emptyJson({});
+    });
+    try {
+      await renderAt("/");
+      await waitFor(() => {
+        expect(screen.getByText("Composite Score")).toBeTruthy();
+        expect(screen.getByText(/weighted 0-100 signal score across active sources/i)).toBeTruthy();
+      });
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
   it("does not show Instagram in primary navigation", async () => {
     mqMatches = false;
     await renderAt("/");

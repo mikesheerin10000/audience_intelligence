@@ -193,14 +193,17 @@ def _build_summary():
 
     enriched.sort(key=lambda x: x["composite_score"] or 0, reverse=True)
 
-    new_alerts = _safe_query(
+    # The dashboard's "New Discoveries" section is intentionally limited to
+    # book-level Kindle alerts. Other discovery feeds have their own workflows.
+    kindle_alert_rows = _safe_query(
         """
         SELECT da.id, da.source, da.subject_title, da.subject_author,
                da.spike_metric, da.improvement, da.detected_date,
-               da.topic_id, da.alert_type
+               da.topic_id, da.alert_type, da.source_ref->>'asin' AS asin
         FROM discovery_alert da
         WHERE da.status = 'new'
           AND da.detected_date >= %s
+          AND da.source = 'kindle'
         ORDER BY da.detected_date DESC, da.improvement DESC NULLS LAST
         LIMIT 10
         """,
@@ -280,7 +283,7 @@ def _build_summary():
     portfolio_signals.sort(key=lambda s: s["ratio"], reverse=True)
 
     new_discoveries = []
-    for a in new_alerts:
+    for a in kindle_alert_rows:
         imp_val = a.get("improvement")
         imp_f = float(imp_val) if imp_val else 0
         imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
@@ -297,6 +300,7 @@ def _build_summary():
                 "headline": f"{a['subject_title']}{imp}",
                 "source": a["source"],
                 "signal_level": signal_level,
+                "asin": a.get("asin"),
             }
         )
 
@@ -315,15 +319,17 @@ def _build_summary():
         parts.append(f"{surging} heating up")
     if cooling:
         parts.append(f"{cooling} cooling off")
-    if new_alerts:
-        parts.append(f"{len(new_alerts)} new alerts this week")
+    if new_discoveries:
+        discovery_count = len(new_discoveries)
+        noun = "alert" if discovery_count == 1 else "alerts"
+        parts.append(f"{discovery_count} new {noun} this week")
     summary_line = " / ".join(parts)
 
     return {
         "topics": enriched,
         "portfolio_signals": portfolio_signals,
         "new_discoveries": new_discoveries,
-        "new_alert_count": len(new_alerts),
+        "new_alert_count": len(new_discoveries),
         "summary_line": summary_line,
     }
 
