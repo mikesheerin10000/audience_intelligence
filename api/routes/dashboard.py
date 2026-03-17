@@ -193,7 +193,9 @@ def _build_summary():
 
     enriched.sort(key=lambda x: x["composite_score"] or 0, reverse=True)
 
-    new_alerts = _safe_query(
+    # The dashboard's "New Discoveries" section is intentionally limited to
+    # book-level Kindle alerts. Other discovery feeds have their own workflows.
+    kindle_alert_rows = _safe_query(
         """
         SELECT da.id, da.source, da.subject_title, da.subject_author,
                da.spike_metric, da.improvement, da.detected_date,
@@ -281,7 +283,7 @@ def _build_summary():
     portfolio_signals.sort(key=lambda s: s["ratio"], reverse=True)
 
     new_discoveries = []
-    for a in new_alerts:
+    for a in kindle_alert_rows:
         imp_val = a.get("improvement")
         imp_f = float(imp_val) if imp_val else 0
         imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
@@ -318,7 +320,9 @@ def _build_summary():
     if cooling:
         parts.append(f"{cooling} cooling off")
     if new_discoveries:
-        parts.append(f"{len(new_discoveries)} new alerts this week")
+        discovery_count = len(new_discoveries)
+        noun = "alert" if discovery_count == 1 else "alerts"
+        parts.append(f"{discovery_count} new {noun} this week")
     summary_line = " / ".join(parts)
 
     return {

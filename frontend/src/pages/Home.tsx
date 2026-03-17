@@ -261,35 +261,38 @@ export default function Home() {
         <section>
           <h2 className="section-title">New Discoveries</h2>
           <div className="alert-list" style={{ gap: "0.4rem" }}>
-            {discoveries.map((item, i) => (
-              <div
-                key={i}
-                className={`alert-card ${signalClass(item.signal_level)}`}
-                style={{ padding: "0.6rem 1rem" }}
-              >
-                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
-                  <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
-                    {item.source.replace(/_/g, " ").toUpperCase()}
-                  </span>
-                  {discoveryHref(item) ? (
-                    <Link
-                      to={discoveryHref(item)!}
-                      state={item.topic_id ? undefined : bookLinkState}
-                      style={{ color: "inherit", textDecoration: "none", fontWeight: 600 }}
-                    >
-                      {item.headline}
-                    </Link>
-                  ) : (
-                    item.headline
-                  )}
-                  {item.signal_level && (
-                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
-                      {item.signal_level} ({discoveryTooltip(item.signal_level)})
+            {discoveries.map((item, i) => {
+              const href = discoveryHref(item);
+              return (
+                <div
+                  key={i}
+                  className={`alert-card ${signalClass(item.signal_level)}`}
+                  style={{ padding: "0.6rem 1rem" }}
+                >
+                  <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
+                    <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
+                      {item.source.replace(/_/g, " ").toUpperCase()}
                     </span>
-                  )}
-                </span>
-              </div>
-            ))}
+                    {href ? (
+                      <Link
+                        to={href}
+                        state={item.topic_id ? undefined : bookLinkState}
+                        style={{ color: "inherit", textDecoration: "none", fontWeight: 600 }}
+                      >
+                        {item.headline}
+                      </Link>
+                    ) : (
+                      item.headline
+                    )}
+                    {item.signal_level && (
+                      <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
+                        {item.signal_level} ({discoveryTooltip(item.signal_level)})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </section>
       )}
