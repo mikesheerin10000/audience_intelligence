@@ -348,6 +348,75 @@ def test_fuzzy_kindle_matches_suppresses_weak_false_positives(monkeypatch):
     assert matches == []
 
 
+def test_fuzzy_kindle_matches_keeps_global_fallback_when_direct_candidates_are_truncated(
+    monkeypatch,
+):
+    direct_candidates = [
+        {
+            "id": idx,
+            "asin": f"B0JUNK{idx:02d}",
+            "title": f"Love Story Volume {idx}",
+            "author": "Someone Else",
+        }
+        for idx in range(1, 26)
+    ]
+
+    all_books = [
+        *direct_candidates,
+        {
+            "id": 200,
+            "asin": "B0RIGHT",
+            "title": "Love Story",
+            "author": "Taylor Swift",
+        },
+    ]
+
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return direct_candidates
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return all_books
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+
+    matches = tiktok_books_service._fuzzy_kindle_matches(
+        "Love Story", author="Taylor Swift"
+    )
+
+    assert matches[0]["asin"] == "B0RIGHT"
+
+
+def test_fuzzy_kindle_matches_preserves_unicode_titles_and_authors(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return []
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return [
+                {
+                    "id": 1,
+                    "asin": "B0UNICODE",
+                    "title": "東京",
+                    "author": "山田太郎",
+                }
+            ]
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+
+    matches = tiktok_books_service._fuzzy_kindle_matches("東京", author="山田太郎")
+
+    assert [match["asin"] for match in matches] == ["B0UNICODE"]
+
+
 def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
     captured_writes: list[tuple[str, list[object]]] = []
 
