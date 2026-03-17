@@ -27,11 +27,15 @@ type WhatsNewItem = {
   headline: string;
   source: string;
   signal_level?: string;
+  current_val?: number;
+  prior_val?: number;
+  ratio?: number;
 };
 
 type DashboardData = {
   topics: TrackedTopic[];
-  whats_new: WhatsNewItem[];
+  portfolio_signals: WhatsNewItem[];
+  new_discoveries: WhatsNewItem[];
   new_alert_count: number;
   summary_line: string;
 };
@@ -192,7 +196,8 @@ export default function Home() {
   }
 
   const topics = data?.topics ?? [];
-  const whatsNew = data?.whats_new ?? [];
+  const portfolio = data?.portfolio_signals ?? [];
+  const discoveries = data?.new_discoveries ?? [];
 
   return (
     <div className="page">
@@ -206,17 +211,53 @@ export default function Home() {
         }
       />
 
-      {whatsNew.length > 0 && (
+      {portfolio.length > 0 && (
         <section>
-          <h2 className="section-title">This Week's Signals</h2>
+          <h2 className="section-title">Portfolio Signals</h2>
           <div className="alert-list" style={{ gap: "0.4rem" }}>
-            {whatsNew.map((item, i) => (
+            {portfolio.map((item, i) => (
               <div
                 key={i}
                 className={`alert-card ${signalClass(item.signal_level)}`}
                 style={{ padding: "0.6rem 1rem" }}
               >
-                <span style={{ fontSize: "0.9rem" }}>
+                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <span className="chip muted" style={{ fontSize: "0.65rem" }}>
+                    {item.source.replace(/_/g, " ").toUpperCase()}
+                  </span>
+                  {item.topic_id ? (
+                    <Link to={`/topics/${item.topic_id}`} style={{ color: "inherit", textDecoration: "none", fontWeight: 600 }}>
+                      {item.display_name}
+                    </Link>
+                  ) : (
+                    <span style={{ fontWeight: 600 }}>{item.display_name}</span>
+                  )}
+                  {item.prior_val != null && item.current_val != null && (
+                    <span className="muted" style={{ fontSize: "0.8rem" }}>
+                      {item.prior_val} → {item.current_val} ({item.ratio}x)
+                    </span>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {discoveries.length > 0 && (
+        <section>
+          <h2 className="section-title">New Discoveries</h2>
+          <div className="alert-list" style={{ gap: "0.4rem" }}>
+            {discoveries.map((item, i) => (
+              <div
+                key={i}
+                className={`alert-card ${signalClass(item.signal_level)}`}
+                style={{ padding: "0.6rem 1rem" }}
+              >
+                <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <span className="chip muted" style={{ fontSize: "0.65rem" }}>
+                    {item.source.replace(/_/g, " ").toUpperCase()}
+                  </span>
                   {item.topic_id ? (
                     <Link to={`/topics/${item.topic_id}`} style={{ color: "inherit", textDecoration: "none", fontWeight: 600 }}>
                       {item.headline}
@@ -319,7 +360,7 @@ export default function Home() {
 }
 
 function signalClass(level?: string): string {
-  if (level === "Breakout signal") return "";
-  if (level === "Early but rising") return "breakout";
+  if (level === "Breakout signal") return "breakout";
+  if (level === "Early but rising") return "";
   return "new_platform";
 }

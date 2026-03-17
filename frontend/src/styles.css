@@ -905,8 +905,8 @@ pre {
 .alert-card {
   padding: 0.8rem 1rem;
   border-radius: 12px;
-  background: var(--alert-red-bg);
-  border-left: 4px solid #e74c3c;
+  background: var(--alert-yellow-bg);
+  border-left: 4px solid #f39c12;
   display: grid;
   gap: 0.2rem;
 }
@@ -917,8 +917,8 @@ pre {
 }
 
 .alert-card.breakout {
-  background: var(--alert-yellow-bg);
-  border-left-color: #f39c12;
+  background: var(--alert-red-bg);
+  border-left-color: #e74c3c;
 }
 
 .topic-card {
