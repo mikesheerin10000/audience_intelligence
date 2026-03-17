@@ -45,6 +45,7 @@ function KindleDetails({
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
   const [otherCats, setOtherCats] = useState<CategoryWithTimeline[]>([]);
   const [categoryNote, setCategoryNote] = useState<string | null>(null);
+  const [resolvedNames, setResolvedNames] = useState<Record<number, string>>({});
   const [timelineByCategoryId, setTimelineByCategoryId] = useState<Record<number, BsrTimelinePoint[]>>({});
   const [otherLoading, setOtherLoading] = useState(false);
   const ref = alert.source_ref;
@@ -69,14 +70,18 @@ function KindleDetails({
           const next = { ...prev };
           for (const cat of allCats) {
             next[cat.category_id] = cat.timeline || [];
-            if (cat.source_category_ids) {
-              for (const srcId of cat.source_category_ids) {
-                next[srcId] = cat.timeline || [];
-              }
-            }
           }
           return next;
         });
+        const names: Record<number, string> = {};
+        for (const cat of allCats) {
+          if (cat.source_category_ids) {
+            for (const srcId of cat.source_category_ids) {
+              names[srcId] = cat.category_name;
+            }
+          }
+        }
+        setResolvedNames(names);
         setOtherCats(allCats.filter((c) => {
           if (spikingCatIds.has(c.category_id)) return false;
           if (c.source_category_ids) {
@@ -93,7 +98,8 @@ function KindleDetails({
 
   const chartCatId = selectedCatId ?? ref.category_id;
   const cachedTimeline = chartCatId != null ? timelineByCategoryId[Number(chartCatId)] : undefined;
-  const chartCatName = spikingCategories.find((c) => c.category_id === chartCatId)?.category
+  const chartCatName = (chartCatId != null && typeof chartCatId === "number" && resolvedNames[chartCatId])
+    || spikingCategories.find((c) => c.category_id === chartCatId)?.category
     || otherCats.find((c) => c.category_id === chartCatId)?.category_name
     || String(details.category_name || "Selected category");
 
@@ -150,7 +156,9 @@ function KindleDetails({
                   }
                 }}
               >
-                <td style={{ padding: "0.2rem 0.4rem" }}>{cat.category}</td>
+                <td style={{ padding: "0.2rem 0.4rem" }}>
+                  {(cat.category_id && resolvedNames[cat.category_id]) || cat.category}
+                </td>
                 <td style={{ padding: "0.2rem 0.4rem", textAlign: "right" }}>#{cat.bsr.toLocaleString()}</td>
                 <td style={{ padding: "0.2rem 0.4rem", textAlign: "right", fontWeight: 600, color: "var(--success, #16a34a)" }}>{cat.improvement}</td>
                 <td style={{ padding: "0.2rem 0.4rem" }}><span className="chip" style={{ fontSize: "0.7rem" }}>{cat.type}</span></td>
