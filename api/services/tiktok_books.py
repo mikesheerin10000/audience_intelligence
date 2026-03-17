@@ -18,7 +18,9 @@ def _normalize_match_text(value: str | None) -> str:
     return " ".join(tokens)
 
 
-def _author_match_score(query_author: str | None, candidate_author: str | None) -> float:
+def _author_match_score(
+    query_author: str | None, candidate_author: str | None
+) -> float:
     if not query_author or not candidate_author:
         return 0.0
     return float(
