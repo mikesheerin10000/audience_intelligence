@@ -7,6 +7,7 @@ from api.services.kindle_categories import (
     _book_categories_with_timeline,
     _get_cached_kindle_categories,
     _invalidate_kindle_categories_cache,
+    _normalize_book_categories,
     _set_cached_kindle_categories,
 )
 
@@ -139,4 +140,10 @@ def kindle_category_stats():
 
 @router.get("/api/kindle/book/{book_id}/all-categories")
 def kindle_book_all_categories(book_id: int):
-    return {"items": _book_categories_with_timeline(book_id)}
+    raw = _book_categories_with_timeline(book_id)
+    normalized = _normalize_book_categories(raw)
+    return {
+        "items": normalized["categories"],
+        "raw_items": normalized["raw_categories"],
+        "category_note": normalized["category_note"],
+    }
