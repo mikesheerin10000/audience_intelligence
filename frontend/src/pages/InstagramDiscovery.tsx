@@ -143,13 +143,21 @@ export default function InstagramDiscovery() {
   const [scanMode, setScanMode] = useState<"all" | "single">("all");
   const [scanGroupId, setScanGroupId] = useState<number | null>(null);
 
-  const handleScan = async () => {
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+
+  const handleScan = async (force = false) => {
     try {
       setError(null);
-      const resp = await postJson<{ job_id?: string }>("/api/operations/instagram/scan", {
+      setScanMessage(null);
+      const resp = await postJson<{ job_id?: string; skipped?: boolean; reason?: string }>("/api/operations/instagram/scan", {
         group_id: scanMode === "single" ? scanGroupId : null,
+        force,
       });
-      if (resp.job_id) setJobId(resp.job_id);
+      if (resp.skipped) {
+        setScanMessage(resp.reason || "Already scanned today");
+      } else if (resp.job_id) {
+        setJobId(resp.job_id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start Instagram scan");
     }
@@ -495,15 +503,28 @@ export default function InstagramDiscovery() {
             )}
             <button
               className="button"
-              onClick={handleScan}
+              onClick={() => handleScan(false)}
               disabled={scanMode === "single" && !scanGroupId}
             >
               Scan Instagram
             </button>
+            {scanMessage && (
+              <button
+                className="button ghost"
+                onClick={() => handleScan(true)}
+              >
+                Force Re-scan
+              </button>
+            )}
           </div>
-          <p className="muted" style={{ marginTop: "0.5rem" }}>
-            Searches each hashtag via EnsembleData, records media counts and engagement samples.
-          </p>
+          {scanMessage && (
+            <p className="muted" style={{ marginTop: "0.5rem" }}>{scanMessage}. Re-scanning will repeat API calls for no new data.</p>
+          )}
+          {!scanMessage && (
+            <p className="muted" style={{ marginTop: "0.5rem" }}>
+              Searches each hashtag via EnsembleData, records media counts and engagement samples.
+            </p>
+          )}
         </div>
       </details>
     </section>

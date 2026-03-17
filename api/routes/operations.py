@@ -126,15 +126,25 @@ class KindleScanRequest(BaseModel):
     force: bool = False
 
 
-def _kindle_already_scanned_today(category_id: int | None) -> dict | None:
+def _kindle_completion_threshold(top_n: int) -> int:
+    import math
+    return max(1, math.ceil(top_n * 0.8))
+
+
+def _kindle_already_scanned_today(
+    category_id: int | None, top_n: int
+) -> dict | None:
+    threshold = _kindle_completion_threshold(top_n)
+
     if category_id:
         rows = _safe_query(
             "SELECT COUNT(*) AS cnt FROM kindle_ranking "
             "WHERE category_id = %s AND snapshot_date = CURRENT_DATE",
             [category_id],
         )
-        if rows and rows[0]["cnt"] > 0:
-            return {"already_scanned": True, "books_today": rows[0]["cnt"]}
+        cnt = rows[0]["cnt"] if rows else 0
+        if cnt >= threshold:
+            return {"already_scanned": True, "books_today": cnt}
         return None
 
     tracked = _safe_query(
@@ -142,15 +152,17 @@ def _kindle_already_scanned_today(category_id: int | None) -> dict | None:
     )
     if not tracked:
         return None
-    scanned_cats = _safe_query(
-        "SELECT DISTINCT category_id FROM kindle_ranking WHERE snapshot_date = CURRENT_DATE"
+    counts = _safe_query(
+        "SELECT category_id, COUNT(*) AS cnt FROM kindle_ranking "
+        "WHERE snapshot_date = CURRENT_DATE GROUP BY category_id"
     )
-    scanned_ids = {r["category_id"] for r in scanned_cats} if scanned_cats else set()
+    count_by_cat = {r["category_id"]: r["cnt"] for r in counts} if counts else {}
     tracked_ids = {r["id"] for r in tracked}
-    if tracked_ids.issubset(scanned_ids):
+    complete = {cid for cid in tracked_ids if count_by_cat.get(cid, 0) >= threshold}
+    if tracked_ids.issubset(complete):
         return {
             "already_scanned": True,
-            "scanned": len(scanned_ids & tracked_ids),
+            "scanned": len(complete),
             "total": len(tracked_ids),
         }
     return None
@@ -159,7 +171,7 @@ def _kindle_already_scanned_today(category_id: int | None) -> dict | None:
 @router.post("/api/operations/kindle/scan")
 def operations_kindle_scan(payload: KindleScanRequest):
     if not payload.force:
-        cached = _kindle_already_scanned_today(payload.category_id)
+        cached = _kindle_already_scanned_today(payload.category_id, payload.top_n)
         if cached:
             return {"skipped": True, "reason": "Already scanned today", **cached}
 
@@ -308,10 +320,61 @@ def operations_tiktok_warmup(payload: TikTokWarmupRequest):
 
 class InstagramScanRequest(BaseModel):
     group_id: Optional[int] = None
+    force: bool = False
+
+
+def _ig_group_fully_scanned_today(group_id: int) -> bool:
+    group = _safe_query(
+        "SELECT hashtags FROM instagram_hashtag_group WHERE id = %s", [group_id]
+    )
+    if not group:
+        return False
+    expected = set(group[0].get("hashtags") or [])
+    if not expected:
+        return False
+    rows = _safe_query(
+        "SELECT DISTINCT hashtag FROM instagram_hashtag_daily "
+        "WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
+        [group_id],
+    )
+    fetched = {r["hashtag"] for r in rows} if rows else set()
+    return expected.issubset(fetched)
+
+
+def _instagram_already_scanned_today(group_id: int | None) -> dict | None:
+    if group_id:
+        if _ig_group_fully_scanned_today(group_id):
+            return {"already_scanned": True}
+        return None
+
+    groups = _safe_query(
+        "SELECT id, hashtags FROM instagram_hashtag_group WHERE tracked = TRUE"
+    )
+    if not groups:
+        return None
+    scanned = 0
+    for g in groups:
+        rows = _safe_query(
+            "SELECT DISTINCT hashtag FROM instagram_hashtag_daily "
+            "WHERE group_id = %s AND snapshot_date = CURRENT_DATE",
+            [g["id"]],
+        )
+        fetched = {r["hashtag"] for r in rows} if rows else set()
+        expected = set(g.get("hashtags") or [])
+        if expected and expected.issubset(fetched):
+            scanned += 1
+    if scanned > 0 and scanned >= len(groups):
+        return {"already_scanned": True, "scanned": scanned, "total": len(groups)}
+    return None
 
 
 @router.post("/api/operations/instagram/scan")
 def operations_instagram_scan(payload: InstagramScanRequest):
+    if not payload.force:
+        cached = _instagram_already_scanned_today(payload.group_id)
+        if cached:
+            return {"skipped": True, "reason": "Already scanned today", **cached}
+
     scan_cmd = [PYTHON, "-m", "scripts.scan_instagram_hashtags"]
     if payload.group_id:
         scan_cmd += ["--group-id", str(payload.group_id)]
