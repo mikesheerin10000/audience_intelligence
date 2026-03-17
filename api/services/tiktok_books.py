@@ -98,6 +98,7 @@ def _keepa_kindle_matches(
 
     seen_queries: set[str] = set()
     synthetic_id = -1
+    weak_matches: list[dict] = []
     for query in queries:
         normalized_query = query.strip()
         if not normalized_query or normalized_query in seen_queries:
@@ -116,6 +117,10 @@ def _keepa_kindle_matches(
         items = response.get("items") if isinstance(response, dict) else None
         if not isinstance(items, list) or not items:
             continue
+        meta = response.get("meta") if isinstance(response, dict) else None
+        used_ranked_fallback = bool(
+            meta.get("used_ranked_fallback") if isinstance(meta, dict) else False
+        )
 
         matches = []
         for item in items[:limit]:
@@ -131,10 +136,13 @@ def _keepa_kindle_matches(
                 }
             )
             synthetic_id -= 1
+        if matches and used_ranked_fallback and not weak_matches:
+            weak_matches = matches
+            continue
         if matches:
             return matches
 
-    return []
+    return weak_matches
 
 
 def _enrich_alert_status(

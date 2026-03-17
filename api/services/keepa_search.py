@@ -204,6 +204,7 @@ def search_keepa_books(q: str, limit: int = 10) -> dict[str, object]:
         for item in ranked_items
         if item["_strong"] or item["_matched"] >= min_match_count
     ]
+    used_ranked_fallback = not filtered and bool(ranked_items)
     candidates = filtered if filtered else ranked_items
     candidates.sort(
         key=lambda item: (
@@ -231,6 +232,8 @@ def search_keepa_books(q: str, limit: int = 10) -> dict[str, object]:
             "tokens_left": product_data.get("tokensLeft", tokens_left),
             "refill_in": product_data.get("refillIn", refill_in),
             "candidate_count": len(ranked_items),
+            "preferred_match_count": len(filtered),
             "filtered_out": max(0, len(ranked_items) - len(candidates)),
+            "used_ranked_fallback": used_ranked_fallback,
         },
     }

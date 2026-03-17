@@ -466,6 +466,68 @@ def test_fuzzy_kindle_matches_falls_back_to_keepa_when_local_matches_are_empty(
     assert matches[0]["score"] == 97
 
 
+def test_fuzzy_kindle_matches_retries_title_only_when_author_query_is_weak(
+    monkeypatch,
+):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return []
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    keepa_calls: list[str] = []
+
+    def fake_keepa_search(q, limit=5):
+        keepa_calls.append(q)
+        if q == "Crescent City Sarah J. Maas":
+            return {
+                "items": [
+                    {
+                        "asin": "B0JUNK",
+                        "title": "More Tales of the City",
+                        "author": "Maupin, Armistead",
+                        "image_url": None,
+                        "score": 12,
+                    }
+                ],
+                "meta": {"used_ranked_fallback": True},
+            }
+        if q == "Crescent City":
+            return {
+                "items": [
+                    {
+                        "asin": "B0RIGHT",
+                        "title": "Crescent City",
+                        "author": "Sarah J. Maas",
+                        "image_url": None,
+                        "score": 97,
+                    }
+                ],
+                "meta": {"used_ranked_fallback": False},
+            }
+        raise AssertionError(f"Unexpected Keepa query: {q}")
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_service,
+        "search_keepa_books",
+        fake_keepa_search,
+        raising=False,
+    )
+
+    matches = tiktok_books_service._fuzzy_kindle_matches(
+        "Crescent City", author="Sarah J. Maas"
+    )
+
+    assert keepa_calls == ["Crescent City Sarah J. Maas", "Crescent City"]
+    assert [match["asin"] for match in matches] == ["B0RIGHT"]
+
+
 def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
     captured_writes: list[tuple[str, list[object]]] = []
 
