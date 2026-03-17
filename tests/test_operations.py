@@ -64,6 +64,11 @@ def test_kindle_scan_starts_two_stage_job_with_labels(monkeypatch):
         return SimpleNamespace(id="job-kindle")
 
     monkeypatch.setattr(operations, "start_job", fake_start_job)
+    monkeypatch.setattr(
+        operations,
+        "_kindle_already_scanned_today",
+        lambda category_id, top_n: None,
+    )
 
     response = client.post(
         "/api/operations/kindle/scan",
