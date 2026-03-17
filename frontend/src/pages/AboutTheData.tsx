@@ -220,13 +220,13 @@ const sections: FaqSection[] = [
         id: "signal-levels",
         question: "What do the signal levels mean (Breakout, Early but rising, etc.)?",
         answer:
-          "Signal levels indicate how much a metric changed week-over-week. \"Breakout signal\" means the metric jumped 5x or more vs. the prior week \u2014 a dramatic spike. \"Early but rising\" is a 2.5x\u20135x increase \u2014 notable acceleration. \"Worth watching\" is 2x\u20132.5x \u2014 the minimum threshold to surface on the dashboard. Anything below 2x doesn't appear. These only apply to Portfolio Signals (metrics on your tracked IPs).",
+          "Signal levels indicate how much a metric changed week-over-week. \"Breakout signal\" means the metric jumped 5x or more vs. the prior week \u2014 a dramatic spike. \"Early but rising\" is 2.5x to under 5x \u2014 notable acceleration. \"Worth watching\" is 2x to under 2.5x \u2014 the minimum threshold to surface on the dashboard. Anything below 2x doesn't appear. These only apply to Portfolio Signals (metrics on your tracked IPs).",
       },
       {
         id: "discovery-signals",
         question: "What about New Discoveries \u2014 how are those scored?",
         answer:
-          "New Discoveries come from scan alerts (Kindle BSR spikes, TikTok trending, etc.) and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50\u2013200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. These are IPs you haven't triaged yet \u2014 they may or may not be worth tracking.",
+          "New Discoveries come from scan alerts (Kindle BSR spikes, TikTok trending, etc.) and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. These are IPs you haven't triaged yet \u2014 they may or may not be worth tracking.",
       },
       {
         id: "signal-colors",

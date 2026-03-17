@@ -294,7 +294,7 @@ def _build_summary():
             {
                 "topic_id": a.get("topic_id"),
                 "display_name": a["subject_title"],
-                "headline": f"{signal_level}: {a['subject_title']}{imp}",
+                "headline": f"{a['subject_title']}{imp}",
                 "source": a["source"],
                 "signal_level": signal_level,
             }

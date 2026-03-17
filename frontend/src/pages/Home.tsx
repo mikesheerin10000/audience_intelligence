@@ -238,15 +238,8 @@ export default function Home() {
                     </span>
                   )}
                   {item.signal_level && (
-                    <span
-                      className="muted"
-                      style={{ fontSize: "0.75rem", fontStyle: "italic" }}
-                      title={portfolioTooltip(item.signal_level)}
-                      aria-label={`${item.signal_level}: ${portfolioTooltip(item.signal_level)}`}
-                      tabIndex={0}
-                      role="note"
-                    >
-                      {item.signal_level}
+                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
+                      {item.signal_level} ({portfolioTooltip(item.signal_level)})
                     </span>
                   )}
                 </span>
@@ -278,15 +271,8 @@ export default function Home() {
                     item.headline
                   )}
                   {item.signal_level && (
-                    <span
-                      className="muted"
-                      style={{ fontSize: "0.75rem", fontStyle: "italic" }}
-                      title={discoveryTooltip(item.signal_level)}
-                      aria-label={`${item.signal_level}: ${discoveryTooltip(item.signal_level)}`}
-                      tabIndex={0}
-                      role="note"
-                    >
-                      {item.signal_level}
+                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
+                      {item.signal_level} ({discoveryTooltip(item.signal_level)})
                     </span>
                   )}
                 </span>
@@ -390,15 +376,15 @@ function signalClass(level?: string): string {
 }
 
 function portfolioTooltip(level?: string): string {
-  if (level === "Breakout signal") return "5x+ increase vs. prior week";
-  if (level === "Early but rising") return "2.5x\u20135x increase vs. prior week";
-  if (level === "Worth watching") return "2x\u20132.5x increase vs. prior week";
+  if (level === "Breakout signal") return "5x+ vs. prior week";
+  if (level === "Early but rising") return "2.5x to under 5x vs. prior week";
+  if (level === "Worth watching") return "2x to under 2.5x vs. prior week";
   return "";
 }
 
 function discoveryTooltip(level?: string): string {
-  if (level === "Breakout signal") return "+200% improvement over baseline";
-  if (level === "Early but rising") return "+50\u2013200% improvement over baseline";
-  if (level === "New signal") return "Alert triggered, low or no improvement data";
+  if (level === "Breakout signal") return "+200%+ over baseline";
+  if (level === "Early but rising") return "+50% to under +200% over baseline";
+  if (level === "New signal") return "low or no improvement data";
   return "";
 }

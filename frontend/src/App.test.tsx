@@ -188,7 +188,7 @@ describe("routing", () => {
           { topic_id: 1, display_name: "Test IP", headline: "Test IP -- Reddit: 5 -> 25 (5.0x)", source: "reddit", signal_level: "Breakout signal", current_val: 25, prior_val: 5, ratio: 5.0 },
         ],
         new_discoveries: [
-          { topic_id: null, display_name: "New Book", headline: "New signal: New Book", source: "kindle", signal_level: "New signal" },
+          { topic_id: null, display_name: "New Book", headline: "New Book", source: "kindle", signal_level: "New signal" },
         ],
         new_alert_count: 1,
         summary_line: "Tracking 0 IPs",
@@ -201,8 +201,9 @@ describe("routing", () => {
         expect(screen.getByText("Portfolio Signals")).toBeTruthy();
         expect(screen.getByText("New Discoveries")).toBeTruthy();
         expect(screen.getByText("Test IP")).toBeTruthy();
-        expect(screen.getByText("Breakout signal")).toBeTruthy();
-        expect(screen.getByText(/New signal: New Book/)).toBeTruthy();
+        expect(screen.getByText(/Breakout signal/)).toBeTruthy();
+        expect(screen.getByText("New Book")).toBeTruthy();
+      expect(screen.getByText(/New signal/)).toBeTruthy();
       });
     } finally {
       fetchSpy.mockImplementation(original);
