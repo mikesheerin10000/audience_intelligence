@@ -197,10 +197,11 @@ def _build_summary():
         """
         SELECT da.id, da.source, da.subject_title, da.subject_author,
                da.spike_metric, da.improvement, da.detected_date,
-               da.topic_id, da.alert_type
+               da.topic_id, da.alert_type, da.source_ref->>'asin' AS asin
         FROM discovery_alert da
         WHERE da.status = 'new'
           AND da.detected_date >= %s
+          AND da.source = 'kindle'
         ORDER BY da.detected_date DESC, da.improvement DESC NULLS LAST
         LIMIT 10
         """,
@@ -297,6 +298,7 @@ def _build_summary():
                 "headline": f"{a['subject_title']}{imp}",
                 "source": a["source"],
                 "signal_level": signal_level,
+                "asin": a.get("asin"),
             }
         )
 
@@ -315,15 +317,15 @@ def _build_summary():
         parts.append(f"{surging} heating up")
     if cooling:
         parts.append(f"{cooling} cooling off")
-    if new_alerts:
-        parts.append(f"{len(new_alerts)} new alerts this week")
+    if new_discoveries:
+        parts.append(f"{len(new_discoveries)} new alerts this week")
     summary_line = " / ".join(parts)
 
     return {
         "topics": enriched,
         "portfolio_signals": portfolio_signals,
         "new_discoveries": new_discoveries,
-        "new_alert_count": len(new_alerts),
+        "new_alert_count": len(new_discoveries),
         "summary_line": summary_line,
     }
 
