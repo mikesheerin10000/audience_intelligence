@@ -238,7 +238,7 @@ export default function Home() {
                     </span>
                   )}
                   {item.signal_level && (
-                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
+                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }} title={signalTooltip(item.signal_level)}>
                       {item.signal_level}
                     </span>
                   )}
@@ -258,6 +258,7 @@ export default function Home() {
                 key={i}
                 className={`alert-card ${signalClass(item.signal_level)}`}
                 style={{ padding: "0.6rem 1rem" }}
+                title={signalTooltip(item.signal_level)}
               >
                 <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
                   <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
@@ -368,4 +369,12 @@ function signalClass(level?: string): string {
   if (level === "Breakout signal") return "breakout";
   if (level === "Early but rising") return "";
   return "new_platform";
+}
+
+function signalTooltip(level?: string): string {
+  if (level === "Breakout signal") return "5x+ increase vs. prior week";
+  if (level === "Early but rising") return "2.5x\u20135x increase vs. prior week";
+  if (level === "Worth watching") return "2x\u20132.5x increase vs. prior week";
+  if (level === "New signal") return "New discovery alert";
+  return "";
 }
