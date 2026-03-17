@@ -14,27 +14,44 @@ import LineChart from "./LineChart";
 
 type Props = {
   bookTitle: string;
-  groupId: number;
+  groupIds: number[];
+  groupOptions?: Array<{ id: number; name: string }>;
   onClose: () => void;
   onTracked?: () => void;
 };
 
-export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracked }: Props) {
+export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, onClose, onTracked }: Props) {
   const navigate = useNavigate();
   const [data, setData] = useState<TikTokBookDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [asinInput, setAsinInput] = useState("");
   const [tracking, setTracking] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
+  const [activeGroupId, setActiveGroupId] = useState<number | null>(
+    groupIds.length === 1 ? groupIds[0] : null,
+  );
+  const groupIdsKey = groupIds.join(",");
+  const trackingGroupId = activeGroupId ?? groupIds[0];
+
+  useEffect(() => {
+    setActiveGroupId(groupIds.length === 1 ? groupIds[0] : null);
+  }, [groupIdsKey]);
 
   useEffect(() => {
     setLoading(true);
-    const params = new URLSearchParams({ book_title: bookTitle, group_id: String(groupId) });
+    setLoadError(null);
+    const params = new URLSearchParams({ book_title: bookTitle });
+    const requestGroupIds = activeGroupId != null ? [activeGroupId] : groupIds;
+    requestGroupIds.forEach((id) => params.append("group_id", String(id)));
     getJson<TikTokBookDetailResponse>(`/api/tiktok/books/detail?${params}`)
       .then(setData)
-      .catch(() => setData(null))
+      .catch((err) => {
+        setData(null);
+        setLoadError(err instanceof Error ? err.message : "Could not load book details.");
+      })
       .finally(() => setLoading(false));
-  }, [bookTitle, groupId]);
+  }, [activeGroupId, bookTitle, groupIdsKey]);
 
   const handleTrack = async (autoSetup: boolean) => {
     setTracking(true);
@@ -44,7 +61,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
         "/api/tiktok/books/track",
         {
           book_title: bookTitle,
-          group_id: groupId,
+          group_id: trackingGroupId,
           asin: asinInput || undefined,
           auto_setup: autoSetup,
         }
@@ -67,6 +84,7 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
   const kindleSignals = data?.kindle_signals ?? [];
   const kindleMatches = data?.kindle_matches ?? [];
   const topicId = mention?.topic_id ?? null;
+  const showGroupFilters = groupIds.length > 1 && (groupOptions?.length ?? 0) > 0;
 
   const bsrData = kindleSignals.filter(
     (s: MetricPoint) => s.metric_name === "bsr" || s.metric_name === "best_sellers_rank"
@@ -90,7 +108,14 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
       }}
     >
       <div className="row-between" style={{ marginBottom: "1rem" }}>
-        <h2 style={{ margin: 0 }}>{bookTitle}</h2>
+        <div>
+          <h2 style={{ margin: 0 }}>{bookTitle}</h2>
+          {showGroupFilters && (
+            <p className="muted" style={{ marginTop: "0.25rem" }}>
+              Aggregate activity across {groupIds.length} contributing groups.
+            </p>
+          )}
+        </div>
         <button
           className="button ghost"
           onClick={onClose}
@@ -102,10 +127,34 @@ export default function TikTokBookDetail({ bookTitle, groupId, onClose, onTracke
 
       {loading && <p className="muted">Loading...</p>}
 
-      {!loading && !data && <p className="muted">Could not load book details.</p>}
+      {!loading && !data && <p className="muted">{loadError || "Could not load book details."}</p>}
 
       {!loading && data && (
         <>
+          {showGroupFilters && (
+            <div className="card" style={{ marginBottom: "1rem" }}>
+              <div className="pill-row">
+                <button
+                  className={`button ghost${activeGroupId == null ? " is-active" : ""}`}
+                  style={{ fontSize: "0.8rem", padding: "0.3rem 0.7rem" }}
+                  onClick={() => setActiveGroupId(null)}
+                >
+                  All Groups
+                </button>
+                {groupOptions?.map((group) => (
+                  <button
+                    key={group.id}
+                    className={`button ghost${activeGroupId === group.id ? " is-active" : ""}`}
+                    style={{ fontSize: "0.8rem", padding: "0.3rem 0.7rem" }}
+                    onClick={() => setActiveGroupId(group.id)}
+                  >
+                    {group.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {mention && mentionUrls && (
             <div style={{ marginBottom: "1rem" }}>
               <p className="muted" style={{ margin: "0 0 0.25rem" }}>

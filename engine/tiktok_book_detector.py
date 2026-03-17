@@ -240,6 +240,7 @@ def detect_spiking_books(as_of_date=None, store_alerts=False):
                 "improvement": round(improvement, 4),
                 "velocity_ratio": round(velocity_ratio, 2),
                 "group_names": group_names,
+                "group_ids": group_ids,
                 "detected_date": as_of_date.isoformat(),
             }
             spiking.append(spike_result)

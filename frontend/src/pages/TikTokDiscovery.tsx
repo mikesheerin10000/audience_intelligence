@@ -52,6 +52,12 @@ const GROUP_PRESETS: Record<string, { name: string; hashtags: string[] }[]> = {
   ],
 };
 
+type SelectedTikTokBook = {
+  title: string;
+  groupIds: number[];
+  groupOptions?: Array<{ id: number; name: string }>;
+};
+
 export default function TikTokDiscovery() {
   const navigate = useNavigate();
   const [groups, setGroups] = useState<TikTokHashtagGroup[]>([]);
@@ -77,8 +83,7 @@ export default function TikTokDiscovery() {
   const [showPresets, setShowPresets] = useState(false);
   const [scanMode, setScanMode] = useState<"all" | "single">("all");
   const [scanGroupId, setScanGroupId] = useState<number | null>(null);
-  const [selectedBook, setSelectedBook] = useState<string | null>(null);
-  const [selectedBookGroupId, setSelectedBookGroupId] = useState<number | null>(null);
+  const [selectedBook, setSelectedBook] = useState<SelectedTikTokBook | null>(null);
   const [trendingBooks, setTrendingBooks] = useState<TikTokTrendingBook[]>([]);
   const [trendingSort, setTrendingSort] = useState<"velocity" | "recency">("velocity");
   const [spikingBooks, setSpikingBooks] = useState<TikTokSpikingBook[]>([]);
@@ -166,6 +171,28 @@ export default function TikTokDiscovery() {
   const hashtags = useMemo(() => Object.keys(hashtagTimeline).sort(), [hashtagTimeline]);
 
   const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const summaryItems = [
+    {
+      label: "Tracked groups",
+      value: trackedGroups.length.toLocaleString(),
+      tone: "default",
+    },
+    {
+      label: "Need warmup",
+      value: needsWarmup.length.toLocaleString(),
+      tone: needsWarmup.length > 0 ? "warning" : "default",
+    },
+    {
+      label: "Spiking books",
+      value: spikingBooks.length.toLocaleString(),
+      tone: spikingBooks.length > 0 ? "accent" : "default",
+    },
+    {
+      label: "Trending books",
+      value: trendingBooks.length.toLocaleString(),
+      tone: "default",
+    },
+  ] as const;
 
   const handleScan = async (force = false) => {
     setScanMessage(null);
@@ -359,6 +386,15 @@ export default function TikTokDiscovery() {
     return null;
   };
 
+  const openBookDetail = (
+    title: string,
+    groupIds: number[],
+    groupOptions?: Array<{ id: number; name: string }>,
+  ) => {
+    if (!groupIds.length) return;
+    setSelectedBook({ title, groupIds, groupOptions });
+  };
+
   return (
     <section className="page">
       <PageHeader
@@ -375,55 +411,17 @@ export default function TikTokDiscovery() {
 
       {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 
-      {hasTrackedGroups && (
-        <div className="card">
-          <h3>Scan Settings</h3>
-          <div className="form-grid">
-            <label>
-              Scope
-              <select value={scanMode} onChange={(e) => setScanMode(e.target.value as any)}>
-                <option value="all">All tracked groups</option>
-                <option value="single">Single group</option>
-              </select>
-            </label>
-            {scanMode === "single" && (
-              <label>
-                Group
-                <select value={scanGroupId ?? ""} onChange={(e) => setScanGroupId(Number(e.target.value) || null)}>
-                  <option value="">Select group</option>
-                  {trackedGroups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button
-              className="button"
-              onClick={() => handleScan(false)}
-              disabled={scanMode === "single" && !scanGroupId}
-            >
-              Scan TikTok
-            </button>
-            {scanMessage && (
-              <button
-                className="button ghost"
-                onClick={() => handleScan(true)}
-                style={{ fontSize: "0.8rem" }}
-              >
-                Force Re-scan
-              </button>
-            )}
+      <div className="tiktok-summary-grid">
+        {summaryItems.map((item) => (
+          <div key={item.label} className={`card inner tiktok-summary-card tiktok-summary-card--${item.tone}`}>
+            <span className="muted">{item.label}</span>
+            <strong>{item.value}</strong>
           </div>
-          {scanMessage && (
-            <p className="muted" style={{ marginTop: "0.5rem" }}>{scanMessage}. Re-scanning will repeat API calls for no new data.</p>
-          )}
-        </div>
-      )}
+        ))}
+      </div>
 
       {/* Spiking Books (7d vs 30d spike detection) */}
-      {trendingBooks.length > 0 && (
+      {(trendingBooks.length > 0 || spikingBooks.length > 0) && (
         <div className="card accent table-scroll">
           <h3>Spiking Books</h3>
           <p className="muted">
@@ -447,9 +445,31 @@ export default function TikTokDiscovery() {
               </thead>
               <tbody>
                 {spikingBooks.map((b) => (
-                  <tr key={b.book_title} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                  <tr key={`${b.book_title}-${b.spike_metric}`} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
                     <td style={{ padding: "0.4rem 0.5rem" }}>
-                      <span style={{ fontWeight: 600 }}>{b.book_title}</span>
+                      <button
+                        onClick={() => openBookDetail(
+                          b.book_title,
+                          b.group_ids,
+                          b.group_ids.map((id, index) => ({
+                            id,
+                            name: b.group_names[index] ?? groups.find((group) => group.id === id)?.name ?? `Group ${id}`,
+                          })),
+                        )}
+                        style={{
+                          background: "none",
+                          border: "none",
+                          padding: 0,
+                          cursor: "pointer",
+                          fontWeight: 600,
+                          fontSize: "inherit",
+                          color: "var(--link, #2563eb)",
+                          textAlign: "left",
+                          textDecoration: "underline",
+                        }}
+                      >
+                        {b.book_title}
+                      </button>
                       {renderBookLinks(b.book_title, b.book_author)}
                     </td>
                     <td style={{ padding: "0.4rem 0.5rem" }}>
@@ -527,8 +547,7 @@ export default function TikTokDiscovery() {
                   <td style={{ padding: "0.4rem 0.5rem" }}>
                     <button
                       onClick={() => {
-                        setSelectedBook(b.book_title);
-                        setSelectedBookGroupId(b.first_group_id);
+                        openBookDetail(b.book_title, [b.first_group_id]);
                       }}
                       style={{
                         background: "none", border: "none", padding: 0, cursor: "pointer",
@@ -569,16 +588,90 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
+      <div className="grid grid-2 tiktok-operations-grid">
+        {hasTrackedGroups && (
+          <div className="card">
+            <h3>Scan your tracked groups</h3>
+            <p className="muted">
+              Run TikTok discovery across all tracked groups or focus on one group when you are investigating a niche.
+            </p>
+            <div className="form-grid">
+              <label>
+                Scope
+                <select value={scanMode} onChange={(e) => setScanMode(e.target.value as any)}>
+                  <option value="all">All tracked groups</option>
+                  <option value="single">Single group</option>
+                </select>
+              </label>
+              {scanMode === "single" && (
+                <label>
+                  Group
+                  <select value={scanGroupId ?? ""} onChange={(e) => setScanGroupId(Number(e.target.value) || null)}>
+                    <option value="">Select group</option>
+                    {trackedGroups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button
+                className="button"
+                onClick={() => handleScan(false)}
+                disabled={scanMode === "single" && !scanGroupId}
+              >
+                Scan TikTok
+              </button>
+              {scanMessage && (
+                <button
+                  className="button ghost"
+                  onClick={() => handleScan(true)}
+                  style={{ fontSize: "0.8rem" }}
+                >
+                  Force Re-scan
+                </button>
+              )}
+            </div>
+            {scanMessage && (
+              <p className="muted" style={{ marginTop: "0.5rem" }}>
+                {scanMessage}. Re-scanning will repeat API calls for no new data.
+              </p>
+            )}
+          </div>
+        )}
+
+        {needsWarmup.length > 0 && (
+          <div className="card accent">
+            <h3>Groups needing warmup</h3>
+            <p className="muted">
+              These groups have less than 14 days of data. Backfill 30 days so the spike detector has enough history to compare against.
+            </p>
+            {needsWarmup.map((g) => (
+              <div key={g.id} className="row-between" style={{ padding: "0.4rem 0" }}>
+                <span>
+                  <strong>{g.name}</strong>
+                  <span className="muted" style={{ marginLeft: "0.5rem" }}>
+                    {g.days_with_data}d of data
+                  </span>
+                </span>
+                <button className="button" onClick={() => handleWarmup(g.id)}>
+                  Warm up
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Groups */}
       <div className="card table-scroll">
         <div className="row-between">
           <div>
-            <h3>
-              {hasGroups ? `Hashtag Groups (${groups.length})` : "Step 1: Create a hashtag group"}
-            </h3>
+            <h3>Manage Your Hashtag Groups</h3>
             <p className="muted">
               {hasGroups
-                ? "Each group bundles related hashtags. Click a group name to see its timeline."
+                ? `You control the ${groups.length} group${groups.length !== 1 ? "s" : ""} that feed TikTok discovery. Click a group name to inspect its timeline.`
                 : "A group bundles related TikTok hashtags (e.g., \"Romance BookTok\" = romancebooks, romancebooktok). Add one to get started."}
             </p>
           </div>
@@ -853,8 +946,7 @@ export default function TikTokDiscovery() {
                   <td style={{ padding: "0.4rem 0.5rem", fontWeight: 600 }}>
                     <button
                       onClick={() => {
-                        setSelectedBook(b.book_title);
-                        setSelectedBookGroupId(expandedGroupId);
+                        openBookDetail(b.book_title, expandedGroupId != null ? [expandedGroupId] : []);
                       }}
                       style={{
                         background: "none",
@@ -968,33 +1060,6 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
-      {/* Warmup */}
-      {needsWarmup.length > 0 && (
-        <div className="card accent">
-          <h3>
-            {hasGroups && needsWarmup.length === trackedGroups.length
-              ? "Step 2: Warm up history"
-              : "Warm up history"}
-          </h3>
-          <p className="muted">
-            These groups have less than 14 days of data. Backfill 30 days so the spike detector has enough history to compare against.
-          </p>
-          {needsWarmup.map((g) => (
-            <div key={g.id} className="row-between" style={{ padding: "0.4rem 0" }}>
-              <span>
-                <strong>{g.name}</strong>
-                <span className="muted" style={{ marginLeft: "0.5rem" }}>
-                  {g.days_with_data}d of data
-                </span>
-              </span>
-              <button className="button" onClick={() => handleWarmup(g.id)}>
-                Warm up
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* How it works */}
       {!hasGroups && (
         <div className="card accent">
@@ -1008,14 +1073,14 @@ export default function TikTokDiscovery() {
         </div>
       )}
 
-      {selectedBook && (selectedBookGroupId != null || expandedGroupId != null) && (
+      {selectedBook && selectedBook.groupIds.length > 0 && (
         <TikTokBookDetail
-          bookTitle={selectedBook}
-          groupId={selectedBookGroupId ?? expandedGroupId!}
-          onClose={() => { setSelectedBook(null); setSelectedBookGroupId(null); }}
+          bookTitle={selectedBook.title}
+          groupIds={selectedBook.groupIds}
+          groupOptions={selectedBook.groupOptions}
+          onClose={() => { setSelectedBook(null); }}
           onTracked={() => {
             setSelectedBook(null);
-            setSelectedBookGroupId(null);
             if (expandedGroupId != null) {
               getJson<{ items: TikTokBookMention[] }>(`/api/tiktok/books?group_id=${expandedGroupId}`)
                 .then((resp) => setBookMentions(resp.items))
@@ -1023,6 +1088,9 @@ export default function TikTokDiscovery() {
             }
             getJson<{ items: TikTokTrendingBook[] }>(`/api/tiktok/books/trending?sort=${trendingSort}`)
               .then((resp) => setTrendingBooks(resp.items))
+              .catch(() => {});
+            getJson<{ items: TikTokSpikingBook[] }>("/api/tiktok/books/spiking")
+              .then((resp) => setSpikingBooks(resp.items))
               .catch(() => {});
           }}
         />

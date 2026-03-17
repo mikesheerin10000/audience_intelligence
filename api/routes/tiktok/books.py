@@ -20,6 +20,26 @@ _spiking_cache = TTLCache(ttl=timedelta(seconds=300))
 _SPIKING_CACHE_KEY = "__spiking__"
 
 
+def _aggregate_book_mentions(rows: list[dict]) -> dict | None:
+    if not rows:
+        return None
+
+    first_seen = min((r["first_seen"] for r in rows if r.get("first_seen")), default=None)
+    last_seen = max((r["last_seen"] for r in rows if r.get("last_seen")), default=None)
+    topic_id = next((r.get("topic_id") for r in rows if r.get("topic_id")), None)
+    book_author = next((r.get("book_author") for r in rows if r.get("book_author")), None)
+
+    return {
+        "book_title": rows[0]["book_title"],
+        "book_author": book_author,
+        "post_count": sum(int(r.get("post_count") or 0) for r in rows),
+        "total_views": sum(int(r.get("total_views") or 0) for r in rows),
+        "first_seen": first_seen,
+        "last_seen": last_seen,
+        "topic_id": topic_id,
+    }
+
+
 @router.get("/api/tiktok/books")
 def tiktok_books(
     group_id: int = Query(...),
@@ -87,31 +107,39 @@ def tiktok_books_spiking():
 @router.get("/api/tiktok/books/detail")
 def tiktok_book_detail(
     book_title: str = Query(...),
-    group_id: int = Query(...),
+    group_id: list[int] = Query(...),
 ):
+    group_ids = list(dict.fromkeys(group_id))
+    group_placeholders = ", ".join(["%s"] * len(group_ids))
     mention_rows = _safe_query(
-        """
+        f"""
         SELECT book_title, book_author, post_count, total_views,
                first_seen, last_seen, topic_id
         FROM tiktok_book_mention
-        WHERE book_title = %s AND group_id = %s
+        WHERE book_title = %s AND group_id IN ({group_placeholders})
+        ORDER BY group_id ASC
         """,
-        [book_title, group_id],
+        [book_title, *group_ids],
     )
-    mention = mention_rows[0] if mention_rows else None
+    mention = (
+        mention_rows[0]
+        if len(group_ids) == 1
+        else _aggregate_book_mentions(mention_rows)
+    )
 
     posts = _safe_query(
-        """
+        f"""
         SELECT tiktok_id, hashtag, author_id, author_name, description,
                play_count, digg_count, share_count, comment_count, post_date,
                book_title, book_author
         FROM tiktok_post
-        WHERE book_title = %s AND group_id = %s
+        WHERE book_title = %s AND group_id IN ({group_placeholders})
         ORDER BY play_count DESC
-        LIMIT 20
+        LIMIT 50
         """,
-        [book_title, group_id],
+        [book_title, *group_ids],
     )
+    posts = sorted(posts, key=lambda row: row.get("play_count") or 0, reverse=True)[:20]
 
     kindle_signals: list[dict] = []
     corroboration = None
@@ -167,11 +195,11 @@ def tiktok_book_detail(
                cs.total_comments_analyzed, cs.analyzed_at
         FROM tiktok_comment_signal cs
         JOIN tiktok_post p ON p.id = cs.post_id
-        WHERE p.book_title = %s AND p.group_id = %s
+        WHERE p.book_title = %s AND p.group_id IN ({group_placeholders})
         ORDER BY cs.adaptation_buzz_score DESC
         LIMIT 10
         """,
-        [book_title, group_id],
+        [book_title, *group_ids],
     )
     avg_buzz = None
     all_sample_comments: list[str] = []

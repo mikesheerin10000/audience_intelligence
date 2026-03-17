@@ -220,6 +220,7 @@ export type TikTokSpikingBook = {
   improvement: number;
   velocity_ratio: number;
   group_names: string[];
+  group_ids: number[];
   detected_date: string;
   alert_status: string | null;
   topic_id: number | null;

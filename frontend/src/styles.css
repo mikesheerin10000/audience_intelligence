@@ -343,6 +343,36 @@ p {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
+.tiktok-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.tiktok-summary-card {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.tiktok-summary-card strong {
+  font-size: 1.8rem;
+  line-height: 1;
+}
+
+.tiktok-summary-card--accent {
+  border-color: rgba(43, 154, 139, 0.22);
+  background: linear-gradient(140deg, rgba(43, 154, 139, 0.12), rgba(255, 255, 255, 0.96));
+}
+
+.tiktok-summary-card--warning {
+  border-color: rgba(245, 166, 35, 0.22);
+  background: linear-gradient(140deg, rgba(245, 166, 35, 0.12), rgba(255, 255, 255, 0.96));
+}
+
+.tiktok-operations-grid {
+  align-items: start;
+}
+
 .section-title {
   font-size: 1.1rem;
   margin-bottom: 0.75rem;
@@ -511,6 +541,11 @@ p {
   background: transparent;
   border: 1px solid var(--border);
   color: var(--accent);
+}
+
+.button.ghost.is-active {
+  background: rgba(30, 78, 92, 0.12);
+  border-color: rgba(30, 78, 92, 0.3);
 }
 
 .search {
@@ -1614,7 +1649,8 @@ a.button.ghost {
   .grid-2,
   .grid-3,
   .grid-4,
-  .grid-5 {
+  .grid-5,
+  .tiktok-summary-grid {
     grid-template-columns: 1fr;
   }
 
