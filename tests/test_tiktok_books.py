@@ -1,0 +1,297 @@
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+
+import api.app as app_mod
+import engine.tiktok_book_detector as detector
+from api.app import app
+from api.routes.tiktok import books as tiktok_books_route
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _disable_auth(monkeypatch):
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
+
+
+def test_spiking_books_response_includes_group_ids(monkeypatch):
+    today = date(2026, 3, 17)
+
+    monkeypatch.setattr(
+        tiktok_books_route._spiking_cache,
+        "get_or_set",
+        lambda _key, fn: fn(),
+    )
+    monkeypatch.setattr(tiktok_books_route, "_enrich_alert_status", lambda rows: None)
+    monkeypatch.setattr(
+        detector,
+        "_bulk_books_and_groups",
+        lambda: (
+            [{"book_title": "Skybound", "book_author": "N. Ray"}],
+            {
+                "Skybound": [
+                    {"id": 11, "name": "Romantasy"},
+                    {"id": 12, "name": "BookTok General"},
+                ]
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        detector,
+        "_bulk_daily_activity",
+        lambda _as_of_date: {
+            "Skybound": [
+                {
+                    "snapshot_date": today - timedelta(days=20),
+                    "post_count": 1,
+                    "total_views": 100,
+                },
+                {
+                    "snapshot_date": today - timedelta(days=10),
+                    "post_count": 1,
+                    "total_views": 120,
+                },
+                {
+                    "snapshot_date": today - timedelta(days=1),
+                    "post_count": 5,
+                    "total_views": 900,
+                },
+            ]
+        },
+    )
+    monkeypatch.setattr(
+        detector, "date", type("FrozenDate", (), {"today": staticmethod(lambda: today)})
+    )
+
+    response = client.get("/api/tiktok/books/spiking")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == [
+        {
+            "book_title": "Skybound",
+            "book_author": "N. Ray",
+            "spike_metric": "post_count",
+            "current_value": 5.0,
+            "avg_7d": 5.0,
+            "avg_30d": 2.33,
+            "improvement": 1.1429,
+            "velocity_ratio": 2.14,
+            "group_names": ["Romantasy", "BookTok General"],
+            "group_ids": [11, 12],
+            "detected_date": "2026-03-17",
+        }
+    ]
+
+
+def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
+    def fake_query(sql, params=None):
+        params = list(params or [])
+        group_ids = [int(value) for value in params[1:] if isinstance(value, int)]
+        normalized = " ".join(sql.split())
+
+        mention_rows = {
+            11: {
+                "book_title": "Skybound",
+                "book_author": "N. Ray",
+                "post_count": 3,
+                "total_views": 100,
+                "first_seen": "2026-02-01",
+                "last_seen": "2026-03-10",
+                "topic_id": None,
+            },
+            12: {
+                "book_title": "Skybound",
+                "book_author": "N. Ray",
+                "post_count": 5,
+                "total_views": 250,
+                "first_seen": "2026-02-05",
+                "last_seen": "2026-03-15",
+                "topic_id": 77,
+            },
+        }
+        post_rows = {
+            11: [
+                {
+                    "tiktok_id": "a1",
+                    "hashtag": "romantasy",
+                    "author_id": "reader1",
+                    "author_name": "reader1",
+                    "description": "Skybound rec",
+                    "play_count": 150,
+                    "digg_count": 15,
+                    "share_count": 5,
+                    "comment_count": 2,
+                    "post_date": "2026-03-10",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": 11,
+                }
+            ],
+            12: [
+                {
+                    "tiktok_id": "b2",
+                    "hashtag": "booktok",
+                    "author_id": "reader2",
+                    "author_name": "reader2",
+                    "description": "Skybound blew up",
+                    "play_count": 200,
+                    "digg_count": 22,
+                    "share_count": 7,
+                    "comment_count": 4,
+                    "post_date": "2026-03-15",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": 12,
+                }
+            ],
+        }
+
+        if "FROM tiktok_book_mention" in normalized:
+            return [
+                mention_rows[group_id]
+                for group_id in group_ids
+                if group_id in mention_rows
+            ]
+        if "FROM tiktok_post" in normalized:
+            assert "ORDER BY play_count DESC LIMIT 20" in normalized
+            rows = [
+                row for group_id in group_ids for row in post_rows.get(group_id, [])
+            ]
+            return sorted(rows, key=lambda row: row["play_count"], reverse=True)
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+
+    response = client.get(
+        "/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mention"] == {
+        "book_title": "Skybound",
+        "book_author": "N. Ray",
+        "post_count": 8,
+        "total_views": 350,
+        "first_seen": "2026-02-01",
+        "last_seen": "2026-03-15",
+        "topic_id": 77,
+    }
+    assert [post["tiktok_id"] for post in body["posts"]] == ["b2", "a1"]
+    assert body["kindle_matches"] == []
+    assert body["adaptation_buzz_score"] is None
+    assert body["adaptation_sample_comments"] == []
+
+
+def test_book_detail_handles_missing_single_group_mention(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM tiktok_book_mention" in normalized:
+            return []
+        if "FROM tiktok_post" in normalized:
+            return []
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+
+    response = client.get("/api/tiktok/books/detail?book_title=Skybound&group_id=11")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mention"] is None
+    assert body["posts"] == []
+    assert body["kindle_matches"] == []
+    assert body["adaptation_buzz_score"] is None
+    assert body["adaptation_sample_comments"] == []
+
+
+def test_book_detail_formats_comment_signal_query_for_multiple_group_ids(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM tiktok_book_mention" in normalized:
+            return [
+                {
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "post_count": 8,
+                    "total_views": 350,
+                    "first_seen": "2026-02-01",
+                    "last_seen": "2026-03-15",
+                    "topic_id": None,
+                }
+            ]
+        if "FROM tiktok_post" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            assert "{group_placeholders}" not in sql
+            assert "p.group_id IN (%s, %s)" in normalized
+            return [
+                {
+                    "adaptation_buzz_score": 40.0,
+                    "top_keywords": [],
+                    "sample_comments": ["Needs a movie", "Netflix when?"],
+                    "total_comments_analyzed": 12,
+                    "analyzed_at": "2026-03-17T00:00:00",
+                }
+            ]
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+
+    response = client.get(
+        "/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["adaptation_buzz_score"] == 40.0
+    assert body["adaptation_sample_comments"] == ["Needs a movie", "Netflix when?"]
+
+
+def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
+    captured_writes: list[tuple[str, list[object]]] = []
+
+    monkeypatch.setattr(
+        "engine.topic_resolver.create_topic", lambda *_args, **_kwargs: 91
+    )
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", lambda *_args, **_kwargs: [])
+
+    def fake_write(sql, params=None):
+        captured_writes.append((" ".join(sql.split()), list(params or [])))
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_write", fake_write)
+
+    response = client.post(
+        "/api/tiktok/books/track",
+        json={"book_title": "Skybound", "group_ids": [11, 12]},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"topic_id": 91, "job_id": None}
+    assert any(
+        "UPDATE tiktok_book_mention SET topic_id = %s WHERE book_title = %s AND group_id IN (%s, %s) AND topic_id IS NULL"
+        in sql
+        and params == [91, "Skybound", 11, 12]
+        for sql, params in captured_writes
+    )

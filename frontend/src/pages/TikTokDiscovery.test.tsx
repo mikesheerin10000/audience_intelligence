@@ -1,0 +1,247 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { invalidateCache } from "../lib/api";
+import TikTokDiscovery from "./TikTokDiscovery";
+
+vi.mock("../components/PageHeader", () => ({
+  default: ({
+    title,
+    subtitle,
+    actions,
+  }: {
+    title: string;
+    subtitle?: string;
+    actions?: React.ReactNode;
+  }) => (
+    <header>
+      <h1>{title}</h1>
+      {subtitle ? <p>{subtitle}</p> : null}
+      {actions}
+    </header>
+  ),
+}));
+
+vi.mock("../components/JobConsole", () => ({
+  default: () => null,
+}));
+
+vi.mock("../components/ChartBoundary", () => ({
+  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+
+vi.mock("../components/LineChart", () => ({
+  default: () => null,
+}));
+
+vi.mock("../components/TikTokCreators", () => ({
+  default: () => null,
+}));
+
+const jsonResponse = (body: unknown, status = 200) =>
+  Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+
+describe("TikTokDiscovery", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  const requestedUrls: string[] = [];
+  const trackBodies: Array<Record<string, unknown>> = [];
+
+  beforeEach(() => {
+    invalidateCache();
+    requestedUrls.length = 0;
+    trackBodies.length = 0;
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      requestedUrls.push(url);
+
+      if (url.includes("/api/tiktok/groups/stats")) {
+        return jsonResponse({
+          items: [
+            { id: 11, name: "Romantasy", tracked: true, days_with_data: 18 },
+            { id: 12, name: "BookTok General", tracked: true, days_with_data: 10 },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/groups")) {
+        return jsonResponse({
+          items: [
+            { id: 11, name: "Romantasy", hashtags: ["romantasy"], tracked: true, days_with_data: 18, topic_id: null },
+            { id: 12, name: "BookTok General", hashtags: ["booktok"], tracked: true, days_with_data: 10, topic_id: null },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/trending")) {
+        return jsonResponse({
+          items: [
+            {
+              book_title: "Skybound",
+              book_author: "N. Ray",
+              post_count: 8,
+              total_views: 350,
+              first_seen: "2026-02-01",
+              last_seen: "2026-03-15",
+              group_count: 2,
+              group_names: ["Romantasy", "BookTok General"],
+              topic_id: null,
+              first_group_id: 11,
+              velocity: 18,
+              alert_status: null,
+              watchlist_active: false,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/spiking")) {
+        return jsonResponse({
+          items: [
+            {
+              book_title: "Skybound",
+              book_author: "N. Ray",
+              spike_metric: "post_count",
+              current_value: 5,
+              avg_7d: 5,
+              avg_30d: 2.33,
+              improvement: 1.1429,
+              velocity_ratio: 2.14,
+              group_names: ["Romantasy", "BookTok General"],
+              group_ids: [11, 12],
+              detected_date: "2026-03-17",
+              alert_status: null,
+              topic_id: null,
+              watchlist_active: false,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/detail?")) {
+        return jsonResponse({
+          mention: {
+            book_title: "Skybound",
+            book_author: "N. Ray",
+            post_count: 8,
+            total_views: 350,
+            first_seen: "2026-02-01",
+            last_seen: "2026-03-15",
+            topic_id: null,
+          },
+          posts: [
+            {
+              tiktok_id: "b2",
+              author_id: "reader2",
+              author_name: "reader2",
+              description: "Skybound blew up",
+              play_count: 200,
+              digg_count: 20,
+              share_count: 4,
+              comment_count: 3,
+              post_date: "2026-03-15",
+              hashtag: "booktok",
+              book_title: "Skybound",
+              book_author: "N. Ray",
+            },
+          ],
+          kindle_signals: [],
+          kindle_matches: [],
+          corroboration: null,
+          adaptation_buzz_score: null,
+          adaptation_sample_comments: [],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/track")) {
+        if (init?.body) {
+          trackBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        }
+        return jsonResponse({ topic_id: 91, job_id: null });
+      }
+
+      return jsonResponse({ items: [] });
+    });
+  });
+
+  afterEach(() => {
+    invalidateCache();
+    fetchSpy.mockRestore();
+  });
+
+  it("keeps discovery first while preserving group-management controls", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Spiking Books" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Trending Books (All Groups)" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Manage Your Hashtag Groups" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Quick-add groups" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Scan TikTok" })).toBeTruthy();
+  });
+
+  it("opens an aggregate book drawer from a spiking row", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const skyboundButtons = await screen.findAllByRole("button", { name: "Skybound" });
+    fireEvent.click(skyboundButtons[0]);
+
+    await waitFor(() => {
+      expect(
+        requestedUrls.some(
+          (url) =>
+            url.includes("/api/tiktok/books/detail?")
+            && url.includes("book_title=Skybound")
+            && url.includes("group_id=11")
+            && url.includes("group_id=12"),
+        ),
+      ).toBe(true);
+    });
+
+    expect(await screen.findByRole("heading", { name: "Skybound" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Romantasy" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "BookTok General" })).toBeTruthy();
+  });
+
+  it("tracks all contributing groups from the aggregate drawer", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const skyboundButtons = await screen.findAllByRole("button", { name: "Skybound" });
+    fireEvent.click(skyboundButtons[0]);
+
+    const trackButton = await screen.findByRole("button", { name: "Track" });
+    fireEvent.click(trackButton);
+
+    await waitFor(() => {
+      expect(trackBodies).toEqual([
+        {
+          book_title: "Skybound",
+          group_ids: [11, 12],
+          auto_setup: false,
+        },
+      ]);
+    });
+  });
+});

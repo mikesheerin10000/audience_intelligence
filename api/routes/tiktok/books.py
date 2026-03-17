@@ -4,7 +4,7 @@ import logging
 from datetime import timedelta
 from typing import Optional
 
-from fastapi import Query
+from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
 from api.helpers import PYTHON, _safe_query, _safe_write
@@ -18,6 +18,30 @@ logger = logging.getLogger(__name__)
 
 _spiking_cache = TTLCache(ttl=timedelta(seconds=300))
 _SPIKING_CACHE_KEY = "__spiking__"
+
+
+def _aggregate_book_mentions(rows: list[dict]) -> dict | None:
+    if not rows:
+        return None
+
+    first_seen = min(
+        (r["first_seen"] for r in rows if r.get("first_seen")), default=None
+    )
+    last_seen = max((r["last_seen"] for r in rows if r.get("last_seen")), default=None)
+    topic_id = next((r.get("topic_id") for r in rows if r.get("topic_id")), None)
+    book_author = next(
+        (r.get("book_author") for r in rows if r.get("book_author")), None
+    )
+
+    return {
+        "book_title": rows[0]["book_title"],
+        "book_author": book_author,
+        "post_count": sum(int(r.get("post_count") or 0) for r in rows),
+        "total_views": sum(int(r.get("total_views") or 0) for r in rows),
+        "first_seen": first_seen,
+        "last_seen": last_seen,
+        "topic_id": topic_id,
+    }
 
 
 @router.get("/api/tiktok/books")
@@ -87,30 +111,37 @@ def tiktok_books_spiking():
 @router.get("/api/tiktok/books/detail")
 def tiktok_book_detail(
     book_title: str = Query(...),
-    group_id: int = Query(...),
+    group_id: list[int] = Query(...),
 ):
+    group_ids = list(dict.fromkeys(group_id))
+    group_placeholders = ", ".join(["%s"] * len(group_ids))
     mention_rows = _safe_query(
-        """
+        f"""
         SELECT book_title, book_author, post_count, total_views,
                first_seen, last_seen, topic_id
         FROM tiktok_book_mention
-        WHERE book_title = %s AND group_id = %s
+        WHERE book_title = %s AND group_id IN ({group_placeholders})
+        ORDER BY group_id ASC
         """,
-        [book_title, group_id],
+        [book_title, *group_ids],
     )
-    mention = mention_rows[0] if mention_rows else None
+    mention = (
+        mention_rows[0]
+        if mention_rows and len(group_ids) == 1
+        else _aggregate_book_mentions(mention_rows)
+    )
 
     posts = _safe_query(
-        """
+        f"""
         SELECT tiktok_id, hashtag, author_id, author_name, description,
                play_count, digg_count, share_count, comment_count, post_date,
                book_title, book_author
         FROM tiktok_post
-        WHERE book_title = %s AND group_id = %s
+        WHERE book_title = %s AND group_id IN ({group_placeholders})
         ORDER BY play_count DESC
         LIMIT 20
         """,
-        [book_title, group_id],
+        [book_title, *group_ids],
     )
 
     kindle_signals: list[dict] = []
@@ -162,16 +193,16 @@ def tiktok_book_detail(
     kindle_matches = _fuzzy_kindle_matches(book_title)
 
     comment_signals = _safe_query(
-        """
+        f"""
         SELECT cs.adaptation_buzz_score, cs.top_keywords, cs.sample_comments,
                cs.total_comments_analyzed, cs.analyzed_at
         FROM tiktok_comment_signal cs
         JOIN tiktok_post p ON p.id = cs.post_id
-        WHERE p.book_title = %s AND p.group_id = %s
+        WHERE p.book_title = %s AND p.group_id IN ({group_placeholders})
         ORDER BY cs.adaptation_buzz_score DESC
         LIMIT 10
         """,
-        [book_title, group_id],
+        [book_title, *group_ids],
     )
     avg_buzz = None
     all_sample_comments: list[str] = []
@@ -205,7 +236,8 @@ def tiktok_book_detail(
 
 class TrackBookRequest(BaseModel):
     book_title: str
-    group_id: int
+    group_id: Optional[int] = None
+    group_ids: Optional[list[int]] = None
     asin: Optional[str] = None
     auto_setup: bool = False
 
@@ -213,6 +245,13 @@ class TrackBookRequest(BaseModel):
 @router.post("/api/tiktok/books/track")
 def tiktok_book_track(payload: TrackBookRequest):
     from engine.topic_resolver import create_topic as create_topic_impl
+
+    group_ids = payload.group_ids or []
+    if payload.group_id is not None:
+        group_ids = [payload.group_id, *group_ids]
+    group_ids = list(dict.fromkeys(group_ids))
+    if not group_ids:
+        raise HTTPException(status_code=422, detail="group_id or group_ids is required")
 
     topic_id = create_topic_impl(payload.book_title, category="Books")
 
@@ -240,12 +279,13 @@ def tiktok_book_track(payload: TrackBookRequest):
             [json.dumps(config), topic_id],
         )
 
+    group_placeholders = ", ".join(["%s"] * len(group_ids))
     _safe_write(
-        """
+        f"""
         UPDATE tiktok_book_mention SET topic_id = %s
-        WHERE book_title = %s AND group_id = %s AND topic_id IS NULL
+        WHERE book_title = %s AND group_id IN ({group_placeholders}) AND topic_id IS NULL
         """,
-        [topic_id, payload.book_title, payload.group_id],
+        [topic_id, payload.book_title, *group_ids],
     )
 
     try:
