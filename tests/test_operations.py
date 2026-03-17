@@ -1,11 +1,18 @@
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
+import api.app as app_mod
 from api.app import app
 from api.routes import operations
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _disable_auth(monkeypatch):
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
 
 
 def test_pipeline_endpoint_starts_daily_pipeline_job(monkeypatch):
@@ -91,6 +98,93 @@ def test_kindle_scan_starts_two_stage_job_with_labels(monkeypatch):
     ]
 
 
+def test_kindle_already_scanned_today_requires_80_percent_threshold(monkeypatch):
+    monkeypatch.setattr(
+        operations,
+        "_safe_query",
+        lambda sql, params=None: [{"cnt": 39}],
+    )
+
+    assert operations._kindle_already_scanned_today(42, 50) is None
+
+
+def test_kindle_already_scanned_today_returns_skip_once_threshold_met(monkeypatch):
+    monkeypatch.setattr(
+        operations,
+        "_safe_query",
+        lambda sql, params=None: [{"cnt": 40}],
+    )
+
+    assert operations._kindle_already_scanned_today(42, 50) == {
+        "already_scanned": True,
+        "books_today": 40,
+    }
+
+
+def test_kindle_scan_skips_when_category_already_scanned(monkeypatch):
+    monkeypatch.setattr(
+        operations,
+        "_kindle_already_scanned_today",
+        lambda category_id, top_n: {"already_scanned": True, "books_today": 40},
+    )
+
+    response = client.post(
+        "/api/operations/kindle/scan",
+        json={"category_id": 42, "top_n": 50, "force": False},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "skipped": True,
+        "reason": "Already scanned today",
+        "already_scanned": True,
+        "books_today": 40,
+    }
+
+
+def test_kindle_force_scan_bypasses_skip_check(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_start_job(commands, label, stage_labels=None):
+        captured["commands"] = commands
+        captured["label"] = label
+        captured["stage_labels"] = stage_labels
+        return SimpleNamespace(id="job-kindle-force")
+
+    def should_not_run(*_args, **_kwargs):
+        raise AssertionError("skip helper should not run when force=true")
+
+    monkeypatch.setattr(operations, "_kindle_already_scanned_today", should_not_run)
+    monkeypatch.setattr(operations, "start_job", fake_start_job)
+
+    response = client.post(
+        "/api/operations/kindle/scan",
+        json={"category_id": 42, "top_n": 50, "force": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"job_id": "job-kindle-force"}
+    assert captured["commands"] == [
+        [
+            operations.PYTHON,
+            "-m",
+            "scripts.scan_kindle_categories",
+            "--category-id",
+            "42",
+            "--top-n",
+            "50",
+            "--today-only",
+        ],
+        [
+            operations.PYTHON,
+            "-m",
+            "scripts.detect_kindle_spikes",
+            "--category-id",
+            "42",
+        ],
+    ]
+
+
 def test_tiktok_scan_skips_when_group_already_scanned(monkeypatch):
     monkeypatch.setattr(
         operations,
@@ -111,6 +205,81 @@ def test_tiktok_scan_skips_when_group_already_scanned(monkeypatch):
         "scanned": 1,
         "total": 1,
     }
+
+
+def test_instagram_already_scanned_today_requires_all_expected_hashtags(monkeypatch):
+    def fake_query(sql, params=None):
+        if "FROM instagram_hashtag_group WHERE id = %s" in sql:
+            return [{"hashtags": ["romance", "bookstagram"]}]
+        if "FROM instagram_hashtag_daily" in sql:
+            return [{"hashtag": "romance"}]
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(operations, "_safe_query", fake_query)
+
+    assert operations._instagram_already_scanned_today(7) is None
+
+
+def test_instagram_scan_skips_when_group_already_scanned(monkeypatch):
+    monkeypatch.setattr(
+        operations,
+        "_instagram_already_scanned_today",
+        lambda group_id: {"already_scanned": True, "scanned": 1, "total": 1},
+    )
+
+    response = client.post(
+        "/api/operations/instagram/scan",
+        json={"group_id": 7, "force": False},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "skipped": True,
+        "reason": "Already scanned today",
+        "already_scanned": True,
+        "scanned": 1,
+        "total": 1,
+    }
+
+
+def test_instagram_force_scan_bypasses_skip_check(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_start_job(commands, label, stage_labels=None):
+        captured["commands"] = commands
+        captured["label"] = label
+        captured["stage_labels"] = stage_labels
+        return SimpleNamespace(id="job-instagram-force")
+
+    def should_not_run(*_args, **_kwargs):
+        raise AssertionError("skip helper should not run when force=true")
+
+    monkeypatch.setattr(operations, "_instagram_already_scanned_today", should_not_run)
+    monkeypatch.setattr(operations, "start_job", fake_start_job)
+
+    response = client.post(
+        "/api/operations/instagram/scan",
+        json={"group_id": 7, "force": True},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"job_id": "job-instagram-force"}
+    assert captured["commands"] == [
+        [
+            operations.PYTHON,
+            "-m",
+            "scripts.scan_instagram_hashtags",
+            "--group-id",
+            "7",
+        ],
+        [
+            operations.PYTHON,
+            "-m",
+            "scripts.detect_instagram_spikes",
+            "--group-id",
+            "7",
+        ],
+    ]
 
 
 def test_job_status_returns_serialized_job_response(monkeypatch):
