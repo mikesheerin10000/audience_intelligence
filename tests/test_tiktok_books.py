@@ -241,7 +241,9 @@ def test_book_detail_formats_comment_signal_query_for_multiple_group_ids(monkeyp
 def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
     captured_writes: list[tuple[str, list[object]]] = []
 
-    monkeypatch.setattr("engine.topic_resolver.create_topic", lambda *_args, **_kwargs: 91)
+    monkeypatch.setattr(
+        "engine.topic_resolver.create_topic", lambda *_args, **_kwargs: 91
+    )
     monkeypatch.setattr(tiktok_books_route, "_safe_query", lambda *_args, **_kwargs: [])
 
     def fake_write(sql, params=None):
