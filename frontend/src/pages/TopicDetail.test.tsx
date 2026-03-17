@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -334,12 +334,20 @@ describe("TopicDetail Kindle BSR grouping", () => {
 
     await renderTopicDetail();
 
-    expect(await screen.findByText("Overall Kindle Store rank")).toBeTruthy();
-    expect(screen.getByText("Category ranks")).toBeTruthy();
-    expect(screen.getByText("Other editions (1)")).toBeTruthy();
+    const kindleRegion = await screen.findByRole("region", { name: "Kindle signal charts" });
+    expect(within(kindleRegion).getByText("Overall Kindle Store rank")).toBeTruthy();
+    expect(within(kindleRegion).getByText("Category ranks")).toBeTruthy();
+    const otherEditionsButton = within(kindleRegion).getByRole("button", { name: "Other editions (1)" });
+    expect(otherEditionsButton).toBeTruthy();
+    expect(otherEditionsButton.getAttribute("aria-expanded")).toBe("false");
+    expect(otherEditionsButton.getAttribute("aria-controls")).toBeTruthy();
     expect(screen.queryByText("Fourth Wing Special Edition (B000SECOND)")).toBeNull();
-    expect(screen.getByText("Kindle BSR -- Contemporary")).toBeTruthy();
-    expect(screen.getByText("Kindle BSR -- Romantic Comedy")).toBeTruthy();
+    expect(within(kindleRegion).getByText("Kindle BSR -- Contemporary")).toBeTruthy();
+    expect(within(kindleRegion).getByText("Kindle BSR -- Romantic Comedy")).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Signal time range" })).toBeTruthy();
+
+    fireEvent.click(otherEditionsButton);
+    expect(otherEditionsButton.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("merges duplicate category labels and excludes Kindle Store from category ranks", async () => {

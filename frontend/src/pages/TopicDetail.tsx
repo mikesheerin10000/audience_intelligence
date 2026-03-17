@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
@@ -338,6 +338,7 @@ function KindleCharts({
 }) {
   const byMetric = metricsBySource["kindle"];
   const [showOtherEditions, setShowOtherEditions] = useState(false);
+  const otherEditionsPanelId = useId();
   const kindleSeriesSignature = byMetric
     ? Object.keys(byMetric)
       .filter((name) => name.startsWith("bsr"))
@@ -378,7 +379,7 @@ function KindleCharts({
   }
 
   return (
-    <>
+    <section aria-label="Kindle signal charts" style={{ display: "grid", gap: "0.75rem" }}>
       {primaryOverall && (
         <KindleBsrCard title="Overall Kindle Store rank" series={primaryOverall} />
       )}
@@ -387,12 +388,14 @@ function KindleCharts({
           <button
             className="button ghost"
             onClick={() => setShowOtherEditions((current) => !current)}
+            aria-expanded={showOtherEditions}
+            aria-controls={otherEditionsPanelId}
             style={{ fontSize: "0.8rem", marginBottom: showOtherEditions ? "0.75rem" : 0 }}
           >
             {showOtherEditions ? `Hide other editions (${otherOverall.length})` : `Other editions (${otherOverall.length})`}
           </button>
           {showOtherEditions && (
-            <div style={{ display: "grid", gap: "0.75rem" }}>
+            <div id={otherEditionsPanelId} style={{ display: "grid", gap: "0.75rem" }}>
               {otherOverall.map((series) => (
                 <KindleBsrCard
                   key={series.metricName}
@@ -442,7 +445,7 @@ function KindleCharts({
           </div>
         );
       })}
-    </>
+    </section>
   );
 }
 
@@ -1000,6 +1003,7 @@ export default function TopicDetailPage() {
           <select
             value={metricDays}
             onChange={(e) => setMetricDays(Number(e.target.value))}
+            aria-label="Signal time range"
             style={{ fontSize: "0.8rem", padding: "0.2rem 0.4rem" }}
           >
             <option value={30}>30 days</option>
