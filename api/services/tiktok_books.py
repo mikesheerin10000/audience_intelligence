@@ -1,10 +1,49 @@
 from __future__ import annotations
 
+import re
+
 from fastapi import HTTPException
 from rapidfuzz import fuzz
 from rapidfuzz import process as fuzz_process
 
-from api.helpers import _safe_query
+from api.helpers import _safe_query, escape_like
+
+_EXACT_TITLE_CANDIDATE_LIMIT = 25
+_FUZZY_FALLBACK_LIMIT_MULTIPLIER = 5
+_FUZZY_TITLE_SCORE_CUTOFF = 85
+
+
+def _normalize_match_text(value: str | None) -> str:
+    tokens = re.findall(r"[a-z0-9]+", (value or "").lower())
+    return " ".join(tokens)
+
+
+def _author_match_score(query_author: str | None, candidate_author: str | None) -> float:
+    if not query_author or not candidate_author:
+        return 0.0
+    return float(
+        fuzz.token_set_ratio(
+            _normalize_match_text(query_author),
+            _normalize_match_text(candidate_author),
+        )
+    )
+
+
+def _kindle_match_payload(
+    book: dict,
+    title_score: float,
+    author_score: float = 0.0,
+) -> dict:
+    overall_score = title_score
+    if author_score > 0:
+        overall_score = min(100.0, (title_score * 0.7) + (author_score * 0.3))
+    return {
+        "id": book["id"],
+        "asin": book["asin"],
+        "title": book["title"],
+        "author": book["author"],
+        "score": round(overall_score, 1),
+    }
 
 
 def _enrich_alert_status(
@@ -62,24 +101,70 @@ def _enrich_alert_status(
         r["watchlist_active"] = watchlist_active.get(tid, False) if tid else False
 
 
-def _fuzzy_kindle_matches(title: str, limit: int = 5) -> list[dict]:
+def _fuzzy_kindle_matches(
+    title: str, author: str | None = None, limit: int = 5
+) -> list[dict]:
+    normalized_title = _normalize_match_text(title)
+    if not normalized_title:
+        return []
+
+    exact_candidates = _safe_query(
+        """
+        SELECT id, asin, title, author
+        FROM kindle_book
+        WHERE title ILIKE %s ESCAPE '\\'
+        ORDER BY id
+        LIMIT %s
+        """,
+        [f"%{escape_like(title)}%", _EXACT_TITLE_CANDIDATE_LIMIT],
+    )
+    if exact_candidates:
+        ranked_candidates: list[tuple[tuple[float, float, int, int], dict]] = []
+        for book in exact_candidates:
+            candidate_title = _normalize_match_text(book["title"])
+            title_score = float(fuzz.token_set_ratio(normalized_title, candidate_title))
+            author_score = _author_match_score(author, book.get("author"))
+            ranked_candidates.append(
+                (
+                    (
+                        author_score,
+                        title_score,
+                        int(candidate_title == normalized_title),
+                        -abs(len(candidate_title) - len(normalized_title)),
+                    ),
+                    _kindle_match_payload(book, title_score, author_score),
+                )
+            )
+
+        ranked_candidates.sort(key=lambda item: item[0], reverse=True)
+        return [payload for _, payload in ranked_candidates[:limit]]
+
     books = _safe_query("SELECT id, asin, title, author FROM kindle_book ORDER BY id")
     if not books:
         return []
-    choices = {i: b["title"] for i, b in enumerate(books)}
+
+    choices = {i: _normalize_match_text(b["title"]) for i, b in enumerate(books)}
     results = fuzz_process.extract(
-        title, choices, scorer=fuzz.token_sort_ratio, limit=limit, score_cutoff=50
+        normalized_title,
+        choices,
+        scorer=fuzz.token_set_ratio,
+        limit=max(limit * _FUZZY_FALLBACK_LIMIT_MULTIPLIER, limit),
+        score_cutoff=_FUZZY_TITLE_SCORE_CUTOFF,
     )
-    matches = []
-    for match_title, score, idx in results:
+    matches: list[tuple[tuple[float, float], dict]] = []
+    seen_asins: set[str] = set()
+    for _match_title, score, idx in results:
         b = books[idx]
+        if b["asin"] in seen_asins:
+            continue
+        author_score = _author_match_score(author, b.get("author"))
         matches.append(
-            {
-                "id": b["id"],
-                "asin": b["asin"],
-                "title": b["title"],
-                "author": b["author"],
-                "score": round(score, 1),
-            }
+            (
+                (author_score, float(score)),
+                _kindle_match_payload(b, float(score), author_score),
+            )
         )
-    return matches
+        seen_asins.add(b["asin"])
+
+    matches.sort(key=lambda item: item[0], reverse=True)
+    return [payload for _, payload in matches[:limit]]

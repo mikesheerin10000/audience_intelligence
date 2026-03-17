@@ -190,7 +190,9 @@ def tiktok_book_detail(
                 if corr_rows and corr_rows[0].get("corroboration"):
                     corroboration = corr_rows[0]["corroboration"]
 
-    kindle_matches = _fuzzy_kindle_matches(book_title)
+    kindle_matches = _fuzzy_kindle_matches(
+        book_title, mention["book_author"] if mention else None
+    )
 
     comment_signals = _safe_query(
         f"""

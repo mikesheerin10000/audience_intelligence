@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api.app as app_mod
+import api.services.tiktok_books as tiktok_books_service
 import engine.tiktok_book_detector as detector
 from api.app import app
 from api.routes.tiktok import books as tiktok_books_route
@@ -169,7 +170,13 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
         raise AssertionError(f"Unexpected query: {normalized}")
 
     monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
-    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+    captured_match_args: list[tuple[str, str | None]] = []
+
+    def fake_matches(title: str, author: str | None = None):
+        captured_match_args.append((title, author))
+        return []
+
+    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", fake_matches)
 
     response = client.get(
         "/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12"
@@ -190,6 +197,7 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
     assert body["kindle_matches"] == []
     assert body["adaptation_buzz_score"] is None
     assert body["adaptation_sample_comments"] == []
+    assert captured_match_args == [("Skybound", "N. Ray")]
 
 
 def test_book_detail_handles_missing_single_group_mention(monkeypatch):
@@ -208,7 +216,9 @@ def test_book_detail_handles_missing_single_group_mention(monkeypatch):
         raise AssertionError(f"Unexpected query: {normalized}")
 
     monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
-    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+    monkeypatch.setattr(
+        tiktok_books_route, "_fuzzy_kindle_matches", lambda _title, _author=None: []
+    )
 
     response = client.get("/api/tiktok/books/detail?book_title=Skybound&group_id=11")
 
@@ -257,7 +267,9 @@ def test_book_detail_formats_comment_signal_query_for_multiple_group_ids(monkeyp
         raise AssertionError(f"Unexpected query: {normalized}")
 
     monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
-    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+    monkeypatch.setattr(
+        tiktok_books_route, "_fuzzy_kindle_matches", lambda _title, _author=None: []
+    )
 
     response = client.get(
         "/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12"
@@ -267,6 +279,73 @@ def test_book_detail_formats_comment_signal_query_for_multiple_group_ids(monkeyp
     body = response.json()
     assert body["adaptation_buzz_score"] == 40.0
     assert body["adaptation_sample_comments"] == ["Needs a movie", "Netflix when?"]
+
+
+def test_fuzzy_kindle_matches_prefers_author_supported_title_matches(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM kindle_book" not in normalized:
+            raise AssertionError(f"Unexpected query: {normalized}")
+
+        title_param = params[0]
+        assert title_param == "%Behind Closed Doors%"
+        return [
+            {
+                "id": 1,
+                "asin": "B0GOOD",
+                "title": "Behind Closed Doors (Kept in Paradise)",
+                "author": "Rose, Shain",
+            },
+            {
+                "id": 2,
+                "asin": "B0WRONG",
+                "title": "Behind Closed Doors",
+                "author": "B. A. Paris",
+            },
+        ]
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+
+    matches = tiktok_books_service._fuzzy_kindle_matches(
+        "Behind Closed Doors", author="Shain Rose"
+    )
+
+    assert [match["asin"] for match in matches] == ["B0GOOD", "B0WRONG"]
+    assert matches[0]["score"] > matches[1]["score"]
+
+
+def test_fuzzy_kindle_matches_suppresses_weak_false_positives(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return []
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return [
+                {
+                    "id": 1,
+                    "asin": "0060929383",
+                    "title": "More Tales of the City",
+                    "author": "Maupin, Armistead",
+                },
+                {
+                    "id": 2,
+                    "asin": "B0ALT",
+                    "title": "As It Happens",
+                    "author": "Someone Else",
+                },
+            ]
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+
+    matches = tiktok_books_service._fuzzy_kindle_matches(
+        "Crescent City", author="Sarah J. Maas"
+    )
+
+    assert matches == []
 
 
 def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
