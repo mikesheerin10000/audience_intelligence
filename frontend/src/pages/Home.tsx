@@ -238,7 +238,14 @@ export default function Home() {
                     </span>
                   )}
                   {item.signal_level && (
-                    <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }} title={signalTooltip(item.signal_level)}>
+                    <span
+                      className="muted"
+                      style={{ fontSize: "0.75rem", fontStyle: "italic" }}
+                      title={portfolioTooltip(item.signal_level)}
+                      aria-label={`${item.signal_level}: ${portfolioTooltip(item.signal_level)}`}
+                      tabIndex={0}
+                      role="note"
+                    >
                       {item.signal_level}
                     </span>
                   )}
@@ -258,7 +265,6 @@ export default function Home() {
                 key={i}
                 className={`alert-card ${signalClass(item.signal_level)}`}
                 style={{ padding: "0.6rem 1rem" }}
-                title={signalTooltip(item.signal_level)}
               >
                 <span style={{ fontSize: "0.9rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", minWidth: 0 }}>
                   <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
@@ -270,6 +276,18 @@ export default function Home() {
                     </Link>
                   ) : (
                     item.headline
+                  )}
+                  {item.signal_level && (
+                    <span
+                      className="muted"
+                      style={{ fontSize: "0.75rem", fontStyle: "italic" }}
+                      title={discoveryTooltip(item.signal_level)}
+                      aria-label={`${item.signal_level}: ${discoveryTooltip(item.signal_level)}`}
+                      tabIndex={0}
+                      role="note"
+                    >
+                      {item.signal_level}
+                    </span>
                   )}
                 </span>
               </div>
@@ -371,10 +389,16 @@ function signalClass(level?: string): string {
   return "new_platform";
 }
 
-function signalTooltip(level?: string): string {
+function portfolioTooltip(level?: string): string {
   if (level === "Breakout signal") return "5x+ increase vs. prior week";
   if (level === "Early but rising") return "2.5x\u20135x increase vs. prior week";
   if (level === "Worth watching") return "2x\u20132.5x increase vs. prior week";
-  if (level === "New signal") return "New discovery alert";
+  return "";
+}
+
+function discoveryTooltip(level?: string): string {
+  if (level === "Breakout signal") return "+200% improvement over baseline";
+  if (level === "Early but rising") return "+50\u2013200% improvement over baseline";
+  if (level === "New signal") return "Alert triggered, low or no improvement data";
   return "";
 }
