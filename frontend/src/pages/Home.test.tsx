@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -88,13 +88,17 @@ afterEach(() => {
 });
 
 async function renderPage() {
-  render(
-    <MemoryRouter initialEntries={["/"]}>
-      <Home />
-    </MemoryRouter>,
-  );
+  await act(async () => {
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Home />
+      </MemoryRouter>,
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 
-  await screen.findByRole("heading", { name: "Tracked IPs" });
+  expect(screen.getByRole("heading", { name: "Tracked IPs" })).toBeTruthy();
 }
 
 function trackedIpOrder() {
@@ -155,5 +159,39 @@ describe("Home tracked IP controls", () => {
       "Alpha Saga",
     ]);
     expect(screen.getByText("3 IPs")).toBeTruthy();
+  });
+
+  it("announces the advanced filter panel state to assistive tech", async () => {
+    await renderPage();
+
+    const toggle = screen.getByRole("button", { name: "Advanced filters" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("region", { name: "Advanced tracked IP filters" })).toBeTruthy();
+  });
+
+  it("treats the recent-update filter as a calendar-day check and keeps boundary-day rows", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-17T12:00:00-05:00"));
+
+    try {
+      await renderPage();
+
+      const toggle = screen.getByRole("button", { name: "Advanced filters" });
+      fireEvent.click(toggle);
+
+      fireEvent.click(screen.getByRole("checkbox", { name: "Updated in last 7 days" }));
+
+      expect(trackedIpOrder()).toEqual([
+        "Beta Chronicles",
+        "Gamma Files",
+        "Alpha Saga",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

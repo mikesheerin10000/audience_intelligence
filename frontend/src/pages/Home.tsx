@@ -45,6 +45,7 @@ type TopicSortKey = "score" | "momentum" | "updated" | "sources" | "alphabetical
 
 const DEFAULT_TOPIC_SORT: TopicSortKey = "score";
 const RECENTLY_UPDATED_DAYS = 7;
+const ADVANCED_TRACKED_FILTERS_ID = "tracked-topics-advanced-filters";
 
 function momentumColorVar(momentum: string): string {
   if (momentum.startsWith("Surging")) return "var(--momentum-surging)";
@@ -80,10 +81,22 @@ function topicSearchText(topic: TrackedTopic): string {
     .toLowerCase();
 }
 
+function parseTopicDate(value: string | null): Date | null {
+  if (!value) return null;
+  const dateOnlyMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dateOnlyMatch) {
+    const [, year, month, day] = dateOnlyMatch;
+    return new Date(Number(year), Number(month) - 1, Number(day));
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed;
+}
+
 function toTimestamp(value: string | null): number {
-  if (!value) return Number.NEGATIVE_INFINITY;
-  const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+  const parsed = parseTopicDate(value);
+  return parsed ? parsed.getTime() : Number.NEGATIVE_INFINITY;
 }
 
 function compareNumbersDesc(a: number | null | undefined, b: number | null | undefined): number {
@@ -129,12 +142,12 @@ function compareTopics(a: TrackedTopic, b: TrackedTopic, sortKey: TopicSortKey):
 }
 
 function wasUpdatedRecently(value: string | null): boolean {
-  if (!value) return false;
-  const parsed = toTimestamp(value);
-  if (!Number.isFinite(parsed)) return false;
+  const parsed = parseTopicDate(value);
+  if (!parsed) return false;
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - RECENTLY_UPDATED_DAYS);
-  return parsed >= cutoff.getTime();
+  cutoff.setHours(0, 0, 0, 0);
+  return parsed.getTime() >= cutoff.getTime();
 }
 
 function topicCountLabel(visibleCount: number, totalCount: number, filtered: boolean): string {
@@ -479,6 +492,8 @@ export default function Home() {
               <button
                 type="button"
                 className="button ghost"
+                aria-expanded={advancedFiltersOpen}
+                aria-controls={ADVANCED_TRACKED_FILTERS_ID}
                 onClick={() => setAdvancedFiltersOpen((open) => !open)}
               >
                 {advancedFiltersOpen ? "Hide advanced filters" : "Advanced filters"}
@@ -496,7 +511,12 @@ export default function Home() {
           </div>
 
           {advancedFiltersOpen && (
-            <div className="card inner tracked-topics-advanced filters">
+            <div
+              id={ADVANCED_TRACKED_FILTERS_ID}
+              className="card inner tracked-topics-advanced filters"
+              role="region"
+              aria-label="Advanced tracked IP filters"
+            >
               <label className="toggle">
                 <input
                   aria-label="Only with Kindle BSR"
