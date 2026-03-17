@@ -466,6 +466,44 @@ def test_fuzzy_kindle_matches_falls_back_to_keepa_when_local_matches_are_empty(
     assert matches[0]["score"] == 97
 
 
+def test_fuzzy_kindle_matches_caps_keepa_scores_at_100(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return []
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_service,
+        "search_keepa_books",
+        lambda q, limit=5: {
+            "items": [
+                {
+                    "asin": "4059278343",
+                    "title": "Crescent City Series Collection 3 Books Set",
+                    "author": "Sarah J. Maas",
+                    "image_url": None,
+                    "score": 145,
+                }
+            ]
+        },
+        raising=False,
+    )
+
+    matches = tiktok_books_service._fuzzy_kindle_matches(
+        "Crescent City", author="Sarah J. Maas"
+    )
+
+    assert len(matches) == 1
+    assert matches[0]["score"] == 100
+
+
 def test_fuzzy_kindle_matches_retries_title_only_when_author_query_is_weak(
     monkeypatch,
 ):

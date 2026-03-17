@@ -126,13 +126,14 @@ def _keepa_kindle_matches(
         for item in items[:limit]:
             if not isinstance(item, dict) or not item.get("asin"):
                 continue
+            raw_score = float(item.get("score") or 0)
             matches.append(
                 {
                     "id": synthetic_id,
                     "asin": item["asin"],
                     "title": item.get("title"),
                     "author": item.get("author"),
-                    "score": round(float(item.get("score") or 0), 1),
+                    "score": round(max(0.0, min(100.0, raw_score)), 1),
                 }
             )
             synthetic_id -= 1
