@@ -188,3 +188,77 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
     assert body["kindle_matches"] == []
     assert body["adaptation_buzz_score"] is None
     assert body["adaptation_sample_comments"] == []
+
+
+def test_book_detail_formats_comment_signal_query_for_multiple_group_ids(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM tiktok_book_mention" in normalized:
+            return [
+                {
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "post_count": 8,
+                    "total_views": 350,
+                    "first_seen": "2026-02-01",
+                    "last_seen": "2026-03-15",
+                    "topic_id": None,
+                }
+            ]
+        if "FROM tiktok_post" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            assert "{group_placeholders}" not in sql
+            assert "p.group_id IN (%s, %s)" in normalized
+            return [
+                {
+                    "adaptation_buzz_score": 40.0,
+                    "top_keywords": [],
+                    "sample_comments": ["Needs a movie", "Netflix when?"],
+                    "total_comments_analyzed": 12,
+                    "analyzed_at": "2026-03-17T00:00:00",
+                }
+            ]
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(tiktok_books_route, "_fuzzy_kindle_matches", lambda _title: [])
+
+    response = client.get(
+        "/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["adaptation_buzz_score"] == 40.0
+    assert body["adaptation_sample_comments"] == ["Needs a movie", "Netflix when?"]
+
+
+def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
+    captured_writes: list[tuple[str, list[object]]] = []
+
+    monkeypatch.setattr("engine.topic_resolver.create_topic", lambda *_args, **_kwargs: 91)
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", lambda *_args, **_kwargs: [])
+
+    def fake_write(sql, params=None):
+        captured_writes.append((" ".join(sql.split()), list(params or [])))
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_write", fake_write)
+
+    response = client.post(
+        "/api/tiktok/books/track",
+        json={"book_title": "Skybound", "group_ids": [11, 12]},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"topic_id": 91, "job_id": None}
+    assert any(
+        "UPDATE tiktok_book_mention SET topic_id = %s WHERE book_title = %s AND group_id IN (%s, %s) AND topic_id IS NULL"
+        in sql
+        and params == [91, "Skybound", 11, 12]
+        for sql, params in captured_writes
+    )

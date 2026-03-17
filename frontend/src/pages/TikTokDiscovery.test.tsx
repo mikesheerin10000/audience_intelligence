@@ -50,11 +50,13 @@ const jsonResponse = (body: unknown, status = 200) =>
 describe("TikTokDiscovery", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
   const requestedUrls: string[] = [];
+  const trackBodies: Array<Record<string, unknown>> = [];
 
   beforeEach(() => {
     invalidateCache();
     requestedUrls.length = 0;
-    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+    trackBodies.length = 0;
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url =
         typeof input === "string"
           ? input
@@ -162,6 +164,13 @@ describe("TikTokDiscovery", () => {
         });
       }
 
+      if (url.includes("/api/tiktok/books/track")) {
+        if (init?.body) {
+          trackBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        }
+        return jsonResponse({ topic_id: 91, job_id: null });
+      }
+
       return jsonResponse({ items: [] });
     });
   });
@@ -210,5 +219,29 @@ describe("TikTokDiscovery", () => {
     expect(await screen.findByRole("heading", { name: "Skybound" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Romantasy" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "BookTok General" })).toBeTruthy();
+  });
+
+  it("tracks all contributing groups from the aggregate drawer", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const skyboundButtons = await screen.findAllByRole("button", { name: "Skybound" });
+    fireEvent.click(skyboundButtons[0]);
+
+    const trackButton = await screen.findByRole("button", { name: "Track" });
+    fireEvent.click(trackButton);
+
+    await waitFor(() => {
+      expect(trackBodies).toEqual([
+        {
+          book_title: "Skybound",
+          group_ids: [11, 12],
+          auto_setup: false,
+        },
+      ]);
+    });
   });
 });

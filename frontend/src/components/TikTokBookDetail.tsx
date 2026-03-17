@@ -32,7 +32,6 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
     groupIds.length === 1 ? groupIds[0] : null,
   );
   const groupIdsKey = groupIds.join(",");
-  const trackingGroupId = activeGroupId ?? groupIds[0];
 
   useEffect(() => {
     setActiveGroupId(groupIds.length === 1 ? groupIds[0] : null);
@@ -56,12 +55,13 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
   const handleTrack = async (autoSetup: boolean) => {
     setTracking(true);
     setTrackError(null);
+    const trackingGroupIds = activeGroupId != null ? [activeGroupId] : groupIds;
     try {
       const resp = await postJson<{ topic_id: number; job_id?: string | null }>(
         "/api/tiktok/books/track",
         {
           book_title: bookTitle,
-          group_id: trackingGroupId,
+          group_ids: trackingGroupIds,
           asin: asinInput || undefined,
           auto_setup: autoSetup,
         }

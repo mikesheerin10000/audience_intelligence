@@ -165,6 +165,7 @@ def _bulk_books_and_groups():
         SELECT DISTINCT bm.book_title, g.id, g.name
         FROM tiktok_book_mention bm
         JOIN tiktok_hashtag_group g ON g.id = bm.group_id
+        ORDER BY bm.book_title ASC, g.id ASC
         """
     )
     group_map: dict[str, list[dict]] = {}

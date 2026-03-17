@@ -4,7 +4,7 @@ import logging
 from datetime import timedelta
 from typing import Optional
 
-from fastapi import Query
+from fastapi import HTTPException, Query
 from pydantic import BaseModel
 
 from api.helpers import PYTHON, _safe_query, _safe_write
@@ -194,7 +194,7 @@ def tiktok_book_detail(
     kindle_matches = _fuzzy_kindle_matches(book_title)
 
     comment_signals = _safe_query(
-        """
+        f"""
         SELECT cs.adaptation_buzz_score, cs.top_keywords, cs.sample_comments,
                cs.total_comments_analyzed, cs.analyzed_at
         FROM tiktok_comment_signal cs
@@ -237,7 +237,8 @@ def tiktok_book_detail(
 
 class TrackBookRequest(BaseModel):
     book_title: str
-    group_id: int
+    group_id: Optional[int] = None
+    group_ids: Optional[list[int]] = None
     asin: Optional[str] = None
     auto_setup: bool = False
 
@@ -245,6 +246,13 @@ class TrackBookRequest(BaseModel):
 @router.post("/api/tiktok/books/track")
 def tiktok_book_track(payload: TrackBookRequest):
     from engine.topic_resolver import create_topic as create_topic_impl
+
+    group_ids = payload.group_ids or []
+    if payload.group_id is not None:
+        group_ids = [payload.group_id, *group_ids]
+    group_ids = list(dict.fromkeys(group_ids))
+    if not group_ids:
+        raise HTTPException(status_code=422, detail="group_id or group_ids is required")
 
     topic_id = create_topic_impl(payload.book_title, category="Books")
 
@@ -272,12 +280,13 @@ def tiktok_book_track(payload: TrackBookRequest):
             [json.dumps(config), topic_id],
         )
 
+    group_placeholders = ", ".join(["%s"] * len(group_ids))
     _safe_write(
-        """
+        f"""
         UPDATE tiktok_book_mention SET topic_id = %s
-        WHERE book_title = %s AND group_id = %s AND topic_id IS NULL
+        WHERE book_title = %s AND group_id IN ({group_placeholders}) AND topic_id IS NULL
         """,
-        [topic_id, payload.book_title, payload.group_id],
+        [topic_id, payload.book_title, *group_ids],
     )
 
     try:
