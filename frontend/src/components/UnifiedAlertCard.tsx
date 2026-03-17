@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
 
 import { getJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
@@ -32,19 +31,20 @@ type CategoryWithTimeline = {
   category_name: string;
   data_points: number;
   timeline: BsrTimelinePoint[];
+  note?: string | null;
+  source_category_ids?: number[];
 };
 
 function KindleDetails({
   alert,
-  returnTo,
 }: {
   alert: UnifiedAlert;
-  returnTo: string;
 }) {
   const [timeline, setTimeline] = useState<BsrTimelinePoint[]>([]);
   const [expanded, setExpanded] = useState(false);
   const [selectedCatId, setSelectedCatId] = useState<number | null>(null);
   const [otherCats, setOtherCats] = useState<CategoryWithTimeline[]>([]);
+  const [categoryNote, setCategoryNote] = useState<string | null>(null);
   const [timelineByCategoryId, setTimelineByCategoryId] = useState<Record<number, BsrTimelinePoint[]>>({});
   const [otherLoading, setOtherLoading] = useState(false);
   const ref = alert.source_ref;
@@ -59,18 +59,33 @@ function KindleDetails({
   function loadOtherCategories() {
     if (otherCats.length > 0 || !ref.book_id) return;
     setOtherLoading(true);
-    getJson<{ items: CategoryWithTimeline[] }>(
+    getJson<{ items: CategoryWithTimeline[]; category_note?: string | null }>(
       `/api/kindle/book/${ref.book_id}/all-categories`
     )
       .then((resp) => {
+        if (resp.category_note) setCategoryNote(resp.category_note);
+        const allCats = resp.items;
         setTimelineByCategoryId((prev) => {
           const next = { ...prev };
-          for (const cat of resp.items) {
+          for (const cat of allCats) {
             next[cat.category_id] = cat.timeline || [];
+            if (cat.source_category_ids) {
+              for (const srcId of cat.source_category_ids) {
+                next[srcId] = cat.timeline || [];
+              }
+            }
           }
           return next;
         });
-        setOtherCats(resp.items.filter((c) => !spikingCatIds.has(c.category_id)));
+        setOtherCats(allCats.filter((c) => {
+          if (spikingCatIds.has(c.category_id)) return false;
+          if (c.source_category_ids) {
+            for (const srcId of c.source_category_ids) {
+              if (spikingCatIds.has(srcId)) return false;
+            }
+          }
+          return true;
+        }));
       })
       .catch(() => {})
       .finally(() => setOtherLoading(false));
@@ -160,12 +175,16 @@ function KindleDetails({
           <summary className="muted" style={{ cursor: "pointer", fontSize: "0.8rem" }}>
             Other categories {otherLoading ? "(loading...)" : otherCats.length > 0 ? `(${otherCats.length})` : ""}
           </summary>
+          {categoryNote && (
+            <p className="muted" style={{ fontSize: "0.75rem", margin: "0.25rem 0 0" }}>{categoryNote}</p>
+          )}
           {otherCats.length > 0 && (
             <div className="table-scroll">
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", marginTop: "0.25rem" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
                   <th style={{ padding: "0.2rem 0.4rem" }}>Category</th>
+                  <th style={{ padding: "0.2rem 0.4rem", textAlign: "right" }}>Data pts</th>
                 </tr>
               </thead>
               <tbody>
@@ -179,7 +198,15 @@ function KindleDetails({
                     }}
                     onClick={() => { setSelectedCatId(cat.category_id); setExpanded(true); }}
                   >
-                    <td style={{ padding: "0.2rem 0.4rem" }}>{cat.category_name}</td>
+                    <td style={{ padding: "0.2rem 0.4rem" }}>
+                      {cat.category_name}
+                      {cat.note && (
+                        <span className="muted" style={{ display: "block", fontSize: "0.7rem", fontStyle: "italic" }}>
+                          {cat.note}
+                        </span>
+                      )}
+                    </td>
+                    <td style={{ padding: "0.2rem 0.4rem", textAlign: "right" }} className="muted">{cat.data_points}</td>
                   </tr>
                 ))}
               </tbody>
@@ -210,15 +237,6 @@ function KindleDetails({
             />
           </ChartBoundary>
         </div>
-      )}
-      {ref.asin && (
-        <Link
-          to={`/book/${ref.asin}`}
-          state={{ returnTo, returnLabel: "Back to Kindle" }}
-          style={{ fontSize: "0.8rem", marginTop: "0.25rem", display: "inline-block" }}
-        >
-          View full details
-        </Link>
       )}
     </>
   );
@@ -630,8 +648,6 @@ export default function UnifiedAlertCard({
   actions: ReactNode;
   headerControl?: ReactNode;
 }) {
-  const location = useLocation();
-  const returnTo = `${location.pathname}${location.search}`;
   const sourceLabel = SOURCE_LABELS[alert.source] || alert.source;
   const metricLabel = alert.spike_metric ? (METRIC_LABELS[alert.spike_metric] || alert.spike_metric) : "";
   const improvementPct = alert.improvement != null ? `${(alert.improvement * 100).toFixed(0)}%` : null;
@@ -707,7 +723,7 @@ export default function UnifiedAlertCard({
         </div>
       </div>
 
-      {alert.source === "kindle" && <KindleDetails alert={alert} returnTo={returnTo} />}
+      {alert.source === "kindle" && <KindleDetails alert={alert} />}
       {alert.source === "tiktok_group" && <TikTokGroupDetails alert={alert} />}
       {alert.source === "tiktok_book" && <TikTokBookDetails alert={alert} />}
       {alert.source === "instagram_group" && <InstagramGroupDetails alert={alert} />}
