@@ -417,7 +417,7 @@ export default function TikTokDiscovery() {
             )}
           </div>
           {scanMessage && (
-            <p className="muted" style={{ marginTop: "0.5rem" }}>{scanMessage}. Use "Force Re-scan" to override.</p>
+            <p className="muted" style={{ marginTop: "0.5rem" }}>{scanMessage}. Re-scanning will repeat API calls for no new data.</p>
           )}
         </div>
       )}

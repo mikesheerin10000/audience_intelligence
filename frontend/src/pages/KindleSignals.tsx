@@ -305,19 +305,26 @@ export default function KindleSignals() {
       .finally(() => markInitialLoadDone("alerts"));
   }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page, markInitialLoadDone]);
 
-  const handleScan = async () => {
+  const [scanMessage, setScanMessage] = useState<string | null>(null);
+
+  const handleScan = async (force = false) => {
     if (trackedCategories.length === 0 || isScanning || !!jobId) return;
     try {
       setIsScanning(true);
       setScanStatus(null);
       setScanLatestLine(null);
-      const payload: { category_id?: number; top_n: number } = { top_n: topN };
+      setScanMessage(null);
+      const payload: { category_id?: number; top_n: number; force: boolean } = { top_n: topN, force };
       if (selectedCategoryId !== null) {
         payload.category_id = selectedCategoryId;
       }
-      const resp = await postJson<{ job_id: string }>("/api/operations/kindle/scan", payload);
-      setJobId(resp.job_id);
-      showToast("Kindle scan started. You can keep triaging while it runs.");
+      const resp = await postJson<{ job_id?: string; skipped?: boolean; reason?: string }>("/api/operations/kindle/scan", payload);
+      if (resp.skipped) {
+        setScanMessage(resp.reason || "Already scanned today");
+      } else if (resp.job_id) {
+        setJobId(resp.job_id);
+        showToast("Kindle scan started. You can keep triaging while it runs.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start scan");
     } finally {
@@ -731,14 +738,29 @@ export default function KindleSignals() {
             </button>
             <button
               className="button"
-              onClick={handleScan}
+              onClick={() => handleScan(false)}
               disabled={isScanning || !!jobId || trackedCategories.length === 0}
             >
               {jobId ? "Scan running..." : isScanning ? "Starting..." : "Run Kindle scan"}
             </button>
+            {scanMessage && (
+              <button
+                className="button ghost"
+                onClick={() => handleScan(true)}
+                disabled={isScanning || !!jobId}
+              >
+                Force Re-scan
+              </button>
+            )}
           </>
         }
       />
+
+      {scanMessage && (
+        <div className="callout">
+          <span>{scanMessage}. Re-scanning will consume Keepa API tokens for no new data.</span>
+        </div>
+      )}
 
       {scanOpen && (
         <div className="card" style={{ marginBottom: "1rem" }}>

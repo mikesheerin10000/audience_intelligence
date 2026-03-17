@@ -123,10 +123,46 @@ def operations_backfill_reddit(payload: RedditBackfillRequest):
 class KindleScanRequest(BaseModel):
     category_id: Optional[int] = None
     top_n: int = 50
+    force: bool = False
+
+
+def _kindle_already_scanned_today(category_id: int | None) -> dict | None:
+    if category_id:
+        rows = _safe_query(
+            "SELECT COUNT(*) AS cnt FROM kindle_ranking "
+            "WHERE category_id = %s AND snapshot_date = CURRENT_DATE",
+            [category_id],
+        )
+        if rows and rows[0]["cnt"] > 0:
+            return {"already_scanned": True, "books_today": rows[0]["cnt"]}
+        return None
+
+    tracked = _safe_query(
+        "SELECT id, category_name FROM kindle_category WHERE tracked = TRUE"
+    )
+    if not tracked:
+        return None
+    scanned_cats = _safe_query(
+        "SELECT DISTINCT category_id FROM kindle_ranking WHERE snapshot_date = CURRENT_DATE"
+    )
+    scanned_ids = {r["category_id"] for r in scanned_cats} if scanned_cats else set()
+    tracked_ids = {r["id"] for r in tracked}
+    if tracked_ids.issubset(scanned_ids):
+        return {
+            "already_scanned": True,
+            "scanned": len(scanned_ids & tracked_ids),
+            "total": len(tracked_ids),
+        }
+    return None
 
 
 @router.post("/api/operations/kindle/scan")
 def operations_kindle_scan(payload: KindleScanRequest):
+    if not payload.force:
+        cached = _kindle_already_scanned_today(payload.category_id)
+        if cached:
+            return {"skipped": True, "reason": "Already scanned today", **cached}
+
     scan_cmd = [PYTHON, "-m", "scripts.scan_kindle_categories"]
     if payload.category_id:
         scan_cmd += ["--category-id", str(payload.category_id)]

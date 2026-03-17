@@ -64,11 +64,18 @@ export default function Operations() {
 
   const [error, setError] = useState<string | null>(null);
 
+  const [scanSkipMessage, setScanSkipMessage] = useState<string | null>(null);
+
   const runJob = async (path: string, payload?: unknown) => {
     try {
       setError(null);
-      const resp = await postJson<JobStartResponse>(path, payload);
-      setJobId(resp.job_id);
+      setScanSkipMessage(null);
+      const resp = await postJson<JobStartResponse & { skipped?: boolean; reason?: string }>(path, payload);
+      if (resp.skipped) {
+        setScanSkipMessage(resp.reason || "Already scanned today");
+      } else {
+        setJobId(resp.job_id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start job");
     }
@@ -307,7 +314,24 @@ export default function Operations() {
               >
                 Scan Kindle Categories
               </button>
+              {scanSkipMessage && (
+                <button
+                  className="button ghost"
+                  onClick={() =>
+                    runJob("/api/operations/kindle/scan", {
+                      category_id: scanMode === "single" ? scanCatId : null,
+                      top_n: scanTopN,
+                      force: true,
+                    })
+                  }
+                >
+                  Force Re-scan
+                </button>
+              )}
             </div>
+            {scanSkipMessage && (
+              <p className="muted" style={{ marginTop: "0.5rem" }}>{scanSkipMessage}. Re-scanning will consume Keepa API tokens for no new data.</p>
+            )}
           </div>
         </div>
       )}
