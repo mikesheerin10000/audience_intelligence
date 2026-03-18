@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
 import type {
   TikTokBookDetailResponse,
+  TikTokBookDetailPost,
+  TikTokBookPostSnapshot,
   KindleBookMatch,
   MetricPoint,
-  TikTokPost,
 } from "../lib/types";
 import ChartBoundary from "./ChartBoundary";
 import LineChart from "./LineChart";
@@ -31,11 +32,16 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
   const [activeGroupId, setActiveGroupId] = useState<number | null>(
     groupIds.length === 1 ? groupIds[0] : null,
   );
+  const [expandedPostId, setExpandedPostId] = useState<string | null>(null);
   const groupIdsKey = groupIds.join(",");
 
   useEffect(() => {
     setActiveGroupId(groupIds.length === 1 ? groupIds[0] : null);
   }, [groupIdsKey]);
+
+  useEffect(() => {
+    setExpandedPostId(null);
+  }, [activeGroupId, bookTitle, groupIdsKey]);
 
   useEffect(() => {
     setLoading(true);
@@ -85,6 +91,7 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
   const kindleMatches = data?.kindle_matches ?? [];
   const topicId = mention?.topic_id ?? null;
   const showGroupFilters = groupIds.length > 1 && (groupOptions?.length ?? 0) > 0;
+  const groupNameById = new Map((groupOptions ?? []).map((group) => [group.id, group.name]));
 
   const bsrData = kindleSignals.filter(
     (s: MetricPoint) => s.metric_name === "bsr" || s.metric_name === "best_sellers_rank"
@@ -197,6 +204,9 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
             {posts.length > 0 && (
               <>
                 <h4 style={{ margin: "0.5rem 0 0.25rem" }}>Top Posts</h4>
+                <p className="muted" style={{ fontSize: "0.8rem", margin: "0 0 0.5rem" }}>
+                  Repeated scans of the same TikTok are grouped by video. Expand a row to see the underlying observations.
+                </p>
                 <div className="table-scroll" style={{ maxHeight: "300px", overflowY: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
                     <thead>
@@ -204,31 +214,113 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
                         <th style={{ padding: "0.3rem 0.4rem" }}>Author</th>
                         <th style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>Views</th>
                         <th style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>Likes</th>
-                        <th style={{ padding: "0.3rem 0.4rem" }}>Date</th>
+                        <th style={{ padding: "0.3rem 0.4rem" }}>Last Seen</th>
+                        <th style={{ padding: "0.3rem 0.4rem" }}>Observations</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {posts.map((p: TikTokPost) => (
-                        <tr key={p.tiktok_id} style={{ borderBottom: "1px solid var(--border, #eee)" }}>
-                          <td style={{ padding: "0.3rem 0.4rem" }}>
-                            <a
-                              href={`https://www.tiktok.com/@${p.author_id}/video/${p.tiktok_id}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              style={{ fontWeight: 600 }}
-                            >
-                              @{p.author_id || p.author_name}
-                            </a>
-                          </td>
-                          <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
-                            {p.play_count?.toLocaleString()}
-                          </td>
-                          <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
-                            {p.digg_count?.toLocaleString()}
-                          </td>
-                          <td style={{ padding: "0.3rem 0.4rem" }}>{p.post_date}</td>
-                        </tr>
-                      ))}
+                      {posts.map((p: TikTokBookDetailPost) => {
+                        const snapshotCount = p.snapshot_count ?? p.snapshots.length;
+                        const isExpanded = expandedPostId === p.tiktok_id;
+                        const lastSeenDate = p.last_seen_date || p.snapshot_date || p.post_date;
+
+                        return (
+                          <Fragment key={p.tiktok_id}>
+                            <tr style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                              <td style={{ padding: "0.3rem 0.4rem" }}>
+                                <a
+                                  href={`https://www.tiktok.com/@${p.author_id}/video/${p.tiktok_id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ fontWeight: 600 }}
+                                >
+                                  @{p.author_id || p.author_name}
+                                </a>
+                              </td>
+                              <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
+                                {p.play_count?.toLocaleString()}
+                              </td>
+                              <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
+                                {p.digg_count?.toLocaleString()}
+                              </td>
+                              <td style={{ padding: "0.3rem 0.4rem" }}>{lastSeenDate}</td>
+                              <td style={{ padding: "0.3rem 0.4rem" }}>
+                                <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", justifyContent: "space-between" }}>
+                                  <span className="muted" style={{ fontSize: "0.8rem" }}>
+                                    {snapshotCount} {snapshotCount === 1 ? "snapshot" : "snapshots"}
+                                  </span>
+                                  {snapshotCount > 1 && (
+                                    <button
+                                      className="button ghost"
+                                      type="button"
+                                      aria-expanded={isExpanded}
+                                      aria-label={isExpanded ? "Hide snapshot history" : "Show snapshot history"}
+                                      style={{ fontSize: "0.72rem", padding: "0.15rem 0.45rem" }}
+                                      onClick={() =>
+                                        setExpandedPostId((current) =>
+                                          current === p.tiktok_id ? null : p.tiktok_id,
+                                        )
+                                      }
+                                    >
+                                      {isExpanded ? "Hide" : "Show"}
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr style={{ borderBottom: "1px solid var(--border, #eee)" }}>
+                                <td colSpan={5} style={{ padding: "0.5rem 0.4rem 0.75rem" }}>
+                                  <div
+                                    style={{
+                                      background: "var(--bg-subtle, rgba(15, 23, 42, 0.04))",
+                                      borderRadius: "0.5rem",
+                                      padding: "0.5rem",
+                                    }}
+                                  >
+                                    <div className="muted" style={{ fontSize: "0.78rem", marginBottom: "0.35rem" }}>
+                                      Snapshot history
+                                    </div>
+                                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
+                                      <thead>
+                                        <tr style={{ borderBottom: "1px solid var(--border, #ddd)", textAlign: "left" }}>
+                                          <th style={{ padding: "0.25rem 0.35rem" }}>Seen</th>
+                                          <th style={{ padding: "0.25rem 0.35rem" }}>Group</th>
+                                          <th style={{ padding: "0.25rem 0.35rem", textAlign: "right" }}>Views</th>
+                                          <th style={{ padding: "0.25rem 0.35rem", textAlign: "right" }}>Likes</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {p.snapshots.map((snapshot: TikTokBookPostSnapshot) => {
+                                          const groupLabel =
+                                            (snapshot.group_id != null && groupNameById.get(snapshot.group_id)) ||
+                                            snapshot.hashtag ||
+                                            "Observed";
+
+                                          return (
+                                            <tr key={`${snapshot.tiktok_id}-${snapshot.group_id ?? "x"}-${snapshot.snapshot_date ?? snapshot.post_date}`}>
+                                              <td style={{ padding: "0.25rem 0.35rem" }}>
+                                                {snapshot.snapshot_date || snapshot.post_date}
+                                              </td>
+                                              <td style={{ padding: "0.25rem 0.35rem" }}>{groupLabel}</td>
+                                              <td style={{ padding: "0.25rem 0.35rem", textAlign: "right" }}>
+                                                {snapshot.play_count?.toLocaleString()}
+                                              </td>
+                                              <td style={{ padding: "0.25rem 0.35rem", textAlign: "right" }}>
+                                                {snapshot.digg_count?.toLocaleString()}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

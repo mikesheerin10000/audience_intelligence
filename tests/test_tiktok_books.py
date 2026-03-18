@@ -206,6 +206,187 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
     assert captured_match_args == [("Skybound", "N. Ray")]
 
 
+def test_book_detail_groups_duplicate_tiktok_posts_into_snapshot_history(monkeypatch):
+    def fake_query(sql, params=None):
+        params = list(params or [])
+        group_ids = [int(value) for value in params[1:] if isinstance(value, int)]
+        normalized = " ".join(sql.split())
+
+        if "FROM tiktok_book_mention" in normalized:
+            return [
+                {
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "post_count": 4,
+                    "total_views": 555,
+                    "first_seen": "2026-02-01",
+                    "last_seen": "2026-03-15",
+                    "topic_id": None,
+                }
+            ]
+        if "FROM tiktok_post" in normalized:
+            return [
+                {
+                    "tiktok_id": "shared-video",
+                    "hashtag": "romantasy",
+                    "author_id": "reader1",
+                    "author_name": "Reader One",
+                    "description": "Skybound rec",
+                    "play_count": 125,
+                    "digg_count": 14,
+                    "share_count": 3,
+                    "comment_count": 2,
+                    "post_date": "2026-02-20",
+                    "snapshot_date": "2026-03-10",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": group_ids[0],
+                },
+                {
+                    "tiktok_id": "shared-video",
+                    "hashtag": "booktok",
+                    "author_id": "reader1",
+                    "author_name": "Reader One",
+                    "description": "Skybound rec",
+                    "play_count": 180,
+                    "digg_count": 18,
+                    "share_count": 5,
+                    "comment_count": 4,
+                    "post_date": "2026-02-20",
+                    "snapshot_date": "2026-03-15",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": group_ids[1],
+                },
+                {
+                    "tiktok_id": "solo-video",
+                    "hashtag": "booktok",
+                    "author_id": "reader2",
+                    "author_name": "Reader Two",
+                    "description": "Another Skybound rec",
+                    "play_count": 160,
+                    "digg_count": 20,
+                    "share_count": 6,
+                    "comment_count": 5,
+                    "post_date": "2026-03-01",
+                    "snapshot_date": "2026-03-14",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": group_ids[1],
+                },
+            ]
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_route, "_fuzzy_kindle_matches", lambda _title, _author=None: []
+    )
+
+    response = client.get(
+        "/api/tiktok/books/detail?book_title=Skybound&group_id=11&group_id=12"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["posts"] == [
+        {
+            "tiktok_id": "shared-video",
+            "author_id": "reader1",
+            "author_name": "Reader One",
+            "description": "Skybound rec",
+            "play_count": 180,
+            "digg_count": 18,
+            "share_count": 5,
+            "comment_count": 4,
+            "post_date": "2026-02-20",
+            "snapshot_date": "2026-03-15",
+            "book_title": "Skybound",
+            "book_author": "N. Ray",
+            "group_id": 12,
+            "snapshot_count": 2,
+            "first_seen_date": "2026-03-10",
+            "last_seen_date": "2026-03-15",
+            "max_play_count": 180,
+            "snapshots": [
+                {
+                    "tiktok_id": "shared-video",
+                    "hashtag": "booktok",
+                    "author_id": "reader1",
+                    "author_name": "Reader One",
+                    "description": "Skybound rec",
+                    "play_count": 180,
+                    "digg_count": 18,
+                    "share_count": 5,
+                    "comment_count": 4,
+                    "post_date": "2026-02-20",
+                    "snapshot_date": "2026-03-15",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": 12,
+                },
+                {
+                    "tiktok_id": "shared-video",
+                    "hashtag": "romantasy",
+                    "author_id": "reader1",
+                    "author_name": "Reader One",
+                    "description": "Skybound rec",
+                    "play_count": 125,
+                    "digg_count": 14,
+                    "share_count": 3,
+                    "comment_count": 2,
+                    "post_date": "2026-02-20",
+                    "snapshot_date": "2026-03-10",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": 11,
+                },
+            ],
+        },
+        {
+            "tiktok_id": "solo-video",
+            "author_id": "reader2",
+            "author_name": "Reader Two",
+            "description": "Another Skybound rec",
+            "play_count": 160,
+            "digg_count": 20,
+            "share_count": 6,
+            "comment_count": 5,
+            "post_date": "2026-03-01",
+            "snapshot_date": "2026-03-14",
+            "book_title": "Skybound",
+            "book_author": "N. Ray",
+            "group_id": 12,
+            "snapshot_count": 1,
+            "first_seen_date": "2026-03-14",
+            "last_seen_date": "2026-03-14",
+            "max_play_count": 160,
+            "snapshots": [
+                {
+                    "tiktok_id": "solo-video",
+                    "hashtag": "booktok",
+                    "author_id": "reader2",
+                    "author_name": "Reader Two",
+                    "description": "Another Skybound rec",
+                    "play_count": 160,
+                    "digg_count": 20,
+                    "share_count": 6,
+                    "comment_count": 5,
+                    "post_date": "2026-03-01",
+                    "snapshot_date": "2026-03-14",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": 12,
+                }
+            ],
+        },
+    ]
+
+
 def test_book_detail_handles_missing_single_group_mention(monkeypatch):
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())

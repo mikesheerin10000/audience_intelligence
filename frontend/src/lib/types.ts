@@ -166,6 +166,44 @@ export type TikTokPost = {
   book_author?: string | null;
 };
 
+export type TikTokBookPostSnapshot = {
+  tiktok_id: string;
+  author_id: string;
+  author_name: string;
+  description: string;
+  play_count: number;
+  digg_count: number;
+  share_count: number;
+  comment_count: number;
+  post_date: string;
+  snapshot_date?: string | null;
+  hashtag?: string | null;
+  group_id?: number | null;
+  book_title?: string | null;
+  book_author?: string | null;
+};
+
+export type TikTokBookDetailPost = {
+  tiktok_id: string;
+  author_id: string;
+  author_name: string;
+  description: string;
+  play_count: number;
+  digg_count: number;
+  share_count: number;
+  comment_count: number;
+  post_date: string;
+  snapshot_date?: string | null;
+  group_id?: number | null;
+  book_title?: string | null;
+  book_author?: string | null;
+  snapshot_count: number;
+  first_seen_date: string | null;
+  last_seen_date: string | null;
+  max_play_count: number;
+  snapshots: TikTokBookPostSnapshot[];
+};
+
 export type TikTokBookMention = {
   book_title: string;
   book_author: string | null;
@@ -186,7 +224,7 @@ export type KindleBookMatch = {
 
 export type TikTokBookDetailResponse = {
   mention: TikTokBookMention | null;
-  posts: TikTokPost[];
+  posts: TikTokBookDetailPost[];
   kindle_signals: MetricPoint[];
   kindle_matches: KindleBookMatch[];
   corroboration: Record<string, unknown> | null;
