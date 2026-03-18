@@ -85,7 +85,9 @@ def _group_book_posts(rows: list[dict]) -> list[dict]:
             "snapshot_count": len(snapshots),
             "first_seen_date": min(seen_dates) if seen_dates else None,
             "last_seen_date": max(seen_dates) if seen_dates else None,
-            "max_play_count": max(int(snapshot.get("play_count") or 0) for snapshot in snapshots),
+            "max_play_count": max(
+                int(snapshot.get("play_count") or 0) for snapshot in snapshots
+            ),
             "snapshots": snapshots,
         }
         grouped_posts.append(summary)
