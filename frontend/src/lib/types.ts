@@ -197,11 +197,11 @@ export type TikTokBookDetailPost = {
   group_id?: number | null;
   book_title?: string | null;
   book_author?: string | null;
-  snapshot_count: number;
-  first_seen_date: string | null;
-  last_seen_date: string | null;
+  observation_count: number;
+  oldest_observation_date: string | null;
+  newest_observation_date: string | null;
   max_play_count: number;
-  snapshots: TikTokBookPostSnapshot[];
+  observations: TikTokBookPostSnapshot[];
 };
 
 export type TikTokBookMention = {

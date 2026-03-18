@@ -60,13 +60,13 @@ def _group_book_posts(rows: list[dict]) -> list[dict]:
         grouped.setdefault(key, []).append(dict(row))
 
     grouped_posts: list[dict] = []
-    for snapshots in grouped.values():
-        snapshots.sort(key=_snapshot_sort_value, reverse=True)
-        latest = snapshots[0]
+    for observations in grouped.values():
+        observations.sort(key=_snapshot_sort_value, reverse=True)
+        latest = observations[0]
         seen_dates = [
-            str(snapshot.get("snapshot_date") or snapshot.get("post_date") or "")
-            for snapshot in snapshots
-            if snapshot.get("snapshot_date") or snapshot.get("post_date")
+            str(observation.get("snapshot_date") or observation.get("post_date") or "")
+            for observation in observations
+            if observation.get("snapshot_date") or observation.get("post_date")
         ]
         summary = {
             "tiktok_id": latest.get("tiktok_id"),
@@ -82,20 +82,20 @@ def _group_book_posts(rows: list[dict]) -> list[dict]:
             "group_id": latest.get("group_id"),
             "book_title": latest.get("book_title"),
             "book_author": latest.get("book_author"),
-            "snapshot_count": len(snapshots),
-            "first_seen_date": min(seen_dates) if seen_dates else None,
-            "last_seen_date": max(seen_dates) if seen_dates else None,
+            "observation_count": len(observations),
+            "oldest_observation_date": min(seen_dates) if seen_dates else None,
+            "newest_observation_date": max(seen_dates) if seen_dates else None,
             "max_play_count": max(
-                int(snapshot.get("play_count") or 0) for snapshot in snapshots
+                int(observation.get("play_count") or 0) for observation in observations
             ),
-            "snapshots": snapshots,
+            "observations": observations,
         }
         grouped_posts.append(summary)
 
     grouped_posts.sort(
         key=lambda row: (
             int(row.get("max_play_count") or 0),
-            str(row.get("last_seen_date") or ""),
+            str(row.get("newest_observation_date") or ""),
         ),
         reverse=True,
     )
@@ -197,11 +197,10 @@ def tiktok_book_detail(
         FROM tiktok_post
         WHERE book_title = %s AND group_id IN ({group_placeholders})
         ORDER BY play_count DESC
-        LIMIT 20
         """,
         [book_title, *group_ids],
     )
-    posts = _group_book_posts(posts)
+    posts = _group_book_posts(posts)[:20]
 
     kindle_signals: list[dict] = []
     corroboration = None

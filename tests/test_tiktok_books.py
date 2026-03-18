@@ -162,7 +162,8 @@ def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
                 if group_id in mention_rows
             ]
         if "FROM tiktok_post" in normalized:
-            assert "ORDER BY play_count DESC LIMIT 20" in normalized
+            assert "ORDER BY play_count DESC" in normalized
+            assert "LIMIT 20" not in normalized
             rows = [
                 row for group_id in group_ids for row in post_rows.get(group_id, [])
             ]
@@ -308,11 +309,11 @@ def test_book_detail_groups_duplicate_tiktok_posts_into_snapshot_history(monkeyp
             "book_title": "Skybound",
             "book_author": "N. Ray",
             "group_id": 12,
-            "snapshot_count": 2,
-            "first_seen_date": "2026-03-10",
-            "last_seen_date": "2026-03-15",
+            "observation_count": 2,
+            "oldest_observation_date": "2026-03-10",
+            "newest_observation_date": "2026-03-15",
             "max_play_count": 180,
-            "snapshots": [
+            "observations": [
                 {
                     "tiktok_id": "shared-video",
                     "hashtag": "booktok",
@@ -361,11 +362,11 @@ def test_book_detail_groups_duplicate_tiktok_posts_into_snapshot_history(monkeyp
             "book_title": "Skybound",
             "book_author": "N. Ray",
             "group_id": 12,
-            "snapshot_count": 1,
-            "first_seen_date": "2026-03-14",
-            "last_seen_date": "2026-03-14",
+            "observation_count": 1,
+            "oldest_observation_date": "2026-03-14",
+            "newest_observation_date": "2026-03-14",
             "max_play_count": 160,
-            "snapshots": [
+            "observations": [
                 {
                     "tiktok_id": "solo-video",
                     "hashtag": "booktok",
@@ -384,6 +385,86 @@ def test_book_detail_groups_duplicate_tiktok_posts_into_snapshot_history(monkeyp
                 }
             ],
         },
+    ]
+
+
+def test_book_detail_applies_limit_after_grouping(monkeypatch):
+    requested_group_ids = list(range(1, 22))
+
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+
+        if "FROM tiktok_book_mention" in normalized:
+            return [
+                {
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "post_count": 21,
+                    "total_views": 999,
+                    "first_seen": "2026-02-01",
+                    "last_seen": "2026-03-15",
+                    "topic_id": None,
+                }
+            ]
+        if "FROM tiktok_post" in normalized:
+            rows = [
+                {
+                    "tiktok_id": "shared-video",
+                    "hashtag": f"group-{group_id}",
+                    "author_id": "reader1",
+                    "author_name": "Reader One",
+                    "description": "Skybound rec",
+                    "play_count": 500 - group_id,
+                    "digg_count": 10 + group_id,
+                    "share_count": 5,
+                    "comment_count": 2,
+                    "post_date": "2026-02-20",
+                    "snapshot_date": f"2026-03-{group_id:02d}",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": group_id,
+                }
+                for group_id in requested_group_ids[:20]
+            ]
+            rows.append(
+                {
+                    "tiktok_id": "unique-tail-video",
+                    "hashtag": "group-21",
+                    "author_id": "reader2",
+                    "author_name": "Reader Two",
+                    "description": "Another Skybound rec",
+                    "play_count": 100,
+                    "digg_count": 8,
+                    "share_count": 1,
+                    "comment_count": 1,
+                    "post_date": "2026-03-01",
+                    "snapshot_date": "2026-03-21",
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "group_id": 21,
+                }
+            )
+            return rows[:20] if "LIMIT 20" in normalized else rows
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_route, "_fuzzy_kindle_matches", lambda _title, _author=None: []
+    )
+
+    query = "&".join(f"group_id={group_id}" for group_id in requested_group_ids)
+    response = client.get(f"/api/tiktok/books/detail?book_title=Skybound&{query}")
+
+    assert response.status_code == 200
+    assert [post["tiktok_id"] for post in response.json()["posts"]] == [
+        "shared-video",
+        "unique-tail-video",
     ]
 
 

@@ -176,11 +176,11 @@ describe("TikTokDiscovery", () => {
                 group_id: 12,
                 book_title: "Skybound",
                 book_author: "N. Ray",
-                snapshot_count: 2,
-                first_seen_date: "2026-03-10",
-                last_seen_date: "2026-03-15",
+                observation_count: 2,
+                oldest_observation_date: "2026-03-10",
+                newest_observation_date: "2026-03-15",
                 max_play_count: 200,
-                snapshots: [
+                observations: [
                   {
                     tiktok_id: "b2",
                     author_id: "reader2",
@@ -477,15 +477,15 @@ describe("TikTokDiscovery", () => {
 
     expect(
       await screen.findByText(
-        "Repeated scans of the same TikTok are grouped by video. Expand a row to see the underlying observations.",
+        "Matching TikTok rows are grouped by video. Expand a row to see the current observations from each contributing group.",
       ),
     ).toBeTruthy();
-    expect(screen.getByText("2 snapshots")).toBeTruthy();
+    expect(screen.getByText("2 observations")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Show snapshot history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show group observations" }));
 
     expect(await screen.findByText("2026-03-10")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Hide snapshot history" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide group observations" })).toBeTruthy();
   });
 
   it("tracks all contributing groups from the aggregate drawer", async () => {

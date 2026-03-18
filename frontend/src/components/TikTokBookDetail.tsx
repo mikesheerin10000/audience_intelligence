@@ -205,7 +205,7 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
               <>
                 <h4 style={{ margin: "0.5rem 0 0.25rem" }}>Top Posts</h4>
                 <p className="muted" style={{ fontSize: "0.8rem", margin: "0 0 0.5rem" }}>
-                  Repeated scans of the same TikTok are grouped by video. Expand a row to see the underlying observations.
+                  Matching TikTok rows are grouped by video. Expand a row to see the current observations from each contributing group.
                 </p>
                 <div className="table-scroll" style={{ maxHeight: "300px", overflowY: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
@@ -214,15 +214,17 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
                         <th style={{ padding: "0.3rem 0.4rem" }}>Author</th>
                         <th style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>Views</th>
                         <th style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>Likes</th>
-                        <th style={{ padding: "0.3rem 0.4rem" }}>Last Seen</th>
+                        <th style={{ padding: "0.3rem 0.4rem" }}>Latest Observed</th>
                         <th style={{ padding: "0.3rem 0.4rem" }}>Observations</th>
                       </tr>
                     </thead>
                     <tbody>
                       {posts.map((p: TikTokBookDetailPost) => {
-                        const snapshotCount = p.snapshot_count ?? p.snapshots.length;
+                        const observations = p.observations ?? [];
+                        const observationCount = p.observation_count ?? observations.length;
                         const isExpanded = expandedPostId === p.tiktok_id;
-                        const lastSeenDate = p.last_seen_date || p.snapshot_date || p.post_date;
+                        const latestObservedDate =
+                          p.newest_observation_date || p.snapshot_date || p.post_date;
 
                         return (
                           <Fragment key={p.tiktok_id}>
@@ -243,18 +245,18 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
                               <td style={{ padding: "0.3rem 0.4rem", textAlign: "right" }}>
                                 {p.digg_count?.toLocaleString()}
                               </td>
-                              <td style={{ padding: "0.3rem 0.4rem" }}>{lastSeenDate}</td>
+                              <td style={{ padding: "0.3rem 0.4rem" }}>{latestObservedDate}</td>
                               <td style={{ padding: "0.3rem 0.4rem" }}>
                                 <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", justifyContent: "space-between" }}>
                                   <span className="muted" style={{ fontSize: "0.8rem" }}>
-                                    {snapshotCount} {snapshotCount === 1 ? "snapshot" : "snapshots"}
+                                    {observationCount} {observationCount === 1 ? "observation" : "observations"}
                                   </span>
-                                  {snapshotCount > 1 && (
+                                  {observationCount > 1 && (
                                     <button
                                       className="button ghost"
                                       type="button"
                                       aria-expanded={isExpanded}
-                                      aria-label={isExpanded ? "Hide snapshot history" : "Show snapshot history"}
+                                      aria-label={isExpanded ? "Hide group observations" : "Show group observations"}
                                       style={{ fontSize: "0.72rem", padding: "0.15rem 0.45rem" }}
                                       onClick={() =>
                                         setExpandedPostId((current) =>
@@ -279,7 +281,7 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
                                     }}
                                   >
                                     <div className="muted" style={{ fontSize: "0.78rem", marginBottom: "0.35rem" }}>
-                                      Snapshot history
+                                      Group observations
                                     </div>
                                     <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem" }}>
                                       <thead>
@@ -291,7 +293,7 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
                                         </tr>
                                       </thead>
                                       <tbody>
-                                        {p.snapshots.map((snapshot: TikTokBookPostSnapshot) => {
+                                        {observations.map((snapshot: TikTokBookPostSnapshot) => {
                                           const groupLabel =
                                             (snapshot.group_id != null && groupNameById.get(snapshot.group_id)) ||
                                             snapshot.hashtag ||
