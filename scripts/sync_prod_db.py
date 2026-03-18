@@ -6,7 +6,6 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-
 REQUIRED_BINARIES = ("railway", "pg_dump", "pg_restore", "psql")
 DEFAULT_DUMP_PATH = Path(".tmp/railway-prod.dump")
 
