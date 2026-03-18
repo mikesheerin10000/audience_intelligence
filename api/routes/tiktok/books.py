@@ -44,6 +44,64 @@ def _aggregate_book_mentions(rows: list[dict]) -> dict | None:
     }
 
 
+def _snapshot_sort_value(row: dict) -> tuple[str, int]:
+    seen_on = str(row.get("snapshot_date") or row.get("post_date") or "")
+    return (seen_on, int(row.get("play_count") or 0))
+
+
+def _group_book_posts(rows: list[dict]) -> list[dict]:
+    if not rows:
+        return []
+
+    grouped: dict[str, list[dict]] = {}
+    for row in rows:
+        tiktok_id = str(row.get("tiktok_id") or "")
+        key = tiktok_id or f"__row_{len(grouped)}"
+        grouped.setdefault(key, []).append(dict(row))
+
+    grouped_posts: list[dict] = []
+    for observations in grouped.values():
+        observations.sort(key=_snapshot_sort_value, reverse=True)
+        latest = observations[0]
+        seen_dates = [
+            str(observation.get("snapshot_date") or observation.get("post_date") or "")
+            for observation in observations
+            if observation.get("snapshot_date") or observation.get("post_date")
+        ]
+        summary = {
+            "tiktok_id": latest.get("tiktok_id"),
+            "author_id": latest.get("author_id"),
+            "author_name": latest.get("author_name"),
+            "description": latest.get("description"),
+            "play_count": latest.get("play_count"),
+            "digg_count": latest.get("digg_count"),
+            "share_count": latest.get("share_count"),
+            "comment_count": latest.get("comment_count"),
+            "post_date": latest.get("post_date"),
+            "snapshot_date": latest.get("snapshot_date"),
+            "group_id": latest.get("group_id"),
+            "book_title": latest.get("book_title"),
+            "book_author": latest.get("book_author"),
+            "observation_count": len(observations),
+            "oldest_observation_date": min(seen_dates) if seen_dates else None,
+            "newest_observation_date": max(seen_dates) if seen_dates else None,
+            "max_play_count": max(
+                int(observation.get("play_count") or 0) for observation in observations
+            ),
+            "observations": observations,
+        }
+        grouped_posts.append(summary)
+
+    grouped_posts.sort(
+        key=lambda row: (
+            int(row.get("max_play_count") or 0),
+            str(row.get("newest_observation_date") or ""),
+        ),
+        reverse=True,
+    )
+    return grouped_posts
+
+
 @router.get("/api/tiktok/books")
 def tiktok_books(
     group_id: int = Query(...),
@@ -135,14 +193,14 @@ def tiktok_book_detail(
         f"""
         SELECT tiktok_id, hashtag, author_id, author_name, description,
                play_count, digg_count, share_count, comment_count, post_date,
-               book_title, book_author
+               snapshot_date, group_id, book_title, book_author
         FROM tiktok_post
         WHERE book_title = %s AND group_id IN ({group_placeholders})
         ORDER BY play_count DESC
-        LIMIT 20
         """,
         [book_title, *group_ids],
     )
+    posts = _group_book_posts(posts)[:20]
 
     kindle_signals: list[dict] = []
     corroboration = None

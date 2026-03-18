@@ -171,10 +171,49 @@ describe("TikTokDiscovery", () => {
                 digg_count: 20,
                 share_count: 4,
                 comment_count: 3,
-                post_date: "2026-03-15",
-                hashtag: "booktok",
+                post_date: "2026-02-28",
+                snapshot_date: "2026-03-15",
+                group_id: 12,
                 book_title: "Skybound",
                 book_author: "N. Ray",
+                observation_count: 2,
+                oldest_observation_date: "2026-03-10",
+                newest_observation_date: "2026-03-15",
+                max_play_count: 200,
+                observations: [
+                  {
+                    tiktok_id: "b2",
+                    author_id: "reader2",
+                    author_name: "reader2",
+                    description: "Skybound blew up",
+                    play_count: 200,
+                    digg_count: 20,
+                    share_count: 4,
+                    comment_count: 3,
+                    post_date: "2026-02-28",
+                    snapshot_date: "2026-03-15",
+                    hashtag: "booktok",
+                    group_id: 12,
+                    book_title: "Skybound",
+                    book_author: "N. Ray",
+                  },
+                  {
+                    tiktok_id: "b2",
+                    author_id: "reader2",
+                    author_name: "reader2",
+                    description: "Skybound blew up",
+                    play_count: 180,
+                    digg_count: 18,
+                    share_count: 4,
+                    comment_count: 3,
+                    post_date: "2026-02-28",
+                    snapshot_date: "2026-03-10",
+                    hashtag: "romantasy",
+                    group_id: 11,
+                    book_title: "Skybound",
+                    book_author: "N. Ray",
+                  },
+                ],
               },
             ],
             kindle_signals: [],
@@ -206,7 +245,7 @@ describe("TikTokDiscovery", () => {
   it("shows a loading shell before the first TikTok data load finishes", async () => {
     const pendingResolvers: Array<(value: Response) => void> = [];
 
-    fetchSpy.mockImplementation((input) => {
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
       const url =
         typeof input === "string"
           ? input
@@ -265,7 +304,7 @@ describe("TikTokDiscovery", () => {
   it("unblocks group management before discovery endpoints finish loading", async () => {
     const discoveryResolvers: Array<(value: Response) => void> = [];
 
-    fetchSpy.mockImplementation((input, init) => {
+    fetchSpy.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url =
         typeof input === "string"
           ? input
@@ -422,6 +461,31 @@ describe("TikTokDiscovery", () => {
     expect(
       screen.getByRole("button", { name: "BookTok General" }),
     ).toBeTruthy();
+  });
+
+  it("shows grouped TikTok videos with expandable snapshot history", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const skyboundButtons = await screen.findAllByRole("button", {
+      name: "Skybound",
+    });
+    fireEvent.click(skyboundButtons[0]);
+
+    expect(
+      await screen.findByText(
+        "Matching TikTok rows are grouped by video. Expand a row to see the current observations from each contributing group.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("2 observations")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show group observations" }));
+
+    expect(await screen.findByText("2026-03-10")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide group observations" })).toBeTruthy();
   });
 
   it("tracks all contributing groups from the aggregate drawer", async () => {
