@@ -32,6 +32,7 @@ Run `just --list` for all available commands. Key ones:
 just setup               # first-time setup (install, Docker Postgres, schema, seed)
 just api                 # start FastAPI backend
 just frontend            # start Vite dev server
+just sync-prod-db        # replace local Docker Postgres with Railway production data
 just pipeline            # run daily discovery pipeline (discover + measure + score)
 just quick               # quick pipeline (measure + score only, no discovery)
 just kindle-scan         # scan tracked Kindle categories via Keepa
@@ -115,3 +116,5 @@ docker compose up          # start Postgres + API server
 docker compose down        # stop (keeps data)
 docker compose down -v     # stop and wipe database volume
 ```
+
+To refresh local development data from Railway production, run `just sync-prod-db`. This assumes the Railway CLI is installed, you are logged in, and this repo is already linked to the correct Railway project and service. The command is destructive to your local Postgres data: it starts the local Docker `db` service, pulls a fresh custom dump through `railway run`, restores it into your local `DATABASE_URL`, and deletes the temporary dump file afterward.

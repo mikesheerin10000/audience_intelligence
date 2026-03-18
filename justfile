@@ -33,6 +33,11 @@ migrate:
 db:
     docker compose up -d db
 
+# Replace local Docker Postgres with a fresh Railway production snapshot
+sync-prod-db:
+    docker compose up -d db
+    uv run python -m scripts.sync_prod_db
+
 # Run the FastAPI backend (applies pending migrations first)
 api:
     docker compose up -d db
