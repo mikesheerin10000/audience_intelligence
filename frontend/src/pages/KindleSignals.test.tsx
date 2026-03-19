@@ -45,6 +45,23 @@ const emptyJson = (body: unknown = {}) =>
     }),
   );
 
+function deferredJson() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return {
+    promise,
+    resolve: (body: unknown = {}) =>
+      resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+  };
+}
+
 function makeAlert(id: number): UnifiedAlert {
   return {
     id,
@@ -201,6 +218,43 @@ describe("KindleSignals pagination and filters", () => {
     await waitFor(() => {
       expect(screen.getByText("180 Day Alert 401")).toBeTruthy();
     });
+  });
+
+  it("renders alert content before secondary startup requests finish", async () => {
+    const categories = deferredJson();
+    const counts = deferredJson();
+    const trackedTopics = deferredJson();
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/kindle/categories")) return categories.promise;
+      if (url.includes("/api/alerts/counts")) return counts.promise;
+      if (url.includes("/api/watchlist/topics")) return trackedTopics.promise;
+      if (url.includes("/api/alerts?")) {
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+
+    categories.resolve({ items: [] });
+    counts.resolve({ new: 1, dismissed: 0, _last_scan_date: "2026-03-13" });
+    trackedTopics.resolve({ items: [] });
   });
 });
 

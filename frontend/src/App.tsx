@@ -2,13 +2,12 @@ import { lazy, Suspense, useState, useCallback, useEffect } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import Home from "./pages/Home";
-import KindleSignals from "./pages/KindleSignals";
 import ThemeToggle from "./components/ThemeToggle";
 import BackendStatus from "./components/BackendStatus";
 import ErrorBoundary from "./components/ErrorBoundary";
 import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
-import { AuthUser, changePassword, getCurrentUser, login, logout } from "./lib/auth";
+import { AuthUser, changePassword, getCachedCurrentUser, getCurrentUser, login, logout } from "./lib/auth";
 import { ApiError } from "./lib/api";
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
@@ -18,6 +17,7 @@ const SourceConfig = lazy(() => import("./pages/SourceConfig"));
 const Operations = lazy(() => import("./pages/Operations"));
 const Settings = lazy(() => import("./pages/Settings"));
 const TimeMachine = lazy(() => import("./pages/TimeMachine"));
+const KindleSignals = lazy(() => import("./pages/KindleSignals"));
 const TikTokDiscovery = lazy(() => import("./pages/TikTokDiscovery"));
 const InstagramDiscovery = lazy(() => import("./pages/InstagramDiscovery"));
 
@@ -88,27 +88,38 @@ function LoadingScreen() {
 }
 
 export default function App() {
+  const [cachedAuthUser] = useState<AuthUser | null>(() => getCachedCurrentUser());
   const [menuOpen, setMenuOpen] = useState(false);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(cachedAuthUser == null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(cachedAuthUser);
+  const [showBackendStatus, setShowBackendStatus] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const isMobile = useMobileMatch();
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const hasCachedUser = cachedAuthUser != null;
+  const isAuthenticated = authUser != null;
 
   useEffect(() => {
     let ignore = false;
 
-    setAuthLoading(true);
+    if (!hasCachedUser) {
+      setAuthLoading(true);
+    }
     getCurrentUser()
       .then((user) => {
         if (ignore) return;
+        setAuthError(null);
         setAuthUser(user);
       })
       .catch((err) => {
         if (ignore) return;
+        if (hasCachedUser) {
+          console.warn("Auth revalidation failed, using cached user", err);
+          return;
+        }
         setAuthError(err instanceof Error ? err.message : "Failed to load session");
         setAuthUser(null);
       })
@@ -121,7 +132,18 @@ export default function App() {
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [hasCachedUser]);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setShowBackendStatus(false);
+      return;
+    }
+    const timerId = window.setTimeout(() => {
+      setShowBackendStatus(true);
+    }, 250);
+    return () => window.clearTimeout(timerId);
+  }, [isAuthenticated]);
 
   // Close drawer on route change
   useEffect(() => {
@@ -301,7 +323,7 @@ export default function App() {
 
         <div className="sidebar-footer">
           <ThemeToggle />
-          <BackendStatus />
+          {showBackendStatus ? <BackendStatus /> : null}
           <div className="account-panel">
             <div className="account-name">{authUser.username}</div>
             <div className="account-actions">
