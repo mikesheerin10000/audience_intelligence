@@ -399,15 +399,7 @@ export default function Home() {
 
   return (
     <div className="page">
-      <PageHeader
-        title="Dashboard"
-        subtitle={data?.summary_line}
-        actions={
-          <>
-            <Link to="/kindle" className="button ghost">Discovery</Link>
-          </>
-        }
-      />
+      <PageHeader title="Dashboard" subtitle={data?.summary_line} />
 
       {portfolio.length > 0 && (
         <section>
