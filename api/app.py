@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -51,6 +52,7 @@ _PUBLIC_API_PATHS = {
 
 _RATE_LIMIT_RPM = int(os.getenv("RATE_LIMIT_RPM", "120"))
 _AUTH_LOGIN_RATE_LIMIT_RPM = int(os.getenv("AUTH_LOGIN_RATE_LIMIT_RPM", "10"))
+_HEALTH_SOURCES_CACHE_TTL_S = float(os.getenv("HEALTH_SOURCES_CACHE_TTL_S", "60"))
 _TRUST_PROXY_HEADERS = os.getenv("TRUST_PROXY_HEADERS", "").lower() in (
     "1",
     "true",
@@ -60,6 +62,8 @@ _rate_buckets: dict[str, list[float]] = {}
 _RATE_PRUNE_INTERVAL = 300
 _rate_last_prune: float = 0.0
 _rate_lock = asyncio.Lock()
+_health_sources_cache: dict[str, object] | None = None
+_health_sources_cache_ts = 0.0
 
 
 def _get_client_ip(request: Request) -> str:
@@ -138,6 +142,77 @@ def _bootstrap_admin_on_startup() -> None:
     ensure_bootstrap_admin()
 
 
+def clear_health_sources_cache() -> None:
+    global _health_sources_cache, _health_sources_cache_ts
+    _health_sources_cache = None
+    _health_sources_cache_ts = 0.0
+
+
+def _query_health_sources(query: str):
+    from api.helpers import _safe_query
+
+    return _safe_query(query)
+
+
+def _load_health_sources() -> dict[str, object]:
+    rows = _query_health_sources(
+        """
+        SELECT source,
+               MAX(snapshot_date) AS last_date,
+               MAX(captured_at) AS last_capture
+        FROM signal_snapshot
+        GROUP BY source
+        ORDER BY source
+        """
+    )
+    sources = {}
+    for r in rows:
+        sources[r["source"]] = {
+            "last_date": str(r["last_date"]) if r.get("last_date") else None,
+            "last_capture": str(r["last_capture"]) if r.get("last_capture") else None,
+        }
+
+    raw_overrides = {
+        "kindle": _query_health_sources(
+            """
+            SELECT MAX(kr.snapshot_date) AS last_date,
+                   MAX(kr.captured_at) AS last_capture
+            FROM kindle_ranking kr
+            JOIN kindle_category kc ON kc.id = kr.category_id
+            WHERE kc.tracked = TRUE
+            """
+        ),
+        "tiktok": _query_health_sources(
+            """
+            SELECT MAX(d.snapshot_date) AS last_date,
+                   MAX(d.captured_at) AS last_capture
+            FROM tiktok_hashtag_daily d
+            JOIN tiktok_hashtag_group g ON g.id = d.group_id
+            WHERE g.tracked = TRUE
+            """
+        ),
+        "instagram": _query_health_sources(
+            """
+            SELECT MAX(d.snapshot_date) AS last_date,
+                   MAX(d.captured_at) AS last_capture
+            FROM instagram_hashtag_daily d
+            JOIN instagram_hashtag_group g ON g.id = d.group_id
+            WHERE g.tracked = TRUE
+            """
+        ),
+    }
+    for source, rows in raw_overrides.items():
+        row = rows[0] if rows else {}
+        if row and row.get("last_date"):
+            sources[source] = {
+                "last_date": str(row["last_date"]),
+                "last_capture": str(row["last_capture"])
+                if row.get("last_capture")
+                else None,
+            }
+    return {"status": "ok", "sources": sources}
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     _bootstrap_admin_on_startup()
@@ -145,6 +220,7 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Audience Intelligence API", version="0.2.0", lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=256)
 app.add_middleware(SessionAuthMiddleware)
 app.add_middleware(RateLimitMiddleware)
 
@@ -165,65 +241,19 @@ async def healthz():
 
 @app.get("/api/health/sources")
 def health_sources():
-    from api.helpers import _safe_query
+    global _health_sources_cache, _health_sources_cache_ts
 
-    rows = _safe_query(
-        """
-        SELECT source,
-               MAX(snapshot_date) AS last_date,
-               MAX(captured_at) AS last_capture
-        FROM signal_snapshot
-        GROUP BY source
-        ORDER BY source
-        """
-    )
-    sources = {}
-    for r in rows:
-        sources[r["source"]] = {
-            "last_date": str(r["last_date"]) if r.get("last_date") else None,
-            "last_capture": str(r["last_capture"]) if r.get("last_capture") else None,
-        }
+    now = time.monotonic()
+    if (
+        _health_sources_cache is not None
+        and now - _health_sources_cache_ts < _HEALTH_SOURCES_CACHE_TTL_S
+    ):
+        return _health_sources_cache
 
-    # Raw ingest freshness can be newer than signal_snapshot for scanner-first sources.
-    raw_overrides = {
-        "kindle": _safe_query(
-            """
-            SELECT MAX(kr.snapshot_date) AS last_date,
-                   MAX(kr.captured_at) AS last_capture
-            FROM kindle_ranking kr
-            JOIN kindle_category kc ON kc.id = kr.category_id
-            WHERE kc.tracked = TRUE
-            """
-        ),
-        "tiktok": _safe_query(
-            """
-            SELECT MAX(d.snapshot_date) AS last_date,
-                   MAX(d.captured_at) AS last_capture
-            FROM tiktok_hashtag_daily d
-            JOIN tiktok_hashtag_group g ON g.id = d.group_id
-            WHERE g.tracked = TRUE
-            """
-        ),
-        "instagram": _safe_query(
-            """
-            SELECT MAX(d.snapshot_date) AS last_date,
-                   MAX(d.captured_at) AS last_capture
-            FROM instagram_hashtag_daily d
-            JOIN instagram_hashtag_group g ON g.id = d.group_id
-            WHERE g.tracked = TRUE
-            """
-        ),
-    }
-    for source, rows in raw_overrides.items():
-        row = rows[0] if rows else {}
-        if row and row.get("last_date"):
-            sources[source] = {
-                "last_date": str(row["last_date"]),
-                "last_capture": str(row["last_capture"])
-                if row.get("last_capture")
-                else None,
-            }
-    return {"status": "ok", "sources": sources}
+    payload = _load_health_sources()
+    _health_sources_cache = payload
+    _health_sources_cache_ts = now
+    return payload
 
 
 app.include_router(auth.router)

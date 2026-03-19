@@ -3,8 +3,10 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from "vitest";
 import App from "./App";
 import { invalidateCache } from "./lib/api";
+import { resetPreloadedRoutes, wasRoutePreloaded } from "./lib/routePreload";
 
 const AUTH_CACHE_KEY = "audience-intelligence.auth-cache";
+const BACKEND_STATUS_CACHE_KEY = "audience-intelligence.backend-status-cache";
 
 const emptyJson = (body: unknown = {}) =>
   Promise.resolve(new Response(JSON.stringify(body), {
@@ -45,6 +47,18 @@ function writeCachedAuth(user = {
   sessionStorage.setItem(
     AUTH_CACHE_KEY,
     JSON.stringify({ user, cachedAt: Date.now() }),
+  );
+}
+
+function writeCachedBackendStatus(health = {
+  status: "ok",
+  sources: {
+    kindle: { last_date: "2026-03-18", last_capture: "2026-03-18T10:00:00" },
+  },
+}) {
+  sessionStorage.setItem(
+    BACKEND_STATUS_CACHE_KEY,
+    JSON.stringify({ health, cachedAt: Date.now() }),
   );
 }
 
@@ -484,6 +498,52 @@ describe("auth routing", () => {
     } finally {
       fetchSpy.mockImplementation(original);
     }
+  });
+
+  it("renders cached backend status immediately while the refresh is still pending", async () => {
+    vi.useFakeTimers();
+    writeCachedAuth();
+    writeCachedBackendStatus();
+    const healthResponse = deferredJson();
+    const original = fetchSpy.getMockImplementation()!;
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) {
+        return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      }
+      if (url.includes("/api/health")) {
+        return healthResponse.promise;
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/");
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+        await Promise.resolve();
+      });
+
+      expect(screen.getByText("Connected")).toBeTruthy();
+      expect(screen.getByText(/Kindle: today|Kindle: 1d ago/i)).toBeTruthy();
+    } finally {
+      healthResponse.resolve({ status: "ok", sources: {} });
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
+  it("preloads lazy routes when navigation links are hovered or focused", async () => {
+    resetPreloadedRoutes();
+
+    await renderAt("/");
+
+    const kindleLink = screen.getAllByRole("link", { name: "Kindle", hidden: true })[0];
+    fireEvent.mouseEnter(kindleLink);
+    fireEvent.focus(kindleLink);
+
+    expect(wasRoutePreloaded("/kindle")).toBe(true);
   });
 });
 

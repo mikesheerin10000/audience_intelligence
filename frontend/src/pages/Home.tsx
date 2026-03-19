@@ -52,6 +52,7 @@ type ArchivedTopic = {
 const DEFAULT_TOPIC_SORT: TopicSortKey = "score";
 const RECENTLY_UPDATED_DAYS = 7;
 const ADVANCED_TRACKED_FILTERS_ID = "tracked-topics-advanced-filters";
+const ARCHIVED_FETCH_DELAY_MS = 250;
 
 function momentumColorVar(momentum: string): string {
   if (momentum.startsWith("Surging")) return "var(--momentum-surging)";
@@ -265,6 +266,7 @@ export default function Home() {
   const navigate = useNavigate();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [summaryReady, setSummaryReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [archived, setArchived] = useState<ArchivedTopic[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -280,19 +282,50 @@ export default function Home() {
   const [archivedSortKey, setArchivedSortKey] = useState<ArchivedTopicSortKey>("default");
 
   useEffect(() => {
+    let cancelled = false;
+    setSummaryReady(false);
     getJson<DashboardData>("/api/dashboard/summary")
-      .then((d) => { setData(d); setError(null); })
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .then((d) => {
+        if (cancelled) return;
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setError(e.message);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setSummaryReady(true);
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKey]);
 
   const [archivedError, setArchivedError] = useState(false);
   useEffect(() => {
+    if (!summaryReady || error != null || data == null) return;
+    let cancelled = false;
     setArchivedError(false);
-    getJson<{ items: typeof archived }>("/api/watchlist/archived")
-      .then((resp) => setArchived(resp.items))
-      .catch(() => { setArchived([]); setArchivedError(true); });
-  }, [refreshKey]);
+    const timerId = window.setTimeout(() => {
+      getJson<{ items: typeof archived }>("/api/watchlist/archived")
+        .then((resp) => {
+          if (!cancelled) setArchived(resp.items);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setArchived([]);
+            setArchivedError(true);
+          }
+        });
+    }, ARCHIVED_FETCH_DELAY_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [data, error, refreshKey, summaryReady]);
 
   const [rewatching, setRewatching] = useState<number | null>(null);
   const rewatchingRef = useRef<number | null>(null);
