@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -120,6 +120,12 @@ function archivedSection() {
   return screen.getByRole("heading", { name: "Archived IPs" }).closest("section") as HTMLElement;
 }
 
+async function waitForArchivedSection() {
+  await waitFor(() => {
+    expect(screen.getByRole("heading", { name: "Archived IPs" })).toBeTruthy();
+  });
+}
+
 function archivedIpOrder() {
   return Array.from(
     archivedSection().querySelectorAll(".list-title"),
@@ -220,8 +226,44 @@ describe("Home tracked IP controls", () => {
 });
 
 describe("Home archived IP controls", () => {
+  it("defers archived IP fetch until after the initial dashboard paint", async () => {
+    vi.useFakeTimers();
+    let archivedFetches = 0;
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+
+      if (url.includes("/api/dashboard/summary")) {
+        return jsonResponse(dashboardPayload);
+      }
+      if (url.includes("/api/watchlist/archived")) {
+        archivedFetches += 1;
+        return jsonResponse({ items: archivedPayload });
+      }
+      return jsonResponse({});
+    });
+
+    try {
+      await renderPage();
+
+      expect(archivedFetches).toBe(0);
+      expect(screen.queryByRole("heading", { name: "Archived IPs" })).toBeNull();
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+        await Promise.resolve();
+      });
+
+      expect(archivedFetches).toBe(1);
+      expect(screen.getByRole("heading", { name: "Archived IPs" })).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("filters archived IPs by search and category, sorts them, and clears back to the full list", async () => {
     await renderPage();
+    await waitForArchivedSection();
 
     expect(archivedIpOrder()).toEqual([
       "Zeta Files",
@@ -264,6 +306,7 @@ describe("Home archived IP controls", () => {
 
   it("keeps archived actions available on filtered rows", async () => {
     await renderPage();
+    await waitForArchivedSection();
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search archived IPs" }), {
       target: { value: "arc" },

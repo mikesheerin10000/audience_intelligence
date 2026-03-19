@@ -3,6 +3,43 @@ import { getJson } from "../lib/api";
 
 type SourceInfo = { last_date: string | null; last_capture: string | null };
 type HealthData = { status: string; sources: Record<string, SourceInfo> };
+const BACKEND_STATUS_CACHE_KEY = "audience-intelligence.backend-status-cache";
+const BACKEND_STATUS_CACHE_TTL_MS = 60_000;
+
+function getCachedHealth(): HealthData | null {
+  try {
+    const raw = sessionStorage.getItem(BACKEND_STATUS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { health?: HealthData; cachedAt?: number };
+    if (!parsed.health || typeof parsed.cachedAt !== "number") return null;
+    if (Date.now() - parsed.cachedAt > BACKEND_STATUS_CACHE_TTL_MS) {
+      sessionStorage.removeItem(BACKEND_STATUS_CACHE_KEY);
+      return null;
+    }
+    return parsed.health;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedHealth(health: HealthData) {
+  try {
+    sessionStorage.setItem(
+      BACKEND_STATUS_CACHE_KEY,
+      JSON.stringify({ health, cachedAt: Date.now() }),
+    );
+  } catch {
+    // Ignore storage failures; the live refresh still updates UI.
+  }
+}
+
+function clearCachedHealth() {
+  try {
+    sessionStorage.removeItem(BACKEND_STATUS_CACHE_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
 
 function daysSince(dateStr: string | null): number {
   if (!dateStr) return Infinity;
@@ -38,8 +75,10 @@ const SOURCE_LABELS: Record<string, string> = {
 };
 
 export default function BackendStatus() {
-  const [health, setHealth] = useState<HealthData | null>(null);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const [health, setHealth] = useState<HealthData | null>(() => getCachedHealth());
+  const [connected, setConnected] = useState<boolean | null>(() =>
+    getCachedHealth() ? true : null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -49,10 +88,12 @@ export default function BackendStatus() {
           if (!cancelled) {
             setConnected(true);
             setHealth(data);
+            writeCachedHealth(data);
           }
         })
         .catch(() => {
           if (!cancelled) {
+            clearCachedHealth();
             setConnected(false);
             setHealth(null);
           }

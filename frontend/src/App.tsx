@@ -9,6 +9,12 @@ import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
 import { AuthUser, changePassword, getCachedCurrentUser, getCurrentUser, login, logout } from "./lib/auth";
 import { ApiError } from "./lib/api";
+import {
+  loadAboutTheData,
+  loadKindleSignals,
+  loadTikTokDiscovery,
+  preloadRoute,
+} from "./lib/routePreload";
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
 const Backtests = lazy(() => import("./pages/Backtests"));
@@ -17,12 +23,12 @@ const SourceConfig = lazy(() => import("./pages/SourceConfig"));
 const Operations = lazy(() => import("./pages/Operations"));
 const Settings = lazy(() => import("./pages/Settings"));
 const TimeMachine = lazy(() => import("./pages/TimeMachine"));
-const KindleSignals = lazy(() => import("./pages/KindleSignals"));
-const TikTokDiscovery = lazy(() => import("./pages/TikTokDiscovery"));
+const KindleSignals = lazy(loadKindleSignals);
+const TikTokDiscovery = lazy(loadTikTokDiscovery);
 const InstagramDiscovery = lazy(() => import("./pages/InstagramDiscovery"));
 
 const DigestSettings = lazy(() => import("./pages/DigestSettings"));
-const AboutTheData = lazy(() => import("./pages/AboutTheData"));
+const AboutTheData = lazy(loadAboutTheData);
 const BookDetail = lazy(() => import("./pages/BookDetail"));
 const KindleDiscovery = lazy(() => import("./pages/KindleDiscovery"));
 
@@ -313,6 +319,8 @@ export default function App() {
                     `nav-link${isActive ? " is-active" : ""}`
                   }
                   onClick={closeMenu}
+                  onMouseEnter={() => preloadRoute(item.path)}
+                  onFocus={() => preloadRoute(item.path)}
                 >
                   {item.label}
                 </NavLink>
