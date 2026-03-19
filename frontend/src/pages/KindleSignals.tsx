@@ -46,13 +46,6 @@ const SPIKE_TYPE_OPTIONS = [
 type SortOrder = (typeof SORT_OPTIONS)[number]["value"];
 const SORT_IDS = SORT_OPTIONS.map((opt) => opt.value) as readonly SortOrder[];
 const AGE_VALUES = AGE_OPTIONS.map((opt) => opt.value) as readonly number[];
-type InitialLoadKey = "categories" | "counts" | "tracked_ip_count" | "alerts";
-const INITIAL_LOAD_KEYS: readonly InitialLoadKey[] = [
-  "categories",
-  "counts",
-  "tracked_ip_count",
-  "alerts",
-];
 
 function isTabId(value: string | null): value is TabId {
   return value != null && (TAB_IDS as readonly string[]).includes(value);
@@ -128,15 +121,16 @@ export default function KindleSignals() {
   const [alerts, setAlerts] = useState<UnifiedAlert[]>([]);
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [trackedIpCount, setTrackedIpCount] = useState<number | null>(null);
-  const [pendingInitialLoads, setPendingInitialLoads] = useState<Set<InitialLoadKey>>(
-    () => new Set(INITIAL_LOAD_KEYS),
-  );
   const [error, setError] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [scanStatus, setScanStatus] = useState<JobStatus | null>(null);
   const [scanLatestLine, setScanLatestLine] = useState<string | null>(null);
   const [scanNowMs, setScanNowMs] = useState<number>(() => Date.now());
+  const [alertsLoading, setAlertsLoading] = useState(true);
+  const [countsLoading, setCountsLoading] = useState(true);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState(false);
 
   // Kindle scan settings
   const [scanOpen, setScanOpen] = useState(false);
@@ -189,14 +183,6 @@ export default function KindleSignals() {
   } | null>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
-  const markInitialLoadDone = useCallback((key: InitialLoadKey) => {
-    setPendingInitialLoads((prev) => {
-      if (!prev.has(key)) return prev;
-      const next = new Set(prev);
-      next.delete(key);
-      return next;
-    });
-  }, []);
 
   const showToast = useCallback(
     (
@@ -228,11 +214,16 @@ export default function KindleSignals() {
   }, [isScanning, jobId]);
 
   useEffect(() => {
+    setCategoriesLoading(true);
+    setCategoriesError(false);
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories")
       .then((resp) => setAllCategories(resp.items))
-      .catch(() => setError("Failed to load categories"))
-      .finally(() => markInitialLoadDone("categories"));
-  }, [catRefreshKey, markInitialLoadDone]);
+      .catch(() => {
+        setError("Failed to load categories");
+        setCategoriesError(true);
+      })
+      .finally(() => setCategoriesLoading(false));
+  }, [catRefreshKey]);
 
   const ageQuery = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
   const advancedFilterQuery = useMemo(() => {
@@ -266,11 +257,12 @@ export default function KindleSignals() {
   }, [activeTab, maxAgeDays, sortOrder, page, searchParams, setSearchParams]);
 
   useEffect(() => {
+    setCountsLoading(true);
     getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageQuery}&source=kindle`)
       .then((resp) => setCounts(resp))
       .catch(() => setError("Failed to load alert counts"))
-      .finally(() => markInitialLoadDone("counts"));
-  }, [refreshKey, ageQuery, markInitialLoadDone]);
+      .finally(() => setCountsLoading(false));
+  }, [refreshKey, ageQuery]);
 
   useEffect(() => {
     let cancelled = false;
@@ -280,19 +272,17 @@ export default function KindleSignals() {
       })
       .catch(() => {
         if (!cancelled) setTrackedIpCount(null);
-      })
-      .finally(() => {
-        if (!cancelled) markInitialLoadDone("tracked_ip_count");
       });
     return () => {
       cancelled = true;
     };
-  }, [refreshKey, markInitialLoadDone]);
+  }, [refreshKey]);
 
   const [alertTotal, setAlertTotal] = useState(0);
 
   useEffect(() => {
     setError(null);
+    setAlertsLoading(true);
     const offsetParam = `&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
     getJson<{ items: UnifiedAlert[]; total: number }>(
       `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageQuery}&source=kindle${offsetParam}${advancedFilterQuery}&_=${refreshKey}`
@@ -302,8 +292,8 @@ export default function KindleSignals() {
         setAlertTotal(resp.total);
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"))
-      .finally(() => markInitialLoadDone("alerts"));
-  }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page, markInitialLoadDone]);
+      .finally(() => setAlertsLoading(false));
+  }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page]);
 
   const [scanMessage, setScanMessage] = useState<string | null>(null);
 
@@ -696,7 +686,13 @@ export default function KindleSignals() {
   const showLatestLogLine = scanLatestLine && scanLatestLine !== scanProgressMessage;
   const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
   // Skeletons are only for first paint; subsequent refetches keep content visible.
-  const isInitialLoading = pendingInitialLoads.size > 0;
+  const isInitialLoading = alertsLoading;
+  const scanDisabled = categoriesLoading || categoriesError || trackedCategories.length === 0;
+  const trackedCategoriesLabel = categoriesLoading
+    ? "Loading categories..."
+    : `${trackedCategories.length} categories tracked`;
+  const showTrackedCategoriesEmptyState =
+    !categoriesLoading && !categoriesError && trackedCategories.length === 0;
 
   if (isInitialLoading) {
     return (
@@ -739,7 +735,7 @@ export default function KindleSignals() {
             <button
               className="button"
               onClick={() => handleScan(false)}
-              disabled={isScanning || !!jobId || trackedCategories.length === 0}
+              disabled={isScanning || !!jobId || scanDisabled}
             >
               {jobId ? "Scan running..." : isScanning ? "Starting..." : "Run Kindle scan"}
             </button>
@@ -796,7 +792,7 @@ export default function KindleSignals() {
           </div>
 
           <div style={{ marginTop: "1rem", display: "flex", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
-            <span className="muted">{trackedCategories.length} categories tracked</span>
+            <span className="muted">{trackedCategoriesLabel}</span>
             <button
               className="button ghost"
               style={{ fontSize: "0.85rem" }}
@@ -804,7 +800,7 @@ export default function KindleSignals() {
             >
               Manage categories
             </button>
-            {untrackedCategories.length > 0 && (
+            {!categoriesLoading && untrackedCategories.length > 0 && (
               <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <select ref={addCategoryRef} defaultValue="" style={{ fontSize: "0.85rem" }}>
                   <option value="" disabled>Quick add...</option>
@@ -831,7 +827,7 @@ export default function KindleSignals() {
         </div>
       )}
 
-      {trackedCategories.length === 0 && (
+      {showTrackedCategoriesEmptyState && (
         <div className="callout" style={{ marginBottom: "1rem" }}>
           <strong>No categories tracked.</strong>
           <span> Add at least one Kindle category to start scanning.</span>
@@ -922,7 +918,7 @@ export default function KindleSignals() {
               onClick={() => setActiveTab(tab.id)}
             >
               {tab.label}
-              <span className="chip muted">{counts[tab.id] ?? 0}</span>
+              <span className="chip muted">{countsLoading ? "--" : (counts[tab.id] ?? 0)}</span>
             </button>
           ))}
         </div>

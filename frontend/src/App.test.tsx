@@ -4,6 +4,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } 
 import App from "./App";
 import { invalidateCache } from "./lib/api";
 
+const AUTH_CACHE_KEY = "audience-intelligence.auth-cache";
+
 const emptyJson = (body: unknown = {}) =>
   Promise.resolve(new Response(JSON.stringify(body), {
     status: 200,
@@ -15,6 +17,36 @@ const unauthorizedJson = () =>
     status: 401,
     headers: { "Content-Type": "application/json" },
   }));
+
+function deferredJson() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return {
+    promise,
+    resolve: (body: unknown = {}) =>
+      resolve(
+        new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+  };
+}
+
+function writeCachedAuth(user = {
+  id: 1,
+  username: "owner",
+  is_admin: true,
+  is_active: true,
+  must_change_password: false,
+}) {
+  sessionStorage.setItem(
+    AUTH_CACHE_KEY,
+    JSON.stringify({ user, cachedAt: Date.now() }),
+  );
+}
 
 type MQListener = (e: MediaQueryListEvent) => void;
 
@@ -88,12 +120,15 @@ beforeEach(() => {
   mqListeners = [];
   mqMatches = true;
   authState = "authenticated";
+  sessionStorage.clear();
   document.body.style.overflow = "";
 });
 
 afterEach(() => {
   mqListeners = [];
   mqMatches = false;
+  sessionStorage.clear();
+  vi.useRealTimers();
 });
 
 afterAll(() => {
@@ -297,6 +332,32 @@ describe("routing", () => {
 });
 
 describe("auth routing", () => {
+  it("renders the authenticated shell immediately from cached auth while revalidating", async () => {
+    const authMe = deferredJson();
+    const original = fetchSpy.getMockImplementation()!;
+    writeCachedAuth();
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return authMe.promise;
+      if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
+      if (url.includes("/api/dashboard")) {
+        return emptyJson({ topics: [], portfolio_signals: [], new_discoveries: [], new_alert_count: 0, summary_line: "" });
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/");
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+      });
+      expect(screen.queryByText("Loading your account")).toBeNull();
+    } finally {
+      authMe.resolve({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
   it("redirects unauthenticated users to the login screen", async () => {
     authState = "unauthenticated";
     await renderAt("/");
@@ -311,6 +372,18 @@ describe("auth routing", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Change your password" })).toBeTruthy();
     });
+  });
+
+  it("clears cached auth and redirects to login when revalidation returns unauthorized", async () => {
+    writeCachedAuth();
+    authState = "unauthenticated";
+
+    await renderAt("/");
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+    });
+    expect(sessionStorage.getItem(AUTH_CACHE_KEY)).toBeNull();
   });
 
   it("shows the admin users settings tab for admin accounts", async () => {
@@ -347,6 +420,39 @@ describe("auth routing", () => {
     });
     expect(screen.queryByText("Admin")).toBeNull();
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+  });
+
+  it("defers backend status fetch until after the initial authenticated render", async () => {
+    vi.useFakeTimers();
+    writeCachedAuth();
+    const original = fetchSpy.getMockImplementation()!;
+    let healthFetches = 0;
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) {
+        return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      }
+      if (url.includes("/api/health")) {
+        healthFetches += 1;
+        return emptyJson({ status: "ok", sources: {} });
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/");
+      expect(healthFetches).toBe(0);
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+        await Promise.resolve();
+      });
+
+      expect(healthFetches).toBe(1);
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
   });
 });
 
