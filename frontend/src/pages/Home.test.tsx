@@ -128,6 +128,12 @@ function archivedIpOrder() {
 }
 
 describe("Home tracked IP controls", () => {
+  it("does not show a redundant Discovery link in the dashboard header", async () => {
+    await renderPage();
+
+    expect(screen.queryByRole("link", { name: "Discovery" })).toBeNull();
+  });
+
   it("shows highest score first by default and can switch to momentum sort", async () => {
     await renderPage();
 
