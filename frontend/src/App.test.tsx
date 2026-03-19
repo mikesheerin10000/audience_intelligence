@@ -358,6 +358,37 @@ describe("auth routing", () => {
     }
   });
 
+  it("warns and keeps cached auth visible when revalidation throws", async () => {
+    const original = fetchSpy.getMockImplementation()!;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    writeCachedAuth();
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return Promise.reject(new Error("network down"));
+      if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
+      if (url.includes("/api/dashboard")) {
+        return emptyJson({ topics: [], portfolio_signals: [], new_discoveries: [], new_alert_count: 0, summary_line: "" });
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/");
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+      });
+      await waitFor(() => {
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Auth revalidation failed, using cached user",
+          expect.any(Error),
+        );
+      });
+    } finally {
+      warnSpy.mockRestore();
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
   it("redirects unauthenticated users to the login screen", async () => {
     authState = "unauthenticated";
     await renderAt("/");

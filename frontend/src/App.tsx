@@ -99,10 +99,11 @@ export default function App() {
   const navigate = useNavigate();
   const isMobile = useMobileMatch();
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const hasCachedUser = cachedAuthUser != null;
+  const isAuthenticated = authUser != null;
 
   useEffect(() => {
     let ignore = false;
-    const hasCachedUser = cachedAuthUser != null;
 
     if (!hasCachedUser) {
       setAuthLoading(true);
@@ -115,10 +116,12 @@ export default function App() {
       })
       .catch((err) => {
         if (ignore) return;
-        if (!hasCachedUser) {
-          setAuthError(err instanceof Error ? err.message : "Failed to load session");
-          setAuthUser(null);
+        if (hasCachedUser) {
+          console.warn("Auth revalidation failed, using cached user", err);
+          return;
         }
+        setAuthError(err instanceof Error ? err.message : "Failed to load session");
+        setAuthUser(null);
       })
       .finally(() => {
         if (!ignore) {
@@ -129,10 +132,10 @@ export default function App() {
     return () => {
       ignore = true;
     };
-  }, [cachedAuthUser]);
+  }, [hasCachedUser]);
 
   useEffect(() => {
-    if (!authUser) {
+    if (!isAuthenticated) {
       setShowBackendStatus(false);
       return;
     }
@@ -140,7 +143,7 @@ export default function App() {
       setShowBackendStatus(true);
     }, 250);
     return () => window.clearTimeout(timerId);
-  }, [authUser != null]);
+  }, [isAuthenticated]);
 
   // Close drawer on route change
   useEffect(() => {
