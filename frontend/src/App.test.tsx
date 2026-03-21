@@ -216,6 +216,19 @@ describe("routing", () => {
     });
   });
 
+  it("/about-the-data explains New Discoveries as Kindle and TikTok book alerts", async () => {
+    await renderAt("/about-the-data");
+    const discoveriesQuestion = await screen.findByRole("button", {
+      name: "What about New Discoveries — how are those scored?",
+    });
+    await act(async () => {
+      fireEvent.click(discoveriesQuestion);
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/book-level discovery alerts from Kindle and TikTok/i)).toBeTruthy();
+    });
+  });
+
   it("/topics redirects to /kindle", async () => {
     const loc = await renderAt("/topics");
     await waitFor(() => {
@@ -281,6 +294,49 @@ describe("routing", () => {
       await renderAt("/");
       await waitFor(() => {
         expect(screen.getByRole("link", { name: /New Book/i }).getAttribute("href")).toBe("/book/B000TEST");
+      });
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
+  it("links TikTok book discoveries into TikTok discovery with deep-link params", async () => {
+    const original = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) return emptyJson({});
+      if (url.includes("/api/dashboard")) return emptyJson({
+        topics: [],
+        portfolio_signals: [],
+        new_discoveries: [
+          {
+            topic_id: null,
+            display_name: "Skybound",
+            headline: "Skybound (+210%)",
+            source: "tiktok_book",
+            signal_level: "Breakout signal",
+            book_title: "Skybound",
+            group_ids: [11, 12],
+          },
+        ],
+        new_alert_count: 1,
+        summary_line: "Tracking 0 IPs / 1 new alert this week",
+      });
+      return emptyJson({});
+    });
+    try {
+      await renderAt("/");
+      await waitFor(() => {
+        const href = screen.getByRole("link", { name: /Skybound/i }).getAttribute("href");
+        expect(href).toBeTruthy();
+        const url = new URL(String(href), "http://localhost");
+        expect(url.pathname).toBe("/tiktok");
+        expect(url.searchParams.get("book_title")).toBe("Skybound");
+        expect(url.searchParams.get("source")).toBe("dashboard");
+        expect(url.searchParams.get("view")).toBe("discoveries");
+        expect(url.searchParams.getAll("group_id")).toEqual(["11", "12"]);
       });
     } finally {
       fetchSpy.mockImplementation(original);

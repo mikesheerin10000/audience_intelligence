@@ -37,16 +37,36 @@ def _fake_dashboard_query(sql, params=None):
                 "topic_id": None,
                 "alert_type": "spike",
                 "asin": "B000TEST",
+                "group_ids": None,
+                "book_title": None,
             }
         ]
+        if "da.source IN ('kindle', 'tiktok_book')" in normalized:
+            return [
+                *kindle_rows,
+                {
+                    "id": 12,
+                    "source": "tiktok_book",
+                    "subject_title": "Skybound",
+                    "subject_author": None,
+                    "spike_metric": "posts",
+                    "improvement": 2.1,
+                    "detected_date": date(2026, 3, 15),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": None,
+                    "group_ids": [11, 12],
+                    "book_title": "Skybound",
+                },
+            ]
         if "da.source = 'kindle'" in normalized:
             return kindle_rows
         return [
             *kindle_rows,
             {
                 "id": 12,
-                "source": "tiktok",
-                "subject_title": "TikTok Group",
+                "source": "tiktok_book",
+                "subject_title": "Skybound",
                 "subject_author": None,
                 "spike_metric": "posts",
                 "improvement": 2.1,
@@ -54,6 +74,22 @@ def _fake_dashboard_query(sql, params=None):
                 "topic_id": None,
                 "alert_type": "spike",
                 "asin": None,
+                "group_ids": [11, 12],
+                "book_title": "Skybound",
+            },
+            {
+                "id": 13,
+                "source": "tiktok_group",
+                "subject_title": "Romantasy Group",
+                "subject_author": None,
+                "spike_metric": "posts",
+                "improvement": 2.4,
+                "detected_date": date(2026, 3, 14),
+                "topic_id": None,
+                "alert_type": "spike",
+                "asin": None,
+                "group_ids": [11],
+                "book_title": None,
             },
         ]
     if "metric_name IN" in normalized:
@@ -61,7 +97,7 @@ def _fake_dashboard_query(sql, params=None):
     raise AssertionError(sql)
 
 
-def test_build_summary_only_returns_kindle_discoveries_with_asin(monkeypatch):
+def test_build_summary_returns_kindle_and_tiktok_book_discoveries(monkeypatch):
     monkeypatch.setattr(dashboard, "_safe_query", _fake_dashboard_query)
 
     summary = dashboard._build_summary()
@@ -74,6 +110,18 @@ def test_build_summary_only_returns_kindle_discoveries_with_asin(monkeypatch):
             "source": "kindle",
             "signal_level": "Early but rising",
             "asin": "B000TEST",
+            "group_ids": None,
+            "book_title": None,
+        },
+        {
+            "topic_id": None,
+            "display_name": "Skybound",
+            "headline": "Skybound (+210%)",
+            "source": "tiktok_book",
+            "signal_level": "Breakout signal",
+            "asin": None,
+            "group_ids": [11, 12],
+            "book_title": "Skybound",
         }
     ]
 
@@ -83,5 +131,5 @@ def test_build_summary_counts_only_filtered_discoveries(monkeypatch):
 
     summary = dashboard._build_summary()
 
-    assert summary["new_alert_count"] == 1
-    assert summary["summary_line"].endswith("1 new alert this week")
+    assert summary["new_alert_count"] == 2
+    assert summary["summary_line"].endswith("2 new alerts this week")

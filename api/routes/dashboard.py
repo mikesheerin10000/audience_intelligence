@@ -194,16 +194,19 @@ def _build_summary():
     enriched.sort(key=lambda x: x["composite_score"] or 0, reverse=True)
 
     # The dashboard's "New Discoveries" section is intentionally limited to
-    # book-level Kindle alerts. Other discovery feeds have their own workflows.
-    kindle_alert_rows = _safe_query(
+    # book-level alerts that can deep-link into a concrete review workflow.
+    discovery_alert_rows = _safe_query(
         """
         SELECT da.id, da.source, da.subject_title, da.subject_author,
                da.spike_metric, da.improvement, da.detected_date,
-               da.topic_id, da.alert_type, da.source_ref->>'asin' AS asin
+               da.topic_id, da.alert_type,
+               da.source_ref->>'asin' AS asin,
+               da.source_ref->'group_ids' AS group_ids,
+               da.source_ref->>'book_title' AS book_title
         FROM discovery_alert da
         WHERE da.status = 'new'
           AND da.detected_date >= %s
-          AND da.source = 'kindle'
+          AND da.source IN ('kindle', 'tiktok_book')
         ORDER BY da.detected_date DESC, da.improvement DESC NULLS LAST
         LIMIT 10
         """,
@@ -283,7 +286,7 @@ def _build_summary():
     portfolio_signals.sort(key=lambda s: s["ratio"], reverse=True)
 
     new_discoveries = []
-    for a in kindle_alert_rows:
+    for a in discovery_alert_rows:
         imp_val = a.get("improvement")
         imp_f = float(imp_val) if imp_val else 0
         imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
@@ -301,6 +304,8 @@ def _build_summary():
                 "source": a["source"],
                 "signal_level": signal_level,
                 "asin": a.get("asin"),
+                "group_ids": a.get("group_ids"),
+                "book_title": a.get("book_title"),
             }
         )
 

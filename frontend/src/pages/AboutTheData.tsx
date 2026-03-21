@@ -226,7 +226,7 @@ const sections: FaqSection[] = [
         id: "discovery-signals",
         question: "What about New Discoveries \u2014 how are those scored?",
         answer:
-          "New Discoveries come from scan alerts (Kindle BSR spikes, TikTok trending, etc.) and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. These are IPs you haven't triaged yet \u2014 they may or may not be worth tracking.",
+          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. These are books or IPs you haven't triaged yet \u2014 they may or may not be worth tracking.",
       },
       {
         id: "signal-colors",

@@ -49,6 +49,7 @@ const jsonResponse = (body: unknown, status = 200) =>
 
 describe("TikTokDiscovery", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let scrollIntoViewSpy: ReturnType<typeof vi.fn>;
   const requestedUrls: string[] = [];
   const trackBodies: Array<Record<string, unknown>> = [];
 
@@ -56,6 +57,11 @@ describe("TikTokDiscovery", () => {
     invalidateCache();
     requestedUrls.length = 0;
     trackBodies.length = 0;
+    scrollIntoViewSpy = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoViewSpy,
+    });
     fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation((input, init) => {
@@ -512,5 +518,46 @@ describe("TikTokDiscovery", () => {
         },
       ]);
     });
+  });
+
+  it("highlights a dashboard deep-linked book in spiking results without opening detail", async () => {
+    render(
+      <MemoryRouter initialEntries={["/tiktok?book_title=Skybound&group_id=11&group_id=12&source=dashboard&view=discoveries"]}>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const highlighted = document.querySelector(
+        'tr[data-discovery-highlight="true"][data-discovery-section="spiking"]',
+      );
+      expect(highlighted).toBeTruthy();
+    });
+
+    expect(scrollIntoViewSpy).toHaveBeenCalled();
+    expect(
+      requestedUrls.some((url) => url.includes("/api/tiktok/books/detail?")),
+    ).toBe(false);
+    expect(
+      screen.queryByText("Dashboard discovery not found in current TikTok results."),
+    ).toBeNull();
+  });
+
+  it("shows a fallback notice when a dashboard deep link does not match current TikTok results", async () => {
+    render(
+      <MemoryRouter initialEntries={["/tiktok?book_title=Missing%20Book&group_id=11&source=dashboard&view=discoveries"]}>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText("Dashboard discovery not found in current TikTok results."),
+    ).toBeTruthy();
+    expect(
+      document.querySelector('tr[data-discovery-highlight="true"]'),
+    ).toBeNull();
+    expect(
+      requestedUrls.some((url) => url.includes("/api/tiktok/books/detail?")),
+    ).toBe(false);
   });
 });
