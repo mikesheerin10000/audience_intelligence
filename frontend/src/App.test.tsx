@@ -53,7 +53,10 @@ function writeCachedAuth(user = {
 function writeCachedBackendStatus(health = {
   status: "ok",
   sources: {
-    kindle: { last_date: "2026-03-18", last_capture: "2026-03-18T10:00:00" },
+    kindle: {
+      last_date: new Date(Date.now()).toISOString().slice(0, 10),
+      last_capture: new Date(Date.now()).toISOString(),
+    },
   },
 }) {
   sessionStorage.setItem(
