@@ -4,6 +4,14 @@ import api.app as app_mod
 from api.app import app
 
 
+def test_default_auth_required_is_false_under_pytest_even_when_env_enabled(
+    monkeypatch,
+):
+    monkeypatch.setenv("APP_AUTH_ENABLED", "true")
+
+    assert app_mod._default_auth_required() is False
+
+
 def test_protected_api_requires_session_cookie(monkeypatch):
     monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", True)
 

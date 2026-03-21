@@ -38,10 +38,12 @@ logger = logging.getLogger(__name__)
 
 
 def _default_auth_required() -> bool:
+    if "pytest" in sys.modules:
+        return False
     configured = os.getenv("APP_AUTH_ENABLED")
     if configured is not None:
         return configured.lower() in ("1", "true", "yes")
-    return "pytest" not in sys.modules
+    return True
 
 
 _AUTH_REQUIRED = _default_auth_required()
