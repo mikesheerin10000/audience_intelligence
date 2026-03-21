@@ -122,7 +122,7 @@ def test_build_summary_returns_kindle_and_tiktok_book_discoveries(monkeypatch):
             "asin": None,
             "group_ids": [11, 12],
             "book_title": "Skybound",
-        }
+        },
     ]
 
 
