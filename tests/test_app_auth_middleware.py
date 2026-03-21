@@ -47,7 +47,9 @@ def test_healthz_bypasses_authentication(monkeypatch):
     monkeypatch.setattr(
         app_mod,
         "resolve_current_user",
-        lambda request: (_ for _ in ()).throw(AssertionError("should not resolve user")),
+        lambda request: (_ for _ in ()).throw(
+            AssertionError("should not resolve user")
+        ),
     )
 
     client = TestClient(app)
