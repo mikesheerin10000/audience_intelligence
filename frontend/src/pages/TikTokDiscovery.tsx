@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
@@ -189,6 +189,12 @@ type SelectedTikTokBook = {
   groupOptions?: Array<{ id: number; name: string }>;
 };
 
+type DiscoveryHighlightSection = "spiking" | "trending";
+
+function normalizeDiscoveryTitle(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase();
+}
+
 function TikTokDiscoveryLoadingShell() {
   return (
     <>
@@ -250,6 +256,7 @@ function TikTokDiscoveryInsightsLoadingShell() {
 
 export default function TikTokDiscovery() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [groups, setGroups] = useState<TikTokHashtagGroup[]>([]);
   const [groupStats, setGroupStats] = useState<TikTokGroupStats[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
@@ -290,9 +297,17 @@ export default function TikTokDiscovery() {
   const [isSetupLoading, setIsSetupLoading] = useState(true);
   const [isDiscoveryLoading, setIsDiscoveryLoading] = useState(true);
   const [isRefreshingCore, setIsRefreshingCore] = useState(false);
+  const [dashboardNotice, setDashboardNotice] = useState<string | null>(null);
+  const [highlightedDiscovery, setHighlightedDiscovery] = useState<{
+    section: DiscoveryHighlightSection;
+    title: string;
+  } | null>(null);
 
   const [completedKey, setCompletedKey] = useState(0);
   const refreshKey = completedKey;
+  const processedDashboardQueryRef = useRef<string | null>(null);
+  const spikingRowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+  const trendingRowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
   const handleJobDone = useCallback(() => {
     setCompletedKey((k) => k + 1);
@@ -362,6 +377,56 @@ export default function TikTokDiscovery() {
       cancelled = true;
     };
   }, [refreshKey, trendingSort]);
+
+  useEffect(() => {
+    const bookTitle = searchParams.get("book_title");
+    if (!bookTitle) {
+      processedDashboardQueryRef.current = null;
+      setDashboardNotice(null);
+      setHighlightedDiscovery(null);
+      return;
+    }
+    if (isDiscoveryLoading) return;
+
+    const signature = searchParams.toString();
+    if (processedDashboardQueryRef.current === signature) return;
+
+    const normalizedTitle = normalizeDiscoveryTitle(bookTitle);
+    const spikingMatch = spikingBooks.find(
+      (book) => normalizeDiscoveryTitle(book.book_title) === normalizedTitle,
+    );
+    if (spikingMatch) {
+      processedDashboardQueryRef.current = signature;
+      setDashboardNotice(null);
+      setHighlightedDiscovery({ section: "spiking", title: spikingMatch.book_title });
+      spikingRowRefs.current[normalizedTitle]?.scrollIntoView({
+        block: "center",
+        behavior: "smooth",
+      });
+      return;
+    }
+
+    const trendingMatch = trendingBooks.find(
+      (book) => normalizeDiscoveryTitle(book.book_title) === normalizedTitle,
+    );
+    if (trendingMatch) {
+      processedDashboardQueryRef.current = signature;
+      setDashboardNotice(null);
+      setHighlightedDiscovery({
+        section: "trending",
+        title: trendingMatch.book_title,
+      });
+      trendingRowRefs.current[normalizedTitle]?.scrollIntoView({
+        block: "center",
+        behavior: "smooth",
+      });
+      return;
+    }
+
+    processedDashboardQueryRef.current = signature;
+    setHighlightedDiscovery(null);
+    setDashboardNotice("Dashboard discovery not found in current TikTok results.");
+  }, [isDiscoveryLoading, searchParams, spikingBooks, trendingBooks]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
@@ -733,6 +798,19 @@ export default function TikTokDiscovery() {
     setSelectedBook({ title, groupIds, groupOptions });
   };
 
+  const isHighlightedDiscovery = (
+    section: DiscoveryHighlightSection,
+    title: string,
+  ) =>
+    highlightedDiscovery?.section === section &&
+    normalizeDiscoveryTitle(highlightedDiscovery.title) ===
+      normalizeDiscoveryTitle(title);
+
+  const discoveryHighlightStyle = {
+    background: "rgba(37, 99, 235, 0.08)",
+    boxShadow: "inset 4px 0 0 var(--link, #2563eb)",
+  } as const;
+
   return (
     <section className="page">
       <PageHeader
@@ -758,6 +836,16 @@ export default function TikTokDiscovery() {
           style={{ marginTop: "-0.5rem", marginBottom: "1rem" }}
         >
           Refreshing TikTok data...
+        </p>
+      )}
+
+      {dashboardNotice && (
+        <p
+          className="muted"
+          role="status"
+          style={{ marginTop: "-0.5rem", marginBottom: "1rem" }}
+        >
+          {dashboardNotice}
         </p>
       )}
 
@@ -844,8 +932,23 @@ export default function TikTokDiscovery() {
                         {spikingBooks.map((b) => (
                           <tr
                             key={`${b.book_title}-${b.spike_metric}`}
+                            ref={(node) => {
+                              spikingRowRefs.current[
+                                normalizeDiscoveryTitle(b.book_title)
+                              ] =
+                                node;
+                            }}
+                            data-discovery-section="spiking"
+                            data-discovery-highlight={
+                              isHighlightedDiscovery("spiking", b.book_title)
+                                ? "true"
+                                : "false"
+                            }
                             style={{
                               borderBottom: "1px solid var(--border, #eee)",
+                              ...(isHighlightedDiscovery("spiking", b.book_title)
+                                ? discoveryHighlightStyle
+                                : {}),
                             }}
                           >
                             <td style={{ padding: "0.4rem 0.5rem" }}>
@@ -1022,8 +1125,23 @@ export default function TikTokDiscovery() {
                       {trendingBooks.map((b) => (
                         <tr
                           key={b.book_title}
+                          ref={(node) => {
+                            trendingRowRefs.current[
+                              normalizeDiscoveryTitle(b.book_title)
+                            ] =
+                              node;
+                          }}
+                          data-discovery-section="trending"
+                          data-discovery-highlight={
+                            isHighlightedDiscovery("trending", b.book_title)
+                              ? "true"
+                              : "false"
+                          }
                           style={{
                             borderBottom: "1px solid var(--border, #eee)",
+                            ...(isHighlightedDiscovery("trending", b.book_title)
+                              ? discoveryHighlightStyle
+                              : {}),
                           }}
                         >
                           <td style={{ padding: "0.4rem 0.5rem" }}>

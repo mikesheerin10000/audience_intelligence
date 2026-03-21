@@ -27,6 +27,8 @@ type WhatsNewItem = {
   headline: string;
   source: string;
   asin?: string | null;
+  group_ids?: number[] | null;
+  book_title?: string | null;
   signal_level?: string;
   current_val?: number;
   prior_val?: number;
@@ -74,6 +76,18 @@ function sourceDotColor(count: number): string {
 function discoveryHref(item: WhatsNewItem): string | null {
   if (item.topic_id) return `/topics/${item.topic_id}`;
   if (item.asin) return `/book/${item.asin}`;
+  if (item.source === "tiktok_book") {
+    const title = item.book_title || item.display_name;
+    if (!title) return null;
+    const params = new URLSearchParams();
+    params.set("book_title", title);
+    params.set("source", "dashboard");
+    params.set("view", "discoveries");
+    (item.group_ids ?? []).forEach((groupId) => {
+      params.append("group_id", String(groupId));
+    });
+    return `/tiktok?${params.toString()}`;
+  }
   return null;
 }
 
