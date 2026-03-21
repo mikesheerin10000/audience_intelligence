@@ -11,7 +11,3 @@ export function SkeletonCard({ count = 1 }: { count?: number }) {
 export function SkeletonText({ width = "60%" }: { width?: string }) {
   return <div className="skeleton skeleton-text" style={{ width }} />;
 }
-
-export function SkeletonChart() {
-  return <div className="skeleton skeleton-chart" />;
-}
