@@ -148,6 +148,14 @@ digest:
 test:
     uv run pytest tests/ -v
 
+# Run tests with coverage across runtime packages
+test-cov:
+    uv run pytest tests/ --cov=api --cov=engine --cov=jobs --cov=sources --cov-config=.coveragerc --cov-report=term-missing -v
+
+# Run frontend tests with coverage
+frontend-test-cov:
+    cd frontend && npm run test:coverage
+
 # Delete old data rows (dry run by default, pass --execute to actually delete)
 cleanup days="365":
     uv run python -m scripts.retention_cleanup --days {{ days }}

@@ -1,0 +1,15 @@
+[run]
+source =
+    api
+    engine
+    jobs
+    sources
+omit =
+    tests/*
+    */__pycache__/*
+    .venv/*
+
+[report]
+skip_empty = True
+show_missing = True
+precision = 1

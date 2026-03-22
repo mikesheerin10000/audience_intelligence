@@ -42,6 +42,23 @@ def test_protected_api_allows_valid_session(monkeypatch):
     assert response.json()["user"]["username"] == "owner"
 
 
+def test_healthz_bypasses_authentication(monkeypatch):
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", True)
+    monkeypatch.setattr(
+        app_mod,
+        "resolve_current_user",
+        lambda request: (_ for _ in ()).throw(
+            AssertionError("should not resolve user")
+        ),
+    )
+
+    client = TestClient(app)
+    response = client.get("/healthz")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
 def test_startup_bootstrap_runs_when_auth_and_env_are_enabled(monkeypatch):
     called = {"bootstrap": False}
 
