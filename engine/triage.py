@@ -26,8 +26,10 @@ STRONG_THRESHOLDS = {
     "youtube": lambda d: (
         d.get("video_count", 0) >= 5 and d.get("total_views", 0) >= 10000
     ),
-    "web_intel": lambda d: d.get("signal_strength") in ("strong", "moderate")
-    or d.get("adaptation_status") in ("announced", "in_production"),
+    "web_intel": lambda d: (
+        d.get("signal_strength") in ("strong", "moderate")
+        or d.get("adaptation_status") in ("announced", "in_production")
+    ),
 }
 
 

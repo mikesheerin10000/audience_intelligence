@@ -477,8 +477,11 @@ def _corroborate_web_intel(title, author=None):
             max_tokens=1024,
             messages=[
                 {"role": "system", "content": _WEB_INTEL_PROMPT},
-                {"role": "user", "content": f"Research this title: {title}"
-                 + (f" by {author}" if author else "")},
+                {
+                    "role": "user",
+                    "content": f"Research this title: {title}"
+                    + (f" by {author}" if author else ""),
+                },
             ],
         )
         text = response.choices[0].message.content.strip()
@@ -552,9 +555,7 @@ def _generate_ai_digest(title, author, corroboration):
             if wi.get("buzz_summary"):
                 data_summary.append(f"Web intel: {wi['buzz_summary']}")
             if wi.get("adaptation_status") and wi["adaptation_status"] != "none":
-                data_summary.append(
-                    f"Adaptation status: {wi['adaptation_status']}"
-                )
+                data_summary.append(f"Adaptation status: {wi['adaptation_status']}")
 
         if not data_summary:
             return None
