@@ -398,12 +398,18 @@ def _corroborate_youtube(title, author=None):
 
         client = EDClient(ENSEMBLEDATA_API_TOKEN)
         search_term = f"{title} {author}" if author else title
-        result = client.youtube.keyword_search(keyword=search_term, depth=1, period="month")
+        result = client.youtube.keyword_search(
+            keyword=search_term, depth=1, period="month"
+        )
         data = result.data
         if not data:
             return None
 
-        videos = data if isinstance(data, list) else data.get("items") or data.get("data") or []
+        videos = (
+            data
+            if isinstance(data, list)
+            else data.get("items") or data.get("data") or []
+        )
         if not videos:
             return None
 

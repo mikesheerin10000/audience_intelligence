@@ -76,6 +76,7 @@ def store_unified_alert(alert: DetectedAlert):
     if alert_id and alert.corroboration:
         try:
             from engine.triage import triage_alert
+
             triage_alert(alert_id, alert.corroboration, alert.source)
         except Exception as e:
             logger.warning("Triage failed for alert %s: %s", alert_id, e)

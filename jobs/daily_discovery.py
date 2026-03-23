@@ -33,7 +33,6 @@ from sources.tiktok import TikTokSource
 from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
-
 from sources.youtube import YouTubeSource
 
 logger = logging.getLogger(__name__)

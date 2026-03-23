@@ -16,10 +16,16 @@ logger = logging.getLogger(__name__)
 STRONG_THRESHOLDS = {
     "google_trends": lambda d: d.get("recent_avg", 0) >= 40,
     "wikipedia": lambda d: d.get("avg_daily_views", 0) >= 1000,
-    "reddit": lambda d: d.get("recent_posts", 0) >= 10 and d.get("unique_subreddits", 0) >= 3,
-    "tiktok": lambda d: d.get("recent_posts", 0) >= 20 and d.get("total_views", 0) >= 50000,
+    "reddit": lambda d: (
+        d.get("recent_posts", 0) >= 10 and d.get("unique_subreddits", 0) >= 3
+    ),
+    "tiktok": lambda d: (
+        d.get("recent_posts", 0) >= 20 and d.get("total_views", 0) >= 50000
+    ),
     "instagram": lambda d: (d.get("summary") or {}).get("sample_post_count", 0) >= 5,
-    "youtube": lambda d: d.get("video_count", 0) >= 5 and d.get("total_views", 0) >= 10000,
+    "youtube": lambda d: (
+        d.get("video_count", 0) >= 5 and d.get("total_views", 0) >= 10000
+    ),
 }
 
 
@@ -113,7 +119,9 @@ def _score_source(source_key, data):
 
 def score_corroboration(corroboration, spike_source):
     if not corroboration or not isinstance(corroboration, dict):
-        return TriageResult(score=0, triage_status="noise", reasons=["no corroboration data"])
+        return TriageResult(
+            score=0, triage_status="noise", reasons=["no corroboration data"]
+        )
 
     source_scores = {}
     reasons = []
@@ -134,7 +142,9 @@ def score_corroboration(corroboration, spike_source):
     if confirming_sources > 0:
         breadth_bonus = (confirming_sources - 1) * BREADTH_BONUS_PER_SOURCE
         if breadth_bonus > 0:
-            reasons.append(f"breadth: {confirming_sources} confirming sources (+{breadth_bonus})")
+            reasons.append(
+                f"breadth: {confirming_sources} confirming sources (+{breadth_bonus})"
+            )
 
     strong_bonus = 0
     for source_key, check_fn in STRONG_THRESHOLDS.items():
@@ -188,7 +198,10 @@ def triage_alert(alert_id, corroboration, spike_source):
     )
     logger.info(
         "Triaged alert %s: score=%.1f status=%s reasons=%s",
-        alert_id, result.score, result.triage_status, result.reasons,
+        alert_id,
+        result.score,
+        result.triage_status,
+        result.reasons,
     )
     return result
 
@@ -241,6 +254,7 @@ def notify_high_alerts(days_back=1):
     text = _build_notification_text(alerts)
 
     import os
+
     from api.routes.digest import send_email_digest, send_slack_digest
 
     results = {"notified": len(alerts), "slack_sent": False, "email_sent": False}
@@ -249,6 +263,7 @@ def notify_high_alerts(days_back=1):
     if not webhook:
         try:
             from api.routes.digest import _get_config
+
             cfg = _get_config()
             webhook = cfg.get("slack_webhook_url", "")
         except Exception:
@@ -264,6 +279,7 @@ def notify_high_alerts(days_back=1):
     if not email_to:
         try:
             from api.routes.digest import _get_config
+
             cfg = _get_config()
             if cfg.get("email_enabled"):
                 email_to = cfg.get("email_to", "")
@@ -273,6 +289,7 @@ def notify_high_alerts(days_back=1):
     if email_to:
         try:
             from datetime import date
+
             results["email_sent"] = send_email_digest(
                 email_to,
                 f"[Alert] {len(alerts)} high-confidence spike(s) -- {date.today()}",
@@ -318,8 +335,14 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--score-pending", action="store_true", help="Triage all pending alerts")
-    parser.add_argument("--notify", action="store_true", help="Send notifications for high-confidence alerts")
+    parser.add_argument(
+        "--score-pending", action="store_true", help="Triage all pending alerts"
+    )
+    parser.add_argument(
+        "--notify",
+        action="store_true",
+        help="Send notifications for high-confidence alerts",
+    )
     parser.add_argument("--days-back", type=int, default=7)
     args = parser.parse_args()
 

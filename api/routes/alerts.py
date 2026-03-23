@@ -189,7 +189,10 @@ def triage_summary(max_age_days: int = Query(7)):
         """,
         [max_age_days],
     )
-    return {r["triage_status"]: {"count": r["count"], "avg_score": r["avg_score"]} for r in rows}
+    return {
+        r["triage_status"]: {"count": r["count"], "avg_score": r["avg_score"]}
+        for r in rows
+    }
 
 
 @router.get("/api/alerts/{alert_id}")
