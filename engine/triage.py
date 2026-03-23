@@ -26,6 +26,8 @@ STRONG_THRESHOLDS = {
     "youtube": lambda d: (
         d.get("video_count", 0) >= 5 and d.get("total_views", 0) >= 10000
     ),
+    "web_intel": lambda d: d.get("signal_strength") in ("strong", "moderate")
+    or d.get("adaptation_status") in ("announced", "in_production"),
 }
 
 
@@ -113,6 +115,24 @@ def _score_source(source_key, data):
         ratio = (vid_ratio + view_ratio) / 2
         pts = ratio * max_points
         return pts, f"YouTube {videos} videos, {views:,} views"
+
+    if source_key == "web_intel":
+        strength = data.get("signal_strength", "none")
+        mentions = data.get("web_mentions") or []
+        adaptation = data.get("adaptation_status", "none")
+        if strength == "none" and not mentions:
+            return 0.0, None
+        strength_map = {"weak": 0.3, "moderate": 0.6, "strong": 1.0, "unknown": 0.2}
+        ratio = strength_map.get(strength, 0.1)
+        if adaptation in ("announced", "in_production"):
+            ratio = max(ratio, 0.8)
+        elif adaptation == "rumored":
+            ratio = max(ratio, 0.5)
+        pts = ratio * max_points
+        detail = f"Web intel: {len(mentions)} mentions, signal={strength}"
+        if adaptation != "none":
+            detail += f", adaptation={adaptation}"
+        return pts, detail
 
     return 0.0, None
 
@@ -221,7 +241,8 @@ def _notify_single_alert(alert_id):
     rows = execute_query(
         """
         SELECT id, source, subject_title, subject_author,
-               corroboration_score, triage_reasons, improvement
+               corroboration_score, triage_reasons, improvement,
+               corroboration
         FROM discovery_alert
         WHERE id = %s
         """,
@@ -367,6 +388,14 @@ def _build_notification_text(alerts):
             reasons = json.loads(reasons)
         for r in reasons[:3]:
             lines.append(f"    - {r}")
+
+        corr = a.get("corroboration") or {}
+        if isinstance(corr, str):
+            corr = json.loads(corr)
+        ai_digest = corr.get("ai_digest") or {}
+        if ai_digest.get("summary"):
+            lines.append("")
+            lines.append(f"    AI Brief: {ai_digest['summary']}")
         lines.append("")
 
     lines.append("Review: check the Alerts dashboard for full details.")

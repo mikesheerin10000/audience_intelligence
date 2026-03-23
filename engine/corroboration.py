@@ -433,6 +433,154 @@ def _corroborate_youtube(title, author=None):
     return None
 
 
+_WEB_INTEL_PROMPT = """\
+You are an entertainment industry research assistant. Given a book/IP title, \
+search the web for recent news, adaptation announcements, viral moments, and \
+cultural buzz. Then produce a structured JSON response.
+
+Rules:
+- Search for recent news articles, trade press (Deadline, Variety, THR), \
+publisher announcements, and social media buzz about this title.
+- Focus on TV/film adaptation signals, viral trends, and audience growth.
+- Return JSON only with this exact structure:
+{
+  "web_mentions": [
+    {"title": "article/post title", "source": "publication name", "date": "YYYY-MM-DD or approximate", "url": "if available", "summary": "one sentence"}
+  ],
+  "adaptation_status": "none|rumored|announced|in_production|released",
+  "adaptation_details": "brief description if any adaptation activity found, or null",
+  "buzz_summary": "2-3 sentence summary of the overall cultural conversation around this title right now",
+  "signal_strength": "none|weak|moderate|strong"
+}
+- If you find nothing notable, return empty web_mentions and signal_strength "none".
+- Be factual. Do not fabricate articles or URLs.
+"""
+
+
+def _corroborate_web_intel(title, author=None):
+    if not OPENROUTER_API_KEY:
+        return None
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=OPENROUTER_API_KEY,
+        )
+        search_term = f'"{title}"'
+        if author:
+            search_term += f" {author}"
+        search_term += " book adaptation OR trending OR viral OR TV series OR movie"
+
+        response = client.chat.completions.create(
+            model="perplexity/sonar-pro",
+            max_tokens=1024,
+            messages=[
+                {"role": "system", "content": _WEB_INTEL_PROMPT},
+                {"role": "user", "content": f"Research this title: {title}"
+                 + (f" by {author}" if author else "")},
+            ],
+        )
+        text = response.choices[0].message.content.strip()
+
+        try:
+            parsed = _extract_json_object(text)
+        except (json.JSONDecodeError, ValueError):
+            parsed = {
+                "web_mentions": [],
+                "buzz_summary": text[:500],
+                "signal_strength": "unknown",
+            }
+
+        parsed["source_model"] = "perplexity/sonar-pro"
+        return parsed
+    except Exception as e:
+        logger.warning("Web intel corroboration failed for %s: %s", title, e)
+    return None
+
+
+def _generate_ai_digest(title, author, corroboration):
+    if not OPENROUTER_API_KEY or not corroboration:
+        return None
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(
+            base_url="https://openrouter.ai/api/v1",
+            api_key=OPENROUTER_API_KEY,
+        )
+
+        data_summary = []
+        if "google_trends" in corroboration:
+            gt = corroboration["google_trends"]
+            data_summary.append(
+                f"Google Trends: interest avg {gt.get('recent_avg', 'N/A')}/100"
+            )
+        if "wikipedia" in corroboration:
+            w = corroboration["wikipedia"]
+            data_summary.append(
+                f"Wikipedia: {w.get('avg_daily_views', 0):.0f} daily views"
+            )
+        if "reddit" in corroboration:
+            r = corroboration["reddit"]
+            data_summary.append(
+                f"Reddit: {r.get('recent_posts', 0)} posts across "
+                f"{r.get('unique_subreddits', 0)} subreddits"
+            )
+        if "tiktok" in corroboration:
+            t = corroboration["tiktok"]
+            data_summary.append(
+                f"TikTok: {t.get('recent_posts', 0)} posts, "
+                f"{t.get('total_views', 0):,} views, "
+                f"{t.get('unique_creators', 0)} creators"
+            )
+        if "instagram" in corroboration:
+            ig = corroboration["instagram"]
+            summary = ig.get("summary") or {}
+            data_summary.append(
+                f"Instagram: {summary.get('sample_post_count', 0)} posts, "
+                f"{summary.get('total_likes', 0):,} likes"
+            )
+        if "youtube" in corroboration:
+            yt = corroboration["youtube"]
+            data_summary.append(
+                f"YouTube: {yt.get('video_count', 0)} videos, "
+                f"{yt.get('total_views', 0):,} views"
+            )
+        if "web_intel" in corroboration:
+            wi = corroboration["web_intel"]
+            if wi.get("buzz_summary"):
+                data_summary.append(f"Web intel: {wi['buzz_summary']}")
+            if wi.get("adaptation_status") and wi["adaptation_status"] != "none":
+                data_summary.append(
+                    f"Adaptation status: {wi['adaptation_status']}"
+                )
+
+        if not data_summary:
+            return None
+
+        book_label = f"{title} by {author}" if author else title
+        prompt = (
+            f"You are a TV development analyst. A spike was detected for "
+            f'"{book_label}". Here is the cross-platform corroboration data:\n\n'
+            + "\n".join(f"- {s}" for s in data_summary)
+            + "\n\nWrite a 2-3 sentence executive briefing for a TV producer. "
+            "Focus on: what's driving the spike, how broad the signal is, "
+            "and whether this looks like a genuine cultural moment or noise. "
+            "Be direct and specific. No hedging."
+        )
+
+        response = client.chat.completions.create(
+            model=LLM_MODEL,
+            max_tokens=300,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        return response.choices[0].message.content.strip()
+    except Exception as e:
+        logger.warning("AI digest generation failed for %s: %s", title, e)
+    return None
+
+
 def corroborate_spike(asin, title, author):
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -444,6 +592,7 @@ def corroborate_spike(asin, title, author):
         "tiktok": lambda: _corroborate_tiktok(title),
         "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
         "youtube": lambda: _corroborate_youtube(title, author),
+        "web_intel": lambda: _corroborate_web_intel(title, author),
     }
 
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
@@ -459,5 +608,13 @@ def corroborate_spike(asin, title, author):
                     results[key] = result
             except Exception as e:
                 logger.warning("Corroboration %s failed: %s", key, e)
+
+    if results:
+        try:
+            digest = _generate_ai_digest(title, author, results)
+            if digest:
+                results["ai_digest"] = {"summary": digest}
+        except Exception as e:
+            logger.warning("AI digest generation failed: %s", e)
 
     return results

@@ -524,11 +524,82 @@ function TikTokCorroborationDetails({ data }: { data: Record<string, unknown> })
   );
 }
 
+function AiDigestSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
+  if (!corroboration) return null;
+  const digest = corroboration.ai_digest as Record<string, unknown> | undefined;
+  if (!digest?.summary) return null;
+
+  return (
+    <div
+      className="card inner"
+      style={{
+        marginTop: "0.5rem",
+        padding: "0.6rem 0.8rem",
+        background: "var(--bg-highlight, rgba(37, 99, 235, 0.04))",
+        borderLeft: "3px solid var(--accent, #2563eb)",
+      }}
+    >
+      <strong style={{ fontSize: "0.8rem", color: "var(--accent, #2563eb)" }}>AI Brief</strong>
+      <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem", lineHeight: 1.5 }}>
+        {String(digest.summary)}
+      </p>
+    </div>
+  );
+}
+
+function WebIntelDetails({ data }: { data: Record<string, unknown> }) {
+  const mentions = Array.isArray(data.web_mentions) ? data.web_mentions as Array<Record<string, unknown>> : [];
+  const buzzSummary = typeof data.buzz_summary === "string" ? data.buzz_summary : null;
+  const adaptationStatus = typeof data.adaptation_status === "string" ? data.adaptation_status : null;
+  const signalStrength = typeof data.signal_strength === "string" ? data.signal_strength : null;
+
+  return (
+    <>
+      {signalStrength && signalStrength !== "none" && (
+        <span>Signal: <strong>{signalStrength}</strong></span>
+      )}
+      {adaptationStatus && adaptationStatus !== "none" && (
+        <span>Adaptation: <strong>{adaptationStatus}</strong></span>
+      )}
+      {buzzSummary && (
+        <p style={{ margin: "0.2rem 0 0", fontSize: "0.8rem", lineHeight: 1.4, width: "100%" }}>
+          {buzzSummary}
+        </p>
+      )}
+      {mentions.length > 0 && (
+        <div style={{ width: "100%", marginTop: "0.3rem" }}>
+          {mentions.slice(0, 5).map((m, i) => {
+            const src = String(m.source || "");
+            const dt = m.date ? String(m.date) : null;
+            const url = typeof m.url === "string" && m.url.startsWith("http") ? m.url : null;
+            const title = m.title ? String(m.title) : null;
+            const summary = m.summary ? String(m.summary) : null;
+            return (
+              <div key={i} style={{ padding: "0.2rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.78rem" }}>
+                <strong>{src}</strong>
+                {dt && <span className="muted" style={{ marginLeft: "0.3rem" }}>{dt}</span>}
+                {url ? (
+                  <a href={url} target="_blank" rel="noopener noreferrer" style={{ marginLeft: "0.3rem" }}>
+                    {title || "Link"}
+                  </a>
+                ) : (
+                  title && <span style={{ marginLeft: "0.3rem" }}>{title}</span>
+                )}
+                {summary && <p style={{ margin: "0.1rem 0 0", opacity: 0.8 }}>{summary}</p>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
 function CorroborationSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
   if (!corroboration) return null;
-  // Filter out spiking_categories -- that's displayed in KindleDetails already
+  // Filter out spiking_categories (shown in KindleDetails) and ai_digest (shown separately)
   const sources = Object.entries(corroboration).filter(
-    ([key]) => key !== "spiking_categories"
+    ([key]) => key !== "spiking_categories" && key !== "ai_digest"
   );
   if (sources.length === 0) return null;
 
@@ -589,7 +660,13 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                     {data.unique_creators != null && <span>Creators: <strong>{String(data.unique_creators)}</strong></span>}
                   </>
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "youtube"].includes(key) && (
+                {key === "web_intel" && (
+                  <WebIntelDetails data={data} />
+                )}
+                {key === "ai_digest" && typeof data.summary === "string" && (
+                  <p style={{ margin: 0, fontSize: "0.8rem", lineHeight: 1.4 }}>{data.summary}</p>
+                )}
+                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "youtube", "web_intel", "ai_digest"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(data, null, 2)}
                   </pre>
@@ -783,6 +860,8 @@ export default function UnifiedAlertCard({
       {alert.source === "tiktok_group" && <TikTokGroupDetails alert={alert} />}
       {alert.source === "tiktok_book" && <TikTokBookDetails alert={alert} />}
       {alert.source === "instagram_group" && <InstagramGroupDetails alert={alert} />}
+
+      <AiDigestSection corroboration={alert.corroboration} />
 
       <div className="button-row" style={{ marginTop: "0.5rem" }}>
         {actions}

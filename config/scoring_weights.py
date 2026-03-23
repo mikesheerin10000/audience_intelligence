@@ -24,6 +24,7 @@ CORROBORATION_WEIGHTS = {
     "tiktok": 12,
     "instagram": 10,
     "youtube": 12,
+    "web_intel": 12,
 }
 
 TRIAGE_THRESHOLDS = {
