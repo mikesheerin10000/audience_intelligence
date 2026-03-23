@@ -3,8 +3,8 @@ from __future__ import annotations
 from fastapi import Query
 
 from api.helpers import _safe_query, escape_like
-from api.services.kindle_categories import _tracking_categories_for_book_ids
 from api.services.keepa_search import search_keepa_books
+from api.services.kindle_categories import _tracking_categories_for_book_ids
 
 from .router import router
 

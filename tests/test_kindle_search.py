@@ -15,13 +15,17 @@ def test_tracking_category_prefers_visible_cleaned_category():
                 "category_id": 1,
                 "category_name": "Fantasy",
                 "data_points": 3,
-                "timeline": [{"snapshot_date": "2026-03-01", "bsr": 200, "price": 4.99}],
+                "timeline": [
+                    {"snapshot_date": "2026-03-01", "bsr": 200, "price": 4.99}
+                ],
             },
             {
                 "category_id": 2,
                 "category_name": "Romance",
                 "data_points": 8,
-                "timeline": [{"snapshot_date": "2026-03-02", "bsr": 100, "price": 4.99}],
+                "timeline": [
+                    {"snapshot_date": "2026-03-02", "bsr": 100, "price": 4.99}
+                ],
             },
         ],
         "raw_categories": [
@@ -32,7 +36,9 @@ def test_tracking_category_prefers_visible_cleaned_category():
                 "resolved_name": None,
                 "visible_in_default": True,
                 "data_points": 3,
-                "timeline": [{"snapshot_date": "2026-03-01", "bsr": 200, "price": 4.99}],
+                "timeline": [
+                    {"snapshot_date": "2026-03-01", "bsr": 200, "price": 4.99}
+                ],
                 "note": None,
             },
             {
@@ -52,7 +58,9 @@ def test_tracking_category_prefers_visible_cleaned_category():
                 "resolved_name": None,
                 "visible_in_default": True,
                 "data_points": 8,
-                "timeline": [{"snapshot_date": "2026-03-02", "bsr": 100, "price": 4.99}],
+                "timeline": [
+                    {"snapshot_date": "2026-03-02", "bsr": 100, "price": 4.99}
+                ],
                 "note": None,
             },
         ],
@@ -88,7 +96,9 @@ def test_tracking_category_returns_none_when_only_hidden_raw_nodes_exist():
     assert kindle_categories._tracking_category_from_normalized(payload) is None
 
 
-def test_kindle_search_uses_tracking_category_and_tiktok_returns_null_category(monkeypatch):
+def test_kindle_search_uses_tracking_category_and_tiktok_returns_null_category(
+    monkeypatch,
+):
     monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
 
     def fake_query(sql, params=None):

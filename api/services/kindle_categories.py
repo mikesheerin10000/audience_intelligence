@@ -537,7 +537,9 @@ def _tracking_categories_for_book_ids(book_ids: list[int]) -> dict[int, str | No
     if not book_ids:
         return {}
 
-    deduped_book_ids = list(dict.fromkeys(int(book_id) for book_id in book_ids if book_id))
+    deduped_book_ids = list(
+        dict.fromkeys(int(book_id) for book_id in book_ids if book_id)
+    )
     if not deduped_book_ids:
         return {}
 

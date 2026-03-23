@@ -7,8 +7,8 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from api.helpers import PYTHON, _safe_query, _safe_transaction, _safe_write
-from api.services.kindle_books import _build_book_summary
 from api.jobs import start_job
+from api.services.kindle_books import _build_book_summary
 from db.app_config import get_kindle_keepa_last_success_date
 
 logger = logging.getLogger(__name__)
@@ -467,7 +467,9 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
                         category = tracking_category.strip()
     topic_id = create_topic_impl(alert["subject_title"], category=category)
 
-    writes = _build_promote_writes(topic_id, alert_id, source, ref, alert, category=category)
+    writes = _build_promote_writes(
+        topic_id, alert_id, source, ref, alert, category=category
+    )
     _safe_transaction(writes)
 
     # Backfill TikTok signals outside the transaction (non-critical, best-effort)
