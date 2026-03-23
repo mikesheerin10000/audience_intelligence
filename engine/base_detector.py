@@ -42,8 +42,15 @@ def store_unified_alert(alert: DetectedAlert):
              source_ref, spike_metric, current_value, avg_7d, avg_30d,
              improvement, details, corroboration, detected_date, status)
         VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s)
-        ON CONFLICT (source, subject_title, COALESCE(spike_metric, ''), detected_date)
-        DO UPDATE SET updated_at = NOW()
+        ON CONFLICT (source, subject_title, source_ref, COALESCE(spike_metric, ''), detected_date)
+        DO UPDATE SET
+            current_value = EXCLUDED.current_value,
+            avg_7d = EXCLUDED.avg_7d,
+            avg_30d = EXCLUDED.avg_30d,
+            improvement = EXCLUDED.improvement,
+            details = EXCLUDED.details,
+            corroboration = EXCLUDED.corroboration,
+            updated_at = NOW()
         RETURNING id
         """,
         (

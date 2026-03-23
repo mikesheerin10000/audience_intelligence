@@ -34,9 +34,7 @@ from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
 
-# TODO: re-enable YouTube once scoring weights are uncommented in
-# config/scoring_weights.py and engine/spike_detector.py
-# from sources.youtube import YouTubeSource
+from sources.youtube import YouTubeSource
 
 logger = logging.getLogger(__name__)
 
@@ -270,7 +268,7 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
     ]
     fast_sources = [
         KindleSource(),
-        # TODO: re-enable YouTubeSource() once scoring weights are active
+        YouTubeSource(),
         WikipediaSource(),
         BlueskySource(),
         TumblrSource(),
