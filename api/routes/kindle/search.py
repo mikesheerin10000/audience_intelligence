@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import Query
 
 from api.helpers import _safe_query, escape_like
+from api.services.kindle_categories import _tracking_categories_for_book_ids
 from api.services.keepa_search import search_keepa_books
 
 from .router import router
@@ -52,13 +53,17 @@ def kindle_search(
         [term, term, term, limit],
     )
 
+    tracking_categories = _tracking_categories_for_book_ids(
+        [int(row["book_id"]) for row in kindle_rows if row.get("book_id") is not None]
+    )
     results = []
     seen_titles: set[str] = set()
     for row in kindle_rows:
         topic_id = row.get("alert_topic_id")
+        book_id = row["book_id"]
         results.append(
             {
-                "book_id": row["book_id"],
+                "book_id": book_id,
                 "asin": row["asin"],
                 "title": row["title"],
                 "author": row["author"],
@@ -73,6 +78,7 @@ def kindle_search(
                 "source": "kindle",
                 "total_views": None,
                 "post_count": None,
+                "category": tracking_categories.get(book_id),
             }
         )
         seen_titles.add(row["title"].lower())
@@ -123,6 +129,7 @@ def kindle_search(
                     "source": "tiktok",
                     "total_views": row.get("total_views"),
                     "post_count": row.get("post_count"),
+                    "category": None,
                 }
             )
 

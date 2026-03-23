@@ -15,6 +15,7 @@ from api.services.kindle_categories import (
     _invalidate_kindle_categories_cache,
     _keepa_json,
     _normalize_book_categories,
+    _tracking_category_from_normalized,
 )
 
 from .router import router
@@ -157,6 +158,7 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
 
     raw_categories = _book_categories_with_timeline(book_id)
     normalized_categories = _normalize_book_categories(raw_categories)
+    tracking_category = _tracking_category_from_normalized(normalized_categories)
 
     book_rows = _safe_query(
         """
@@ -210,6 +212,7 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
         "categories": normalized_categories["categories"],
         "raw_categories": normalized_categories["raw_categories"],
         "category_note": normalized_categories["category_note"],
+        "tracking_category": tracking_category,
         "corroboration": corroboration,
         "alert": alert,
     }

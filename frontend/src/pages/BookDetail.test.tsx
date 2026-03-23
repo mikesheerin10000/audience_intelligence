@@ -41,6 +41,7 @@ function buildBookResponse(corroboration: Record<string, unknown> | null = null)
     categories: [],
     raw_categories: [],
     category_note: null,
+    tracking_category: null,
     corroboration,
     alert: { id: 42, status: "new", topic_id: null },
     latest_snapshot: "2026-03-14",
@@ -306,6 +307,68 @@ describe("BookDetail Instagram corroboration", () => {
     expect(screen.getByText(/more specific category name here/i)).toBeTruthy();
     expect(screen.queryByText(/Show raw Amazon category nodes/i)).toBeNull();
     expect(screen.queryByText("cat_8917424011")).toBeNull();
+  });
+});
+
+describe("BookDetail track", () => {
+  it("passes the backend tracking category when creating a new topic", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse({
+          ...buildBookResponse(null),
+          alert: null,
+          tracking_category: "Romance",
+          categories: [
+            { category_id: 2, category_name: "Fantasy", data_points: 12, timeline: [] },
+            { category_id: 5, category_name: "Romance", data_points: 10, timeline: [] },
+          ],
+        });
+      }
+      if (url.includes("/api/topics") && init?.method === "POST") {
+        return jsonResponse({ topic_id: 99 });
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Track" }));
+
+    await waitFor(() => {
+      const topicsCall = (fetchSpy.mock.calls as Array<[string | URL | Request, RequestInit | undefined]>).find(([input, init]) => {
+        const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        return url.includes("/api/topics") && init?.method === "POST";
+      });
+      expect(topicsCall).toBeTruthy();
+      expect(JSON.parse(topicsCall![1]!.body as string)).toMatchObject({ category: "Romance" });
+    });
+  });
+
+  it("falls back to 'Books' when no Kindle categories are present", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse({ ...buildBookResponse(null), alert: null, tracking_category: null, categories: [] });
+      }
+      if (url.includes("/api/topics") && init?.method === "POST") {
+        return jsonResponse({ topic_id: 99 });
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Track" }));
+
+    await waitFor(() => {
+      const topicsCall = (fetchSpy.mock.calls as Array<[string | URL | Request, RequestInit | undefined]>).find(([input, init]) => {
+        const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        return url.includes("/api/topics") && init?.method === "POST";
+      });
+      expect(topicsCall).toBeTruthy();
+      expect(JSON.parse(topicsCall![1]!.body as string)).toMatchObject({ category: "Books" });
+    });
   });
 });
 

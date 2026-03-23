@@ -9,6 +9,7 @@ from api.helpers import _safe_query, _safe_write
 from api.services.kindle_categories import (
     _book_categories_with_timeline,
     _normalize_book_categories,
+    _tracking_category_from_normalized,
 )
 from api.utils.cache import TTLCache
 
@@ -90,6 +91,7 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
 
     raw_categories = _book_categories_with_timeline(book_id)
     normalized_categories = _normalize_book_categories(raw_categories)
+    tracking_category = _tracking_category_from_normalized(normalized_categories)
 
     alert_rows = _safe_query(
         """
@@ -126,6 +128,7 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
         "categories": normalized_categories["categories"],
         "raw_categories": normalized_categories["raw_categories"],
         "category_note": normalized_categories["category_note"],
+        "tracking_category": tracking_category,
         "corroboration": corroboration,
         "alert": alert,
         "latest_snapshot": latest_snapshot.isoformat() if latest_snapshot else None,

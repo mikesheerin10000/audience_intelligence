@@ -499,6 +499,113 @@ def _normalize_book_categories(
     }
 
 
+def _tracking_category_from_normalized(
+    normalized_payload: dict[str, object] | None,
+) -> str | None:
+    if not isinstance(normalized_payload, dict):
+        return None
+
+    raw_categories = normalized_payload.get("raw_categories")
+    visible_raw_exists = False
+    if isinstance(raw_categories, list) and raw_categories:
+        visible_raw_exists = any(
+            isinstance(category, dict) and bool(category.get("visible_in_default"))
+            for category in raw_categories
+        )
+        if not visible_raw_exists:
+            return None
+
+    categories = normalized_payload.get("categories")
+    if not isinstance(categories, list):
+        return None
+
+    candidates = [
+        category
+        for category in categories
+        if isinstance(category, dict)
+        and str(category.get("category_name") or "").strip()
+    ]
+    if not candidates:
+        return None
+
+    selected = max(candidates, key=_category_sort_key)
+    name = str(selected.get("category_name") or "").strip()
+    return name or None
+
+
+def _tracking_categories_for_book_ids(book_ids: list[int]) -> dict[int, str | None]:
+    if not book_ids:
+        return {}
+
+    deduped_book_ids = list(dict.fromkeys(int(book_id) for book_id in book_ids if book_id))
+    if not deduped_book_ids:
+        return {}
+
+    rows = _safe_query(
+        """
+        SELECT
+            kr.book_id,
+            kc.id AS category_id,
+            kc.amazon_node_id,
+            kc.category_name,
+            kc.category_path,
+            kc.parent_path,
+            kr.snapshot_date,
+            kr.bsr,
+            kr.price
+        FROM kindle_ranking kr
+        JOIN kindle_category kc ON kc.id = kr.category_id
+        WHERE kr.book_id = ANY(%s) AND kr.bsr IS NOT NULL
+        ORDER BY kr.book_id ASC, kc.category_name ASC, kr.snapshot_date ASC
+        """,
+        [deduped_book_ids],
+    )
+
+    grouped_books: dict[int, dict[int, dict[str, object]]] = {
+        book_id: {} for book_id in deduped_book_ids
+    }
+    for row in rows:
+        book_id = int(row["book_id"])
+        book_categories = grouped_books.setdefault(book_id, {})
+        cat_id = row["category_id"]
+        category = book_categories.get(cat_id)
+        if category is None:
+            category = {
+                "category_id": cat_id,
+                "amazon_node_id": row.get("amazon_node_id"),
+                "category_name": row["category_name"],
+                "category_path": row.get("category_path"),
+                "parent_path": row.get("parent_path"),
+                "data_points": 0,
+                "timeline": [],
+            }
+            book_categories[cat_id] = category
+
+        category["data_points"] = int(category["data_points"]) + 1
+        timeline = category["timeline"]
+        if not isinstance(timeline, list):
+            timeline = []
+            category["timeline"] = timeline
+        timeline.append(
+            {
+                "snapshot_date": (
+                    row["snapshot_date"].isoformat()
+                    if hasattr(row["snapshot_date"], "isoformat")
+                    else row["snapshot_date"]
+                ),
+                "bsr": row["bsr"],
+                "price": row["price"],
+            }
+        )
+
+    return {
+        book_id: _tracking_category_from_normalized(
+            _normalize_book_categories(list(categories.values()))
+        )
+        for book_id, categories in grouped_books.items()
+    }
+
+
 def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
     rows = _safe_query(
         """
@@ -568,6 +675,8 @@ __all__ = [
     "_invalidate_kindle_categories_cache",
     "_keepa_json",
     "_normalize_book_categories",
+    "_tracking_categories_for_book_ids",
+    "_tracking_category_from_normalized",
     "_set_cached_keepa_category_context",
     "_set_cached_kindle_categories",
 ]
