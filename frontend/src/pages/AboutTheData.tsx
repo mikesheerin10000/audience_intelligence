@@ -163,6 +163,12 @@ const sections: FaqSection[] = [
           "TikTok captions are often abbreviated, full of slang, and use emojis in place of words. An LLM parses these captions to extract which book or IP is being discussed. This works reliably for distinctive titles but is less accurate for books with common or generic names.",
       },
       {
+        id: "ai-tiktok-book-detection",
+        question: "How are books detected from TikTok posts?",
+        answer:
+          "The TikTok scan pulls captions from scanned TikTok posts to extract specific book titles and authors, then normalizes obvious abbreviations like ACOTAR to the canonical title. It ignores trope-style hashtags unless the caption points to a specific book. This is currently caption-based only: it does not currently read on-screen text, video frames, or audio, so books mentioned only in the video itself can be missed.",
+      },
+      {
         id: "ai-generic-titles",
         question: "What happens with generic book titles?",
         answer:

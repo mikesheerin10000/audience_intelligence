@@ -232,6 +232,24 @@ describe("routing", () => {
     });
   });
 
+  it("/about-the-data explains how TikTok book mentions are detected", async () => {
+    await renderAt("/about-the-data");
+    const tiktokQuestion = await screen.findByRole("button", {
+      name: "How are books detected from TikTok posts?",
+    });
+    await act(async () => {
+      fireEvent.click(tiktokQuestion);
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByText(/captions from scanned TikTok posts to extract specific book titles and authors/i),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(/it does not currently read on-screen text, video frames, or audio/i),
+      ).toBeTruthy();
+    });
+  });
+
   it("/topics redirects to /kindle", async () => {
     const loc = await renderAt("/topics");
     await waitFor(() => {

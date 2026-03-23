@@ -879,7 +879,9 @@ export default function TikTokDiscovery() {
                     (same method as hashtag group spike alerts). A book appears
                     here only when its recent post count or view count is 50%+
                     above the 30-day average -- meaning something changed, not
-                    just that it's popular.
+                    just that it's popular. Book rows come from AI extraction
+                    on scanned captions, so books mentioned only in the video
+                    itself can be missed.
                   </p>
                   {spikingBooks.length > 0 ? (
                     <table
@@ -1058,7 +1060,9 @@ export default function TikTokDiscovery() {
                         groups. Unlike Spiking Books above, this is a cumulative
                         ranking (total views / days since first seen) -- it
                         shows which books have the most TikTok traction overall,
-                        not which ones are newly surging.
+                        not which ones are newly surging. These book mentions
+                        also come from caption extraction rather than OCR or
+                        audio analysis.
                       </p>
                     </div>
                     <select
