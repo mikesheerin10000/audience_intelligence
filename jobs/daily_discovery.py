@@ -332,16 +332,10 @@ def run_scoring_phase(target_date: date) -> dict[str, Any]:
 
 
 def run_triage_phase() -> dict[str, Any]:
-    from engine.triage import notify_high_alerts, triage_pending_alerts
+    from engine.triage import triage_pending_alerts
 
     counts = triage_pending_alerts(days_back=7)
-    notify_result = {}
-    if counts.get("high", 0) > 0:
-        try:
-            notify_result = notify_high_alerts(days_back=1)
-        except Exception:
-            logger.exception("Alert notification failed")
-    return {"triaged": counts, "notifications": notify_result}
+    return {"triaged": counts}
 
 
 def _run_phase(

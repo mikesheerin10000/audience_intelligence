@@ -109,7 +109,7 @@ def detect_spikes_for_group(group_id, group_name, as_of_date=None):
     return alerts
 
 
-def store_alert(alert, top_posts=None):
+def store_alert(alert, top_posts=None, corroboration=None):
     import json
 
     from engine.base_detector import DetectedAlert, store_unified_alert
@@ -147,6 +147,7 @@ def store_alert(alert, top_posts=None):
             avg_30d=alert["avg_30d"],
             improvement=alert["improvement"],
             details={"top_posts": top_posts or []},
+            corroboration=corroboration or {},
             detected_date=alert["detected_date"],
         )
     )
@@ -166,7 +167,7 @@ def detect_spikes_all(as_of_date=None):
     return all_alerts
 
 
-def run_detection(group_id=None, as_of_date=None):
+def run_detection(group_id=None, as_of_date=None, corroborate=True):
     if as_of_date is None:
         as_of_date = date.today()
 
@@ -187,7 +188,24 @@ def run_detection(group_id=None, as_of_date=None):
     for group in groups:
         alerts = detect_spikes_for_group(group["id"], group["name"], as_of_date)
         for alert in alerts:
-            store_alert(alert)
+            corr = {}
+            if corroborate:
+                try:
+                    from engine.corroboration import corroborate_spike
+
+                    corr = corroborate_spike(
+                        None, alert["group_name"], None
+                    )
+                    logger.info(
+                        "  Corroboration for %s: %s",
+                        alert["group_name"],
+                        list(corr.keys()) if corr else "none",
+                    )
+                except Exception as e:
+                    logger.warning(
+                        "Corroboration failed for %s: %s", alert["group_name"], e
+                    )
+            store_alert(alert, corroboration=corr)
         all_alerts.extend(alerts)
 
     logger.info(

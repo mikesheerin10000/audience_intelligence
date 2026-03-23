@@ -203,7 +203,50 @@ def triage_alert(alert_id, corroboration, spike_source):
         result.triage_status,
         result.reasons,
     )
+
+    if result.triage_status == "high":
+        try:
+            _notify_single_alert(alert_id)
+        except Exception as e:
+            logger.warning("Immediate notification failed for alert %s: %s", alert_id, e)
+
     return result
+
+
+def _notify_single_alert(alert_id):
+    from db.connection import execute_query
+
+    rows = execute_query(
+        """
+        SELECT id, source, subject_title, subject_author,
+               corroboration_score, triage_reasons, improvement
+        FROM discovery_alert
+        WHERE id = %s
+        """,
+        (alert_id,),
+    )
+    if not rows:
+        return
+
+    alerts = [dict(rows[0])]
+    text = _build_notification_text(alerts)
+
+    import os
+
+    webhook = os.getenv("SLACK_WEBHOOK_URL", "")
+    if not webhook:
+        try:
+            from api.routes.digest import _get_config
+
+            cfg = _get_config()
+            webhook = cfg.get("slack_webhook_url", "")
+        except Exception:
+            pass
+
+    if webhook:
+        from api.routes.digest import send_slack_digest
+
+        send_slack_digest(webhook, text)
 
 
 def triage_pending_alerts(days_back=7):
