@@ -9,10 +9,10 @@ logger = logging.getLogger(__name__)
 
 SOURCE_VELOCITY_COLUMN = {
     "google_trends": "google_trends_velocity",
-    # "youtube": "youtube_velocity",
+    "youtube": "youtube_velocity",
     "reddit": "reddit_velocity",
     "kindle": "kindle_velocity",
-    # "tiktok": "tiktok_velocity",
+    "tiktok": "tiktok_velocity",
 }
 
 

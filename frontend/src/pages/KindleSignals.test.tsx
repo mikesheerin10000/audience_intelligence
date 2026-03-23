@@ -81,6 +81,10 @@ function makeAlert(id: number): UnifiedAlert {
     topic_id: null,
     detected_date: "2026-03-14",
     status: "new",
+    corroboration_score: null,
+    triage_status: null,
+    triage_reasons: null,
+    triage_source_scores: null,
   };
 }
 

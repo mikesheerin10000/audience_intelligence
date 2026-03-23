@@ -582,7 +582,14 @@ function CorroborationSection({ corroboration }: { corroboration?: Record<string
                     {data.matched_title != null && <span className="muted">{String(data.matched_title)}</span>}
                   </>
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle"].includes(key) && (
+                {key === "youtube" && (
+                  <>
+                    {data.video_count != null && <span>Videos: <strong>{String(data.video_count)}</strong></span>}
+                    {data.total_views != null && <span>Total views: <strong>{Number(data.total_views).toLocaleString()}</strong></span>}
+                    {data.unique_creators != null && <span>Creators: <strong>{String(data.unique_creators)}</strong></span>}
+                  </>
+                )}
+                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "youtube"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(data, null, 2)}
                   </pre>
@@ -686,6 +693,40 @@ export default function UnifiedAlertCard({
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
             {headerControl}
             <span className="chip" style={{ fontSize: "0.7rem" }}>{sourceLabel}</span>
+            {alert.triage_status && alert.triage_status !== "pending" && (
+              <span
+                className="chip"
+                title={
+                  alert.corroboration_score != null
+                    ? `Score: ${alert.corroboration_score}/100${
+                        alert.triage_reasons ? "\n" + (alert.triage_reasons as string[]).join("\n") : ""
+                      }`
+                    : undefined
+                }
+                style={{
+                  fontSize: "0.65rem",
+                  fontWeight: 600,
+                  background:
+                    alert.triage_status === "high"
+                      ? "var(--success-bg, #dcfce7)"
+                      : alert.triage_status === "medium"
+                        ? "var(--warning-bg, #fef9c3)"
+                        : "var(--muted-bg, #f3f4f6)",
+                  color:
+                    alert.triage_status === "high"
+                      ? "var(--success, #16a34a)"
+                      : alert.triage_status === "medium"
+                        ? "var(--warning, #a16207)"
+                        : "var(--muted, #6b7280)",
+                }}
+              >
+                {alert.triage_status === "high"
+                  ? `HIGH ${alert.corroboration_score ?? ""}`
+                  : alert.triage_status === "medium"
+                    ? `MED ${alert.corroboration_score ?? ""}`
+                    : `NOISE ${alert.corroboration_score ?? ""}`}
+              </span>
+            )}
             <h4 style={{ margin: 0 }}>{displayTitle}</h4>
             {links && (
               <span style={{ display: "inline-flex", gap: "0.3rem", marginLeft: "0.2rem" }}>

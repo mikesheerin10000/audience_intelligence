@@ -1,9 +1,9 @@
 SOURCE_WEIGHTS = {
     "google_trends": 1.0,
-    # "youtube": 1.0,
+    "youtube": 1.0,
     "reddit": 0.9,
     "kindle": 0.7,
-    # "tiktok": 0.6,
+    "tiktok": 0.6,
     # "trade_press": 0.3,
 }
 
@@ -11,12 +11,28 @@ BREADTH_MULTIPLIERS = {
     1: 1.0,
     2: 1.8,
     3: 2.8,
-    # 4: 3.5,
-    # 5: 4.0,
-    # 6: 4.2,
+    4: 3.5,
+    5: 4.0,
 }
 
 SIGNAL_THRESHOLD = 25
+
+CORROBORATION_WEIGHTS = {
+    "google_trends": 15,
+    "wikipedia": 12,
+    "reddit": 15,
+    "tiktok": 12,
+    "instagram": 10,
+    "youtube": 12,
+}
+
+TRIAGE_THRESHOLDS = {
+    "high": 60,
+    "medium": 30,
+}
+
+BREADTH_BONUS_PER_SOURCE = 10
+STRONG_SIGNAL_BONUS = 10
 
 ABSOLUTE_THRESHOLDS = {
     "interest_over_time": 50,

@@ -35,14 +35,16 @@ class DetectedAlert:
 
 
 def store_unified_alert(alert: DetectedAlert):
-    execute_write(
+    rows = execute_write(
         """
         INSERT INTO discovery_alert
             (source, alert_type, subject_type, subject_title, subject_author,
              source_ref, spike_metric, current_value, avg_7d, avg_30d,
              improvement, details, corroboration, detected_date, status)
         VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s, %s)
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (source, subject_title, COALESCE(spike_metric, ''), detected_date)
+        DO UPDATE SET updated_at = NOW()
+        RETURNING id
         """,
         (
             alert.source,
@@ -62,6 +64,16 @@ def store_unified_alert(alert: DetectedAlert):
             alert.status,
         ),
     )
+    alert_id = rows[0]["id"] if rows else None
+
+    if alert_id and alert.corroboration:
+        try:
+            from engine.triage import triage_alert
+            triage_alert(alert_id, alert.corroboration, alert.source)
+        except Exception as e:
+            logger.warning("Triage failed for alert %s: %s", alert_id, e)
+
+    return alert_id
 
 
 def corroborate(title, author=None):

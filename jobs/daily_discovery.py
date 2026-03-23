@@ -50,6 +50,7 @@ PIPELINE_PHASE_ORDER = [
     "topic_resolution",
     "measurement",
     "scoring",
+    "triage",
 ]
 
 
@@ -333,6 +334,19 @@ def run_scoring_phase(target_date: date) -> dict[str, Any]:
     return {}
 
 
+def run_triage_phase() -> dict[str, Any]:
+    from engine.triage import notify_high_alerts, triage_pending_alerts
+
+    counts = triage_pending_alerts(days_back=7)
+    notify_result = {}
+    if counts.get("high", 0) > 0:
+        try:
+            notify_result = notify_high_alerts(days_back=1)
+        except Exception:
+            logger.exception("Alert notification failed")
+    return {"triaged": counts, "notifications": notify_result}
+
+
 def _run_phase(
     phase_key: str,
     phase_label: str,
@@ -484,6 +498,14 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
         checkpoint_key,
         checkpoint,
         lambda: run_scoring_phase(target_date=target_date),
+    )
+    _run_phase(
+        "triage",
+        "Step 7: Alert triage",
+        results,
+        checkpoint_key,
+        checkpoint,
+        run_triage_phase,
     )
 
     total_elapsed = time.time() - pipeline_start

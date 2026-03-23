@@ -40,6 +40,7 @@ def list_alerts(
     max_bsr: int = Query(None),
     tracked_only: bool = Query(False),
     kindle_unlimited: bool = Query(None),
+    triage_status: str = Query(None),
 ):
     clauses = ["status = %s"]
     params: list = [status]
@@ -80,6 +81,9 @@ def list_alerts(
             """
         )
         params.append(kindle_unlimited)
+    if triage_status:
+        clauses.append("triage_status = %s")
+        params.append(triage_status)
 
     tiebreak = ", detected_date DESC, id DESC"
     sort_map = {
@@ -87,6 +91,7 @@ def list_alerts(
         "oldest": "detected_date ASC, id ASC",
         "best_bsr": "current_value ASC NULLS LAST" + tiebreak,
         "title": "subject_title ASC" + tiebreak,
+        "best_corroboration": "corroboration_score DESC NULLS LAST" + tiebreak,
     }
     order = sort_map.get(sort, "detected_date DESC, id DESC")
     where = " AND ".join(clauses)
@@ -168,6 +173,23 @@ def alert_counts(
     result = {r["status"]: r["count"] for r in rows}
     result["_last_scan_date"] = last_scan
     return result
+
+
+@router.get("/api/alerts/triage-summary")
+def triage_summary(max_age_days: int = Query(7)):
+    rows = _safe_query(
+        """
+        SELECT COALESCE(triage_status, 'pending') AS triage_status,
+               COUNT(*) AS count,
+               ROUND(AVG(corroboration_score)::numeric, 1) AS avg_score
+        FROM discovery_alert
+        WHERE detected_date >= CURRENT_DATE - %s * interval '1 day'
+        GROUP BY COALESCE(triage_status, 'pending')
+        ORDER BY count DESC
+        """,
+        [max_age_days],
+    )
+    return {r["triage_status"]: {"count": r["count"], "avg_score": r["avg_score"]} for r in rows}
 
 
 @router.get("/api/alerts/{alert_id}")

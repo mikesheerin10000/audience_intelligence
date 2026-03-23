@@ -484,6 +484,10 @@ export type UnifiedAlert = {
   topic_id: number | null;
   detected_date: string;
   status: string;
+  corroboration_score: number | null;
+  triage_status: string | null;
+  triage_reasons: string[] | null;
+  triage_source_scores: Record<string, number> | null;
 };
 
 export type DiscoveryConfig = {

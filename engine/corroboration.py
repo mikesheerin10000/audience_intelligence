@@ -390,6 +390,43 @@ def _corroborate_tiktok(title):
     return None
 
 
+def _corroborate_youtube(title, author=None):
+    if not ENSEMBLEDATA_API_TOKEN:
+        return None
+    try:
+        from ensembledata.api import EDClient
+
+        client = EDClient(ENSEMBLEDATA_API_TOKEN)
+        search_term = f"{title} {author}" if author else title
+        result = client.youtube.keyword_search(keyword=search_term, depth=1, period="month")
+        data = result.data
+        if not data:
+            return None
+
+        videos = data if isinstance(data, list) else data.get("items") or data.get("data") or []
+        if not videos:
+            return None
+
+        total_views = 0
+        creators = set()
+        for v in videos:
+            stats = v.get("statistics") or v.get("stats") or {}
+            total_views += int(stats.get("viewCount") or stats.get("view_count") or 0)
+            snippet = v.get("snippet") or {}
+            channel = snippet.get("channelTitle") or v.get("channel") or ""
+            if channel:
+                creators.add(channel)
+
+        return {
+            "video_count": len(videos),
+            "total_views": total_views,
+            "unique_creators": len(creators),
+        }
+    except Exception as e:
+        logger.warning("YouTube corroboration failed for %s: %s", title, e)
+    return None
+
+
 def corroborate_spike(asin, title, author):
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -400,6 +437,7 @@ def corroborate_spike(asin, title, author):
         "reddit": lambda: corroborate_reddit(title),
         "tiktok": lambda: _corroborate_tiktok(title),
         "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
+        "youtube": lambda: _corroborate_youtube(title, author),
     }
 
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:

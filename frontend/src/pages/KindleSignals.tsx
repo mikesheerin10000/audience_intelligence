@@ -34,7 +34,16 @@ const SORT_OPTIONS = [
   { value: "oldest", label: "Oldest first" },
   { value: "biggest", label: "Biggest spike" },
   { value: "best_bsr", label: "Best BSR" },
+  { value: "best_corroboration", label: "Best corroboration" },
   { value: "title", label: "Title A-Z" },
+] as const;
+
+const TRIAGE_OPTIONS = [
+  { value: "", label: "All confidence" },
+  { value: "high", label: "High confidence" },
+  { value: "medium", label: "Medium confidence" },
+  { value: "noise", label: "Noise" },
+  { value: "pending", label: "Pending triage" },
 ] as const;
 
 const SPIKE_TYPE_OPTIONS = [
@@ -160,6 +169,7 @@ export default function KindleSignals() {
   const [filterMaxBsr, setFilterMaxBsr] = useState("");
   const [filterTrackedOnly, setFilterTrackedOnly] = useState(false);
   const [filterKU, setFilterKU] = useState<boolean | null>(null);
+  const [filterTriage, setFilterTriage] = useState("");
   const BULK_TRACK_CONCURRENCY = 4;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -234,8 +244,9 @@ export default function KindleSignals() {
     if (filterMaxBsr) parts.push(`&max_bsr=${filterMaxBsr}`);
     if (filterTrackedOnly) parts.push("&tracked_only=true");
     if (filterKU != null) parts.push(`&kindle_unlimited=${filterKU}`);
+    if (filterTriage) parts.push(`&triage_status=${encodeURIComponent(filterTriage)}`);
     return parts.join("");
-  }, [filterSpikeType, filterCategoryId, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU]);
+  }, [filterSpikeType, filterCategoryId, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU, filterTriage]);
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
@@ -1023,6 +1034,17 @@ export default function KindleSignals() {
                   <option value="false">Not in KU</option>
                 </select>
               </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <span className="muted">Confidence</span>
+                <select
+                  value={filterTriage}
+                  onChange={(e) => setFilterTriage(e.target.value)}
+                >
+                  {TRIAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </label>
               <label style={{ display: "flex", alignItems: "flex-end", gap: "0.3rem", fontSize: "0.85rem", paddingBottom: "0.2rem" }}>
                 <input
                   type="checkbox"
@@ -1041,6 +1063,7 @@ export default function KindleSignals() {
                   setFilterMaxBsr("");
                   setFilterTrackedOnly(false);
                   setFilterKU(null);
+                  setFilterTriage("");
                 }}
               >
                 Clear filters

@@ -140,6 +140,14 @@ investigate topic_id:
 digest:
     uv run python -m scripts.send_digest
 
+# Score pending alerts and assign triage status (high/medium/noise)
+triage:
+    uv run python -m engine.triage --score-pending
+
+# Send Slack/email notifications for high-confidence alerts
+notify:
+    uv run python -m engine.triage --notify
+
 # ---------------------------------------------------------------------------
 # Dev tools
 # ---------------------------------------------------------------------------
