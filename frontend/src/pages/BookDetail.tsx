@@ -65,7 +65,10 @@ export default function BookDetail() {
         const params = res.job_id ? `?job_id=${res.job_id}` : "";
         navigate(`/topics/${res.topic_id}${params}`);
       } else {
-        const res = await postJson<{ topic_id: number }>("/api/topics", { title: data.book.title, category: "Books" });
+        const res = await postJson<{ topic_id: number }>("/api/topics", {
+          title: data.book.title,
+          category: data.tracking_category || "Books",
+        });
         navigate(`/topics/${res.topic_id}`);
       }
     } catch (err: any) {

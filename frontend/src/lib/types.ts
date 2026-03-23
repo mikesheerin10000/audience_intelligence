@@ -400,6 +400,7 @@ export type KindleSearchResult = {
   source: "kindle" | "tiktok";
   total_views: number | null;
   post_count: number | null;
+  category: string | null;
 };
 
 export type KeepaSearchResult = {
@@ -449,6 +450,7 @@ export type BookFullResponse = {
   categories: BookCategory[];
   raw_categories: RawBookCategory[];
   category_note: string | null;
+  tracking_category: string | null;
   corroboration: Record<string, unknown> | null;
   alert: {
     id: number;

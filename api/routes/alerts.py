@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from api.helpers import PYTHON, _safe_query, _safe_transaction, _safe_write
 from api.jobs import start_job
+from api.services.kindle_books import _build_book_summary
 from db.app_config import get_kindle_keepa_last_success_date
 
 logger = logging.getLogger(__name__)
@@ -300,9 +301,22 @@ def _load_topic_config(topic_id: int) -> dict:
 
 
 def _build_promote_writes(
-    topic_id: int, alert_id: int, source: str, ref: dict, alert: dict
+    topic_id: int,
+    alert_id: int,
+    source: str,
+    ref: dict,
+    alert: dict,
+    category: str | None = None,
 ) -> list[tuple[str, list | None]]:
     writes: list[tuple[str, list | None]] = []
+
+    if category:
+        writes.append(
+            (
+                "UPDATE topic SET category = %s, updated_at = NOW() WHERE id = %s",
+                [category, topic_id],
+            )
+        )
 
     if source == "kindle":
         asin = ref.get("asin")
@@ -440,10 +454,22 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
         else json.loads(alert["source_ref"])
     )
 
-    category = "Books" if alert["subject_type"] == "book" else None
+    category = None
+    if alert["subject_type"] == "book":
+        category = "Books"
+        if source == "kindle":
+            asin = ref.get("asin")
+            if isinstance(asin, str) and asin.strip():
+                summary = _build_book_summary(asin.strip())
+                if isinstance(summary, dict):
+                    tracking_category = summary.get("tracking_category")
+                    if isinstance(tracking_category, str) and tracking_category.strip():
+                        category = tracking_category.strip()
     topic_id = create_topic_impl(alert["subject_title"], category=category)
 
-    writes = _build_promote_writes(topic_id, alert_id, source, ref, alert)
+    writes = _build_promote_writes(
+        topic_id, alert_id, source, ref, alert, category=category
+    )
     _safe_transaction(writes)
 
     # Backfill TikTok signals outside the transaction (non-critical, best-effort)

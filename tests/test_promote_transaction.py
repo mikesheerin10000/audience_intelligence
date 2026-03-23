@@ -58,6 +58,58 @@ def test_promote_kindle_alert_uses_single_transaction(monkeypatch):
     assert any("status = 'promoted'" in s for s in sqls)
 
 
+def test_promote_kindle_alert_uses_tracking_category_and_persists_it(monkeypatch):
+    captured_transactions: list[list[tuple[str, list | None]]] = []
+    captured_create_category: list[str | None] = []
+
+    alert_row = {
+        "id": 15,
+        "source": "kindle",
+        "source_ref": {"asin": "B000ROM"},
+        "subject_title": "Romance Book",
+        "subject_type": "book",
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_transaction(writes):
+        captured_transactions.append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    def fake_create_topic(title, category=None):
+        captured_create_category.append(category)
+        return 52
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(alerts, "_safe_write", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        alerts,
+        "_build_book_summary",
+        lambda asin: {"tracking_category": "Romance"} if asin == "B000ROM" else None,
+    )
+    monkeypatch.setattr("engine.topic_resolver.create_topic", fake_create_topic)
+
+    result = alerts.promote_alert(15, alerts.PromoteRequest(auto_setup=False))
+
+    assert result["topic_id"] == 52
+    assert captured_create_category == ["Romance"]
+    assert len(captured_transactions) == 1
+    writes = captured_transactions[0]
+    assert any(
+        "UPDATE topic SET category = %s, updated_at = NOW() WHERE id = %s" == sql
+        and params == ["Romance", 52]
+        for sql, params in writes
+    )
+
+
 def test_promote_tiktok_group_backfills_outside_transaction(monkeypatch):
     captured_transactions: list[list] = []
     backfill_calls: list = []

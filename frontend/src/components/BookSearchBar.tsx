@@ -230,7 +230,7 @@ export default function BookSearchBar({
       } else {
         const resp = await postJson<{ topic_id: number }>("/api/topics", {
           title: result.title,
-          category: "Books",
+          category: result.category || "Books",
         });
         goToTopic(resp.topic_id);
       }
