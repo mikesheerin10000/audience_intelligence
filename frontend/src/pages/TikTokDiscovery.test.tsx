@@ -436,6 +436,25 @@ describe("TikTokDiscovery", () => {
     expect(screen.getByRole("button", { name: "Scan TikTok" })).toBeTruthy();
   });
 
+  it("documents that TikTok books come from caption extraction", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(
+        /book rows come from ai extraction on scanned captions/i,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /books mentioned only in the video itself can be missed/i,
+      ),
+    ).toBeTruthy();
+  });
+
   it("opens an aggregate book drawer from a spiking row", async () => {
     render(
       <MemoryRouter>
