@@ -193,9 +193,7 @@ def run_detection(group_id=None, as_of_date=None, corroborate=True):
                 try:
                     from engine.corroboration import corroborate_spike
 
-                    corr = corroborate_spike(
-                        None, alert["group_name"], None
-                    )
+                    corr = corroborate_spike(None, alert["group_name"], None)
                     logger.info(
                         "  Corroboration for %s: %s",
                         alert["group_name"],
