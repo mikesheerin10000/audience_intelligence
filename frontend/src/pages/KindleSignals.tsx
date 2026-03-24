@@ -123,6 +123,7 @@ export default function KindleSignals() {
   const sortParam = searchParams.get("sort");
   const ageParam = parseIntParam(searchParams.get("age"));
   const pageParam = parseIntParam(searchParams.get("page"));
+  const triageParam = searchParams.get("triage_status");
 
   const [activeTab, setActiveTab] = useState<TabId>(
     isTabId(tabParam) ? tabParam : "new"
@@ -170,7 +171,7 @@ export default function KindleSignals() {
   const [filterMaxBsr, setFilterMaxBsr] = useState("");
   const [filterTrackedOnly, setFilterTrackedOnly] = useState(false);
   const [filterKU, setFilterKU] = useState<boolean | null>(null);
-  const [filterTriage, setFilterTriage] = useState("");
+  const [filterTriage, setFilterTriage] = useState(triageParam || "");
   const BULK_TRACK_CONCURRENCY = 4;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -263,10 +264,13 @@ export default function KindleSignals() {
     if (page <= 1) next.delete("page");
     else next.set("page", String(page));
 
+    if (filterTriage) next.set("triage_status", filterTriage);
+    else next.delete("triage_status");
+
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [activeTab, maxAgeDays, sortOrder, page, searchParams, setSearchParams]);
+  }, [activeTab, maxAgeDays, sortOrder, page, filterTriage, searchParams, setSearchParams]);
 
   useEffect(() => {
     setCountsLoading(true);
@@ -277,10 +281,10 @@ export default function KindleSignals() {
   }, [refreshKey, ageQuery]);
 
   useEffect(() => {
-    getJson<Record<string, { count: number }>>(`/api/alerts/triage-summary?max_age_days=${maxAgeDays || 9999}`)
+    getJson<Record<string, { count: number }>>(`/api/alerts/triage-summary?max_age_days=${maxAgeDays || 9999}&source=kindle&status=${activeTab}`)
       .then((data) => setTriageSummary(data))
       .catch(() => {});
-  }, [refreshKey, maxAgeDays]);
+  }, [refreshKey, maxAgeDays, activeTab]);
 
   useEffect(() => {
     let cancelled = false;

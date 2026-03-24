@@ -155,7 +155,7 @@ export default function App() {
   useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
-    getJson<{ high?: { count: number } }>("/api/alerts/triage-summary?max_age_days=7")
+    getJson<{ high?: { count: number } }>("/api/alerts/triage-summary?max_age_days=7&source=kindle&status=new")
       .then((data) => {
         if (!cancelled) setHighAlertCount(data.high?.count ?? 0);
       })

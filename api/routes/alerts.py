@@ -176,18 +176,31 @@ def alert_counts(
 
 
 @router.get("/api/alerts/triage-summary")
-def triage_summary(max_age_days: int = Query(7)):
+def triage_summary(
+    max_age_days: int = Query(7),
+    source: str = Query(None),
+    status: str = Query(None),
+):
+    clauses = ["detected_date >= CURRENT_DATE - %s * interval '1 day'"]
+    params: list = [max_age_days]
+    if source:
+        clauses.append("source = %s")
+        params.append(source)
+    if status:
+        clauses.append("status = %s")
+        params.append(status)
+    where = " AND ".join(clauses)
     rows = _safe_query(
-        """
+        f"""
         SELECT COALESCE(triage_status, 'pending') AS triage_status,
                COUNT(*) AS count,
                ROUND(AVG(corroboration_score)::numeric, 1) AS avg_score
         FROM discovery_alert
-        WHERE detected_date >= CURRENT_DATE - %s * interval '1 day'
+        WHERE {where}
         GROUP BY COALESCE(triage_status, 'pending')
         ORDER BY count DESC
         """,
-        [max_age_days],
+        params,
     )
     return {
         r["triage_status"]: {"count": r["count"], "avg_score": r["avg_score"]}
