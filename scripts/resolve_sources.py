@@ -130,7 +130,11 @@ def call_claude(topic):
                 text[:300],
             )
             return {}
-    return json.loads(text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        logger.warning("LLM returned malformed JSON: %s", text[:300])
+        return {}
 
 
 def _check_wikipedia_article(title):
