@@ -492,7 +492,8 @@ def _corroborate_web_intel(title, author=None):
             parsed = {
                 "web_mentions": [],
                 "buzz_summary": text[:500],
-                "signal_strength": "unknown",
+                "signal_strength": "none",
+                "parse_failed": True,
             }
 
         parsed["source_model"] = "perplexity/sonar-pro"

@@ -119,13 +119,15 @@ def _score_source(source_key, data):
         return pts, f"YouTube {videos} videos, {views:,} views"
 
     if source_key == "web_intel":
+        if data.get("parse_failed"):
+            return 0.0, None
         strength = data.get("signal_strength", "none")
         mentions = data.get("web_mentions") or []
         adaptation = data.get("adaptation_status", "none")
-        if strength == "none" and not mentions:
+        if strength in ("none", "unknown") and not mentions:
             return 0.0, None
-        strength_map = {"weak": 0.3, "moderate": 0.6, "strong": 1.0, "unknown": 0.2}
-        ratio = strength_map.get(strength, 0.1)
+        strength_map = {"weak": 0.3, "moderate": 0.6, "strong": 1.0}
+        ratio = strength_map.get(strength, 0.0)
         if adaptation in ("announced", "in_production"):
             ratio = max(ratio, 0.8)
         elif adaptation == "rumored":
@@ -198,6 +200,14 @@ def triage_alert(alert_id, corroboration, spike_source):
     result = score_corroboration(corroboration, spike_source)
     now = datetime.now(timezone.utc)
 
+    from db.connection import execute_query
+
+    prior = execute_query(
+        "SELECT triage_status FROM discovery_alert WHERE id = %s",
+        (alert_id,),
+    )
+    prior_status = prior[0]["triage_status"] if prior else None
+
     execute_write(
         """
         UPDATE discovery_alert
@@ -226,7 +236,8 @@ def triage_alert(alert_id, corroboration, spike_source):
         result.reasons,
     )
 
-    if result.triage_status == "high":
+    newly_high = result.triage_status == "high" and prior_status != "high"
+    if newly_high:
         try:
             _notify_single_alert(alert_id)
         except Exception as e:
