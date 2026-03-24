@@ -542,7 +542,15 @@ def resolve(topic_id, skip_validation=False):
         )
 
     proposed = call_claude(topic)
-    logger.info("Claude proposed %d sources: %s", len(proposed), list(proposed.keys()))
+    if not proposed:
+        logger.warning(
+            "LLM could not resolve any source identifiers for '%s'. "
+            "This may be an obscure title or a provider issue. "
+            "Existing config (if any) is preserved.",
+            topic["display_name"],
+        )
+        return None
+    logger.info("LLM proposed %d sources: %s", len(proposed), list(proposed.keys()))
     for source, cfg in proposed.items():
         logger.info("  %s: %s", source, json.dumps(cfg, ensure_ascii=False))
 
@@ -670,7 +678,9 @@ def main():
         print("OPENROUTER_API_KEY not set in environment")
         raise SystemExit(1)
 
-    resolve(args.topic_id, skip_validation=args.skip_validation)
+    result = resolve(args.topic_id, skip_validation=args.skip_validation)
+    if result is None:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
