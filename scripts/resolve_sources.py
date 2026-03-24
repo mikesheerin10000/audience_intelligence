@@ -123,6 +123,13 @@ def call_claude(topic):
         match = re.search(r"\{.*\}", text, re.DOTALL)
         if match:
             text = match.group(0)
+        else:
+            logger.warning(
+                "LLM returned no JSON for topic — likely could not identify it. "
+                "Response: %s",
+                text[:300],
+            )
+            return {}
     return json.loads(text)
 
 
