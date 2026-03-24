@@ -14,6 +14,7 @@ import type {
   TikTokHashtagTimelinePoint,
   TikTokTrendingBook,
   TikTokSpikingBook,
+  UnifiedAlert,
 } from "../lib/types";
 import TikTokCreators from "../components/TikTokCreators";
 import TikTokBookDetail from "../components/TikTokBookDetail";
@@ -22,6 +23,7 @@ import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
 import PageHeader from "../components/PageHeader";
 import { SkeletonCard, SkeletonText } from "../components/Skeleton";
+import UnifiedAlertCard from "../components/UnifiedAlertCard";
 
 const HASHTAG_COLORS = [
   "#e74c3c",
@@ -257,9 +259,12 @@ function TikTokDiscoveryInsightsLoadingShell() {
 export default function TikTokDiscovery() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const triageParam = searchParams.get("triage_status");
   const [groups, setGroups] = useState<TikTokHashtagGroup[]>([]);
   const [groupStats, setGroupStats] = useState<TikTokGroupStats[]>([]);
   const [jobId, setJobId] = useState<string | null>(null);
+  const [triageAlerts, setTriageAlerts] = useState<UnifiedAlert[]>([]);
+  const [triageLoading, setTriageLoading] = useState(false);
 
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupHashtags, setNewGroupHashtags] = useState("");
@@ -377,6 +382,31 @@ export default function TikTokDiscovery() {
       cancelled = true;
     };
   }, [refreshKey, trendingSort]);
+
+  useEffect(() => {
+    if (!triageParam) {
+      setTriageAlerts([]);
+      setTriageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setTriageLoading(true);
+    getJson<{ items: UnifiedAlert[]; total: number }>(
+      `/api/alerts?status=new&source=tiktok&triage_status=${encodeURIComponent(triageParam)}&sort=best_corroboration&limit=20`,
+    )
+      .then((resp) => {
+        if (!cancelled) setTriageAlerts(resp.items);
+      })
+      .catch(() => {
+        if (!cancelled) setTriageAlerts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTriageLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [triageParam, refreshKey]);
 
   useEffect(() => {
     const bookTitle = searchParams.get("book_title");
@@ -847,6 +877,26 @@ export default function TikTokDiscovery() {
         >
           {dashboardNotice}
         </p>
+      )}
+
+      {triageParam && (
+        <div className="card" style={{ marginBottom: "1rem" }}>
+          <h3 style={{ marginBottom: "0.35rem" }}>High-confidence alerts</h3>
+          <p className="muted" style={{ marginBottom: "0.75rem" }}>
+            Dashboard-routed TikTok alerts filtered to `{triageParam}` confidence.
+          </p>
+          {triageLoading ? (
+            <p className="muted">Loading high-confidence alerts...</p>
+          ) : triageAlerts.length > 0 ? (
+            <div className="alert-list" style={{ gap: "0.5rem" }}>
+              {triageAlerts.map((alert) => (
+                <UnifiedAlertCard key={alert.id} alert={alert} actions={<></>} />
+              ))}
+            </div>
+          ) : (
+            <p className="muted">No matching TikTok alerts.</p>
+          )}
+        </div>
       )}
 
       {isSetupLoading && <TikTokDiscoveryLoadingShell />}

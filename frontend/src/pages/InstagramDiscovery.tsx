@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import type {
@@ -6,11 +7,13 @@ import type {
   IGSpikeAlert,
   IGCrossPlatformSignal,
   InstagramTimelinePoint,
+  UnifiedAlert,
 } from "../lib/types";
 import JobConsole from "../components/JobConsole";
 import ChartBoundary from "../components/ChartBoundary";
 import LineChart from "../components/LineChart";
 import PageHeader from "../components/PageHeader";
+import UnifiedAlertCard from "../components/UnifiedAlertCard";
 
 function fmtNum(n: number | null | undefined): string {
   if (n == null) return "--";
@@ -62,6 +65,8 @@ function metricLabel(metric: string): string {
 }
 
 export default function InstagramDiscovery() {
+  const [searchParams] = useSearchParams();
+  const triageParam = searchParams.get("triage_status");
   const [heatmap, setHeatmap] = useState<IGHeatmapGroup[]>([]);
   const [alerts, setAlerts] = useState<IGSpikeAlert[]>([]);
   const [crossPlatform, setCrossPlatform] = useState<IGCrossPlatformSignal[]>([]);
@@ -70,6 +75,8 @@ export default function InstagramDiscovery() {
   const [jobId, setJobId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [triageAlerts, setTriageAlerts] = useState<UnifiedAlert[]>([]);
+  const [triageLoading, setTriageLoading] = useState(false);
 
   const fetchAll = async () => {
     setError(null);
@@ -91,6 +98,31 @@ export default function InstagramDiscovery() {
   useEffect(() => {
     fetchAll();
   }, [refreshKey]);
+
+  useEffect(() => {
+    if (!triageParam) {
+      setTriageAlerts([]);
+      setTriageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setTriageLoading(true);
+    getJson<{ items: UnifiedAlert[]; total: number }>(
+      `/api/alerts?status=new&source=instagram&triage_status=${encodeURIComponent(triageParam)}&sort=best_corroboration&limit=20`,
+    )
+      .then((resp) => {
+        if (!cancelled) setTriageAlerts(resp.items);
+      })
+      .catch(() => {
+        if (!cancelled) setTriageAlerts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setTriageLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [triageParam, refreshKey]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
@@ -184,6 +216,26 @@ export default function InstagramDiscovery() {
         <div className="callout error">
           <strong>Some Instagram data failed to load.</strong>
           <span>{error}</span>
+        </div>
+      )}
+
+      {triageParam && (
+        <div className="card" style={{ marginBottom: "0.75rem" }}>
+          <h3 style={{ marginBottom: "0.35rem" }}>High-confidence alerts</h3>
+          <p className="muted" style={{ marginBottom: "0.75rem" }}>
+            Dashboard-routed Instagram alerts filtered to `{triageParam}` confidence.
+          </p>
+          {triageLoading ? (
+            <p className="muted">Loading high-confidence alerts...</p>
+          ) : triageAlerts.length > 0 ? (
+            <div className="alert-list" style={{ gap: "0.5rem" }}>
+              {triageAlerts.map((alert) => (
+                <UnifiedAlertCard key={alert.id} alert={alert} actions={<></>} />
+              ))}
+            </div>
+          ) : (
+            <p className="muted">No matching Instagram alerts.</p>
+          )}
         </div>
       )}
 

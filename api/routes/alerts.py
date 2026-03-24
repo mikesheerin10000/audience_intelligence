@@ -45,8 +45,13 @@ def list_alerts(
     clauses = ["status = %s"]
     params: list = [status]
     if source:
-        clauses.append("source = %s")
-        params.append(source)
+        if source == "tiktok":
+            clauses.append("source IN ('tiktok_group', 'tiktok_book')")
+        elif source == "instagram":
+            clauses.append("source = 'instagram_group'")
+        else:
+            clauses.append("source = %s")
+            params.append(source)
     if subject_type:
         clauses.append("subject_type = %s")
         params.append(subject_type)

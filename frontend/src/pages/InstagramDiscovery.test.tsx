@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateCache } from "../lib/api";
+import type { UnifiedAlert } from "../lib/types";
 import InstagramDiscovery from "./InstagramDiscovery";
 
 vi.mock("../components/PageHeader", () => ({
@@ -25,6 +26,14 @@ vi.mock("../components/LineChart", () => ({
   default: () => null,
 }));
 
+vi.mock("../components/UnifiedAlertCard", () => ({
+  default: ({ alert }: { alert: UnifiedAlert }) => (
+    <article>
+      <h2>{alert.subject_title}</h2>
+    </article>
+  ),
+}));
+
 const emptyJson = (body: unknown = {}) =>
   Promise.resolve(
     new Response(JSON.stringify(body), {
@@ -33,13 +42,41 @@ const emptyJson = (body: unknown = {}) =>
     }),
   );
 
+function makeUnifiedAlert(id: number): UnifiedAlert {
+  return {
+    id,
+    source: "instagram_group",
+    alert_type: "spike",
+    subject_type: "group",
+    subject_title: `Instagram Alert ${id}`,
+    subject_author: null,
+    source_ref: { group_id: 7 },
+    spike_metric: "media_count",
+    current_value: 50,
+    avg_7d: 25,
+    avg_30d: 20,
+    improvement: 1.5,
+    details: {},
+    corroboration: null,
+    topic_id: null,
+    detected_date: "2026-03-20",
+    status: "new",
+    corroboration_score: 79,
+    triage_status: "high",
+    triage_reasons: ["Instagram spike"],
+    triage_source_scores: null,
+  };
+}
+
 describe("InstagramDiscovery scan deduplication", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
   const scanBodies: Array<{ group_id: number | null; force: boolean }> = [];
+  const requestedUrls: string[] = [];
 
   beforeEach(() => {
     invalidateCache();
     scanBodies.length = 0;
+    requestedUrls.length = 0;
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
       const url =
         typeof input === "string"
@@ -47,6 +84,7 @@ describe("InstagramDiscovery scan deduplication", () => {
           : input instanceof Request
             ? input.url
             : String(input);
+      requestedUrls.push(url);
 
       if (url.includes("/api/instagram/heatmap")) {
         return emptyJson({
@@ -76,6 +114,9 @@ describe("InstagramDiscovery scan deduplication", () => {
       }
       if (url.includes("/api/instagram/alerts")) return emptyJson({ items: [] });
       if (url.includes("/api/instagram/cross-platform")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts?")) {
+        return emptyJson({ items: [makeUnifiedAlert(1)], total: 1 });
+      }
       if (url.includes("/api/operations/instagram/scan") && init?.method === "POST") {
         const body = JSON.parse(String(init.body ?? "{}")) as { group_id: number | null; force: boolean };
         scanBodies.push(body);
@@ -117,6 +158,22 @@ describe("InstagramDiscovery scan deduplication", () => {
         { group_id: null, force: false },
         { group_id: null, force: true },
       ]);
+    });
+  });
+
+  it("loads high-confidence alerts when triage_status is present in the URL", async () => {
+    render(
+      <MemoryRouter initialEntries={["/instagram?triage_status=high"]}>
+        <InstagramDiscovery />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const alertUrl = requestedUrls.find((url) => url.includes("/api/alerts?"));
+      expect(alertUrl).toBeTruthy();
+      expect(alertUrl).toContain("source=instagram");
+      expect(alertUrl).toContain("triage_status=high");
+      expect(screen.getByText("Instagram Alert 1")).toBeTruthy();
     });
   });
 });
