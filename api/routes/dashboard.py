@@ -309,6 +309,45 @@ def _build_summary():
             }
         )
 
+    agent_findings_rows = _safe_query(
+        """
+        SELECT id, source, subject_title, subject_author,
+               corroboration_score, triage_status, triage_reasons,
+               improvement, detected_date, topic_id,
+               corroboration->'ai_digest'->>'summary' AS ai_digest
+        FROM discovery_alert
+        WHERE triage_status = 'high'
+          AND detected_date >= %s
+          AND status = 'new'
+        ORDER BY corroboration_score DESC NULLS LAST
+        LIMIT 5
+        """,
+        [week_ago],
+    )
+    agent_findings = [dict(r) for r in agent_findings_rows]
+    for f in agent_findings:
+        if f.get("detected_date"):
+            f["detected_date"] = str(f["detected_date"])
+        reasons = f.get("triage_reasons")
+        if isinstance(reasons, str):
+            import json
+
+            f["triage_reasons"] = json.loads(reasons)
+
+    high_alert_count_rows = _safe_query(
+        """
+        SELECT COUNT(*) AS cnt
+        FROM discovery_alert
+        WHERE triage_status = 'high'
+          AND status = 'new'
+          AND detected_date >= %s
+        """,
+        [week_ago],
+    )
+    high_alert_count = (
+        int(high_alert_count_rows[0]["cnt"]) if high_alert_count_rows else 0
+    )
+
     surging = sum(
         1
         for t in enriched
@@ -324,7 +363,10 @@ def _build_summary():
         parts.append(f"{surging} heating up")
     if cooling:
         parts.append(f"{cooling} cooling off")
-    if new_discoveries:
+    if high_alert_count:
+        noun = "finding" if high_alert_count == 1 else "findings"
+        parts.append(f"{high_alert_count} high-confidence {noun}")
+    elif new_discoveries:
         discovery_count = len(new_discoveries)
         noun = "alert" if discovery_count == 1 else "alerts"
         parts.append(f"{discovery_count} new {noun} this week")
@@ -335,6 +377,8 @@ def _build_summary():
         "portfolio_signals": portfolio_signals,
         "new_discoveries": new_discoveries,
         "new_alert_count": len(new_discoveries),
+        "agent_findings": agent_findings,
+        "high_alert_count": high_alert_count,
         "summary_line": summary_line,
     }
 

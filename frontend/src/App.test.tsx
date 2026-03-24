@@ -126,7 +126,8 @@ beforeAll(() => {
     if (url.includes("/api/alerts")) return emptyJson({ items: [], total: 0 });
     if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
     if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
-    if (url.includes("/api/dashboard")) return emptyJson({ topics: [], portfolio_signals: [], new_discoveries: [], new_alert_count: 0, summary_line: "" });
+    if (url.includes("/api/alerts/triage-summary")) return emptyJson({ high: { count: 0, avg_score: null } });
+    if (url.includes("/api/dashboard")) return emptyJson({ topics: [], portfolio_signals: [], new_discoveries: [], new_alert_count: 0, agent_findings: [], high_alert_count: 0, summary_line: "" });
     if (url.includes("/api/health")) return emptyJson({ status: "ok", sources: {} });
     return emptyJson({});
   });

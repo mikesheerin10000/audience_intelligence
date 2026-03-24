@@ -490,6 +490,20 @@ export type UnifiedAlert = {
   triage_source_scores: Record<string, number> | null;
 };
 
+export type AgentFinding = {
+  id: number;
+  source: string;
+  subject_title: string;
+  subject_author: string | null;
+  corroboration_score: number | null;
+  triage_status: string;
+  triage_reasons: string[] | null;
+  improvement: number | null;
+  detected_date: string;
+  topic_id: number | null;
+  ai_digest: string | null;
+};
+
 export type DiscoveryConfig = {
   trend_categories: Record<string, number>;
   meta_subreddits: string[];

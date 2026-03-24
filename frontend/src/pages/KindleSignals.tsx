@@ -140,6 +140,7 @@ export default function KindleSignals() {
   const [countsLoading, setCountsLoading] = useState(true);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState(false);
+  const [triageSummary, setTriageSummary] = useState<Record<string, { count: number }>>({});
 
   // Kindle scan settings
   const [scanOpen, setScanOpen] = useState(false);
@@ -274,6 +275,12 @@ export default function KindleSignals() {
       .catch(() => setError("Failed to load alert counts"))
       .finally(() => setCountsLoading(false));
   }, [refreshKey, ageQuery]);
+
+  useEffect(() => {
+    getJson<Record<string, { count: number }>>(`/api/alerts/triage-summary?max_age_days=${maxAgeDays || 9999}`)
+      .then((data) => setTriageSummary(data))
+      .catch(() => {});
+  }, [refreshKey, maxAgeDays]);
 
   useEffect(() => {
     let cancelled = false;
@@ -919,6 +926,34 @@ export default function KindleSignals() {
       <JobConsole jobId={jobId} onDone={handleScanDone} onUpdate={handleScanUpdate} />
 
       <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
+
+      {Object.keys(triageSummary).length > 0 && (
+        <div className="triage-summary-bar">
+          {(["high", "medium", "noise"] as const).map((status) => {
+            const entry = triageSummary[status];
+            if (!entry?.count) return null;
+            const labels: Record<string, string> = {
+              high: "High confidence",
+              medium: "Medium",
+              noise: "Filtered",
+            };
+            const classes: Record<string, string> = {
+              high: "triage-pill high",
+              medium: "triage-pill medium",
+              noise: "triage-pill noise",
+            };
+            return (
+              <button
+                key={status}
+                className={`${classes[status]}${filterTriage === status ? " is-active" : ""}`}
+                onClick={() => setFilterTriage(filterTriage === status ? "" : status)}
+              >
+                {entry.count} {labels[status]}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="row-between" style={{ alignItems: "center", gap: "0.75rem" }}>
         <div className="tabs">
