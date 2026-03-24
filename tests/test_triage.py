@@ -1,8 +1,8 @@
 import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from engine.triage import TriageResult, _score_source, score_corroboration
+from engine.triage import _score_source, score_corroboration
 
 
 class TestScoreSource(unittest.TestCase):
