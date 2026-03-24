@@ -8,7 +8,6 @@ import requests
 
 from config.settings import (
     ENSEMBLEDATA_API_TOKEN,
-    LLM_MODEL,
     OPENROUTER_API_KEY,
     TUMBLR_API_KEY,
 )
@@ -24,26 +23,33 @@ TUMBLR_TAGGED_URL = "https://api.tumblr.com/v2/tagged"
 COUNT_PATTERN = re.compile(r"([\d,]+)\s+Found")
 GR_BOOK_ID_PATTERN = re.compile(r"/book/show/(\d+)")
 
+RESOLVE_MODEL = "perplexity/sonar-pro"
+
 SYSTEM_PROMPT = """\
-You resolve source-specific identifiers for book/IP topics so they can be \
-tracked across platforms. Return JSON only, no markdown fences.
+You are a research assistant that searches the web to find real, verified \
+identifiers for book/IP topics across platforms. Return JSON only, no \
+markdown fences.
+
+IMPORTANT: Search the web to verify each identifier exists. Do NOT guess \
+or fabricate IDs, subreddit names, or tags. If you cannot find a real \
+identifier for a source, omit that source entirely.
 
 For each source, follow these rules:
-- reddit: Provide two lists of subreddits:
-  - "dedicated": Subreddits specifically about this topic/fandom (e.g. r/acotar, r/fourthwing, r/EmpyreanSeries). These are subs where every post is about the topic. Include alternate names (series name, fandom name, TV adaptation sub). List 1-5 subs.
-  - "broader": Larger subreddits where this topic is frequently discussed but not the sole focus (e.g. r/RomanceBooks, r/Fantasy, r/books, r/television, r/netflix). Pick subs where fans of this genre/medium actually congregate. List 2-6 subs.
-  - "keywords": Search terms to find mentions of this topic in broader subs. Include title, author name, abbreviations, and common misspellings. List 2-5 keywords.
+- reddit: Search Reddit for this topic. Provide two lists of subreddits:
+  - "dedicated": Subreddits specifically about this topic/fandom (e.g. r/acotar, r/fourthwing). Only include subs you can verify exist. List 1-5 subs.
+  - "broader": Larger subreddits where this topic is frequently discussed (e.g. r/RomanceBooks, r/Fantasy, r/books). List 2-6 subs.
+  - "keywords": Search terms to find mentions. Include title, author name, abbreviations. List 2-5 keywords.
   Subreddit names should NOT include the "r/" prefix.
-- wikipedia: Article titles must be exact Wikipedia article names. Include disambiguation variants (e.g. both "Title" and "Title (novel)" or "Title (TV series)"). If the specific work may not have its own Wikipedia article (e.g. lesser-known books), also include the author's article as a fallback (e.g. "Rachel Reid (author)"). Separate articles into two lists: "articles" for the work itself and "author_articles" for author pages. Author pages are noisier (they spike for any of the author's works) but useful when the work has no dedicated article. List 1-3 work articles and 0-1 author articles.
-- ao3: Tags use AO3's canonical fandom tag format: "Series Name - Author Name" for books, "Title (TV)" for shows. List 1-3 tags.
-- goodreads: Provide the most representative single book. Include book_id if you know it, otherwise just title and author.
-- tumblr: Lowercase tags people actually use on Tumblr. Include abbreviations and variants. List 1-4 tags.
-- youtube: A search query string that finds relevant YouTube videos about this topic.
-- keepa: Only include if you know specific Kindle ASINs. Usually omit this.
-- bluesky: Search keywords people use when posting about this topic on Bluesky. Include title, author, abbreviations. List 2-4 keywords.
-- threads: Search keywords people use when posting about this topic on Threads. Include title, author, abbreviations. List 2-4 keywords.
-- tiktok: Keywords people search for on TikTok about this topic. The FIRST keyword must be highly specific to this work (e.g. "title + author last name" or a unique hashtag like #fourthwing). Generic phrases that could match unrelated content (e.g. "thriller booktok", "domestic thriller") should NOT be included -- only terms specific enough that most results will be about this work. List 1-4 keywords.
-- openlibrary: The canonical book title and author name as they appear on Open Library. Include work_key if you know it (e.g. "/works/OL...").
+- wikipedia: Search Wikipedia for this topic. Article titles must be exact Wikipedia article names that you verify exist. Include disambiguation variants. Separate into "articles" (the work) and "author_articles" (author pages as fallback). List 1-3 work articles and 0-1 author articles.
+- ao3: Search Archive of Our Own for this fandom. Tags use AO3's canonical format: "Series Name - Author Name" for books. Only include tags that exist on AO3. List 1-3 tags.
+- goodreads: Search Goodreads for this book. Include the numeric book_id from the URL (e.g. goodreads.com/book/show/12345 -> "12345"), title, and author. Only include if you find the actual Goodreads page.
+- tumblr: Lowercase tags people actually use on Tumblr. List 1-4 tags.
+- youtube: A search query string that finds relevant YouTube videos.
+- keepa: Only include if you find specific Kindle ASINs. Usually omit.
+- bluesky: Search keywords for this topic on Bluesky. List 2-4 keywords.
+- threads: Search keywords for this topic on Threads. List 2-4 keywords.
+- tiktok: Keywords people search for on TikTok. The FIRST keyword must be highly specific to this work (e.g. "title + author last name" or a unique hashtag). Generic phrases should NOT be included. List 1-4 keywords.
+- openlibrary: Search Open Library for this book. Include work_key if you find it (e.g. "/works/OL...").
 
 For ao3, tumblr, youtube, bluesky, threads, and tiktok, include start_year (year the source material was first published/released).
 
@@ -61,7 +67,8 @@ Return format:
   "openlibrary": {"title": "...", "author": "...", "work_key": "/works/OL..."}
 }
 
-Omit any source you cannot provide good identifiers for."""
+Omit any source you cannot find verified identifiers for. It is better to \
+return fewer sources with correct data than more sources with guesses."""
 
 
 def get_topic(topic_id):
@@ -94,6 +101,7 @@ def call_claude(topic):
 
     aliases = topic.get("aliases") or []
     user_msg = (
+        f"Search the web and find real identifiers for this topic:\n\n"
         f"Topic: {topic['display_name']}\n"
         f"Category: {topic.get('category', 'unknown')}\n"
         f"Subcategory: {topic.get('subcategory', '')}\n"
@@ -101,9 +109,9 @@ def call_claude(topic):
         f"Description: {topic.get('description', '') or ''}\n"
     )
 
-    logger.info("Calling Claude to propose source identifiers...")
+    logger.info("Calling Perplexity to resolve source identifiers...")
     response = client.chat.completions.create(
-        model=LLM_MODEL,
+        model=RESOLVE_MODEL,
         max_tokens=1024,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -112,7 +120,7 @@ def call_claude(topic):
     )
 
     text = response.choices[0].message.content.strip()
-    logger.info("Raw Claude response (%d chars): %s", len(text), text[:200])
+    logger.info("Raw LLM response (%d chars): %s", len(text), text[:200])
     # Strip markdown fences if present
     if "```" in text:
         match = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
