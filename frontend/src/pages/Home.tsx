@@ -452,21 +452,34 @@ export default function Home() {
     <div className="page">
       <PageHeader title="Dashboard" subtitle={data?.summary_line} />
 
-      {(data?.agent_findings ?? []).length > 0 && (
+      {summaryReady && (
         <section>
           <h2 className="section-title">Agent Findings</h2>
-          <div className="alert-list" style={{ gap: "0.5rem" }}>
-            {(data?.agent_findings ?? []).map((finding) => (
-              <AgentFindingsCard key={finding.id} finding={finding} />
-            ))}
-          </div>
-          <Link
-            to="/kindle?triage_status=high"
-            className="muted"
-            style={{ fontSize: "0.8rem", display: "inline-block", marginTop: "0.4rem" }}
-          >
-            View all in Kindle alerts
-          </Link>
+          {(data?.agent_findings ?? []).length > 0 ? (
+            <>
+              <div className="alert-list" style={{ gap: "0.5rem" }}>
+                {(data?.agent_findings ?? []).map((finding) => (
+                  <AgentFindingsCard key={finding.id} finding={finding} />
+                ))}
+              </div>
+              <Link
+                to="/kindle?triage_status=high"
+                className="muted"
+                style={{ fontSize: "0.8rem", display: "inline-block", marginTop: "0.4rem" }}
+              >
+                View all in Kindle alerts
+              </Link>
+            </>
+          ) : (
+            <div className="card" style={{ padding: "1rem 1.2rem", opacity: 0.85 }}>
+              <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+                No high-confidence signals detected this week.
+                The agent scans Kindle bestsellers for cross-platform corroboration
+                across Google Trends, Reddit, TikTok, Instagram, YouTube, and web news.
+                Alerts that spike on multiple platforms surface here automatically.
+              </p>
+            </div>
+          )}
         </section>
       )}
 
