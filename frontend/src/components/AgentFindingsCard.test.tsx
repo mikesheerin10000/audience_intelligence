@@ -70,15 +70,26 @@ describe("AgentFindingsCard", () => {
     expect(link.getAttribute("href")).toBe("/topics/42");
   });
 
-  it("links to book detail page when topic_id is null", () => {
+  it("links to book detail page via ASIN when topic_id is null", () => {
     render(
       <MemoryRouter>
-        <AgentFindingsCard finding={makeFinding({ topic_id: null })} />
+        <AgentFindingsCard finding={makeFinding({ topic_id: null, asin: "B000TEST" })} />
       </MemoryRouter>,
     );
 
     const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
-    expect(link.getAttribute("href")).toBe("/book/1");
+    expect(link.getAttribute("href")).toBe("/book/B000TEST");
+  });
+
+  it("links to filtered alerts list when both topic_id and asin are null", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard finding={makeFinding({ topic_id: null, asin: null })} />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
+    expect(link.getAttribute("href")).toBe("/kindle?triage_status=high");
   });
 
   it("renders title without author when subject_author is null", () => {

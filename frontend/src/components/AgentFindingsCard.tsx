@@ -41,7 +41,9 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
           to={
             finding.topic_id
               ? `/topics/${finding.topic_id}`
-              : `/book/${finding.id}`
+              : finding.asin
+                ? `/book/${finding.asin}`
+                : `/kindle?triage_status=high`
           }
           style={{ color: "inherit", textDecoration: "none", fontWeight: 600, fontSize: "0.95rem" }}
         >
