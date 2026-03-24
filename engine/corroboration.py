@@ -553,10 +553,13 @@ def _generate_ai_digest(title, author, corroboration):
             )
         if "web_intel" in corroboration:
             wi = corroboration["web_intel"]
-            if wi.get("buzz_summary"):
-                data_summary.append(f"Web intel: {wi['buzz_summary']}")
-            if wi.get("adaptation_status") and wi["adaptation_status"] != "none":
-                data_summary.append(f"Adaptation status: {wi['adaptation_status']}")
+            if not wi.get("parse_failed"):
+                if wi.get("buzz_summary"):
+                    data_summary.append(f"Web intel: {wi['buzz_summary']}")
+                if wi.get("adaptation_status") and wi["adaptation_status"] != "none":
+                    data_summary.append(
+                        f"Adaptation status: {wi['adaptation_status']}"
+                    )
 
         if not data_summary:
             return None

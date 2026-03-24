@@ -1,0 +1,305 @@
+import json
+import unittest
+from unittest.mock import MagicMock, patch
+
+from engine.triage import TriageResult, _score_source, score_corroboration
+
+
+class TestScoreSource(unittest.TestCase):
+    def test_google_trends_scales_to_max(self):
+        pts, reason = _score_source("google_trends", {"recent_avg": 100})
+        assert pts == 15.0
+        assert "Google Trends" in reason
+
+    def test_google_trends_zero_on_empty(self):
+        pts, _ = _score_source("google_trends", {"recent_avg": 0})
+        assert pts == 0.0
+
+    def test_wikipedia_tiers(self):
+        pts_high, _ = _score_source("wikipedia", {"avg_daily_views": 2000})
+        pts_mid, _ = _score_source("wikipedia", {"avg_daily_views": 300})
+        pts_low, _ = _score_source("wikipedia", {"avg_daily_views": 80})
+        assert pts_high > pts_mid > pts_low > 0
+
+    def test_reddit_combines_posts_and_subs(self):
+        pts, reason = _score_source(
+            "reddit", {"recent_posts": 25, "unique_subreddits": 5}
+        )
+        assert pts == 15.0
+        assert "Reddit" in reason
+
+    def test_tiktok_zero_on_no_posts(self):
+        pts, _ = _score_source("tiktok", {"recent_posts": 0, "total_views": 100000})
+        assert pts == 0.0
+
+    def test_youtube_scoring(self):
+        pts, reason = _score_source(
+            "youtube", {"video_count": 20, "total_views": 100000}
+        )
+        assert pts == 12.0
+        assert "YouTube" in reason
+
+    def test_web_intel_parse_failed_returns_zero(self):
+        pts, reason = _score_source(
+            "web_intel",
+            {
+                "parse_failed": True,
+                "signal_strength": "moderate",
+                "web_mentions": [{"title": "x"}],
+            },
+        )
+        assert pts == 0.0
+        assert reason is None
+
+    def test_web_intel_unknown_strength_no_mentions_returns_zero(self):
+        pts, reason = _score_source(
+            "web_intel",
+            {"signal_strength": "unknown", "web_mentions": []},
+        )
+        assert pts == 0.0
+
+    def test_web_intel_strong_signal(self):
+        pts, reason = _score_source(
+            "web_intel",
+            {"signal_strength": "strong", "web_mentions": [{"title": "x"}]},
+        )
+        assert pts == 12.0
+        assert "strong" in reason
+
+    def test_web_intel_adaptation_announced_boosts(self):
+        pts, reason = _score_source(
+            "web_intel",
+            {
+                "signal_strength": "weak",
+                "web_mentions": [],
+                "adaptation_status": "announced",
+            },
+        )
+        assert pts >= 9.0
+        assert "adaptation=announced" in reason
+
+    def test_unknown_source_returns_zero(self):
+        pts, _ = _score_source("nonexistent", {"foo": 1})
+        assert pts == 0.0
+
+    def test_none_data_returns_zero(self):
+        pts, _ = _score_source("google_trends", None)
+        assert pts == 0.0
+
+
+class TestScoreCorroboration(unittest.TestCase):
+    def test_empty_corroboration_is_noise(self):
+        result = score_corroboration({}, "kindle")
+        assert result.triage_status == "noise"
+        assert result.score == 0
+
+    def test_single_source_is_noise(self):
+        result = score_corroboration(
+            {"google_trends": {"recent_avg": 30}}, "kindle"
+        )
+        assert result.triage_status == "noise"
+        assert result.score < 30
+
+    def test_multi_source_medium(self):
+        result = score_corroboration(
+            {
+                "google_trends": {"recent_avg": 45},
+                "wikipedia": {"avg_daily_views": 500},
+                "reddit": {"recent_posts": 12, "unique_subreddits": 4},
+            },
+            "kindle",
+        )
+        assert result.triage_status == "medium"
+        assert 30 <= result.score < 60
+        assert len(result.source_scores) == 3
+
+    def test_strong_multi_source_high(self):
+        result = score_corroboration(
+            {
+                "google_trends": {"recent_avg": 80},
+                "wikipedia": {"avg_daily_views": 3000},
+                "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+                "tiktok": {
+                    "recent_posts": 50,
+                    "total_views": 500000,
+                    "unique_creators": 25,
+                },
+            },
+            "kindle",
+        )
+        assert result.triage_status == "high"
+        assert result.score >= 60
+
+    def test_breadth_bonus_applied(self):
+        single = score_corroboration(
+            {"google_trends": {"recent_avg": 50}}, "kindle"
+        )
+        multi = score_corroboration(
+            {
+                "google_trends": {"recent_avg": 50},
+                "reddit": {"recent_posts": 10, "unique_subreddits": 3},
+            },
+            "kindle",
+        )
+        assert multi.score > single.score
+        assert any("breadth" in r for r in multi.reasons)
+
+    def test_spike_source_not_counted_as_confirming(self):
+        result = score_corroboration(
+            {"google_trends": {"recent_avg": 50}}, "google_trends"
+        )
+        assert not any("breadth" in r for r in result.reasons)
+
+    def test_parse_failed_web_intel_excluded(self):
+        result = score_corroboration(
+            {
+                "google_trends": {"recent_avg": 50},
+                "web_intel": {
+                    "parse_failed": True,
+                    "signal_strength": "strong",
+                    "buzz_summary": "raw llm output",
+                },
+            },
+            "kindle",
+        )
+        assert "web_intel" not in result.source_scores
+
+
+class TestTriageAlert(unittest.TestCase):
+    @patch("engine.triage._notify_single_alert")
+    @patch("engine.triage.execute_write")
+    @patch("db.connection.execute_query")
+    def test_only_notifies_on_first_promotion_to_high(
+        self, mock_query, mock_write, mock_notify
+    ):
+        mock_query.return_value = [{"triage_status": None}]
+        mock_write.return_value = []
+
+        from engine.triage import triage_alert
+
+        corr = {
+            "google_trends": {"recent_avg": 80},
+            "wikipedia": {"avg_daily_views": 3000},
+            "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+            "tiktok": {
+                "recent_posts": 50,
+                "total_views": 500000,
+                "unique_creators": 25,
+            },
+        }
+        result = triage_alert(1, corr, "kindle")
+        assert result.triage_status == "high"
+        mock_notify.assert_called_once_with(1)
+
+    @patch("engine.triage._notify_single_alert")
+    @patch("engine.triage.execute_write")
+    @patch("db.connection.execute_query")
+    def test_no_renotify_when_already_high(
+        self, mock_query, mock_write, mock_notify
+    ):
+        mock_query.return_value = [{"triage_status": "high"}]
+        mock_write.return_value = []
+
+        from engine.triage import triage_alert
+
+        corr = {
+            "google_trends": {"recent_avg": 80},
+            "wikipedia": {"avg_daily_views": 3000},
+            "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+            "tiktok": {
+                "recent_posts": 50,
+                "total_views": 500000,
+                "unique_creators": 25,
+            },
+        }
+        result = triage_alert(1, corr, "kindle")
+        assert result.triage_status == "high"
+        mock_notify.assert_not_called()
+
+    @patch("engine.triage._notify_single_alert")
+    @patch("engine.triage.execute_write")
+    @patch("db.connection.execute_query")
+    def test_no_notify_for_medium(self, mock_query, mock_write, mock_notify):
+        mock_query.return_value = [{"triage_status": None}]
+        mock_write.return_value = []
+
+        from engine.triage import triage_alert
+
+        corr = {"google_trends": {"recent_avg": 30}}
+        result = triage_alert(1, corr, "kindle")
+        assert result.triage_status != "high"
+        mock_notify.assert_not_called()
+
+
+class TestGroupDetectorsNoCorroboration(unittest.TestCase):
+    @patch("engine.tiktok_detector.execute_query")
+    @patch("engine.tiktok_detector.execute_write")
+    @patch("engine.tiktok_detector.detect_spikes_for_group")
+    @patch("engine.tiktok_detector._fetch_top_posts_for_group")
+    def test_tiktok_group_stores_without_corroboration(
+        self, mock_top, mock_detect, mock_write, mock_query
+    ):
+        mock_query.return_value = [{"id": 1, "name": "test-group"}]
+        mock_detect.return_value = [
+            {
+                "group_id": 1,
+                "group_name": "test-group",
+                "spike_metric": "post_count",
+                "current_value": 100,
+                "avg_7d": 80,
+                "avg_30d": 40,
+                "improvement": 1.0,
+                "detected_date": "2026-03-23",
+            }
+        ]
+        mock_top.return_value = []
+        mock_write.return_value = []
+
+        with patch("engine.base_detector.execute_write") as mock_base_write:
+            mock_base_write.return_value = [{"id": 99}]
+            from engine.tiktok_detector import run_detection
+
+            alerts = run_detection(group_id=1)
+
+        assert len(alerts) == 1
+        call_args = mock_base_write.call_args
+        params = call_args[0][1]
+        corr_param = params[12]
+        assert json.loads(corr_param) == {}
+
+    @patch("engine.instagram_detector.execute_query")
+    @patch("engine.instagram_detector.execute_write")
+    @patch("engine.instagram_detector.detect_spikes_for_group")
+    def test_instagram_group_stores_without_corroboration(
+        self, mock_detect, mock_write, mock_query
+    ):
+        mock_query.return_value = [{"id": 1, "name": "test-ig-group"}]
+        mock_detect.return_value = [
+            {
+                "group_id": 1,
+                "group_name": "test-ig-group",
+                "spike_metric": "media_count",
+                "current_value": 200,
+                "avg_7d": 150,
+                "avg_30d": 80,
+                "improvement": 0.875,
+                "detected_date": "2026-03-23",
+            }
+        ]
+        mock_write.return_value = []
+
+        with patch("engine.base_detector.execute_write") as mock_base_write:
+            mock_base_write.return_value = [{"id": 99}]
+            from engine.instagram_detector import run_detection
+
+            alerts = run_detection(group_id=1)
+
+        assert len(alerts) == 1
+        call_args = mock_base_write.call_args
+        params = call_args[0][1]
+        corr_param = params[12]
+        assert json.loads(corr_param) == {}
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -548,6 +548,9 @@ function AiDigestSection({ corroboration }: { corroboration?: Record<string, unk
 }
 
 function WebIntelDetails({ data }: { data: Record<string, unknown> }) {
+  if (data.parse_failed) {
+    return <span className="muted">Web intelligence data unavailable</span>;
+  }
   const mentions = Array.isArray(data.web_mentions) ? data.web_mentions as Array<Record<string, unknown>> : [];
   const buzzSummary = typeof data.buzz_summary === "string" ? data.buzz_summary : null;
   const adaptationStatus = typeof data.adaptation_status === "string" ? data.adaptation_status : null;
