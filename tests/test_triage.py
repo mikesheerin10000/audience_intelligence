@@ -94,9 +94,7 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.score == 0
 
     def test_single_source_is_noise(self):
-        result = score_corroboration(
-            {"google_trends": {"recent_avg": 30}}, "kindle"
-        )
+        result = score_corroboration({"google_trends": {"recent_avg": 30}}, "kindle")
         assert result.triage_status == "noise"
         assert result.score < 30
 
@@ -131,9 +129,7 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.score >= 60
 
     def test_breadth_bonus_applied(self):
-        single = score_corroboration(
-            {"google_trends": {"recent_avg": 50}}, "kindle"
-        )
+        single = score_corroboration({"google_trends": {"recent_avg": 50}}, "kindle")
         multi = score_corroboration(
             {
                 "google_trends": {"recent_avg": 50},
@@ -194,9 +190,7 @@ class TestTriageAlert(unittest.TestCase):
     @patch("engine.triage._notify_single_alert")
     @patch("engine.triage.execute_write")
     @patch("db.connection.execute_query")
-    def test_no_renotify_when_already_high(
-        self, mock_query, mock_write, mock_notify
-    ):
+    def test_no_renotify_when_already_high(self, mock_query, mock_write, mock_notify):
         mock_query.return_value = [{"triage_status": "high"}]
         mock_write.return_value = []
 
