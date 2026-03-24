@@ -152,6 +152,8 @@ export default function App() {
     return () => window.clearTimeout(timerId);
   }, [isAuthenticated]);
 
+  const [badgeRefreshKey, setBadgeRefreshKey] = useState(0);
+
   useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
@@ -161,7 +163,13 @@ export default function App() {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [isAuthenticated, location.pathname]);
+  }, [isAuthenticated, location.pathname, badgeRefreshKey]);
+
+  useEffect(() => {
+    const handler = () => setBadgeRefreshKey((k) => k + 1);
+    window.addEventListener("triage-changed", handler);
+    return () => window.removeEventListener("triage-changed", handler);
+  }, []);
 
   // Close drawer on route change
   useEffect(() => {

@@ -196,6 +196,11 @@ export default function KindleSignals() {
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
 
+  const refreshAlerts = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+    window.dispatchEvent(new Event("triage-changed"));
+  }, []);
+
   const showToast = useCallback(
     (
       message: string,
@@ -354,7 +359,7 @@ export default function KindleSignals() {
   const handleScanDone = useCallback((status: JobStatus) => {
     setJobId(null);
     setScanStatus(status);
-    setRefreshKey((k) => k + 1);
+    refreshAlerts();
     if (status.status === "complete") {
       showToast("Kindle scan complete.");
     } else if (status.status === "error") {
@@ -403,7 +408,7 @@ export default function KindleSignals() {
       next.delete(alertId);
       return next;
     });
-    setRefreshKey((k) => k + 1);
+    refreshAlerts();
     const actionLabel =
       nextStatus === "dismissed"
         ? "Dismissed"
@@ -454,7 +459,7 @@ export default function KindleSignals() {
       }
       const failCount = selectedIds.length - successCount;
       setSelectedAlertIds(new Set());
-      setRefreshKey((k) => k + 1);
+      refreshAlerts();
       if (successCount > 0 && failCount === 0) {
         showToast(
           `${successCount} alert${successCount === 1 ? "" : "s"} updated to ${nextStatus === "dismissed" ? "Dismissed" : "New"}.`
@@ -505,7 +510,7 @@ export default function KindleSignals() {
 
       const failCount = failedAlertIds.length;
       if (successCount > 0) {
-        setRefreshKey((k) => k + 1);
+        refreshAlerts();
       }
       if (failCount === 0) {
         setSelectedAlertIds(new Set());
@@ -558,7 +563,7 @@ export default function KindleSignals() {
       await postJson(`/api/alerts/${pendingUndo.alertId}/status`, {
         status: pendingUndo.previousStatus,
       });
-      setRefreshKey((k) => k + 1);
+      refreshAlerts();
       showToast("Action undone.");
     } catch (err) {
       setUndoState(null);
@@ -1002,7 +1007,7 @@ export default function KindleSignals() {
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
-              <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
+              <button className="button ghost" onClick={refreshAlerts}>
                 Refresh
               </button>
               <button
