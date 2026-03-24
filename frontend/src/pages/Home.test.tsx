@@ -361,9 +361,10 @@ describe("Home agent findings", () => {
     expect(screen.getByText("Strong surge across platforms.")).toBeTruthy();
   });
 
-  it("hides Agent Findings section when no findings", async () => {
+  it("shows empty state message when no findings", async () => {
     await renderPage();
 
-    expect(screen.queryByRole("heading", { name: "Agent Findings" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Agent Findings" })).toBeTruthy();
+    expect(screen.getByText(/No high-confidence signals detected this week/)).toBeTruthy();
   });
 });
