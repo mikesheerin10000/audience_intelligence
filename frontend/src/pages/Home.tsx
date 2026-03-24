@@ -465,7 +465,7 @@ export default function Home() {
             className="muted"
             style={{ fontSize: "0.8rem", display: "inline-block", marginTop: "0.4rem" }}
           >
-            View all high-confidence alerts
+            View all in Kindle alerts
           </Link>
         </section>
       )}

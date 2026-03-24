@@ -10,6 +10,13 @@ const SOURCE_LABELS: Record<string, string> = {
   instagram_group: "Instagram",
 };
 
+const SOURCE_FALLBACK_PATHS: Record<string, string> = {
+  kindle: "/kindle",
+  tiktok_group: "/tiktok",
+  tiktok_book: "/tiktok",
+  instagram_group: "/instagram",
+};
+
 export default function AgentFindingsCard({ finding }: { finding: AgentFinding }) {
   const sourceLabel = SOURCE_LABELS[finding.source] || finding.source;
   const improvementPct =
@@ -43,7 +50,7 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
               ? `/topics/${finding.topic_id}`
               : finding.asin
                 ? `/book/${finding.asin}`
-                : `/kindle?triage_status=high`
+                : (SOURCE_FALLBACK_PATHS[finding.source] ?? "/kindle") + "?triage_status=high"
           }
           style={{ color: "inherit", textDecoration: "none", fontWeight: 600, fontSize: "0.95rem" }}
         >

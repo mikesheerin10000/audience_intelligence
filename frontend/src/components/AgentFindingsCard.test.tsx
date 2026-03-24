@@ -81,15 +81,37 @@ describe("AgentFindingsCard", () => {
     expect(link.getAttribute("href")).toBe("/book/B000TEST");
   });
 
-  it("links to filtered alerts list when both topic_id and asin are null", () => {
+  it("links to kindle alerts when kindle source with no topic_id or asin", () => {
     render(
       <MemoryRouter>
-        <AgentFindingsCard finding={makeFinding({ topic_id: null, asin: null })} />
+        <AgentFindingsCard finding={makeFinding({ source: "kindle", topic_id: null, asin: null })} />
       </MemoryRouter>,
     );
 
     const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
     expect(link.getAttribute("href")).toBe("/kindle?triage_status=high");
+  });
+
+  it("links to tiktok page for tiktok_book source with no topic_id", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard finding={makeFinding({ source: "tiktok_book", topic_id: null, asin: null })} />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
+    expect(link.getAttribute("href")).toBe("/tiktok?triage_status=high");
+  });
+
+  it("links to instagram page for instagram_group source with no topic_id", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard finding={makeFinding({ source: "instagram_group", topic_id: null, asin: null })} />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
+    expect(link.getAttribute("href")).toBe("/instagram?triage_status=high");
   });
 
   it("renders title without author when subject_author is null", () => {
