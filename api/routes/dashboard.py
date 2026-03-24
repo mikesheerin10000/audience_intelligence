@@ -314,7 +314,8 @@ def _build_summary():
         SELECT id, source, subject_title, subject_author,
                corroboration_score, triage_status, triage_reasons,
                improvement, detected_date, topic_id,
-               corroboration->'ai_digest'->>'summary' AS ai_digest
+               corroboration->'ai_digest'->>'summary' AS ai_digest,
+               source_ref->>'asin' AS asin
         FROM discovery_alert
         WHERE triage_status = 'high'
           AND detected_date >= %s

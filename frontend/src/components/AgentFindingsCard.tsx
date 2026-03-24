@@ -37,16 +37,16 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
             Score {finding.corroboration_score}
           </span>
         )}
-        {finding.topic_id ? (
-          <Link
-            to={`/topics/${finding.topic_id}`}
-            style={{ color: "inherit", textDecoration: "none", fontWeight: 600, fontSize: "0.95rem" }}
-          >
-            {displayTitle}
-          </Link>
-        ) : (
-          <span style={{ fontWeight: 600, fontSize: "0.95rem" }}>{displayTitle}</span>
-        )}
+        <Link
+          to={
+            finding.topic_id
+              ? `/topics/${finding.topic_id}`
+              : `/book/${finding.id}`
+          }
+          style={{ color: "inherit", textDecoration: "none", fontWeight: 600, fontSize: "0.95rem" }}
+        >
+          {displayTitle}
+        </Link>
         {improvementPct && (
           <span style={{ color: "var(--success, #16a34a)", fontWeight: 600, fontSize: "0.8rem" }}>
             {improvementPct}

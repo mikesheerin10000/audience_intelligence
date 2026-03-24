@@ -502,6 +502,7 @@ export type AgentFinding = {
   detected_date: string;
   topic_id: number | null;
   ai_digest: string | null;
+  asin: string | null;
 };
 
 export type DiscoveryConfig = {

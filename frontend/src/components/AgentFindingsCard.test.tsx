@@ -18,6 +18,7 @@ function makeFinding(overrides: Partial<AgentFinding> = {}): AgentFinding {
     detected_date: "2026-03-20",
     topic_id: null,
     ai_digest: "Strong cross-platform surge driven by viral TikTok content.",
+    asin: null,
     ...overrides,
   };
 }
@@ -67,6 +68,17 @@ describe("AgentFindingsCard", () => {
 
     const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
     expect(link.getAttribute("href")).toBe("/topics/42");
+  });
+
+  it("links to book detail page when topic_id is null", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard finding={makeFinding({ topic_id: null })} />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
+    expect(link.getAttribute("href")).toBe("/book/1");
   });
 
   it("renders title without author when subject_author is null", () => {
