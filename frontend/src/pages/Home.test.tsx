@@ -62,6 +62,8 @@ const dashboardPayload = {
   portfolio_signals: [],
   new_discoveries: [],
   new_alert_count: 0,
+  agent_findings: [],
+  high_alert_count: 0,
   summary_line: "Tracking 3 IPs",
 };
 
@@ -315,5 +317,53 @@ describe("Home archived IP controls", () => {
     const archived = archivedSection();
     expect(within(archived).getByRole("button", { name: "View" })).toBeTruthy();
     expect(within(archived).getByRole("button", { name: "Re-watch" })).toBeTruthy();
+  });
+});
+
+describe("Home agent findings", () => {
+  it("shows Agent Findings section when findings exist", async () => {
+    const findingsPayload = {
+      ...dashboardPayload,
+      agent_findings: [
+        {
+          id: 99,
+          source: "kindle",
+          subject_title: "Hot Book",
+          subject_author: "Famous Author",
+          corroboration_score: 82,
+          triage_status: "high",
+          triage_reasons: ["Google Trends avg=70", "Reddit 20 posts"],
+          improvement: 1.2,
+          detected_date: "2026-03-20",
+          topic_id: null,
+          ai_digest: "Strong surge across platforms.",
+        },
+      ],
+      high_alert_count: 1,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(findingsPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "Agent Findings" })).toBeTruthy();
+    expect(screen.getByText("Hot Book -- Famous Author")).toBeTruthy();
+    expect(screen.getByText("Score 82")).toBeTruthy();
+    expect(screen.getByText("Strong surge across platforms.")).toBeTruthy();
+  });
+
+  it("hides Agent Findings section when no findings", async () => {
+    await renderPage();
+
+    expect(screen.queryByRole("heading", { name: "Agent Findings" })).toBeNull();
   });
 });

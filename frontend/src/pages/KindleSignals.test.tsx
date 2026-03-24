@@ -81,6 +81,10 @@ function makeAlert(id: number): UnifiedAlert {
     topic_id: null,
     detected_date: "2026-03-14",
     status: "new",
+    corroboration_score: null,
+    triage_status: null,
+    triage_reasons: null,
+    triage_source_scores: null,
   };
 }
 
@@ -337,6 +341,69 @@ describe("KindleSignals scan deduplication", () => {
         { top_n: 50, force: false },
         { top_n: 50, force: true },
       ]);
+    });
+  });
+});
+
+describe("KindleSignals triage URL hydration and scoped API", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let requestedUrls: string[];
+
+  beforeEach(() => {
+    invalidateCache();
+    Object.defineProperty(window.Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    requestedUrls = [];
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      requestedUrls.push(url);
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({ high: { count: 2 }, medium: { count: 5 } });
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) return emptyJson({ new: 10, dismissed: 0 });
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts?")) return emptyJson({ items: [], total: 0 });
+      return emptyJson({});
+    });
+  });
+
+  afterEach(() => {
+    invalidateCache();
+    fetchSpy.mockRestore();
+  });
+
+  it("hydrates triage_status filter from URL params", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle?triage_status=high"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const alertUrl = requestedUrls.find((u) => u.includes("/api/alerts?"));
+      expect(alertUrl).toBeTruthy();
+      expect(alertUrl).toContain("triage_status=high");
+    });
+  });
+
+  it("scopes triage-summary request to source=kindle and current tab status", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const summaryUrl = requestedUrls.find((u) => u.includes("/api/alerts/triage-summary"));
+      expect(summaryUrl).toBeTruthy();
+      expect(summaryUrl).toContain("source=kindle");
+      expect(summaryUrl).toContain("status=new");
     });
   });
 });

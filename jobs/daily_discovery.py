@@ -33,10 +33,7 @@ from sources.tiktok import TikTokSource
 from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
-
-# TODO: re-enable YouTube once scoring weights are uncommented in
-# config/scoring_weights.py and engine/spike_detector.py
-# from sources.youtube import YouTubeSource
+from sources.youtube import YouTubeSource
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +47,7 @@ PIPELINE_PHASE_ORDER = [
     "topic_resolution",
     "measurement",
     "scoring",
+    "triage",
 ]
 
 
@@ -269,7 +267,7 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
     ]
     fast_sources = [
         KindleSource(),
-        # TODO: re-enable YouTubeSource() once scoring weights are active
+        YouTubeSource(),
         WikipediaSource(),
         BlueskySource(),
         TumblrSource(),
@@ -331,6 +329,13 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
 def run_scoring_phase(target_date: date) -> dict[str, Any]:
     cross_platform.run_daily_scoring(target_date)
     return {}
+
+
+def run_triage_phase() -> dict[str, Any]:
+    from engine.triage import triage_pending_alerts
+
+    counts = triage_pending_alerts(days_back=7)
+    return {"triaged": counts}
 
 
 def _run_phase(
@@ -484,6 +489,14 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
         checkpoint_key,
         checkpoint,
         lambda: run_scoring_phase(target_date=target_date),
+    )
+    _run_phase(
+        "triage",
+        "Step 7: Alert triage",
+        results,
+        checkpoint_key,
+        checkpoint,
+        run_triage_phase,
     )
 
     total_elapsed = time.time() - pipeline_start

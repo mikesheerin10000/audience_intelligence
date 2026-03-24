@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateCache } from "../lib/api";
+import type { UnifiedAlert } from "../lib/types";
 import TikTokDiscovery from "./TikTokDiscovery";
 
 vi.mock("../components/PageHeader", () => ({
@@ -39,6 +40,14 @@ vi.mock("../components/TikTokCreators", () => ({
   default: () => null,
 }));
 
+vi.mock("../components/UnifiedAlertCard", () => ({
+  default: ({ alert }: { alert: UnifiedAlert }) => (
+    <article>
+      <h2>{alert.subject_title}</h2>
+    </article>
+  ),
+}));
+
 const jsonResponse = (body: unknown, status = 200) =>
   Promise.resolve(
     new Response(JSON.stringify(body), {
@@ -46,6 +55,32 @@ const jsonResponse = (body: unknown, status = 200) =>
       headers: { "Content-Type": "application/json" },
     }),
   );
+
+function makeUnifiedAlert(id: number, source: UnifiedAlert["source"] = "tiktok_group"): UnifiedAlert {
+  return {
+    id,
+    source,
+    alert_type: "spike",
+    subject_type: "book",
+    subject_title: `TikTok Alert ${id}`,
+    subject_author: "Author",
+    source_ref: { group_id: 11 },
+    spike_metric: "posts",
+    current_value: 120,
+    avg_7d: 60,
+    avg_30d: 40,
+    improvement: 2,
+    details: {},
+    corroboration: null,
+    topic_id: null,
+    detected_date: "2026-03-20",
+    status: "new",
+    corroboration_score: 82,
+    triage_status: "high",
+    triage_reasons: ["TikTok spike"],
+    triage_source_scores: null,
+  };
+}
 
 describe("TikTokDiscovery", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
@@ -153,6 +188,13 @@ describe("TikTokDiscovery", () => {
                 watchlist_active: false,
               },
             ],
+          });
+        }
+
+        if (url.includes("/api/alerts?")) {
+          return jsonResponse({
+            items: [makeUnifiedAlert(1)],
+            total: 1,
           });
         }
 
@@ -304,6 +346,22 @@ describe("TikTokDiscovery", () => {
       expect(
         screen.getByRole("button", { name: "Quick-add groups" }),
       ).toBeTruthy();
+    });
+  });
+
+  it("loads high-confidence alerts when triage_status is present in the URL", async () => {
+    render(
+      <MemoryRouter initialEntries={["/tiktok?triage_status=high"]}>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const alertUrl = requestedUrls.find((url) => url.includes("/api/alerts?"));
+      expect(alertUrl).toBeTruthy();
+      expect(alertUrl).toContain("source=tiktok");
+      expect(alertUrl).toContain("triage_status=high");
+      expect(screen.getByText("TikTok Alert 1")).toBeTruthy();
     });
   });
 

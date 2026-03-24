@@ -8,7 +8,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
 import { AuthUser, changePassword, getCachedCurrentUser, getCurrentUser, login, logout } from "./lib/auth";
-import { ApiError } from "./lib/api";
+import { ApiError, getJson } from "./lib/api";
 import {
   loadAboutTheData,
   loadKindleSignals,
@@ -101,6 +101,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(cachedAuthUser);
   const [showBackendStatus, setShowBackendStatus] = useState(false);
+  const [highAlertCount, setHighAlertCount] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
   const isMobile = useMobileMatch();
@@ -150,6 +151,25 @@ export default function App() {
     }, 250);
     return () => window.clearTimeout(timerId);
   }, [isAuthenticated]);
+
+  const [badgeRefreshKey, setBadgeRefreshKey] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    getJson<{ high?: { count: number } }>("/api/alerts/triage-summary?max_age_days=7&source=kindle&status=new")
+      .then((data) => {
+        if (!cancelled) setHighAlertCount(data.high?.count ?? 0);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isAuthenticated, location.pathname, badgeRefreshKey]);
+
+  useEffect(() => {
+    const handler = () => setBadgeRefreshKey((k) => k + 1);
+    window.addEventListener("triage-changed", handler);
+    return () => window.removeEventListener("triage-changed", handler);
+  }, []);
 
   // Close drawer on route change
   useEffect(() => {
@@ -323,6 +343,11 @@ export default function App() {
                   onFocus={() => preloadRoute(item.path)}
                 >
                   {item.label}
+                  {item.path === "/kindle" && highAlertCount > 0 && (
+                    <span className="nav-badge" aria-label={`${highAlertCount} high-confidence alerts`}>
+                      {highAlertCount}
+                    </span>
+                  )}
                 </NavLink>
               ))}
             </div>

@@ -34,7 +34,16 @@ const SORT_OPTIONS = [
   { value: "oldest", label: "Oldest first" },
   { value: "biggest", label: "Biggest spike" },
   { value: "best_bsr", label: "Best BSR" },
+  { value: "best_corroboration", label: "Best corroboration" },
   { value: "title", label: "Title A-Z" },
+] as const;
+
+const TRIAGE_OPTIONS = [
+  { value: "", label: "All confidence" },
+  { value: "high", label: "High confidence" },
+  { value: "medium", label: "Medium confidence" },
+  { value: "noise", label: "Noise" },
+  { value: "pending", label: "Pending triage" },
 ] as const;
 
 const SPIKE_TYPE_OPTIONS = [
@@ -114,6 +123,7 @@ export default function KindleSignals() {
   const sortParam = searchParams.get("sort");
   const ageParam = parseIntParam(searchParams.get("age"));
   const pageParam = parseIntParam(searchParams.get("page"));
+  const triageParam = searchParams.get("triage_status");
 
   const [activeTab, setActiveTab] = useState<TabId>(
     isTabId(tabParam) ? tabParam : "new"
@@ -131,6 +141,7 @@ export default function KindleSignals() {
   const [countsLoading, setCountsLoading] = useState(true);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState(false);
+  const [triageSummary, setTriageSummary] = useState<Record<string, { count: number }>>({});
 
   // Kindle scan settings
   const [scanOpen, setScanOpen] = useState(false);
@@ -160,6 +171,7 @@ export default function KindleSignals() {
   const [filterMaxBsr, setFilterMaxBsr] = useState("");
   const [filterTrackedOnly, setFilterTrackedOnly] = useState(false);
   const [filterKU, setFilterKU] = useState<boolean | null>(null);
+  const [filterTriage, setFilterTriage] = useState(triageParam || "");
   const BULK_TRACK_CONCURRENCY = 4;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -183,6 +195,11 @@ export default function KindleSignals() {
   } | null>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
+
+  const refreshAlerts = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+    window.dispatchEvent(new Event("triage-changed"));
+  }, []);
 
   const showToast = useCallback(
     (
@@ -234,8 +251,9 @@ export default function KindleSignals() {
     if (filterMaxBsr) parts.push(`&max_bsr=${filterMaxBsr}`);
     if (filterTrackedOnly) parts.push("&tracked_only=true");
     if (filterKU != null) parts.push(`&kindle_unlimited=${filterKU}`);
+    if (filterTriage) parts.push(`&triage_status=${encodeURIComponent(filterTriage)}`);
     return parts.join("");
-  }, [filterSpikeType, filterCategoryId, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU]);
+  }, [filterSpikeType, filterCategoryId, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU, filterTriage]);
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
@@ -251,10 +269,13 @@ export default function KindleSignals() {
     if (page <= 1) next.delete("page");
     else next.set("page", String(page));
 
+    if (filterTriage) next.set("triage_status", filterTriage);
+    else next.delete("triage_status");
+
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [activeTab, maxAgeDays, sortOrder, page, searchParams, setSearchParams]);
+  }, [activeTab, maxAgeDays, sortOrder, page, filterTriage, searchParams, setSearchParams]);
 
   useEffect(() => {
     setCountsLoading(true);
@@ -263,6 +284,12 @@ export default function KindleSignals() {
       .catch(() => setError("Failed to load alert counts"))
       .finally(() => setCountsLoading(false));
   }, [refreshKey, ageQuery]);
+
+  useEffect(() => {
+    getJson<Record<string, { count: number }>>(`/api/alerts/triage-summary?max_age_days=${maxAgeDays || 9999}&source=kindle&status=${activeTab}`)
+      .then((data) => setTriageSummary(data))
+      .catch(() => {});
+  }, [refreshKey, maxAgeDays, activeTab]);
 
   useEffect(() => {
     let cancelled = false;
@@ -332,7 +359,7 @@ export default function KindleSignals() {
   const handleScanDone = useCallback((status: JobStatus) => {
     setJobId(null);
     setScanStatus(status);
-    setRefreshKey((k) => k + 1);
+    refreshAlerts();
     if (status.status === "complete") {
       showToast("Kindle scan complete.");
     } else if (status.status === "error") {
@@ -381,7 +408,7 @@ export default function KindleSignals() {
       next.delete(alertId);
       return next;
     });
-    setRefreshKey((k) => k + 1);
+    refreshAlerts();
     const actionLabel =
       nextStatus === "dismissed"
         ? "Dismissed"
@@ -432,7 +459,7 @@ export default function KindleSignals() {
       }
       const failCount = selectedIds.length - successCount;
       setSelectedAlertIds(new Set());
-      setRefreshKey((k) => k + 1);
+      refreshAlerts();
       if (successCount > 0 && failCount === 0) {
         showToast(
           `${successCount} alert${successCount === 1 ? "" : "s"} updated to ${nextStatus === "dismissed" ? "Dismissed" : "New"}.`
@@ -483,7 +510,7 @@ export default function KindleSignals() {
 
       const failCount = failedAlertIds.length;
       if (successCount > 0) {
-        setRefreshKey((k) => k + 1);
+        refreshAlerts();
       }
       if (failCount === 0) {
         setSelectedAlertIds(new Set());
@@ -536,7 +563,7 @@ export default function KindleSignals() {
       await postJson(`/api/alerts/${pendingUndo.alertId}/status`, {
         status: pendingUndo.previousStatus,
       });
-      setRefreshKey((k) => k + 1);
+      refreshAlerts();
       showToast("Action undone.");
     } catch (err) {
       setUndoState(null);
@@ -909,6 +936,34 @@ export default function KindleSignals() {
 
       <BookSearchBar onNavigate={(topicId) => navigate(`/topics/${topicId}`)} />
 
+      {Object.keys(triageSummary).length > 0 && (
+        <div className="triage-summary-bar">
+          {(["high", "medium", "noise"] as const).map((status) => {
+            const entry = triageSummary[status];
+            if (!entry?.count) return null;
+            const labels: Record<string, string> = {
+              high: "High confidence",
+              medium: "Medium",
+              noise: "Filtered",
+            };
+            const classes: Record<string, string> = {
+              high: "triage-pill high",
+              medium: "triage-pill medium",
+              noise: "triage-pill noise",
+            };
+            return (
+              <button
+                key={status}
+                className={`${classes[status]}${filterTriage === status ? " is-active" : ""}`}
+                onClick={() => setFilterTriage(filterTriage === status ? "" : status)}
+              >
+                {entry.count} {labels[status]}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="row-between" style={{ alignItems: "center", gap: "0.75rem" }}>
         <div className="tabs">
           {TABS.map((tab) => (
@@ -952,7 +1007,7 @@ export default function KindleSignals() {
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
                 ))}
               </select>
-              <button className="button ghost" onClick={() => setRefreshKey((k) => k + 1)}>
+              <button className="button ghost" onClick={refreshAlerts}>
                 Refresh
               </button>
               <button
@@ -1023,6 +1078,17 @@ export default function KindleSignals() {
                   <option value="false">Not in KU</option>
                 </select>
               </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <span className="muted">Confidence</span>
+                <select
+                  value={filterTriage}
+                  onChange={(e) => setFilterTriage(e.target.value)}
+                >
+                  {TRIAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </label>
               <label style={{ display: "flex", alignItems: "flex-end", gap: "0.3rem", fontSize: "0.85rem", paddingBottom: "0.2rem" }}>
                 <input
                   type="checkbox"
@@ -1041,6 +1107,7 @@ export default function KindleSignals() {
                   setFilterMaxBsr("");
                   setFilterTrackedOnly(false);
                   setFilterKU(null);
+                  setFilterTriage("");
                 }}
               >
                 Clear filters

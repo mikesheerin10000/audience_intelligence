@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
+import type { AgentFinding } from "../lib/types";
 import PageHeader from "../components/PageHeader";
 import ScoreBar from "../components/ScoreBar";
 import DataTable from "../components/DataTable";
+import AgentFindingsCard from "../components/AgentFindingsCard";
 import { SkeletonCard } from "../components/Skeleton";
 
 type TrackedTopic = {
@@ -40,6 +42,8 @@ type DashboardData = {
   portfolio_signals: WhatsNewItem[];
   new_discoveries: WhatsNewItem[];
   new_alert_count: number;
+  agent_findings: AgentFinding[];
+  high_alert_count: number;
   summary_line: string;
 };
 
@@ -447,6 +451,24 @@ export default function Home() {
   return (
     <div className="page">
       <PageHeader title="Dashboard" subtitle={data?.summary_line} />
+
+      {(data?.agent_findings ?? []).length > 0 && (
+        <section>
+          <h2 className="section-title">Agent Findings</h2>
+          <div className="alert-list" style={{ gap: "0.5rem" }}>
+            {(data?.agent_findings ?? []).map((finding) => (
+              <AgentFindingsCard key={finding.id} finding={finding} />
+            ))}
+          </div>
+          <Link
+            to="/kindle?triage_status=high"
+            className="muted"
+            style={{ fontSize: "0.8rem", display: "inline-block", marginTop: "0.4rem" }}
+          >
+            View all in Kindle alerts
+          </Link>
+        </section>
+      )}
 
       {portfolio.length > 0 && (
         <section>

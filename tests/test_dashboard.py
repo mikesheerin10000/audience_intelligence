@@ -94,6 +94,10 @@ def _fake_dashboard_query(sql, params=None):
         ]
     if "metric_name IN" in normalized:
         return []
+    if "triage_status = 'high'" in normalized and "COUNT(*)" in normalized:
+        return [{"cnt": 0}]
+    if "triage_status = 'high'" in normalized:
+        return []
     raise AssertionError(sql)
 
 

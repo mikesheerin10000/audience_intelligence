@@ -1,0 +1,444 @@
+import json
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from config.scoring_weights import (
+    BREADTH_BONUS_PER_SOURCE,
+    CORROBORATION_WEIGHTS,
+    STRONG_SIGNAL_BONUS,
+    TRIAGE_THRESHOLDS,
+)
+from db.connection import execute_write
+
+logger = logging.getLogger(__name__)
+
+STRONG_THRESHOLDS = {
+    "google_trends": lambda d: d.get("recent_avg", 0) >= 40,
+    "wikipedia": lambda d: d.get("avg_daily_views", 0) >= 1000,
+    "reddit": lambda d: (
+        d.get("recent_posts", 0) >= 10 and d.get("unique_subreddits", 0) >= 3
+    ),
+    "tiktok": lambda d: (
+        d.get("recent_posts", 0) >= 20 and d.get("total_views", 0) >= 50000
+    ),
+    "instagram": lambda d: (d.get("summary") or {}).get("sample_post_count", 0) >= 5,
+    "youtube": lambda d: (
+        d.get("video_count", 0) >= 5 and d.get("total_views", 0) >= 10000
+    ),
+    "web_intel": lambda d: (
+        d.get("signal_strength") in ("strong", "moderate")
+        or d.get("adaptation_status") in ("announced", "in_production")
+    ),
+}
+
+
+@dataclass
+class TriageResult:
+    score: float
+    triage_status: str
+    reasons: list = field(default_factory=list)
+    source_scores: dict = field(default_factory=dict)
+
+
+def _score_source(source_key, data):
+    if not data or not isinstance(data, dict):
+        return 0.0, None
+
+    max_points = CORROBORATION_WEIGHTS.get(source_key, 10)
+
+    if source_key == "google_trends":
+        avg = data.get("recent_avg", 0)
+        if avg <= 0:
+            return 0.0, None
+        ratio = min(avg / 100.0, 1.0)
+        pts = ratio * max_points
+        return pts, f"Google Trends avg={avg:.0f}"
+
+    if source_key == "wikipedia":
+        views = data.get("avg_daily_views", 0)
+        if views <= 0:
+            return 0.0, None
+        if views >= 1000:
+            ratio = 1.0
+        elif views >= 200:
+            ratio = 0.6
+        elif views >= 50:
+            ratio = 0.3
+        else:
+            ratio = 0.1
+        pts = ratio * max_points
+        return pts, f"Wikipedia {views:.0f} views/day"
+
+    if source_key == "reddit":
+        posts = data.get("recent_posts", 0)
+        subs = data.get("unique_subreddits", 0)
+        if posts <= 0:
+            return 0.0, None
+        post_ratio = min(posts / 25.0, 1.0)
+        sub_ratio = min(subs / 5.0, 1.0)
+        ratio = (post_ratio + sub_ratio) / 2
+        pts = ratio * max_points
+        return pts, f"Reddit {posts} posts across {subs} subreddits"
+
+    if source_key == "tiktok":
+        post_count = data.get("recent_posts", 0)
+        views = data.get("total_views", 0)
+        creators = data.get("unique_creators", 0)
+        if post_count <= 0:
+            return 0.0, None
+        post_ratio = min(post_count / 50.0, 1.0)
+        view_ratio = min(views / 500000.0, 1.0)
+        creator_ratio = min(creators / 20.0, 1.0)
+        ratio = (post_ratio + view_ratio + creator_ratio) / 3
+        pts = ratio * max_points
+        return pts, f"TikTok {post_count} posts, {views:,} views, {creators} creators"
+
+    if source_key == "instagram":
+        summary = data.get("summary") or {}
+        posts = summary.get("sample_post_count", 0)
+        likes = summary.get("total_likes", 0)
+        creators = summary.get("unique_creators", 0)
+        if posts <= 0 and likes <= 0:
+            return 0.0, None
+        post_ratio = min(posts / 15.0, 1.0)
+        like_ratio = min(likes / 50000.0, 1.0)
+        ratio = (post_ratio + like_ratio) / 2
+        pts = ratio * max_points
+        return pts, f"Instagram {posts} posts, {likes:,} likes"
+
+    if source_key == "youtube":
+        videos = data.get("video_count", 0)
+        views = data.get("total_views", 0)
+        if videos <= 0:
+            return 0.0, None
+        vid_ratio = min(videos / 20.0, 1.0)
+        view_ratio = min(views / 100000.0, 1.0)
+        ratio = (vid_ratio + view_ratio) / 2
+        pts = ratio * max_points
+        return pts, f"YouTube {videos} videos, {views:,} views"
+
+    if source_key == "web_intel":
+        if data.get("parse_failed"):
+            return 0.0, None
+        strength = data.get("signal_strength", "none")
+        mentions = data.get("web_mentions") or []
+        adaptation = data.get("adaptation_status", "none")
+        if strength in ("none", "unknown") and not mentions:
+            return 0.0, None
+        strength_map = {"weak": 0.3, "moderate": 0.6, "strong": 1.0}
+        ratio = strength_map.get(strength, 0.0)
+        if adaptation in ("announced", "in_production"):
+            ratio = max(ratio, 0.8)
+        elif adaptation == "rumored":
+            ratio = max(ratio, 0.5)
+        pts = ratio * max_points
+        detail = f"Web intel: {len(mentions)} mentions, signal={strength}"
+        if adaptation != "none":
+            detail += f", adaptation={adaptation}"
+        return pts, detail
+
+    return 0.0, None
+
+
+def score_corroboration(corroboration, spike_source):
+    if not corroboration or not isinstance(corroboration, dict):
+        return TriageResult(
+            score=0, triage_status="noise", reasons=["no corroboration data"]
+        )
+
+    source_scores = {}
+    reasons = []
+    confirming_sources = 0
+
+    for source_key in CORROBORATION_WEIGHTS:
+        data = corroboration.get(source_key)
+        pts, reason = _score_source(source_key, data)
+        if pts > 0:
+            source_scores[source_key] = round(pts, 1)
+            reasons.append(reason)
+            if source_key != spike_source:
+                confirming_sources += 1
+
+    base_score = sum(source_scores.values())
+
+    breadth_bonus = 0
+    if confirming_sources > 0:
+        breadth_bonus = (confirming_sources - 1) * BREADTH_BONUS_PER_SOURCE
+        if breadth_bonus > 0:
+            reasons.append(
+                f"breadth: {confirming_sources} confirming sources (+{breadth_bonus})"
+            )
+
+    strong_bonus = 0
+    for source_key, check_fn in STRONG_THRESHOLDS.items():
+        data = corroboration.get(source_key)
+        if data and check_fn(data) and source_key != spike_source:
+            strong_bonus = STRONG_SIGNAL_BONUS
+            reasons.append(f"strong signal from {source_key} (+{STRONG_SIGNAL_BONUS})")
+            break
+
+    total = base_score + breadth_bonus + strong_bonus
+    total = min(total, 100.0)
+
+    if total >= TRIAGE_THRESHOLDS["high"]:
+        status = "high"
+    elif total >= TRIAGE_THRESHOLDS["medium"]:
+        status = "medium"
+    else:
+        status = "noise"
+
+    return TriageResult(
+        score=round(total, 1),
+        triage_status=status,
+        reasons=reasons,
+        source_scores=source_scores,
+    )
+
+
+def triage_alert(alert_id, corroboration, spike_source):
+    result = score_corroboration(corroboration, spike_source)
+    now = datetime.now(timezone.utc)
+
+    from db.connection import execute_query
+
+    prior = execute_query(
+        "SELECT triage_status FROM discovery_alert WHERE id = %s",
+        (alert_id,),
+    )
+    prior_status = prior[0]["triage_status"] if prior else None
+
+    execute_write(
+        """
+        UPDATE discovery_alert
+        SET corroboration_score = %s,
+            triage_status = %s,
+            triage_reasons = %s::jsonb,
+            triage_source_scores = %s::jsonb,
+            triaged_at = %s,
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        (
+            result.score,
+            result.triage_status,
+            json.dumps(result.reasons),
+            json.dumps(result.source_scores),
+            now,
+            alert_id,
+        ),
+    )
+    logger.info(
+        "Triaged alert %s: score=%.1f status=%s reasons=%s",
+        alert_id,
+        result.score,
+        result.triage_status,
+        result.reasons,
+    )
+
+    newly_high = result.triage_status == "high" and prior_status != "high"
+    if newly_high:
+        try:
+            _notify_single_alert(alert_id)
+        except Exception as e:
+            logger.warning(
+                "Immediate notification failed for alert %s: %s", alert_id, e
+            )
+
+    return result
+
+
+def _notify_single_alert(alert_id):
+    from db.connection import execute_query
+
+    rows = execute_query(
+        """
+        SELECT id, source, subject_title, subject_author,
+               corroboration_score, triage_reasons, improvement,
+               corroboration
+        FROM discovery_alert
+        WHERE id = %s
+        """,
+        (alert_id,),
+    )
+    if not rows:
+        return
+
+    alerts = [dict(rows[0])]
+    text = _build_notification_text(alerts)
+
+    import os
+
+    webhook = os.getenv("SLACK_WEBHOOK_URL", "")
+    if not webhook:
+        try:
+            from api.routes.digest import _get_config
+
+            cfg = _get_config()
+            webhook = cfg.get("slack_webhook_url", "")
+        except Exception:
+            pass
+
+    if webhook:
+        from api.routes.digest import send_slack_digest
+
+        send_slack_digest(webhook, text)
+
+
+def triage_pending_alerts(days_back=7):
+    from db.connection import execute_write
+
+    rows = execute_write(
+        """
+        SELECT id, source, corroboration
+        FROM discovery_alert
+        WHERE (triage_status IS NULL OR triage_status = 'pending')
+          AND detected_date >= CURRENT_DATE - %s
+        ORDER BY detected_date DESC
+        """,
+        (days_back,),
+    )
+
+    triaged = {"high": 0, "medium": 0, "noise": 0}
+    for row in rows:
+        corr = row["corroboration"] or {}
+        if isinstance(corr, str):
+            corr = json.loads(corr)
+        result = triage_alert(row["id"], corr, row["source"])
+        triaged[result.triage_status] = triaged.get(result.triage_status, 0) + 1
+
+    logger.info("Triaged %d pending alerts: %s", len(rows), triaged)
+    return triaged
+
+
+def notify_high_alerts(days_back=1):
+    from db.connection import execute_query
+
+    rows = execute_query(
+        """
+        SELECT id, source, subject_title, subject_author,
+               corroboration_score, triage_reasons, improvement
+        FROM discovery_alert
+        WHERE triage_status = 'high'
+          AND detected_date >= CURRENT_DATE - %s
+        ORDER BY corroboration_score DESC
+        """,
+        (days_back,),
+    )
+    if not rows:
+        logger.info("No high-confidence alerts to notify")
+        return {"notified": 0}
+
+    alerts = [dict(r) for r in rows]
+    text = _build_notification_text(alerts)
+
+    import os
+
+    from api.routes.digest import send_email_digest, send_slack_digest
+
+    results = {"notified": len(alerts), "slack_sent": False, "email_sent": False}
+
+    webhook = os.getenv("SLACK_WEBHOOK_URL", "")
+    if not webhook:
+        try:
+            from api.routes.digest import _get_config
+
+            cfg = _get_config()
+            webhook = cfg.get("slack_webhook_url", "")
+        except Exception:
+            pass
+
+    if webhook:
+        try:
+            results["slack_sent"] = send_slack_digest(webhook, text)
+        except Exception as e:
+            logger.warning("Slack notification failed: %s", e)
+
+    email_to = os.getenv("ALERT_EMAIL_TO", "")
+    if not email_to:
+        try:
+            from api.routes.digest import _get_config
+
+            cfg = _get_config()
+            if cfg.get("email_enabled"):
+                email_to = cfg.get("email_to", "")
+        except Exception:
+            pass
+
+    if email_to:
+        try:
+            from datetime import date
+
+            results["email_sent"] = send_email_digest(
+                email_to,
+                f"[Alert] {len(alerts)} high-confidence spike(s) -- {date.today()}",
+                f"<pre>{text}</pre>",
+                text,
+            )
+        except Exception as e:
+            logger.warning("Email notification failed: %s", e)
+
+    logger.info("Notification results: %s", results)
+    return results
+
+
+def _build_notification_text(alerts):
+    lines = [
+        f"HIGH-CONFIDENCE ALERTS ({len(alerts)})",
+        "=" * 50,
+        "",
+    ]
+    for a in alerts:
+        score = a.get("corroboration_score", 0)
+        imp = a.get("improvement")
+        imp_str = f" (+{float(imp) * 100:.0f}%)" if imp else ""
+        author = f" by {a['subject_author']}" if a.get("subject_author") else ""
+        lines.append(f"  [{a['source']}] {a['subject_title']}{author}{imp_str}")
+        lines.append(f"    Corroboration score: {score:.0f}/100")
+
+        reasons = a.get("triage_reasons") or []
+        if isinstance(reasons, str):
+            reasons = json.loads(reasons)
+        for r in reasons[:3]:
+            lines.append(f"    - {r}")
+
+        corr = a.get("corroboration") or {}
+        if isinstance(corr, str):
+            corr = json.loads(corr)
+        ai_digest = corr.get("ai_digest") or {}
+        if ai_digest.get("summary"):
+            lines.append("")
+            lines.append(f"    AI Brief: {ai_digest['summary']}")
+        lines.append("")
+
+    lines.append("Review: check the Alerts dashboard for full details.")
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":
+    import argparse
+    import sys
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--score-pending", action="store_true", help="Triage all pending alerts"
+    )
+    parser.add_argument(
+        "--notify",
+        action="store_true",
+        help="Send notifications for high-confidence alerts",
+    )
+    parser.add_argument("--days-back", type=int, default=7)
+    args = parser.parse_args()
+
+    if args.score_pending:
+        result = triage_pending_alerts(days_back=args.days_back)
+        print(json.dumps(result, indent=2))
+    elif args.notify:
+        result = notify_high_alerts(days_back=args.days_back)
+        print(json.dumps(result, indent=2))
+    else:
+        parser.print_help()
+        sys.exit(1)

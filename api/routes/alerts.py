@@ -40,12 +40,18 @@ def list_alerts(
     max_bsr: int = Query(None),
     tracked_only: bool = Query(False),
     kindle_unlimited: bool = Query(None),
+    triage_status: str = Query(None),
 ):
     clauses = ["status = %s"]
     params: list = [status]
     if source:
-        clauses.append("source = %s")
-        params.append(source)
+        if source == "tiktok":
+            clauses.append("source IN ('tiktok_group', 'tiktok_book')")
+        elif source == "instagram":
+            clauses.append("source = 'instagram_group'")
+        else:
+            clauses.append("source = %s")
+            params.append(source)
     if subject_type:
         clauses.append("subject_type = %s")
         params.append(subject_type)
@@ -80,6 +86,9 @@ def list_alerts(
             """
         )
         params.append(kindle_unlimited)
+    if triage_status:
+        clauses.append("triage_status = %s")
+        params.append(triage_status)
 
     tiebreak = ", detected_date DESC, id DESC"
     sort_map = {
@@ -87,6 +96,7 @@ def list_alerts(
         "oldest": "detected_date ASC, id ASC",
         "best_bsr": "current_value ASC NULLS LAST" + tiebreak,
         "title": "subject_title ASC" + tiebreak,
+        "best_corroboration": "corroboration_score DESC NULLS LAST" + tiebreak,
     }
     order = sort_map.get(sort, "detected_date DESC, id DESC")
     where = " AND ".join(clauses)
@@ -168,6 +178,39 @@ def alert_counts(
     result = {r["status"]: r["count"] for r in rows}
     result["_last_scan_date"] = last_scan
     return result
+
+
+@router.get("/api/alerts/triage-summary")
+def triage_summary(
+    max_age_days: int = Query(7),
+    source: str = Query(None),
+    status: str = Query(None),
+):
+    clauses = ["detected_date >= CURRENT_DATE - %s * interval '1 day'"]
+    params: list = [max_age_days]
+    if source:
+        clauses.append("source = %s")
+        params.append(source)
+    if status:
+        clauses.append("status = %s")
+        params.append(status)
+    where = " AND ".join(clauses)
+    rows = _safe_query(
+        f"""
+        SELECT COALESCE(triage_status, 'pending') AS triage_status,
+               COUNT(*) AS count,
+               ROUND(AVG(corroboration_score)::numeric, 1) AS avg_score
+        FROM discovery_alert
+        WHERE {where}
+        GROUP BY COALESCE(triage_status, 'pending')
+        ORDER BY count DESC
+        """,
+        params,
+    )
+    return {
+        r["triage_status"]: {"count": r["count"], "avg_score": r["avg_score"]}
+        for r in rows
+    }
 
 
 @router.get("/api/alerts/{alert_id}")
