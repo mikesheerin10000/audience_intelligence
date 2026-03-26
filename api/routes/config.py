@@ -303,6 +303,7 @@ def source_config_topics():
 @router.get("/api/source-config/topic/{slug}")
 def source_config_topic(slug: str):
     import yaml
+
     from scripts.sync_topic_config import load_yaml
 
     try:
@@ -328,6 +329,7 @@ class SourceConfigUpdateRequest(BaseModel):
 @router.post("/api/source-config/topic")
 def source_config_update(payload: SourceConfigUpdateRequest):
     import yaml
+
     from scripts.sync_topic_config import load_yaml, save_yaml, sync_single_topic
 
     parsed = yaml.safe_load(payload.yaml_text)

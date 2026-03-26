@@ -1,16 +1,22 @@
 import pytest
 from fastapi import HTTPException
 
-from api.routes import alerts
 import engine.promoter as promoter_mod
+from api.routes import alerts
 
 
 def _normalize_sql(sql: str) -> str:
     return " ".join(sql.split())
 
 
-def _patch_promote_deps(monkeypatch, fake_query, fake_transaction, fake_create_topic,
-                        fake_write=None, fake_backfill=None):
+def _patch_promote_deps(
+    monkeypatch,
+    fake_query,
+    fake_transaction,
+    fake_create_topic,
+    fake_write=None,
+    fake_backfill=None,
+):
     monkeypatch.setattr(alerts, "_safe_query", fake_query)
     monkeypatch.setattr(alerts, "_safe_transaction", fake_transaction)
     monkeypatch.setattr(alerts, "_safe_write", fake_write or (lambda *a, **kw: None))
@@ -50,8 +56,13 @@ def test_promote_kindle_alert_uses_single_transaction(monkeypatch):
     def fake_write(sql, params=None):
         captured_single_writes.append((_normalize_sql(sql), params))
 
-    _patch_promote_deps(monkeypatch, fake_query, fake_transaction,
-                        lambda title, category=None: 42, fake_write)
+    _patch_promote_deps(
+        monkeypatch,
+        fake_query,
+        fake_transaction,
+        lambda title, category=None: 42,
+        fake_write,
+    )
 
     result = alerts.promote_alert(10, alerts.PromoteRequest(auto_setup=False))
 
@@ -142,8 +153,13 @@ def test_promote_tiktok_group_backfills_outside_transaction(monkeypatch):
     def fake_backfill(topic_id, group_ids):
         backfill_calls.append((topic_id, group_ids))
 
-    _patch_promote_deps(monkeypatch, fake_query, fake_transaction,
-                        lambda title, category=None: 99, fake_backfill=fake_backfill)
+    _patch_promote_deps(
+        monkeypatch,
+        fake_query,
+        fake_transaction,
+        lambda title, category=None: 99,
+        fake_backfill=fake_backfill,
+    )
 
     alerts.promote_alert(20, alerts.PromoteRequest(auto_setup=False))
 
@@ -176,8 +192,9 @@ def test_promote_instagram_group_uses_transaction(monkeypatch):
             [(_normalize_sql(sql), params) for sql, params in writes]
         )
 
-    _patch_promote_deps(monkeypatch, fake_query, fake_transaction,
-                        lambda title, category=None: 55)
+    _patch_promote_deps(
+        monkeypatch, fake_query, fake_transaction, lambda title, category=None: 55
+    )
 
     result = alerts.promote_alert(30, alerts.PromoteRequest(auto_setup=False))
 
@@ -221,8 +238,9 @@ def test_transaction_failure_does_not_leave_alert_promoted(monkeypatch):
     def fake_write(sql, params=None):
         committed_writes.append((_normalize_sql(sql), params))
 
-    _patch_promote_deps(monkeypatch, fake_query, fake_transaction,
-                        fake_create_topic, fake_write)
+    _patch_promote_deps(
+        monkeypatch, fake_query, fake_transaction, fake_create_topic, fake_write
+    )
 
     with pytest.raises(HTTPException) as exc_info:
         alerts.promote_alert(40, alerts.PromoteRequest(auto_setup=False))
@@ -256,8 +274,9 @@ def test_alert_promoted_write_is_inside_transaction(monkeypatch):
             [(_normalize_sql(sql), params) for sql, params in writes]
         )
 
-    _patch_promote_deps(monkeypatch, fake_query, fake_transaction,
-                        lambda title, category=None: 88)
+    _patch_promote_deps(
+        monkeypatch, fake_query, fake_transaction, lambda title, category=None: 88
+    )
 
     alerts.promote_alert(50, alerts.PromoteRequest(auto_setup=False))
 
