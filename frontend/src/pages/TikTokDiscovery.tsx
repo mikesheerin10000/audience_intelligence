@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
 import type {
+  JobStatus,
   TikTokBookMention,
   TikTokCreator,
   TikTokHashtagGroup,
@@ -307,6 +308,12 @@ export default function TikTokDiscovery() {
     section: DiscoveryHighlightSection;
     title: string;
   } | null>(null);
+  const [jobStatus, setJobStatus] = useState<JobStatus | null>(null);
+  const [jobLatestLine, setJobLatestLine] = useState<string | null>(null);
+  const [jobKind, setJobKind] = useState<"scan" | "warmup" | null>(null);
+  const [jobWarmupGroupId, setJobWarmupGroupId] = useState<number | null>(null);
+  const [isStartingScan, setIsStartingScan] = useState(false);
+  const [startingWarmupGroupId, setStartingWarmupGroupId] = useState<number | null>(null);
 
   const [completedKey, setCompletedKey] = useState(0);
   const refreshKey = completedKey;
@@ -314,9 +321,24 @@ export default function TikTokDiscovery() {
   const spikingRowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
   const trendingRowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
-  const handleJobDone = useCallback(() => {
-    setCompletedKey((k) => k + 1);
+  const handleJobUpdate = useCallback((status: JobStatus) => {
+    setJobStatus(status);
+    if (status.lines.length > 0) {
+      setJobLatestLine(status.lines[status.lines.length - 1]);
+    }
+    setIsStartingScan(false);
+    setStartingWarmupGroupId(null);
   }, []);
+
+  const handleJobDone = useCallback((status: JobStatus) => {
+    handleJobUpdate(status);
+    setJobId(null);
+    setJobStatus(null);
+    setJobLatestLine(null);
+    setJobKind(null);
+    setJobWarmupGroupId(null);
+    setCompletedKey((k) => k + 1);
+  }, [handleJobUpdate]);
 
   const fetchGroupsData = async () => {
     const [gResp, sResp] = await Promise.all([
@@ -553,19 +575,35 @@ export default function TikTokDiscovery() {
   ] as const;
 
   const handleScan = async (force = false) => {
+    if (isStartingScan || startingWarmupGroupId != null || jobId) return;
     setScanMessage(null);
-    const resp = await postJson<{
-      job_id?: string;
-      skipped?: boolean;
-      reason?: string;
-    }>("/api/operations/tiktok/scan", {
-      group_id: scanMode === "single" ? scanGroupId : null,
-      force,
-    });
-    if (resp.skipped) {
-      setScanMessage(resp.reason || "Already scanned today");
-    } else if (resp.job_id) {
-      setJobId(resp.job_id);
+    setJobStatus(null);
+    setJobLatestLine(null);
+    setJobKind("scan");
+    setJobWarmupGroupId(null);
+    setIsStartingScan(true);
+    try {
+      const resp = await postJson<{
+        job_id?: string;
+        skipped?: boolean;
+        reason?: string;
+      }>("/api/operations/tiktok/scan", {
+        group_id: scanMode === "single" ? scanGroupId : null,
+        force,
+      });
+      if (resp.skipped) {
+        setScanMessage(resp.reason || "Already scanned today");
+        setJobKind(null);
+        setIsStartingScan(false);
+      } else if (resp.job_id) {
+        setJobId(resp.job_id);
+      } else {
+        setJobKind(null);
+        setIsStartingScan(false);
+      }
+    } catch {
+      setJobKind(null);
+      setIsStartingScan(false);
     }
   };
 
@@ -618,13 +656,25 @@ export default function TikTokDiscovery() {
   };
 
   const handleWarmup = async (groupId: number) => {
-    const resp = await postJson<{ job_id: string }>(
-      "/api/operations/tiktok/warmup",
-      {
-        group_id: groupId,
-      },
-    );
-    setJobId(resp.job_id);
+    if (isStartingScan || startingWarmupGroupId != null || jobId) return;
+    setJobStatus(null);
+    setJobLatestLine(null);
+    setJobKind("warmup");
+    setJobWarmupGroupId(groupId);
+    setStartingWarmupGroupId(groupId);
+    try {
+      const resp = await postJson<{ job_id: string }>(
+        "/api/operations/tiktok/warmup",
+        {
+          group_id: groupId,
+        },
+      );
+      setJobId(resp.job_id);
+    } catch {
+      setJobKind(null);
+      setJobWarmupGroupId(null);
+      setStartingWarmupGroupId(null);
+    }
   };
 
   const toggleExpand = (groupId: number) => {
@@ -635,6 +685,37 @@ export default function TikTokDiscovery() {
     expandedGroupId != null
       ? (groups.find((g) => g.id === expandedGroupId)?.name ?? "")
       : "";
+  const activeWarmupGroupId =
+    startingWarmupGroupId ?? (jobKind === "warmup" ? jobWarmupGroupId : null);
+  const activeWarmupGroupName =
+    activeWarmupGroupId != null
+      ? (groups.find((g) => g.id === activeWarmupGroupId)?.name ??
+        `Group ${activeWarmupGroupId}`)
+      : null;
+  const isOperationActive =
+    isStartingScan || activeWarmupGroupId != null || jobId != null;
+  const operationStatusTitle = isStartingScan
+    ? "Starting TikTok scan"
+    : startingWarmupGroupId != null
+      ? `Starting warmup for ${activeWarmupGroupName}`
+      : jobStatus?.stage?.trim() ||
+        (jobKind === "scan"
+          ? "TikTok scan running"
+          : jobKind === "warmup" && activeWarmupGroupName
+            ? `Warmup running for ${activeWarmupGroupName}`
+            : "TikTok job running");
+  const operationStatusMessage = isStartingScan
+    ? "TikTok scan started. Waiting for job output..."
+    : startingWarmupGroupId != null && activeWarmupGroupName
+      ? `Warmup started for ${activeWarmupGroupName}. Waiting for job output...`
+      : jobStatus?.progress_message?.trim() ||
+        (jobLatestLine?.trim() ? jobLatestLine.trim() : "Waiting for job output...");
+  const operationProgressText =
+    jobStatus?.progress_current != null && jobStatus?.progress_total != null
+      ? `${jobStatus.progress_current}/${jobStatus.progress_total}`
+      : jobStatus?.command_total != null && jobStatus.command_total > 1
+        ? `${jobStatus.command_index}/${jobStatus.command_total}`
+        : null;
 
   const handleAddPreset = async (preset: {
     name: string;
@@ -857,7 +938,13 @@ export default function TikTokDiscovery() {
         }
       />
 
-      {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
+      {jobId && (
+        <JobConsole
+          jobId={jobId}
+          onDone={handleJobDone}
+          onUpdate={handleJobUpdate}
+        />
+      )}
 
       {isRefreshingCore && !isSetupLoading && (
         <p
@@ -877,6 +964,34 @@ export default function TikTokDiscovery() {
         >
           {dashboardNotice}
         </p>
+      )}
+
+      {isOperationActive && (
+        <div
+          className="callout"
+          role="status"
+          style={{
+            marginBottom: "1rem",
+            borderColor: "rgba(43, 154, 139, 0.35)",
+            background: "var(--accent-soft)",
+            gap: "0.45rem",
+          }}
+        >
+          <div className="row-between" style={{ alignItems: "center" }}>
+            <strong>{operationStatusTitle}</strong>
+            <span className={`status-tag ${jobStatus?.status ?? ""}`}>
+              {jobStatus?.status ?? (isStartingScan || startingWarmupGroupId != null ? "starting" : "running")}
+            </span>
+          </div>
+          {operationProgressText && (
+            <span className="muted" style={{ fontSize: "0.85rem" }}>
+              {operationProgressText} complete
+            </span>
+          )}
+          <span className="muted" style={{ fontSize: "0.85rem" }}>
+            {operationStatusMessage}
+          </span>
+        </div>
       )}
 
       {triageParam && (
@@ -1315,9 +1430,18 @@ export default function TikTokDiscovery() {
                   <button
                     className="button"
                     onClick={() => handleScan(false)}
-                    disabled={scanMode === "single" && !scanGroupId}
+                    disabled={
+                      (scanMode === "single" && !scanGroupId) ||
+                      isStartingScan ||
+                      startingWarmupGroupId != null ||
+                      jobId != null
+                    }
                   >
-                    Scan TikTok
+                    {isStartingScan
+                      ? "Starting scan..."
+                      : jobId != null && jobKind === "scan"
+                        ? "Scan running..."
+                        : "Scan TikTok"}
                   </button>
                   {scanMessage && (
                     <button
@@ -1360,8 +1484,19 @@ export default function TikTokDiscovery() {
                     <button
                       className="button"
                       onClick={() => handleWarmup(g.id)}
+                      disabled={
+                        isStartingScan ||
+                        startingWarmupGroupId != null ||
+                        jobId != null
+                      }
                     >
-                      Warm up
+                      {startingWarmupGroupId === g.id
+                        ? "Warmup starting..."
+                        : jobId != null &&
+                            jobKind === "warmup" &&
+                            jobWarmupGroupId === g.id
+                          ? "Warmup running..."
+                          : "Warm up"}
                     </button>
                   </div>
                 ))}
