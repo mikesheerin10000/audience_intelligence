@@ -333,6 +333,10 @@ export default function TikTokDiscovery() {
   const handleJobDone = useCallback((status: JobStatus) => {
     handleJobUpdate(status);
     setJobId(null);
+    setJobStatus(null);
+    setJobLatestLine(null);
+    setJobKind(null);
+    setJobWarmupGroupId(null);
     setCompletedKey((k) => k + 1);
   }, [handleJobUpdate]);
 

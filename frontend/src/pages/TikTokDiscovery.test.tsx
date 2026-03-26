@@ -1,10 +1,18 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateCache } from "../lib/api";
-import type { UnifiedAlert } from "../lib/types";
+import type { JobStatus, UnifiedAlert } from "../lib/types";
 import TikTokDiscovery from "./TikTokDiscovery";
+
+let latestJobConsoleProps:
+  | {
+      jobId: string | null;
+      onDone?: (status: JobStatus) => void;
+      onUpdate?: (status: JobStatus) => void;
+    }
+  | null = null;
 
 vi.mock("../components/PageHeader", () => ({
   default: ({
@@ -25,7 +33,14 @@ vi.mock("../components/PageHeader", () => ({
 }));
 
 vi.mock("../components/JobConsole", () => ({
-  default: () => null,
+  default: (props: {
+    jobId: string | null;
+    onDone?: (status: JobStatus) => void;
+    onUpdate?: (status: JobStatus) => void;
+  }) => {
+    latestJobConsoleProps = props;
+    return null;
+  },
 }));
 
 vi.mock("../components/ChartBoundary", () => ({
@@ -92,6 +107,7 @@ describe("TikTokDiscovery", () => {
     invalidateCache();
     requestedUrls.length = 0;
     trackBodies.length = 0;
+    latestJobConsoleProps = null;
     scrollIntoViewSpy = vi.fn();
     Object.defineProperty(Element.prototype, "scrollIntoView", {
       configurable: true,
@@ -604,6 +620,83 @@ describe("TikTokDiscovery", () => {
     expect(
       screen.getByText("Warmup started for Romantasy. Waiting for job output..."),
     ).toBeTruthy();
+  });
+
+  it("clears warmup operation feedback when the job completes", async () => {
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      requestedUrls.push(url);
+
+      if (url.includes("/api/operations/tiktok/warmup")) {
+        return jsonResponse({ job_id: "job-warmup-11" });
+      }
+
+      if (url.includes("/api/tiktok/groups/stats")) {
+        return jsonResponse({
+          items: [{ id: 11, name: "Romantasy", tracked: true, days_with_data: 10 }],
+        });
+      }
+
+      if (url.includes("/api/tiktok/groups")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 11,
+              name: "Romantasy",
+              hashtags: ["romantasy"],
+              tracked: true,
+              days_with_data: 10,
+              topic_id: null,
+            },
+          ],
+        });
+      }
+
+      return jsonResponse({ items: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Warm up" }));
+
+    expect(
+      await screen.findByText("Warmup started for Romantasy. Waiting for job output..."),
+    ).toBeTruthy();
+
+    await act(async () => {
+      latestJobConsoleProps?.onDone?.({
+        id: "job-warmup-11",
+        label: "TikTok Warmup group 11",
+        status: "complete",
+        returncode: 0,
+        started_at: 1,
+        ended_at: 2,
+        lines: ["Finished"],
+        line_count: 1,
+        command_index: 1,
+        command_total: 1,
+        stage: "Complete",
+        progress_current: null,
+        progress_total: null,
+        progress_message: null,
+        eta_seconds: null,
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Finished")).toBeNull();
+      expect(screen.queryByText("Complete")).toBeNull();
+    });
   });
 
   it("documents that TikTok books come from caption extraction", async () => {
