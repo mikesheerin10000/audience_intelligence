@@ -74,7 +74,9 @@ class TestAutoPromoteAlert:
 
         result = auto_promote_alert(1)
         assert result == 42
-        mock_create.assert_called_once_with("Test Book", category="Books")
+        mock_create.assert_called_once_with(
+            "Test Book", category="Books", return_meta=True
+        )
 
     @patch("engine.promoter.execute_query")
     def test_skips_already_promoted(self, mock_query):
@@ -120,3 +122,64 @@ class TestAutoPromoteAlert:
         result = auto_promote_alert(1)
         assert result is None
         mock_query.assert_not_called()
+
+    @patch("engine.promoter.execute_write")
+    @patch("engine.promoter.get_cursor")
+    @patch("engine.promoter.execute_query")
+    @patch("engine.topic_resolver.create_topic", return_value=(77, True))
+    def test_cleans_up_only_new_topic_when_transaction_fails(
+        self, _mock_create, mock_query, mock_cursor, mock_write
+    ):
+        mock_query.return_value = [
+            {
+                "id": 1,
+                "status": "new",
+                "source": "kindle",
+                "source_ref": json.dumps({"asin": "B123"}),
+                "subject_title": "Test Book",
+                "subject_type": "book",
+                "details": json.dumps({}),
+            }
+        ]
+        ctx = MagicMock()
+        ctx.execute.side_effect = RuntimeError("boom")
+        mock_cursor.return_value.__enter__ = MagicMock(return_value=ctx)
+        mock_cursor.return_value.__exit__ = MagicMock(return_value=False)
+
+        result = auto_promote_alert(1)
+
+        assert result is None
+        mock_write.assert_called_once_with("DELETE FROM topic WHERE id = %s", [77])
+
+    @patch("builtins.open")
+    @patch("engine.promoter.subprocess.Popen")
+    @patch("engine.promoter.get_cursor")
+    @patch("engine.promoter.execute_query")
+    @patch("engine.topic_resolver.create_topic", return_value=(42, False))
+    def test_closes_log_handles_when_spawn_partially_fails(
+        self, _mock_create, mock_query, mock_cursor, mock_popen, mock_open
+    ):
+        mock_query.return_value = [
+            {
+                "id": 1,
+                "status": "new",
+                "source": "kindle",
+                "source_ref": json.dumps({"asin": "B123"}),
+                "subject_title": "Test Book",
+                "subject_type": "book",
+                "details": json.dumps({}),
+            }
+        ]
+        ctx = MagicMock()
+        mock_cursor.return_value.__enter__ = MagicMock(return_value=ctx)
+        mock_cursor.return_value.__exit__ = MagicMock(return_value=False)
+        resolve_log = MagicMock()
+        investigate_log = MagicMock()
+        mock_open.side_effect = [resolve_log, investigate_log]
+        mock_popen.side_effect = [MagicMock(), RuntimeError("spawn failed")]
+
+        result = auto_promote_alert(1)
+
+        assert result == 42
+        resolve_log.close.assert_called_once_with()
+        investigate_log.close.assert_called_once_with()

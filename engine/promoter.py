@@ -234,7 +234,14 @@ def auto_promote_alert(alert_id: int) -> int | None:
 
     from engine.topic_resolver import create_topic
 
-    topic_id = create_topic(alert["subject_title"], category=category)
+    topic_result = create_topic(
+        alert["subject_title"], category=category, return_meta=True
+    )
+    if isinstance(topic_result, tuple):
+        topic_id, created_new = topic_result
+    else:
+        topic_id = topic_result
+        created_new = False
     if not topic_id:
         logger.warning("Auto-promote: failed to create topic for alert %s", alert_id)
         return None
@@ -252,6 +259,15 @@ def auto_promote_alert(alert_id: int) -> int | None:
             alert_id,
             topic_id,
         )
+        if created_new:
+            try:
+                execute_write("DELETE FROM topic WHERE id = %s", [topic_id])
+            except Exception:
+                logger.warning(
+                    "Auto-promote: failed to clean up newly-created topic %s",
+                    topic_id,
+                    exc_info=True,
+                )
         return None
 
     if source == "tiktok_group" and ref.get("group_id"):
@@ -259,6 +275,8 @@ def auto_promote_alert(alert_id: int) -> int | None:
     elif source == "tiktok_book" and ref.get("group_ids"):
         backfill_tiktok_signals(topic_id, ref["group_ids"])
 
+    resolve_log = None
+    investigate_log = None
     try:
         log_dir = os.path.join(os.path.dirname(__file__), "..", "logs")
         os.makedirs(log_dir, exist_ok=True)
@@ -276,14 +294,23 @@ def auto_promote_alert(alert_id: int) -> int | None:
             stdout=investigate_log,
             stderr=investigate_log,
         )
-        resolve_log.close()
-        investigate_log.close()
     except Exception:
         logger.warning(
             "Auto-promote: failed to spawn setup jobs for topic %s",
             topic_id,
             exc_info=True,
         )
+    finally:
+        for handle in (resolve_log, investigate_log):
+            if handle is not None:
+                try:
+                    handle.close()
+                except Exception:
+                    logger.warning(
+                        "Auto-promote: failed to close log handle for topic %s",
+                        topic_id,
+                        exc_info=True,
+                    )
 
     logger.info(
         "Auto-promoted alert %s -> topic %s (%s)",
