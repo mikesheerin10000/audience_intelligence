@@ -232,12 +232,18 @@ def auto_promote_alert(alert_id: int) -> int | None:
 
     category = "Books" if alert.get("subject_type") == "book" else None
 
-    from engine.topic_resolver import create_topic
+    from engine.topic_resolver import create_topic, generate_slug
 
+    slug = generate_slug(alert["subject_title"])
+    existing_topic = execute_query(
+        "SELECT id FROM topic WHERE slug = %s", [slug]
+    )
     topic_id = create_topic(alert["subject_title"], category=category)
     if not topic_id:
         logger.warning("Auto-promote: failed to create topic for alert %s", alert_id)
         return None
+
+    newly_created = not existing_topic
 
     writes = build_promote_writes(
         topic_id, alert_id, source, ref, alert, category=category
@@ -248,6 +254,12 @@ def auto_promote_alert(alert_id: int) -> int | None:
                 cur.execute(sql, params)
     except Exception:
         logger.exception("Auto-promote: transaction failed for alert %s", alert_id)
+        if newly_created:
+            try:
+                execute_write("DELETE FROM topic WHERE id = %s", [topic_id])
+                logger.info("Cleaned up orphan topic %s after failed promote", topic_id)
+            except Exception:
+                logger.warning("Failed to clean up orphan topic %s", topic_id, exc_info=True)
         return None
 
     if source == "tiktok_group" and ref.get("group_id"):
@@ -256,15 +268,19 @@ def auto_promote_alert(alert_id: int) -> int | None:
         backfill_tiktok_signals(topic_id, ref["group_ids"])
 
     try:
+        log_dir = os.path.join(os.path.dirname(__file__), "..", "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        resolve_log = open(os.path.join(log_dir, f"resolve_{topic_id}.log"), "a")
+        investigate_log = open(os.path.join(log_dir, f"investigate_{topic_id}.log"), "a")
         subprocess.Popen(
             [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=resolve_log,
+            stderr=resolve_log,
         )
         subprocess.Popen(
             [PYTHON, "-m", "scripts.investigate", str(topic_id)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=investigate_log,
+            stderr=investigate_log,
         )
     except Exception:
         logger.warning(
