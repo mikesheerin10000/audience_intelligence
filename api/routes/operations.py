@@ -294,7 +294,14 @@ def operations_tiktok_scan(payload: TikTokScanRequest):
     else:
         detect_cmd.append("--all")
 
-    job = start_job([scan_cmd, detect_cmd], label="TikTok Scan + Detect")
+    job = start_job(
+        [scan_cmd, detect_cmd],
+        label="TikTok Scan + Detect",
+        stage_labels=[
+            "Pulling TikTok hashtag data",
+            "Detecting TikTok spikes",
+        ],
+    )
     return {"job_id": job.id}
 
 

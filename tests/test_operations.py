@@ -212,6 +212,52 @@ def test_tiktok_scan_skips_when_group_already_scanned(monkeypatch):
     }
 
 
+def test_tiktok_scan_starts_two_stage_job_with_labels(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_start_job(commands, label, stage_labels=None):
+        captured["commands"] = commands
+        captured["label"] = label
+        captured["stage_labels"] = stage_labels
+        return SimpleNamespace(id="job-tiktok")
+
+    monkeypatch.setattr(operations, "start_job", fake_start_job)
+    monkeypatch.setattr(
+        operations,
+        "_tiktok_already_scanned_today",
+        lambda group_id: None,
+    )
+
+    response = client.post(
+        "/api/operations/tiktok/scan",
+        json={"group_id": 7, "force": False},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"job_id": "job-tiktok"}
+    assert captured["commands"] == [
+        [
+            operations.PYTHON,
+            "-m",
+            "scripts.scan_tiktok_hashtags",
+            "--group-id",
+            "7",
+        ],
+        [
+            operations.PYTHON,
+            "-m",
+            "scripts.detect_tiktok_spikes",
+            "--group-id",
+            "7",
+        ],
+    ]
+    assert captured["label"] == "TikTok Scan + Detect"
+    assert captured["stage_labels"] == [
+        "Pulling TikTok hashtag data",
+        "Detecting TikTok spikes",
+    ]
+
+
 def test_instagram_already_scanned_today_requires_all_expected_hashtags(monkeypatch):
     def fake_query(sql, params=None):
         if "FROM instagram_hashtag_group WHERE id = %s" in sql:

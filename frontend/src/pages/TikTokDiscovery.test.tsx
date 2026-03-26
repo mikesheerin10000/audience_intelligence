@@ -494,6 +494,118 @@ describe("TikTokDiscovery", () => {
     expect(screen.getByRole("button", { name: "Scan TikTok" })).toBeTruthy();
   });
 
+  it("shows immediate feedback when a TikTok scan starts", async () => {
+    fetchSpy.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      requestedUrls.push(url);
+
+      if (url.includes("/api/operations/tiktok/scan")) {
+        return jsonResponse({ job_id: "job-scan-1" });
+      }
+
+      if (url.includes("/api/tiktok/groups/stats")) {
+        return jsonResponse({
+          items: [{ id: 11, name: "Romantasy", tracked: true, days_with_data: 18 }],
+        });
+      }
+
+      if (url.includes("/api/tiktok/groups")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 11,
+              name: "Romantasy",
+              hashtags: ["romantasy"],
+              tracked: true,
+              days_with_data: 18,
+              topic_id: null,
+            },
+          ],
+        });
+      }
+
+      return jsonResponse({ items: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const scanButton = await screen.findByRole("button", { name: "Scan TikTok" });
+    fireEvent.click(scanButton);
+
+    expect(
+      await screen.findByRole("button", { name: "Starting scan..." }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("TikTok scan started. Waiting for job output..."),
+    ).toBeTruthy();
+  });
+
+  it("shows immediate feedback when a group warmup starts", async () => {
+    fetchSpy.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      requestedUrls.push(url);
+
+      if (url.includes("/api/operations/tiktok/warmup")) {
+        return jsonResponse({ job_id: "job-warmup-11" });
+      }
+
+      if (url.includes("/api/tiktok/groups/stats")) {
+        return jsonResponse({
+          items: [{ id: 11, name: "Romantasy", tracked: true, days_with_data: 10 }],
+        });
+      }
+
+      if (url.includes("/api/tiktok/groups")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 11,
+              name: "Romantasy",
+              hashtags: ["romantasy"],
+              tracked: true,
+              days_with_data: 10,
+              topic_id: null,
+            },
+          ],
+        });
+      }
+
+      return jsonResponse({ items: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const warmupButton = await screen.findByRole("button", { name: "Warm up" });
+    fireEvent.click(warmupButton);
+
+    expect(
+      await screen.findByRole("button", { name: "Warmup starting..." }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Warmup started for Romantasy. Waiting for job output..."),
+    ).toBeTruthy();
+  });
+
   it("documents that TikTok books come from caption extraction", async () => {
     render(
       <MemoryRouter>
