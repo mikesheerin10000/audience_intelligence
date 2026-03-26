@@ -100,9 +100,15 @@ afterEach(() => {
 
 describe("TopicDetail book notes", () => {
   it("shows the topic update time instead of a future latest-signal date", async () => {
+    // relativeDate() extracts the YYYY-MM-DD prefix, then creates a local-time
+    // Date from it and compares to new Date(). Use local dates so the day-diff
+    // is always exactly 1, regardless of timezone.
     const now = new Date();
-    const updatedAt = new Date(now.getTime() - 86400000).toISOString();
-    const futureSignalDate = new Date(now.getTime() + (13 * 86400000)).toISOString().slice(0, 10);
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const updatedAt = `${yesterday.getFullYear()}-${pad(yesterday.getMonth() + 1)}-${pad(yesterday.getDate())}T12:00:00Z`;
+    const future = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 13);
+    const futureSignalDate = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}`;
 
     fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
