@@ -96,8 +96,12 @@ def find_matching_topic(raw_title: str) -> Optional[int]:
 
 
 def create_topic(
-    title: str, category: Optional[str] = None, source: Optional[str] = None
-) -> int:
+    title: str,
+    category: Optional[str] = None,
+    source: Optional[str] = None,
+    *,
+    return_meta: bool = False,
+) -> int | tuple[int, bool]:
     slug = generate_slug(title)
     display_name = title.strip()
     normalized = normalize_text(title)
@@ -108,12 +112,13 @@ def create_topic(
 
     existing = execute_query("SELECT id FROM topic WHERE slug = %s", (slug,))
     if existing:
+        topic_id = existing[0]["id"]
         logger.info(
             "Topic already exists with slug '%s', returning id=%d",
             slug,
-            existing[0]["id"],
+            topic_id,
         )
-        return existing[0]["id"]
+        return (topic_id, False) if return_meta else topic_id
 
     rows = execute_write(
         """
@@ -132,7 +137,7 @@ def create_topic(
         category,
         source,
     )
-    return topic_id
+    return (topic_id, True) if return_meta else topic_id
 
 
 def _add_alias_if_new(topic_id: int, alias: str):

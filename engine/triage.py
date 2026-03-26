@@ -26,10 +26,7 @@ STRONG_THRESHOLDS = {
     "youtube": lambda d: (
         d.get("video_count", 0) >= 5 and d.get("total_views", 0) >= 10000
     ),
-    "web_intel": lambda d: (
-        d.get("signal_strength") in ("strong", "moderate")
-        or d.get("adaptation_status") in ("announced", "in_production")
-    ),
+    "web_intel": lambda d: d.get("signal_strength") in ("strong", "moderate"),
 }
 
 
@@ -128,10 +125,8 @@ def _score_source(source_key, data):
             return 0.0, None
         strength_map = {"weak": 0.3, "moderate": 0.6, "strong": 1.0}
         ratio = strength_map.get(strength, 0.0)
-        if adaptation in ("announced", "in_production"):
-            ratio = max(ratio, 0.8)
-        elif adaptation == "rumored":
-            ratio = max(ratio, 0.5)
+        # adaptation_status is informational context, not a score booster --
+        # a book with an announced deal is already too late for discovery
         pts = ratio * max_points
         detail = f"Web intel: {len(mentions)} mentions, signal={strength}"
         if adaptation != "none":
@@ -238,6 +233,12 @@ def triage_alert(alert_id, corroboration, spike_source):
 
     newly_high = result.triage_status == "high" and prior_status != "high"
     if newly_high:
+        try:
+            from engine.promoter import auto_promote_alert
+
+            auto_promote_alert(alert_id)
+        except Exception as e:
+            logger.warning("Auto-promote failed for alert %s: %s", alert_id, e)
         try:
             _notify_single_alert(alert_id)
         except Exception as e:

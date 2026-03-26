@@ -8,6 +8,11 @@ from engine.bsr_detector import (
     corroborate_reddit,
     corroborate_wikipedia,
 )
+from engine.corroboration import (
+    corroborate_instagram_for_book,
+    corroborate_web_intel,
+    corroborate_youtube,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -112,15 +117,21 @@ def corroborate_tiktok_book(title, author, as_of_date=None):
         "wikipedia": lambda: corroborate_wikipedia(title),
         "reddit": lambda: corroborate_reddit(title),
         "kindle": lambda: _corroborate_kindle(title, author, as_of_date),
+        "instagram": lambda: corroborate_instagram_for_book(None, title, author),
+        "youtube": lambda: corroborate_youtube(title, author),
+        "web_intel": lambda: corroborate_web_intel(title, author),
     }
 
     results = {}
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
         for future in as_completed(futures):
             key = futures[future]
             try:
                 result = future.result()
+                if key == "instagram" and isinstance(result, dict):
+                    if result.get("status") == "error":
+                        continue
                 if result:
                     results[key] = result
             except Exception as e:

@@ -172,6 +172,10 @@ cleanup days="365":
 cleanup-execute days="365":
     uv run python -m scripts.retention_cleanup --days {{ days }} --execute
 
+# Validate that all corroboration source APIs respond
+validate-corroboration:
+    uv run python -m scripts.validate_corroboration
+
 # Run ruff linter and formatter check
 lint:
     uv run ruff check $(git ls-files '*.py')

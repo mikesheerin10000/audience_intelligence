@@ -1,0 +1,253 @@
+# Agent Pipeline: How Discovery and Corroboration Work
+
+This document explains the full flow from spike detection to corroboration to
+triage, and clarifies the relationship between "Agent Findings" (discovery
+alerts) and "Portfolio Signals" (tracked topic metrics). These are two
+independent systems.
+
+---
+
+## Two Independent Systems
+
+### 1. Discovery Alerts (Agent Findings)
+
+**Purpose**: Find NEW books spiking across the internet, whether or not they're
+tracked.
+
+- Stored in: `discovery_alert` table
+- Shown on: Home page "Agent Findings" section
+- Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
+- Corroboration: Runs immediately at detection time for spiking books
+- Auto-promote: When an alert triages as `high`, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH` env var, default on). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
+
+### 2. Portfolio Signals (Tracked Topic Metrics)
+
+**Purpose**: Monitor ongoing metric changes for IPs you're already tracking.
+
+- Stored in: `signal_snapshot` table
+- Shown on: Home page "Portfolio Signals" section, Topic Detail pages
+- Triggered by: Measurement phase in daily pipeline (Step 5)
+- Only runs for topics with `status IN ('active', 'watching')` in the `topic` table
+- No corroboration -- these are raw metric snapshots per source
+
+**Key distinction**: Discovery alerts can surface books that don't exist in the
+`topic` table at all. Portfolio signals only exist for tracked topics.
+
+---
+
+## Discovery Pipeline Flow
+
+### Step 1: Raw Data Ingestion (Daily)
+
+The daily pipeline (`jobs/daily_discovery.py`) runs source-specific discovery
+phases that fetch fresh data:
+
+| Step | Source | What it does |
+|------|--------|--------------|
+| 1 | Kindle | `KindleSource.discover()` -- fetches top 50 books per tracked category via Keepa API, stores in `kindle_ranking` |
+| 2 | Google Trends | `GoogleTrendsSource.discover()` -- fetches trending topics in configured categories |
+| 3 | Reddit | `RedditSource.discover()` -- fetches trending posts from meta-subreddits |
+| 3b | TikTok | `TikTokSource.discover()` -- fetches posts from tracked hashtag groups via EnsembleData |
+| 3c | Instagram | Gated by `INSTAGRAM_MODE` setting. Currently `keyword_only`: runs keyword searches for topics linked to tracked hashtag groups. Writes to `instagram_keyword_daily`. Set to `disabled` to skip entirely. |
+
+### Step 2: Spike Detection (Post-Ingestion)
+
+After ingestion, spike detectors analyze the accumulated data for anomalies.
+These run as separate scripts (called from daily pipeline or independently):
+
+#### Kindle BSR Spikes (`engine/bsr_detector.py`)
+
+```
+detect_bsr_spikes_all_subcategories(category_id)
+  -> For each book in category:
+     Compare 7d avg BSR vs 30d avg BSR
+     If improvement >= 50% AND velocity_ratio >= 1.5:
+       -> SPIKE DETECTED
+```
+
+- Scans ALL books in tracked Kindle categories, not just tracked topics
+- If `is_likely_promo` (price drop coincides with BSR spike), corroboration is skipped
+- Otherwise, `corroborate_spike()` runs immediately (see Step 3)
+
+#### TikTok Book Spikes (`engine/tiktok_book_detector.py`)
+
+```
+detect_spiking_books(as_of_date)
+  -> Aggregate book mention counts across ALL tracked hashtag groups
+  -> For each book mentioned:
+     Compare 7d avg mentions vs 30d avg mentions
+     If improvement >= 50% AND velocity_ratio >= 1.5:
+       -> SPIKE DETECTED
+```
+
+- Extracts book titles from TikTok post captions using LLM
+- Scans across all tracked hashtag groups (not limited to tracked topics)
+- `corroborate_tiktok_book()` runs immediately for each spiking book
+
+#### TikTok Hashtag Spikes (`engine/tiktok_detector.py`)
+
+- Detects spikes in hashtag-level metrics (post count, views, likes)
+- Stored with EMPTY corroboration (subject is a hashtag group, not a specific book)
+- These do NOT appear as "Agent Findings" with high confidence
+
+#### Instagram Hashtag Spikes (`engine/instagram_detector.py`)
+
+- Same as TikTok hashtag spikes but for Instagram groups
+- Also stored with empty corroboration
+- Currently Instagram discovery is in `keyword_only` mode (not generating
+  hashtag-level spike alerts)
+
+### Step 3: Corroboration (Immediate, at Detection Time)
+
+Corroboration runs in parallel across multiple platforms THE MOMENT a book-level
+spike is detected. It does NOT wait for a later pipeline step.
+
+#### Kindle BSR spike corroboration (`engine/corroboration.py:corroborate_spike`)
+
+Checks 7 sources in parallel:
+
+| Source | What it checks |
+|--------|----------------|
+| Google Trends | Live search interest for title + author |
+| Wikipedia | Recent pageview spike for the book's article |
+| Reddit | Posts mentioning the title across subreddits |
+| TikTok | Recent posts with the title in captions |
+| Instagram | Keyword search for the title |
+| YouTube | Recent videos about the title |
+| Web Intel | Perplexity research for cultural momentum, fan buzz, media coverage |
+
+Also generates an AI digest (2-3 sentence executive briefing via Claude) if any
+corroboration data is found.
+
+#### TikTok book spike corroboration (`engine/tiktok_book_detector.py:corroborate_tiktok_book`)
+
+Checks 7 sources in parallel (parity with Kindle, minus TikTok since that's the
+originating source):
+
+| Source | What it checks |
+|--------|----------------|
+| Google Trends | Live search interest (requires SERPAPI_KEY) |
+| Wikipedia | Recent pageview data |
+| Reddit | Posts mentioning the title |
+| Kindle | BSR data from our DB (date-scoped for backfill reproducibility) |
+| Instagram | Keyword search for the title |
+| YouTube | Recent videos about the title |
+| Web Intel | Perplexity research for cultural momentum, fan buzz, media coverage |
+
+### Step 4: Triage (Scoring)
+
+Immediately after corroboration data is attached, `triage_alert()` scores the
+alert:
+
+```
+engine/triage.py:score_corroboration(corr_dict, source)
+  -> Per-source scoring (max points vary by source):
+     google_trends: up to 15 pts
+     reddit:        up to 15 pts
+     wikipedia:     up to 12 pts
+     tiktok:        up to 12 pts
+     youtube:       up to 12 pts
+     web_intel:     up to 12 pts
+     instagram:     up to 10 pts
+  -> Breadth bonus: +10 per confirming source (max 4 sources = +40)
+  -> Strong signal bonus: +10 if any source hits high-confidence thresholds
+  -> Final score determines triage_status:
+     >= 60: "high"   (surfaces as Agent Finding on home page)
+     >= 30: "medium"
+     <  30: "noise"
+```
+
+The daily pipeline also runs `triage_pending_alerts()` (Step 7) which re-scores
+any alerts that are still `pending` or `NULL` triage status from the last 7
+days. This catches alerts where triage failed on first attempt. It does NOT
+re-run corroboration -- it re-scores using existing corroboration data.
+
+### Step 5: Notification
+
+If an alert is newly scored as `high`, the system sends a Slack/email
+notification via `notify_high_alerts()`.
+
+---
+
+## What Does NOT Get Corroborated
+
+- **Hashtag-level spikes** (TikTok groups, Instagram groups): These are stored
+  with empty corroboration because the subject is a hashtag, not a specific book.
+  They'll be triaged as `noise` by `triage_pending_alerts()`.
+
+- **Portfolio signal changes**: The measurement phase writes to `signal_snapshot`
+  but never triggers corroboration. Portfolio signals are shown separately on
+  the home page and use their own week-over-week comparison logic.
+
+- **Promo-flagged Kindle spikes**: If a BSR spike coincides with a price drop,
+  `is_likely_promo` is set and corroboration is skipped (the spike is likely
+  driven by a deal, not organic interest).
+
+---
+
+## Daily Pipeline Phase Order
+
+From `jobs/daily_discovery.py:run_daily_pipeline()`:
+
+| Phase | Name | Quick mode? |
+|-------|------|-------------|
+| 1 | Kindle discovery | Skipped |
+| 2 | Google Trends discovery | Skipped |
+| 3 | Reddit discovery | Skipped |
+| 3b | TikTok discovery | Skipped |
+| 3c | Instagram discovery (if enabled) | Skipped |
+| 4 | Topic resolution | Skipped |
+| 5 | Measurement (signal_snapshot) | Runs (only topics with existing signals) |
+| 6 | Daily scoring (cross_platform) | Runs |
+| 7 | Alert triage (re-score pending) | Runs |
+
+Quick mode (`--quick`) skips all discovery/ingestion and only measures + scores
+existing tracked topics. Full mode runs everything.
+
+---
+
+## Promoting a Discovery to a Tracked Topic
+
+### Automatic (default)
+
+When `triage_alert()` scores an alert as `high` for the first time:
+
+1. `engine/promoter.auto_promote_alert()` is called
+2. Guards: skips if alert is already promoted, or flagged as `is_likely_promo`
+3. Creates a `topic` row via `engine/topic_resolver.create_topic()`
+4. Executes promote writes (link source data, add to watchlist, mark alert promoted)
+5. Backfills TikTok signals if the source is TikTok
+6. Spawns `resolve_sources` and `investigate` as background subprocesses
+7. Notification fires (Slack/email)
+
+Controlled by `AUTO_PROMOTE_HIGH` env var (default `"1"` = enabled, set `"0"` to
+disable and revert to manual-only).
+
+### Manual
+
+Users can still promote any alert via the UI:
+
+1. User clicks "Promote" on an alert card
+2. `api/routes/alerts.py:promote_alert()` calls the same shared promote logic
+   in `engine/promoter.py`
+3. Optionally enriches Kindle alerts with LLM-based category classification
+4. Optionally queues auto-setup jobs via the API's job system
+
+---
+
+## Key Files
+
+| File | Purpose |
+|------|---------|
+| `jobs/daily_discovery.py` | Orchestrates the full daily pipeline |
+| `engine/bsr_detector.py` | Kindle BSR spike detection + corroboration trigger |
+| `engine/tiktok_book_detector.py` | TikTok book mention spike detection + corroboration |
+| `engine/tiktok_detector.py` | TikTok hashtag-level spike detection (no corroboration) |
+| `engine/instagram_detector.py` | Instagram hashtag-level spike detection (no corroboration) |
+| `engine/corroboration.py` | All corroboration functions (Google Trends, Reddit, Wikipedia, TikTok, Instagram, YouTube, web intel) |
+| `engine/triage.py` | Scoring algorithm, triage assignment, notification |
+| `engine/base_detector.py` | `store_unified_alert()` -- writes to `discovery_alert` and triggers immediate triage |
+| `engine/promoter.py` | Auto-promote logic, shared promote writes, TikTok signal backfill |
+| `engine/cross_platform.py` | Portfolio scoring for tracked topics (separate from discovery) |
+| `config/scoring_weights.py` | Thresholds for strong signals, max points per source |
+| `scripts/validate_corroboration.py` | Diagnostic: tests each corroboration API with a known book |

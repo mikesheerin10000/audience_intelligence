@@ -390,7 +390,7 @@ def _corroborate_tiktok(title):
     return None
 
 
-def _corroborate_youtube(title, author=None):
+def corroborate_youtube(title, author=None):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
     try:
@@ -435,13 +435,15 @@ def _corroborate_youtube(title, author=None):
 
 _WEB_INTEL_PROMPT = """\
 You are an entertainment industry research assistant. Given a book/IP title, \
-search the web for recent news, adaptation announcements, viral moments, and \
-cultural buzz. Then produce a structured JSON response.
+search the web for signs of growing cultural momentum -- viral moments, \
+fan community activity, media coverage, bestseller list appearances, and \
+audience buzz. The goal is to find EARLY signals of rising interest, before \
+any adaptation deal is public.
 
 Rules:
-- Search for recent news articles, trade press (Deadline, Variety, THR), \
-publisher announcements, and social media buzz about this title.
-- Focus on TV/film adaptation signals, viral trends, and audience growth.
+- Search for recent news articles, social media buzz, fan discussions, \
+bestseller coverage, and trade press mentions about this title.
+- Focus on organic audience growth, viral trends, and cultural conversation.
 - Return JSON only with this exact structure:
 {
   "web_mentions": [
@@ -452,12 +454,17 @@ publisher announcements, and social media buzz about this title.
   "buzz_summary": "2-3 sentence summary of the overall cultural conversation around this title right now",
   "signal_strength": "none|weak|moderate|strong"
 }
+- signal_strength should reflect organic cultural momentum, NOT adaptation \
+deal status. A book with no deal but massive fan buzz is "strong". A book \
+with an announced deal but no organic conversation is "weak".
+- adaptation_status is informational context only -- report it if found, \
+but do not let it inflate signal_strength.
 - If you find nothing notable, return empty web_mentions and signal_strength "none".
 - Be factual. Do not fabricate articles or URLs.
 """
 
 
-def _corroborate_web_intel(title, author=None):
+def corroborate_web_intel(title, author=None):
     if not OPENROUTER_API_KEY:
         return None
     try:
@@ -470,7 +477,7 @@ def _corroborate_web_intel(title, author=None):
         search_term = f'"{title}"'
         if author:
             search_term += f" {author}"
-        search_term += " book adaptation OR trending OR viral OR TV series OR movie"
+        search_term += " book trending OR viral OR bestseller OR fan community"
 
         response = client.chat.completions.create(
             model="perplexity/sonar-pro",
@@ -594,8 +601,8 @@ def corroborate_spike(asin, title, author):
         "reddit": lambda: corroborate_reddit(title),
         "tiktok": lambda: _corroborate_tiktok(title),
         "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
-        "youtube": lambda: _corroborate_youtube(title, author),
-        "web_intel": lambda: _corroborate_web_intel(title, author),
+        "youtube": lambda: corroborate_youtube(title, author),
+        "web_intel": lambda: corroborate_web_intel(title, author),
     }
 
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:

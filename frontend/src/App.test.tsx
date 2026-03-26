@@ -246,7 +246,7 @@ describe("routing", () => {
         screen.getByText(/captions from scanned TikTok posts to extract specific book titles and authors/i),
       ).toBeTruthy();
       expect(
-        screen.getByText(/it does not currently read on-screen text, video frames, or audio/i),
+        screen.getByText(/it does not read on-screen text, video frames, or audio/i),
       ).toBeTruthy();
     });
   });
