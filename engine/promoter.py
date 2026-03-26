@@ -249,7 +249,8 @@ def auto_promote_alert(alert_id: int) -> int | None:
     except Exception:
         logger.exception(
             "Auto-promote: transaction failed for alert %s, topic %s may be orphaned",
-            alert_id, topic_id,
+            alert_id,
+            topic_id,
         )
         return None
 
