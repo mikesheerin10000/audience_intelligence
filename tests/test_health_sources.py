@@ -40,6 +40,30 @@ def test_health_sources_reuses_cached_payload(monkeypatch):
     assert calls["count"] == 4
 
 
+def test_health_sources_instagram_keyword_daily(monkeypatch):
+    def fake_query(query: str):
+        if "FROM signal_snapshot" in query:
+            return []
+        if "instagram_hashtag_group" in query:
+            return [
+                {
+                    "last_date": "2026-03-20",
+                    "last_capture": "2026-03-20 09:00:00",
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
+    monkeypatch.setattr(app_mod, "_query_health_sources", fake_query)
+    app_mod.clear_health_sources_cache()
+
+    client = TestClient(app)
+    resp = client.get("/api/health/sources")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["sources"]["instagram"]["last_date"] == "2026-03-20"
+
+
 def test_health_sources_supports_gzip(monkeypatch):
     def fake_query(query: str):
         if "FROM signal_snapshot" in query:

@@ -195,11 +195,18 @@ def _load_health_sources() -> dict[str, object]:
         ),
         "instagram": _query_health_sources(
             """
-            SELECT MAX(d.snapshot_date) AS last_date,
-                   MAX(d.captured_at) AS last_capture
-            FROM instagram_hashtag_daily d
-            JOIN instagram_hashtag_group g ON g.id = d.group_id
-            WHERE g.tracked = TRUE
+            SELECT MAX(last_date) AS last_date, MAX(last_capture) AS last_capture
+            FROM (
+                SELECT MAX(d.snapshot_date) AS last_date,
+                       MAX(d.captured_at) AS last_capture
+                FROM instagram_hashtag_daily d
+                JOIN instagram_hashtag_group g ON g.id = d.group_id
+                WHERE g.tracked = TRUE
+                UNION ALL
+                SELECT MAX(k.snapshot_date) AS last_date,
+                       MAX(k.captured_at) AS last_capture
+                FROM instagram_keyword_daily k
+            ) combined
             """
         ),
     }

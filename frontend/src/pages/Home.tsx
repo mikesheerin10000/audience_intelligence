@@ -474,9 +474,10 @@ export default function Home() {
             <div className="card" style={{ padding: "1rem 1.2rem", opacity: 0.85 }}>
               <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
                 No high-confidence signals detected this week.
-                The agent scans Kindle bestsellers for cross-platform corroboration
-                across Google Trends, Reddit, TikTok, Instagram, YouTube, and web news.
-                Alerts that spike on multiple platforms surface here automatically.
+                The agent detects spiking books from Kindle BSR and TikTok,
+                then corroborates each across Google Trends, Reddit, Instagram,
+                YouTube, and web news. Alerts confirmed on multiple platforms
+                surface here automatically.
               </p>
             </div>
           )}
