@@ -114,7 +114,7 @@ Checks 7 sources in parallel:
 | TikTok | Recent posts with the title in captions |
 | Instagram | Keyword search for the title |
 | YouTube | Recent videos about the title |
-| Web Intel | Perplexity research for adaptation news, buzz |
+| Web Intel | Perplexity research for cultural momentum, fan buzz, media coverage |
 
 Also generates an AI digest (2-3 sentence executive briefing via Claude) if any
 corroboration data is found.
@@ -132,7 +132,7 @@ originating source):
 | Kindle | BSR data from our DB (date-scoped for backfill reproducibility) |
 | Instagram | Keyword search for the title |
 | YouTube | Recent videos about the title |
-| Web Intel | Perplexity research for adaptation news, buzz |
+| Web Intel | Perplexity research for cultural momentum, fan buzz, media coverage |
 
 ### Step 4: Triage (Scoring)
 

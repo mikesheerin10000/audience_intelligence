@@ -66,7 +66,7 @@ class TestScoreSource(unittest.TestCase):
         assert pts == 12.0
         assert "strong" in reason
 
-    def test_web_intel_adaptation_announced_boosts(self):
+    def test_web_intel_adaptation_announced_does_not_boost(self):
         pts, reason = _score_source(
             "web_intel",
             {
@@ -75,7 +75,8 @@ class TestScoreSource(unittest.TestCase):
                 "adaptation_status": "announced",
             },
         )
-        assert pts >= 9.0
+        # adaptation_status is informational only, not a score booster
+        assert pts == 12.0 * 0.3  # weak = 0.3 ratio
         assert "adaptation=announced" in reason
 
     def test_unknown_source_returns_zero(self):

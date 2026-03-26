@@ -148,7 +148,7 @@ const sections: FaqSection[] = [
         id: "ai-overview",
         question: "Where does AI fit into this?",
         answer:
-          "We use two AI systems. Claude handles pattern-matching and discovery tasks \u2014 extracting book mentions from TikTok captions, mapping IPs to the right identifiers on each platform, and generating executive briefings when a spike is confirmed. Perplexity (via its Sonar API) acts as a web research agent, scanning recent news and trade press for adaptation announcements, deal activity, and general buzz around a spiking IP. Neither AI reads books or makes editorial judgments.",
+          "We use two AI systems. Claude handles pattern-matching and discovery tasks \u2014 extracting book mentions from TikTok captions, mapping IPs to the right identifiers on each platform, and generating executive briefings when a spike is confirmed. Perplexity (via its Sonar API) acts as a web research agent, scanning for early signs of cultural momentum \u2014 viral moments, fan community activity, media coverage, and bestseller buzz. The goal is catching organic audience growth before any adaptation deal is public. Neither AI reads books or makes editorial judgments.",
       },
       {
         id: "ai-communities",
