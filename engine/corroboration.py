@@ -390,7 +390,7 @@ def _corroborate_tiktok(title):
     return None
 
 
-def _corroborate_youtube(title, author=None):
+def corroborate_youtube(title, author=None):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
     try:
@@ -457,7 +457,7 @@ publisher announcements, and social media buzz about this title.
 """
 
 
-def _corroborate_web_intel(title, author=None):
+def corroborate_web_intel(title, author=None):
     if not OPENROUTER_API_KEY:
         return None
     try:
@@ -594,8 +594,8 @@ def corroborate_spike(asin, title, author):
         "reddit": lambda: corroborate_reddit(title),
         "tiktok": lambda: _corroborate_tiktok(title),
         "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
-        "youtube": lambda: _corroborate_youtube(title, author),
-        "web_intel": lambda: _corroborate_web_intel(title, author),
+        "youtube": lambda: corroborate_youtube(title, author),
+        "web_intel": lambda: corroborate_web_intel(title, author),
     }
 
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:

@@ -239,6 +239,14 @@ def triage_alert(alert_id, corroboration, spike_source):
     newly_high = result.triage_status == "high" and prior_status != "high"
     if newly_high:
         try:
+            from engine.promoter import auto_promote_alert
+
+            auto_promote_alert(alert_id)
+        except Exception as e:
+            logger.warning(
+                "Auto-promote failed for alert %s: %s", alert_id, e
+            )
+        try:
             _notify_single_alert(alert_id)
         except Exception as e:
             logger.warning(

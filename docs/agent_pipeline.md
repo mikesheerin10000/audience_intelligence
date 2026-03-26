@@ -18,7 +18,7 @@ tracked.
 - Shown on: Home page "Agent Findings" section
 - Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
 - Corroboration: Runs immediately at detection time for spiking books
-- Topic linkage: `topic_id` is NULL for untracked books; set when user promotes
+- Auto-promote: When an alert triages as `high`, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH` env var, default on). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
 
 ### 2. Portfolio Signals (Tracked Topic Metrics)
 
@@ -121,17 +121,18 @@ corroboration data is found.
 
 #### TikTok book spike corroboration (`engine/tiktok_book_detector.py:corroborate_tiktok_book`)
 
-Checks 4 sources in parallel:
+Checks 7 sources in parallel (parity with Kindle, minus TikTok since that's the
+originating source):
 
 | Source | What it checks |
 |--------|----------------|
-| Google Trends | Live search interest |
+| Google Trends | Live search interest (requires SERPAPI_KEY) |
 | Wikipedia | Recent pageview data |
 | Reddit | Posts mentioning the title |
 | Kindle | BSR data from our DB (date-scoped for backfill reproducibility) |
-
-Fewer sources than Kindle corroboration because TikTok is already the
-originating source, and Instagram/YouTube/web intel are not checked.
+| Instagram | Keyword search for the title |
+| YouTube | Recent videos about the title |
+| Web Intel | Perplexity research for adaptation news, buzz |
 
 ### Step 4: Triage (Scoring)
 
@@ -207,13 +208,30 @@ existing tracked topics. Full mode runs everything.
 
 ## Promoting a Discovery to a Tracked Topic
 
-When a user sees an Agent Finding and wants to track it:
+### Automatic (default)
 
-1. User clicks "Promote" in the UI
-2. `api/routes/alerts.py` creates a new `topic` row
-3. Links the `discovery_alert` to the new topic via `topic_id`
-4. Future measurement phases will now collect `signal_snapshot` data for this topic
-5. The book appears in Portfolio Signals going forward
+When `triage_alert()` scores an alert as `high` for the first time:
+
+1. `engine/promoter.auto_promote_alert()` is called
+2. Guards: skips if alert is already promoted, or flagged as `is_likely_promo`
+3. Creates a `topic` row via `engine/topic_resolver.create_topic()`
+4. Executes promote writes (link source data, add to watchlist, mark alert promoted)
+5. Backfills TikTok signals if the source is TikTok
+6. Spawns `resolve_sources` and `investigate` as background subprocesses
+7. Notification fires (Slack/email)
+
+Controlled by `AUTO_PROMOTE_HIGH` env var (default `"1"` = enabled, set `"0"` to
+disable and revert to manual-only).
+
+### Manual
+
+Users can still promote any alert via the UI:
+
+1. User clicks "Promote" on an alert card
+2. `api/routes/alerts.py:promote_alert()` calls the same shared promote logic
+   in `engine/promoter.py`
+3. Optionally enriches Kindle alerts with LLM-based category classification
+4. Optionally queues auto-setup jobs via the API's job system
 
 ---
 
@@ -229,5 +247,7 @@ When a user sees an Agent Finding and wants to track it:
 | `engine/corroboration.py` | All corroboration functions (Google Trends, Reddit, Wikipedia, TikTok, Instagram, YouTube, web intel) |
 | `engine/triage.py` | Scoring algorithm, triage assignment, notification |
 | `engine/base_detector.py` | `store_unified_alert()` -- writes to `discovery_alert` and triggers immediate triage |
+| `engine/promoter.py` | Auto-promote logic, shared promote writes, TikTok signal backfill |
 | `engine/cross_platform.py` | Portfolio scoring for tracked topics (separate from discovery) |
 | `config/scoring_weights.py` | Thresholds for strong signals, max points per source |
+| `scripts/validate_corroboration.py` | Diagnostic: tests each corroboration API with a known book |

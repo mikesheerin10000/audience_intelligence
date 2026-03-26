@@ -162,11 +162,12 @@ class TestScoreCorroboration(unittest.TestCase):
 
 
 class TestTriageAlert(unittest.TestCase):
+    @patch("engine.promoter.auto_promote_alert")
     @patch("engine.triage._notify_single_alert")
     @patch("engine.triage.execute_write")
     @patch("db.connection.execute_query")
     def test_only_notifies_on_first_promotion_to_high(
-        self, mock_query, mock_write, mock_notify
+        self, mock_query, mock_write, mock_notify, mock_promote
     ):
         mock_query.return_value = [{"triage_status": None}]
         mock_write.return_value = []
@@ -185,6 +186,7 @@ class TestTriageAlert(unittest.TestCase):
         }
         result = triage_alert(1, corr, "kindle")
         assert result.triage_status == "high"
+        mock_promote.assert_called_once_with(1)
         mock_notify.assert_called_once_with(1)
 
     @patch("engine.triage._notify_single_alert")
