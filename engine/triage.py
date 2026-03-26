@@ -243,9 +243,7 @@ def triage_alert(alert_id, corroboration, spike_source):
 
             auto_promote_alert(alert_id)
         except Exception as e:
-            logger.warning(
-                "Auto-promote failed for alert %s: %s", alert_id, e
-            )
+            logger.warning("Auto-promote failed for alert %s: %s", alert_id, e)
         try:
             _notify_single_alert(alert_id)
         except Exception as e:

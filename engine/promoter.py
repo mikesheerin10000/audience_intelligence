@@ -203,9 +203,7 @@ def auto_promote_alert(alert_id: int) -> int | None:
         logger.info("Auto-promote disabled, skipping alert %s", alert_id)
         return None
 
-    rows = execute_query(
-        "SELECT * FROM discovery_alert WHERE id = %s", [alert_id]
-    )
+    rows = execute_query("SELECT * FROM discovery_alert WHERE id = %s", [alert_id])
     if not rows:
         logger.warning("Auto-promote: alert %s not found", alert_id)
         return None
@@ -213,14 +211,18 @@ def auto_promote_alert(alert_id: int) -> int | None:
     alert = dict(rows[0])
 
     if alert.get("status") != "new":
-        logger.info("Auto-promote: alert %s status=%s, skipping", alert_id, alert.get("status"))
+        logger.info(
+            "Auto-promote: alert %s status=%s, skipping", alert_id, alert.get("status")
+        )
         return None
 
     details = alert.get("details") or {}
     if isinstance(details, str):
         details = json.loads(details)
     if details.get("is_likely_promo"):
-        logger.info("Auto-promote: alert %s flagged as likely promo, skipping", alert_id)
+        logger.info(
+            "Auto-promote: alert %s flagged as likely promo, skipping", alert_id
+        )
         return None
 
     source = alert["source"]
@@ -237,7 +239,9 @@ def auto_promote_alert(alert_id: int) -> int | None:
         logger.warning("Auto-promote: failed to create topic for alert %s", alert_id)
         return None
 
-    writes = build_promote_writes(topic_id, alert_id, source, ref, alert, category=category)
+    writes = build_promote_writes(
+        topic_id, alert_id, source, ref, alert, category=category
+    )
     try:
         with get_cursor(commit=True) as cur:
             for sql, params in writes:
@@ -264,11 +268,15 @@ def auto_promote_alert(alert_id: int) -> int | None:
         )
     except Exception:
         logger.warning(
-            "Auto-promote: failed to spawn setup jobs for topic %s", topic_id, exc_info=True
+            "Auto-promote: failed to spawn setup jobs for topic %s",
+            topic_id,
+            exc_info=True,
         )
 
     logger.info(
         "Auto-promoted alert %s -> topic %s (%s)",
-        alert_id, topic_id, alert["subject_title"],
+        alert_id,
+        topic_id,
+        alert["subject_title"],
     )
     return topic_id

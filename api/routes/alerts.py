@@ -9,11 +9,11 @@ from pydantic import BaseModel
 from api.helpers import PYTHON, _safe_query, _safe_transaction, _safe_write
 from api.jobs import start_job
 from api.services.kindle_books import _build_book_summary
+from db.app_config import get_kindle_keepa_last_success_date
 from engine.promoter import (
     backfill_tiktok_signals,
     build_promote_writes,
 )
-from db.app_config import get_kindle_keepa_last_success_date
 
 logger = logging.getLogger(__name__)
 

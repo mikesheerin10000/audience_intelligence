@@ -40,7 +40,12 @@ class TestBuildPromoteWrites:
     def test_category_sets_on_topic(self):
         alert = {"subject_title": "Test"}
         writes = build_promote_writes(
-            topic_id=1, alert_id=10, source="kindle", ref={}, alert=alert, category="Books"
+            topic_id=1,
+            alert_id=10,
+            source="kindle",
+            ref={},
+            alert=alert,
+            category="Books",
         )
         assert any("category" in w[0] for w in writes)
 

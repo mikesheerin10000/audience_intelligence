@@ -96,7 +96,9 @@ def main():
         missing = [k for k, v in keys.items() if not v]
         if missing:
             key_str = ", ".join(f"{k}=no" for k in keys)
-            print(f"{name:<16} {key_str:<30} {'SKIP':<8} (missing {', '.join(missing)})")
+            print(
+                f"{name:<16} {key_str:<30} {'SKIP':<8} (missing {', '.join(missing)})"
+            )
             skipped += 1
             continue
 
@@ -108,17 +110,25 @@ def main():
             elapsed = time.time() - start
 
             if result is None:
-                print(f"{name:<16} {key_str:<30} {'EMPTY':<8} returned None ({elapsed:.1f}s)")
+                print(
+                    f"{name:<16} {key_str:<30} {'EMPTY':<8} returned None ({elapsed:.1f}s)"
+                )
                 failed += 1
             elif isinstance(result, dict) and result.get("status") == "error":
-                print(f"{name:<16} {key_str:<30} {'FAIL':<8} {_truncate(result)} ({elapsed:.1f}s)")
+                print(
+                    f"{name:<16} {key_str:<30} {'FAIL':<8} {_truncate(result)} ({elapsed:.1f}s)"
+                )
                 failed += 1
             else:
-                print(f"{name:<16} {key_str:<30} {'PASS':<8} {_truncate(result)} ({elapsed:.1f}s)")
+                print(
+                    f"{name:<16} {key_str:<30} {'PASS':<8} {_truncate(result)} ({elapsed:.1f}s)"
+                )
                 passed += 1
         except Exception as e:
             elapsed = time.time() - start
-            print(f"{name:<16} {key_str:<30} {'FAIL':<8} {type(e).__name__}: {e} ({elapsed:.1f}s)")
+            print(
+                f"{name:<16} {key_str:<30} {'FAIL':<8} {type(e).__name__}: {e} ({elapsed:.1f}s)"
+            )
             failed += 1
 
     print()
