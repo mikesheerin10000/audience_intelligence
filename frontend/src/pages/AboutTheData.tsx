@@ -146,9 +146,9 @@ const sections: FaqSection[] = [
     items: [
       {
         id: "ai-overview",
-        question: "Where does AI (Claude) fit into this?",
+        question: "Where does AI fit into this?",
         answer:
-          "We use Claude as a research assistant at several points in the pipeline. It is not reading books or making editorial judgments \u2014 it handles pattern-matching and discovery tasks that would be tedious to do manually across thousands of IPs.",
+          "We use two AI systems. Claude handles pattern-matching and discovery tasks \u2014 extracting book mentions from TikTok captions, mapping IPs to the right identifiers on each platform, and generating executive briefings when a spike is confirmed. Perplexity (via its Sonar API) acts as a web research agent, scanning recent news and trade press for adaptation announcements, deal activity, and general buzz around a spiking IP. Neither AI reads books or makes editorial judgments.",
       },
       {
         id: "ai-communities",
