@@ -79,18 +79,6 @@ _BOOK_CONTEXT_HINTS = {
     "finished",
 }
 _TITLE_STOPWORDS = {"a", "an", "the", "of", "and", "to", "in", "on"}
-_BOOKISH_SUBREDDIT_HINTS = {
-    "books",
-    "book",
-    "fantasy",
-    "romance",
-    "yalit",
-    "suggestmeabook",
-    "printsf",
-    "horrorlit",
-    "historicalromance",
-    "scifi",
-}
 
 
 def _mean(values):
@@ -167,11 +155,6 @@ def _shared_match_signal(title, author, text):
 
 def _encode_wikipedia_article(title):
     return quote(title.replace(" ", "_"), safe="()_")
-
-
-def _is_bookish_subreddit(name):
-    tokens = set(_tokenize_normalized(name))
-    return any(token in _BOOKISH_SUBREDDIT_HINTS for token in tokens)
 
 
 def _sanitize_instagram_hashtags(tags):
@@ -491,23 +474,8 @@ def corroborate_reddit(title, author=None):
             matched_posts = []
             for post in posts:
                 payload = post.get("data", {})
-                subreddit = str(payload.get("subreddit") or "")
-                text = (
-                    f"{payload.get('title') or ''} "
-                    f"{payload.get('selftext') or ''} "
-                    f"subreddit {subreddit}"
-                )
+                text = f"{payload.get('title') or ''} {payload.get('selftext') or ''}"
                 signal = _shared_match_signal(title, author, text)
-                if (
-                    not signal["is_match"]
-                    and _is_bookish_subreddit(subreddit)
-                    and _shared_match_signal(title, None, text)["match_confidence"] >= 0.8
-                ):
-                    signal = {
-                        "is_match": True,
-                        "match_confidence": signal["match_confidence"],
-                        "ambiguous_match": False,
-                    }
                 if signal["is_match"]:
                     matched_posts.append((payload, signal))
 

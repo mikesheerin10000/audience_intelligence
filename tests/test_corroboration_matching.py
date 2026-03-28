@@ -189,3 +189,33 @@ def test_reddit_corroboration_keeps_short_title_book_context_without_author_ment
     assert payload is not None
     assert payload["recent_posts"] == 1
     assert payload["matched_query"] == "Fourth Wing"
+
+
+def test_reddit_corroboration_does_not_accept_bookish_subreddit_alone(monkeypatch):
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://www.reddit.com/search.json"
+        query = (params or {}).get("q", "")
+        if query == "The Tenant Freida McFadden":
+            return _FakeResponse(200, _reddit_payload([]))
+        if query == "The Tenant":
+            return _FakeResponse(
+                200,
+                _reddit_payload(
+                    [
+                        {
+                            "title": "The tenant upstairs is loud every night",
+                            "selftext": "Need advice handling this in my building.",
+                            "subreddit": "books",
+                            "score": 24,
+                        }
+                    ]
+                ),
+            )
+        return _FakeResponse(200, _reddit_payload([]))
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_reddit("The Tenant", "Freida McFadden")
+
+    assert payload is None
