@@ -461,6 +461,43 @@ def test_corroborate_instagram_returns_error_payload_on_exception(monkeypatch):
     assert payload["error"] == "instagram_corroboration_failed"
 
 
+def test_corroborate_instagram_uses_keyword_fallback_when_hashtags_unusable(monkeypatch):
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", None)
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+    monkeypatch.setattr(corroboration, "_generate_instagram_hashtags", lambda *_: [])
+    monkeypatch.setattr(
+        corroboration,
+        "_fetch_instagram_keyword_signal",
+        lambda title, author: {
+            "matched_query": "Fourth Wing",
+            "match_confidence": 0.9,
+            "ambiguous_match": False,
+            "results": [
+                {
+                    "hashtag": "keyword_search",
+                    "media_count": 0,
+                    "sample_posts": [
+                        {
+                            "id": "kw-1",
+                            "author": "reader1",
+                            "caption": "Fourth Wing ending discussion",
+                            "likes": 8,
+                            "comments": 2,
+                        }
+                    ],
+                }
+            ],
+        },
+    )
+
+    payload = corroboration._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
+
+    assert payload["status"] == "ready"
+    assert payload["generated_hashtags"] == []
+    assert payload["summary"]["sample_post_count"] == 1
+    assert payload["matched_query"] == "Fourth Wing"
+
+
 def test_corroborate_instagram_for_book_reuses_recent_payload_without_force(
     monkeypatch,
 ):
@@ -549,9 +586,15 @@ def test_corroborate_spike_includes_instagram_payload(monkeypatch):
     monkeypatch.setattr(
         corroboration, "corroborate_google_trends", lambda title, author: None
     )
-    monkeypatch.setattr(corroboration, "corroborate_wikipedia", lambda title: None)
-    monkeypatch.setattr(corroboration, "corroborate_reddit", lambda title: None)
-    monkeypatch.setattr(corroboration, "_corroborate_tiktok", lambda title: None)
+    monkeypatch.setattr(
+        corroboration, "corroborate_wikipedia", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_reddit", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "_corroborate_tiktok", lambda title, author=None: None
+    )
     monkeypatch.setattr(
         corroboration,
         "_corroborate_instagram",

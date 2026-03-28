@@ -219,3 +219,113 @@ def test_reddit_corroboration_does_not_accept_bookish_subreddit_alone(monkeypatc
     payload = corroboration.corroborate_reddit("The Tenant", "Freida McFadden")
 
     assert payload is None
+
+
+def test_tiktok_corroboration_keeps_only_validated_posts_and_records_query(monkeypatch):
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+
+    def fake_fetch_keyword_posts(keyword, period="7"):
+        del period
+        if keyword == "Fourth Wing Rebecca Yarros":
+            return [{"id": "off-1", "desc": "new apartment wing paint tips"}]
+        if keyword == "Fourth Wing":
+            return [
+                {
+                    "id": "good-1",
+                    "desc": "Fourth Wing book ending theory",
+                    "stats": {"playCount": 100, "diggCount": 12},
+                    "author": {"uniqueId": "reader1"},
+                },
+                {
+                    "id": "bad-1",
+                    "desc": "fourth wing architecture walk-through",
+                    "stats": {"playCount": 400, "diggCount": 30},
+                    "author": {"uniqueId": "builder1"},
+                },
+            ]
+        return []
+
+    monkeypatch.setattr("sources.tiktok.fetch_keyword_posts", fake_fetch_keyword_posts)
+    monkeypatch.setattr(
+        "sources.tiktok.aggregate_posts_by_date",
+        lambda posts: {},
+    )
+    monkeypatch.setattr(
+        "sources.tiktok.bucket_posts_by_date",
+        lambda posts: {},
+    )
+    monkeypatch.setattr(
+        "sources.tiktok.get_top_posts",
+        lambda posts, n=3: list(posts)[:n],
+    )
+
+    payload = corroboration._corroborate_tiktok("Fourth Wing", "Rebecca Yarros")
+
+    assert payload is not None
+    assert payload["recent_posts"] == 1
+    assert payload["matched_query"] == "Fourth Wing"
+
+
+def test_web_intel_includes_query_candidates_in_prompt_and_payload(monkeypatch):
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", "test-openrouter")
+    captured = {}
+
+    def fake_call_openrouter(model, max_tokens, messages):
+        captured["model"] = model
+        captured["max_tokens"] = max_tokens
+        captured["messages"] = messages
+        return (
+            '{"web_mentions":[],"adaptation_status":"none",'
+            '"adaptation_details":null,"buzz_summary":"none","signal_strength":"none"}'
+        )
+
+    monkeypatch.setattr(corroboration, "_call_openrouter", fake_call_openrouter)
+
+    payload = corroboration.corroborate_web_intel("Fourth Wing", "Rebecca Yarros")
+
+    assert payload is not None
+    assert payload["query_candidates"] == [
+        "Fourth Wing Rebecca Yarros",
+        "Fourth Wing",
+    ]
+    user_prompt = captured["messages"][1]["content"]
+    assert "Fourth Wing Rebecca Yarros" in user_prompt
+    assert "Fourth Wing" in user_prompt
+
+
+def test_youtube_corroboration_includes_match_metadata(monkeypatch):
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+
+    class _FakeYoutube:
+        @staticmethod
+        def keyword_search(keyword, depth=1, period="month"):
+            del depth, period
+            if keyword == "Fourth Wing Rebecca Yarros":
+                return type("Result", (), {"data": []})()
+            return type(
+                "Result",
+                (),
+                {
+                    "data": [
+                        {
+                            "snippet": {
+                                "title": "Fourth Wing book review",
+                                "channelTitle": "Booktube",
+                            },
+                            "statistics": {"viewCount": "1234"},
+                        }
+                    ]
+                },
+            )()
+
+    class _FakeClient:
+        def __init__(self, _token):
+            self.youtube = _FakeYoutube()
+
+    monkeypatch.setattr("ensembledata.api.EDClient", _FakeClient)
+
+    payload = corroboration.corroborate_youtube("Fourth Wing", "Rebecca Yarros")
+
+    assert payload is not None
+    assert payload["video_count"] == 1
+    assert payload["matched_query"] == "Fourth Wing"
