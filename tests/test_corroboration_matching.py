@@ -121,3 +121,71 @@ def test_wikipedia_corroboration_resolves_search_before_pageviews(monkeypatch):
 
     assert payload is not None
     assert payload["matched_title"] == "The Tenant (novel)"
+
+
+def test_google_trends_corroboration_falls_back_to_bare_title_query(monkeypatch):
+    monkeypatch.setattr(corroboration, "SERPAPI_KEY", "test-key")
+
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://serpapi.com/search.json"
+        query = (params or {}).get("q", "")
+        if query == "Fourth Wing Rebecca Yarros":
+            return _FakeResponse(
+                200,
+                {"interest_over_time": {"timeline_data": []}},
+            )
+        if query == "Fourth Wing":
+            return _FakeResponse(
+                200,
+                {
+                    "interest_over_time": {
+                        "timeline_data": [
+                            {"values": [{"extracted_value": 50}]},
+                            {"values": [{"extracted_value": 60}]},
+                        ]
+                    }
+                },
+            )
+        return _FakeResponse(200, {"interest_over_time": {"timeline_data": []}})
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_google_trends("Fourth Wing", "Rebecca Yarros")
+
+    assert payload is not None
+    assert payload["matched_query"] == "Fourth Wing"
+
+
+def test_reddit_corroboration_keeps_short_title_book_context_without_author_mention(
+    monkeypatch,
+):
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://www.reddit.com/search.json"
+        query = (params or {}).get("q", "")
+        if query == "Fourth Wing Rebecca Yarros":
+            return _FakeResponse(200, _reddit_payload([]))
+        if query == "Fourth Wing":
+            return _FakeResponse(
+                200,
+                _reddit_payload(
+                    [
+                        {
+                            "title": "Fourth Wing ending discussion",
+                            "selftext": "I just finished this and need theories",
+                            "subreddit": "Fantasy",
+                            "score": 56,
+                        }
+                    ]
+                ),
+            )
+        return _FakeResponse(200, _reddit_payload([]))
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_reddit("Fourth Wing", "Rebecca Yarros")
+
+    assert payload is not None
+    assert payload["recent_posts"] == 1
+    assert payload["matched_query"] == "Fourth Wing"
