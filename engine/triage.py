@@ -12,6 +12,7 @@ from config.scoring_weights import (
 from db.connection import execute_write
 
 logger = logging.getLogger(__name__)
+MATCH_CONFIDENCE_CUTOFF = 0.6
 
 STRONG_THRESHOLDS = {
     "google_trends": lambda d: d.get("recent_avg", 0) >= 40,
@@ -41,6 +42,15 @@ class TriageResult:
 def _score_source(source_key, data):
     if not data or not isinstance(data, dict):
         return 0.0, None
+    if data.get("ambiguous_match") is True:
+        return 0.0, None
+    match_confidence = data.get("match_confidence")
+    if match_confidence is not None:
+        try:
+            if float(match_confidence) < MATCH_CONFIDENCE_CUTOFF:
+                return 0.0, None
+        except (TypeError, ValueError):
+            return 0.0, None
 
     max_points = CORROBORATION_WEIGHTS.get(source_key, 10)
 
@@ -286,7 +296,7 @@ def _notify_single_alert(alert_id):
         send_slack_digest(webhook, text)
 
 
-def triage_pending_alerts(days_back=7):
+def triage_pending_alerts(days_back=30):
     from db.connection import execute_write
 
     rows = execute_write(

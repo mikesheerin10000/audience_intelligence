@@ -87,6 +87,29 @@ class TestScoreSource(unittest.TestCase):
         pts, _ = _score_source("google_trends", None)
         assert pts == 0.0
 
+    def test_ambiguous_match_returns_zero(self):
+        pts, reason = _score_source(
+            "reddit",
+            {
+                "recent_posts": 25,
+                "unique_subreddits": 5,
+                "ambiguous_match": True,
+            },
+        )
+        assert pts == 0.0
+        assert reason is None
+
+    def test_low_confidence_match_returns_zero(self):
+        pts, reason = _score_source(
+            "google_trends",
+            {
+                "recent_avg": 70,
+                "match_confidence": 0.59,
+            },
+        )
+        assert pts == 0.0
+        assert reason is None
+
 
 class TestScoreCorroboration(unittest.TestCase):
     def test_empty_corroboration_is_noise(self):

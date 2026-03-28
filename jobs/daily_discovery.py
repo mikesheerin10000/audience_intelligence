@@ -334,7 +334,7 @@ def run_scoring_phase(target_date: date) -> dict[str, Any]:
 def run_triage_phase() -> dict[str, Any]:
     from engine.triage import triage_pending_alerts
 
-    counts = triage_pending_alerts(days_back=7)
+    counts = triage_pending_alerts(days_back=30)
     return {"triaged": counts}
 
 
