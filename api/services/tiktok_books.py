@@ -8,7 +8,7 @@ from rapidfuzz import process as fuzz_process
 
 from api.helpers import _safe_query, escape_like
 from api.services.keepa_search import search_keepa_books
-from engine.book_match import build_book_query_candidates, normalize_match_text
+from engine.book_match import normalize_match_text
 
 _EXACT_TITLE_CANDIDATE_LIMIT = 25
 _FUZZY_FALLBACK_LIMIT_MULTIPLIER = 5
@@ -85,7 +85,11 @@ def _dedupe_ranked_matches(
 def _keepa_kindle_matches(
     title: str, author: str | None = None, limit: int = 5
 ) -> list[dict]:
-    queries = build_book_query_candidates(title, author)
+    queries = []
+    if title and author:
+        queries.append(f"{title} {author}")
+    if title:
+        queries.append(title)
 
     seen_queries: set[str] = set()
     synthetic_id = -1
