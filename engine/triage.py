@@ -42,15 +42,8 @@ class TriageResult:
 def _score_source(source_key, data):
     if not data or not isinstance(data, dict):
         return 0.0, None
-    if data.get("ambiguous_match") is True:
+    if not _passes_match_quality_gate(data):
         return 0.0, None
-    match_confidence = data.get("match_confidence")
-    if match_confidence is not None:
-        try:
-            if float(match_confidence) < MATCH_CONFIDENCE_CUTOFF:
-                return 0.0, None
-        except (TypeError, ValueError):
-            return 0.0, None
 
     max_points = CORROBORATION_WEIGHTS.get(source_key, 10)
 
@@ -146,6 +139,20 @@ def _score_source(source_key, data):
     return 0.0, None
 
 
+def _passes_match_quality_gate(data):
+    if not data or not isinstance(data, dict):
+        return False
+    if data.get("ambiguous_match") is True:
+        return False
+    match_confidence = data.get("match_confidence")
+    if match_confidence is None:
+        return True
+    try:
+        return float(match_confidence) >= MATCH_CONFIDENCE_CUTOFF
+    except (TypeError, ValueError):
+        return False
+
+
 def score_corroboration(corroboration, spike_source):
     if not corroboration or not isinstance(corroboration, dict):
         return TriageResult(
@@ -178,7 +185,11 @@ def score_corroboration(corroboration, spike_source):
     strong_bonus = 0
     for source_key, check_fn in STRONG_THRESHOLDS.items():
         data = corroboration.get(source_key)
-        if data and check_fn(data) and source_key != spike_source:
+        if (
+            source_key != spike_source
+            and _passes_match_quality_gate(data)
+            and check_fn(data)
+        ):
             strong_bonus = STRONG_SIGNAL_BONUS
             reasons.append(f"strong signal from {source_key} (+{STRONG_SIGNAL_BONUS})")
             break

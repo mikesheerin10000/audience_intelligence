@@ -184,6 +184,20 @@ class TestScoreCorroboration(unittest.TestCase):
         )
         assert "web_intel" not in result.source_scores
 
+    def test_ambiguous_strong_signal_does_not_trigger_bonus(self):
+        result = score_corroboration(
+            {
+                "reddit": {
+                    "recent_posts": 50,
+                    "unique_subreddits": 10,
+                    "ambiguous_match": True,
+                }
+            },
+            "kindle",
+        )
+        assert result.score == 0
+        assert not any("strong signal" in reason for reason in result.reasons)
+
 
 class TestTriageAlert(unittest.TestCase):
     @patch("engine.promoter.auto_promote_alert")
