@@ -422,7 +422,7 @@ def test_corroborate_instagram_returns_ready_payload(monkeypatch):
                 {
                     "id": f"{hashtag}-1",
                     "author": hashtag,
-                    "caption": f"{hashtag} caption",
+                    "caption": "Fourth Wing book discussion by Rebecca Yarros",
                     "likes": 5,
                     "comments": 1,
                 }
@@ -459,6 +459,95 @@ def test_corroborate_instagram_returns_error_payload_on_exception(monkeypatch):
 
     assert payload["status"] == "error"
     assert payload["error"] == "instagram_corroboration_failed"
+
+
+def test_corroborate_instagram_uses_keyword_fallback_when_hashtags_unusable(monkeypatch):
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", None)
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+    monkeypatch.setattr(
+        "sources.instagram.fetch_keyword_posts",
+        lambda query: []
+        if query == "Fourth Wing Rebecca Yarros"
+        else [{"user": {"pk": "u1", "username": "reader1"}}],
+    )
+    monkeypatch.setattr(
+        "sources.instagram.fetch_user_posts",
+        lambda user_id, depth=1: [
+            {
+                "id": f"{user_id}-relevant",
+                "taken_at": 1700000000,
+                "caption": "Fourth Wing ending discussion",
+                "like_count": 8,
+                "comment_count": 2,
+                "user": {"username": "reader1", "pk": user_id},
+            },
+            {
+                "id": f"{user_id}-noise",
+                "taken_at": 1700000100,
+                "caption": "Wing mirror cleaning tips",
+                "like_count": 99,
+                "comment_count": 0,
+                "user": {"username": "reader1", "pk": user_id},
+            },
+        ],
+    )
+
+    payload = corroboration._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
+
+    assert payload["status"] == "ready"
+    assert payload["generated_hashtags"] == []
+    assert payload["summary"]["sample_post_count"] == 1
+    assert payload["matched_query"] == "Fourth Wing"
+
+
+def test_corroborate_instagram_falls_back_when_hashtag_posts_are_noisy(monkeypatch):
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", "test-openrouter")
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+    monkeypatch.setattr(
+        corroboration,
+        "_generate_instagram_hashtags",
+        lambda title, author: ["fourthwing"],
+    )
+    monkeypatch.setattr(
+        corroboration,
+        "_fetch_instagram_hashtag_signal",
+        lambda hashtag: {
+            "hashtag": hashtag,
+            "media_count": 100,
+            "sample_posts": [
+                {
+                    "id": "noise-1",
+                    "author": "homehackz",
+                    "caption": "Fourth floor wing renovation hacks",
+                    "likes": 300,
+                    "comments": 20,
+                }
+            ],
+        },
+    )
+    monkeypatch.setattr(
+        "sources.instagram.fetch_keyword_posts",
+        lambda query: [] if query == "Fourth Wing Rebecca Yarros" else [{"user": {"pk": "u2", "username": "reader2"}}],
+    )
+    monkeypatch.setattr(
+        "sources.instagram.fetch_user_posts",
+        lambda user_id, depth=1: [
+            {
+                "id": f"{user_id}-good",
+                "taken_at": 1700000200,
+                "caption": "Fourth Wing book review and ending thoughts",
+                "like_count": 12,
+                "comment_count": 3,
+                "user": {"username": "reader2", "pk": user_id},
+            }
+        ],
+    )
+
+    payload = corroboration._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
+
+    assert payload["status"] == "ready"
+    assert payload["summary"]["sample_post_count"] == 1
+    assert payload["matched_query"] == "Fourth Wing"
 
 
 def test_corroborate_instagram_for_book_reuses_recent_payload_without_force(
@@ -549,9 +638,15 @@ def test_corroborate_spike_includes_instagram_payload(monkeypatch):
     monkeypatch.setattr(
         corroboration, "corroborate_google_trends", lambda title, author: None
     )
-    monkeypatch.setattr(corroboration, "corroborate_wikipedia", lambda title: None)
-    monkeypatch.setattr(corroboration, "corroborate_reddit", lambda title: None)
-    monkeypatch.setattr(corroboration, "_corroborate_tiktok", lambda title: None)
+    monkeypatch.setattr(
+        corroboration, "corroborate_wikipedia", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_reddit", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "_corroborate_tiktok", lambda title, author=None: None
+    )
     monkeypatch.setattr(
         corroboration,
         "_corroborate_instagram",

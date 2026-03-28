@@ -3,6 +3,7 @@ import logging
 import re
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote
 
 import requests
 
@@ -11,6 +12,11 @@ from config.settings import (
     LLM_MODEL,
     OPENROUTER_API_KEY,
     SERPAPI_KEY,
+)
+from engine.book_match import (
+    build_book_query_candidates,
+    normalize_match_text,
+    strip_title_suffixes,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,11 +51,116 @@ Rules:
 - Prefer precision over recall.
 """
 
+_BOOK_CONTEXT_HINTS = {
+    "author",
+    "book",
+    "books",
+    "novel",
+    "novella",
+    "series",
+    "chapter",
+    "chapters",
+    "read",
+    "reading",
+    "reread",
+    "audiobook",
+    "kindle",
+    "hardcover",
+    "paperback",
+    "spoiler",
+    "plot",
+    "characters",
+    "booktok",
+    "discussion",
+    "review",
+    "ending",
+    "theory",
+    "theories",
+    "finished",
+}
+_TITLE_STOPWORDS = {"a", "an", "the", "of", "and", "to", "in", "on"}
+
 
 def _mean(values):
     if not values:
         return 0.0
     return sum(values) / len(values)
+
+
+def _tokenize_normalized(text):
+    return [token for token in normalize_match_text(text).split() if token]
+
+
+def _keyword_in_text(keyword, text):
+    return bool(re.search(rf"\b{re.escape(keyword)}\b", text))
+
+
+def _shared_match_signal(title, author, text):
+    normalized_text = normalize_match_text(text)
+    base_title = strip_title_suffixes(title)
+    normalized_title = normalize_match_text(title)
+    normalized_base_title = normalize_match_text(base_title)
+    title_tokens = [
+        token
+        for token in _tokenize_normalized(base_title or title)
+        if token not in _TITLE_STOPWORDS
+    ]
+    author_tokens = _tokenize_normalized(author)
+
+    title_exact = bool(
+        normalized_title and _keyword_in_text(normalized_title, normalized_text)
+    ) or bool(
+        normalized_base_title
+        and _keyword_in_text(normalized_base_title, normalized_text)
+    )
+    matched_title_tokens = sum(
+        1 for token in title_tokens if _keyword_in_text(token, normalized_text)
+    )
+    title_ratio = (
+        matched_title_tokens / len(title_tokens) if title_tokens else (1.0 if title else 0.0)
+    )
+
+    matched_author_tokens = sum(
+        1 for token in author_tokens if _keyword_in_text(token, normalized_text)
+    )
+    author_ratio = (
+        matched_author_tokens / len(author_tokens) if author_tokens else 0.0
+    )
+
+    has_book_context = any(
+        _keyword_in_text(keyword, normalized_text) for keyword in _BOOK_CONTEXT_HINTS
+    )
+    short_title = len(title_tokens) <= 2
+    ambiguous_match = short_title and not has_book_context and author_ratio == 0.0
+
+    confidence = 0.0
+    confidence += 0.6 if title_exact else 0.0
+    confidence += min(0.3, title_ratio * 0.3)
+    if author_tokens:
+        confidence += min(0.2, author_ratio * 0.2)
+    confidence += 0.1 if has_book_context else 0.0
+    confidence = round(min(1.0, confidence), 3)
+
+    is_match = title_ratio >= 0.8 and (title_exact or has_book_context)
+    if author_tokens:
+        is_match = is_match and (author_ratio >= 0.5 or has_book_context)
+    is_match = is_match and not ambiguous_match
+
+    return {
+        "is_match": is_match,
+        "match_confidence": confidence,
+        "ambiguous_match": ambiguous_match,
+    }
+
+
+def _best_match_confidence(matches):
+    if not matches:
+        return 0.0
+    return round(max(float(match["match_confidence"]) for match in matches), 3)
+
+
+def _encode_wikipedia_article(title):
+    return quote(title.replace(" ", "_"), safe="()_")
 
 
 def _sanitize_instagram_hashtags(tags):
@@ -199,21 +310,110 @@ def _fetch_instagram_hashtag_signal(hashtag):
     }
 
 
+def _fetch_instagram_keyword_signal(title, author=None):
+    if not ENSEMBLEDATA_API_TOKEN:
+        return None
+
+    from sources.instagram import (
+        _sample_posts_from_search,
+        fetch_keyword_posts,
+        get_top_posts,
+    )
+
+    for query in build_book_query_candidates(title, author):
+        search_results = fetch_keyword_posts(query)
+        if not search_results:
+            continue
+        sampled_posts = _sample_posts_from_search(search_results, max_users=2, depth=1)
+        if not sampled_posts:
+            continue
+        top_posts = get_top_posts(sampled_posts, n=20)
+        matched_posts = []
+        matched_signals = []
+        for post in top_posts:
+            text = f"{post.get('caption') or ''} {post.get('author') or ''}"
+            signal = _shared_match_signal(title, author, text)
+            if signal["is_match"]:
+                matched_posts.append(dict(post))
+                matched_signals.append(signal)
+        if not matched_posts:
+            continue
+        return {
+            "matched_query": query,
+            "match_confidence": _best_match_confidence(matched_signals),
+            "ambiguous_match": any(s["ambiguous_match"] for s in matched_signals),
+            "results": [
+                {
+                    "hashtag": "keyword_search",
+                    "media_count": len(search_results),
+                    "sample_posts": matched_posts[:MAX_INSTAGRAM_TOP_POSTS],
+                }
+            ],
+        }
+    return None
+
+
+def _filter_instagram_signal_posts(signal, title, author=None):
+    if not signal:
+        return None, []
+
+    posts = signal.get("sample_posts") or []
+    filtered_posts = []
+    signals = []
+    for post in posts:
+        text = f"{post.get('caption') or ''} {post.get('author') or ''}"
+        match = _shared_match_signal(title, author, text)
+        if match["is_match"]:
+            filtered_posts.append(dict(post))
+            signals.append(match)
+    if not filtered_posts:
+        return None, []
+
+    return {
+        "hashtag": signal.get("hashtag"),
+        "media_count": int(signal.get("media_count") or 0),
+        "sample_posts": filtered_posts,
+    }, signals
+
+
 def _corroborate_instagram(title, author):
     refreshed_at = _instagram_utcnow().isoformat()
-    if not OPENROUTER_API_KEY or not ENSEMBLEDATA_API_TOKEN:
+    if not ENSEMBLEDATA_API_TOKEN:
         payload = _build_instagram_corroboration_payload([], [], refreshed_at)
         payload["status"] = "unavailable"
         return payload
 
     try:
-        hashtags = _generate_instagram_hashtags(title, author)
+        hashtags = _generate_instagram_hashtags(title, author) if OPENROUTER_API_KEY else []
         results = []
+        hashtag_signals = []
         for hashtag in hashtags:
             signal = _fetch_instagram_hashtag_signal(hashtag)
-            if signal:
-                results.append(signal)
-        return _build_instagram_corroboration_payload(hashtags, results, refreshed_at)
+            filtered_signal, signals = _filter_instagram_signal_posts(
+                signal, title, author
+            )
+            if filtered_signal:
+                results.append(filtered_signal)
+                hashtag_signals.extend(signals)
+        payload = _build_instagram_corroboration_payload(hashtags, results, refreshed_at)
+        if payload["summary"]["sample_post_count"] > 0:
+            payload["match_confidence"] = _best_match_confidence(hashtag_signals)
+            payload["ambiguous_match"] = any(
+                signal["ambiguous_match"] for signal in hashtag_signals
+            )
+            return payload
+
+        keyword_signal = _fetch_instagram_keyword_signal(title, author)
+        if keyword_signal:
+            payload = _build_instagram_corroboration_payload(
+                hashtags,
+                keyword_signal["results"],
+                refreshed_at,
+            )
+            payload["matched_query"] = keyword_signal["matched_query"]
+            payload["match_confidence"] = keyword_signal["match_confidence"]
+            payload["ambiguous_match"] = keyword_signal["ambiguous_match"]
+        return payload
     except Exception as e:
         logger.warning("Instagram corroboration failed for %s: %s", title, e)
         payload = _build_instagram_corroboration_payload([], [], refreshed_at)
@@ -233,49 +433,100 @@ def corroborate_instagram_for_book(
     return _corroborate_instagram(title, author)
 
 
-def corroborate_google_trends(title, author):
+def corroborate_google_trends(title, author=None):
     if not SERPAPI_KEY:
         return None
     try:
-        search_term = f"{title} {author}" if author else title
-        resp = requests.get(
-            "https://serpapi.com/search.json",
-            params={
-                "engine": "google_trends",
-                "q": search_term,
-                "api_key": SERPAPI_KEY,
-            },
-            timeout=15,
-        )
-        if resp.status_code == 200:
+        for query in build_book_query_candidates(title, author):
+            match = _shared_match_signal(title, author, query)
+            resp = requests.get(
+                "https://serpapi.com/search.json",
+                params={
+                    "engine": "google_trends",
+                    "q": query,
+                    "api_key": SERPAPI_KEY,
+                },
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                continue
             data = resp.json()
             interest = data.get("interest_over_time", {})
             timeline = interest.get("timeline_data", [])
-            if timeline:
-                recent_values = [
-                    t["values"][0]["extracted_value"]
-                    for t in timeline[-4:]
-                    if t.get("values")
-                ]
-                if recent_values:
-                    return {
-                        "recent_avg": _mean(recent_values),
-                        "data_points": len(timeline),
-                    }
+            if not timeline:
+                continue
+            recent_values = [
+                t["values"][0]["extracted_value"] for t in timeline[-4:] if t.get("values")
+            ]
+            if recent_values:
+                return {
+                    "recent_avg": _mean(recent_values),
+                    "data_points": len(timeline),
+                    "matched_query": query,
+                    "match_confidence": match["match_confidence"],
+                    "ambiguous_match": match["ambiguous_match"],
+                }
     except Exception as e:
         logger.warning("Google Trends corroboration failed for %s: %s", title, e)
     return None
 
 
-def corroborate_wikipedia(title):
+def corroborate_wikipedia(title, author=None):
     try:
-        wiki_title = title.replace(" ", "_")
+        matched_page = None
+        matched_query = None
+        matched_signal = None
+
+        for query in build_book_query_candidates(title, author):
+            search_resp = requests.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "format": "json",
+                    "srlimit": 5,
+                    "srsearch": query,
+                },
+                headers={"User-Agent": "audience-intelligence/1.0"},
+                timeout=10,
+            )
+            if search_resp.status_code != 200:
+                continue
+            search_results = (
+                search_resp.json().get("query", {}).get("search", [])
+            )
+            best_for_query = None
+            for item in search_results:
+                result_title = str(item.get("title") or "")
+                result_snippet = str(item.get("snippet") or "")
+                signal = _shared_match_signal(
+                    title, author, f"{result_title} {result_snippet}"
+                )
+                if not signal["is_match"]:
+                    continue
+                if (
+                    best_for_query is None
+                    or signal["match_confidence"]
+                    > best_for_query["signal"]["match_confidence"]
+                ):
+                    best_for_query = {"title": result_title, "signal": signal}
+
+            if best_for_query is not None:
+                matched_page = best_for_query["title"]
+                matched_query = query
+                matched_signal = best_for_query["signal"]
+                break
+
+        if not matched_page:
+            return None
+
         today = date.today()
         start = (today - timedelta(days=30)).strftime("%Y%m%d00")
         end = today.strftime("%Y%m%d00")
+        article = _encode_wikipedia_article(matched_page)
         resp = requests.get(
             f"https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/"
-            f"en.wikipedia/all-access/all-agents/{wiki_title}/daily/{start}/{end}",
+            f"en.wikipedia/all-access/all-agents/{article}/daily/{start}/{end}",
             headers={"User-Agent": "audience-intelligence/1.0"},
             timeout=10,
         )
@@ -288,43 +539,69 @@ def corroborate_wikipedia(title):
                     "avg_daily_views": round(_mean(views), 1),
                     "total_views": sum(views),
                     "data_points": len(views),
+                    "matched_title": matched_page,
+                    "matched_query": matched_query,
+                    "match_confidence": matched_signal["match_confidence"],
+                    "ambiguous_match": matched_signal["ambiguous_match"],
                 }
     except Exception as e:
         logger.warning("Wikipedia corroboration failed for %s: %s", title, e)
     return None
 
 
-def corroborate_reddit(title):
+def corroborate_reddit(title, author=None):
     try:
-        search_term = f'"{title}"'
-        resp = requests.get(
-            "https://www.reddit.com/search.json",
-            params={"q": search_term, "sort": "new", "limit": 25, "t": "month"},
-            headers={"User-Agent": "audience-intelligence:v1.0"},
-            timeout=10,
-        )
-        if resp.status_code == 200:
+        for query in build_book_query_candidates(title, author):
+            query_signal = _shared_match_signal(title, author, query)
+            resp = requests.get(
+                "https://www.reddit.com/search.json",
+                params={"q": query, "sort": "new", "limit": 25, "t": "month"},
+                headers={"User-Agent": "audience-intelligence:v1.0"},
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                continue
             data = resp.json()
             posts = data.get("data", {}).get("children", [])
-            if posts:
-                subreddits = set()
-                total_score = 0
-                for p in posts:
-                    pd = p.get("data", {})
-                    subreddits.add(pd.get("subreddit", ""))
-                    total_score += pd.get("score", 0)
-                return {
-                    "recent_posts": len(posts),
-                    "unique_subreddits": len(subreddits),
-                    "total_score": total_score,
-                    "subreddits": list(subreddits)[:10],
-                }
+            if not posts:
+                continue
+
+            matched_posts = []
+            for post in posts:
+                payload = post.get("data", {})
+                text = f"{payload.get('title') or ''} {payload.get('selftext') or ''}"
+                signal = _shared_match_signal(title, author, text)
+                if signal["is_match"]:
+                    matched_posts.append((payload, signal))
+
+            if not matched_posts:
+                continue
+
+            subreddits = set()
+            total_score = 0
+            best_confidence = 0.0
+            has_ambiguous = False
+            for payload, signal in matched_posts:
+                subreddits.add(payload.get("subreddit", ""))
+                total_score += payload.get("score", 0)
+                best_confidence = max(best_confidence, signal["match_confidence"])
+                has_ambiguous = has_ambiguous or signal["ambiguous_match"]
+
+            return {
+                "recent_posts": len(matched_posts),
+                "unique_subreddits": len(subreddits),
+                "total_score": total_score,
+                "subreddits": list(subreddits)[:10],
+                "matched_query": query,
+                "match_confidence": round(best_confidence, 3),
+                "ambiguous_match": has_ambiguous,
+            }
     except Exception as e:
         logger.warning("Reddit corroboration failed for %s: %s", title, e)
     return None
 
 
-def _corroborate_tiktok(title):
+def _corroborate_tiktok(title, author=None):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
     try:
@@ -335,56 +612,81 @@ def _corroborate_tiktok(title):
             get_top_posts,
         )
 
-        posts = fetch_keyword_posts(title, period="7")
-        if not posts:
-            return None
+        for query in build_book_query_candidates(title, author):
+            posts = fetch_keyword_posts(query, period="7")
+            if not posts:
+                continue
 
-        creators = set()
-        total_views = 0
-        total_likes = 0
-        for p in posts:
-            stats = p.get("stats") or {}
-            total_views += int(stats.get("playCount") or stats.get("play_count") or 0)
-            total_likes += int(stats.get("diggCount") or stats.get("digg_count") or 0)
-            a = p.get("author") or {}
-            aid = a.get("uniqueId") or a.get("unique_id") or ""
-            if aid:
-                creators.add(aid)
+            matched_posts = []
+            match_signals = []
+            for post in posts:
+                text = (
+                    f"{post.get('desc') or ''} "
+                    f"{post.get('description') or ''} "
+                    f"{post.get('author', {}).get('nickname') or ''}"
+                )
+                signal = _shared_match_signal(title, author, text)
+                if signal["is_match"]:
+                    matched_posts.append(post)
+                    match_signals.append(signal)
+            if not matched_posts:
+                continue
 
-        daily = aggregate_posts_by_date(posts)
-        posts_by_date = bucket_posts_by_date(posts)
+            creators = set()
+            total_views = 0
+            total_likes = 0
+            for p in matched_posts:
+                stats = p.get("stats") or {}
+                total_views += int(
+                    stats.get("playCount") or stats.get("play_count") or 0
+                )
+                total_likes += int(
+                    stats.get("diggCount") or stats.get("digg_count") or 0
+                )
+                a = p.get("author") or {}
+                aid = a.get("uniqueId") or a.get("unique_id") or ""
+                if aid:
+                    creators.add(aid)
 
-        today = datetime.now(timezone.utc).date()
-        daily_breakdown = []
-        for i in range(7):
-            dt = today - timedelta(days=6 - i)
-            v = daily.get(dt)
-            day_top = [
+            daily = aggregate_posts_by_date(matched_posts)
+            posts_by_date = bucket_posts_by_date(matched_posts)
+
+            today = datetime.now(timezone.utc).date()
+            daily_breakdown = []
+            for i in range(7):
+                dt = today - timedelta(days=6 - i)
+                v = daily.get(dt)
+                day_top = [
+                    p
+                    for p in get_top_posts(posts_by_date.get(dt, []), n=3)
+                    if p.get("id") and p.get("author")
+                ]
+                daily_breakdown.append(
+                    {
+                        "date": str(dt),
+                        "post_count": v["post_count"] if v else 0,
+                        "total_views": v["total_views"] if v else 0,
+                        "top_posts": day_top,
+                    }
+                )
+
+            top_posts = [
                 p
-                for p in get_top_posts(posts_by_date.get(dt, []), n=3)
+                for p in get_top_posts(matched_posts, n=3)
                 if p.get("id") and p.get("author")
             ]
-            daily_breakdown.append(
-                {
-                    "date": str(dt),
-                    "post_count": v["post_count"] if v else 0,
-                    "total_views": v["total_views"] if v else 0,
-                    "top_posts": day_top,
-                }
-            )
 
-        top_posts = [
-            p for p in get_top_posts(posts, n=3) if p.get("id") and p.get("author")
-        ]
-
-        return {
-            "recent_posts": len(posts),
-            "total_views": total_views,
-            "total_likes": total_likes,
-            "unique_creators": len(creators),
-            "top_posts": top_posts,
-            "daily_breakdown": daily_breakdown,
-        }
+            return {
+                "recent_posts": len(matched_posts),
+                "total_views": total_views,
+                "total_likes": total_likes,
+                "unique_creators": len(creators),
+                "top_posts": top_posts,
+                "daily_breakdown": daily_breakdown,
+                "matched_query": query,
+                "match_confidence": _best_match_confidence(match_signals),
+                "ambiguous_match": any(s["ambiguous_match"] for s in match_signals),
+            }
     except Exception as e:
         logger.warning("TikTok corroboration failed for %s: %s", title, e)
     return None
@@ -397,37 +699,58 @@ def corroborate_youtube(title, author=None):
         from ensembledata.api import EDClient
 
         client = EDClient(ENSEMBLEDATA_API_TOKEN)
-        search_term = f"{title} {author}" if author else title
-        result = client.youtube.keyword_search(
-            keyword=search_term, depth=1, period="month"
-        )
-        data = result.data
-        if not data:
-            return None
+        for query in build_book_query_candidates(title, author):
+            result = client.youtube.keyword_search(
+                keyword=query, depth=1, period="month"
+            )
+            data = result.data
+            if not data:
+                continue
 
-        videos = (
-            data
-            if isinstance(data, list)
-            else data.get("items") or data.get("data") or []
-        )
-        if not videos:
-            return None
+            videos = (
+                data
+                if isinstance(data, list)
+                else data.get("items") or data.get("data") or []
+            )
+            if not videos:
+                continue
 
-        total_views = 0
-        creators = set()
-        for v in videos:
-            stats = v.get("statistics") or v.get("stats") or {}
-            total_views += int(stats.get("viewCount") or stats.get("view_count") or 0)
-            snippet = v.get("snippet") or {}
-            channel = snippet.get("channelTitle") or v.get("channel") or ""
-            if channel:
-                creators.add(channel)
+            matched_videos = []
+            signals = []
+            for video in videos:
+                snippet = video.get("snippet") or {}
+                text = (
+                    f"{snippet.get('title') or ''} "
+                    f"{snippet.get('description') or ''} "
+                    f"{snippet.get('channelTitle') or video.get('channel') or ''}"
+                )
+                signal = _shared_match_signal(title, author, text)
+                if signal["is_match"]:
+                    matched_videos.append(video)
+                    signals.append(signal)
+            if not matched_videos:
+                continue
 
-        return {
-            "video_count": len(videos),
-            "total_views": total_views,
-            "unique_creators": len(creators),
-        }
+            total_views = 0
+            creators = set()
+            for v in matched_videos:
+                stats = v.get("statistics") or v.get("stats") or {}
+                total_views += int(
+                    stats.get("viewCount") or stats.get("view_count") or 0
+                )
+                snippet = v.get("snippet") or {}
+                channel = snippet.get("channelTitle") or v.get("channel") or ""
+                if channel:
+                    creators.add(channel)
+
+            return {
+                "video_count": len(matched_videos),
+                "total_views": total_views,
+                "unique_creators": len(creators),
+                "matched_query": query,
+                "match_confidence": _best_match_confidence(signals),
+                "ambiguous_match": any(s["ambiguous_match"] for s in signals),
+            }
     except Exception as e:
         logger.warning("YouTube corroboration failed for %s: %s", title, e)
     return None
@@ -467,31 +790,21 @@ but do not let it inflate signal_strength.
 def corroborate_web_intel(title, author=None):
     if not OPENROUTER_API_KEY:
         return None
+    query_candidates = build_book_query_candidates(title, author)
+    user_prompt = (
+        f"Research this title: {title}" + (f" by {author}" if author else "") + "\n\n"
+        "Search query candidates (try these explicitly):\n"
+        + "\n".join(f"- {query}" for query in query_candidates)
+    )
     try:
-        from openai import OpenAI
-
-        client = OpenAI(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=OPENROUTER_API_KEY,
-        )
-        search_term = f'"{title}"'
-        if author:
-            search_term += f" {author}"
-        search_term += " book trending OR viral OR bestseller OR fan community"
-
-        response = client.chat.completions.create(
+        text = _call_openrouter(
             model="perplexity/sonar-pro",
             max_tokens=1024,
             messages=[
                 {"role": "system", "content": _WEB_INTEL_PROMPT},
-                {
-                    "role": "user",
-                    "content": f"Research this title: {title}"
-                    + (f" by {author}" if author else ""),
-                },
+                {"role": "user", "content": user_prompt},
             ],
         )
-        text = response.choices[0].message.content.strip()
 
         try:
             parsed = _extract_json_object(text)
@@ -504,10 +817,26 @@ def corroborate_web_intel(title, author=None):
             }
 
         parsed["source_model"] = "perplexity/sonar-pro"
+        parsed["query_candidates"] = query_candidates
         return parsed
     except Exception as e:
         logger.warning("Web intel corroboration failed for %s: %s", title, e)
     return None
+
+
+def _call_openrouter(model, max_tokens, messages):
+    from openai import OpenAI
+
+    client = OpenAI(
+        base_url="https://openrouter.ai/api/v1",
+        api_key=OPENROUTER_API_KEY,
+    )
+    response = client.chat.completions.create(
+        model=model,
+        max_tokens=max_tokens,
+        messages=messages,
+    )
+    return response.choices[0].message.content.strip()
 
 
 def _generate_ai_digest(title, author, corroboration):
@@ -597,9 +926,9 @@ def corroborate_spike(asin, title, author):
     results = {}
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
-        "wikipedia": lambda: corroborate_wikipedia(title),
-        "reddit": lambda: corroborate_reddit(title),
-        "tiktok": lambda: _corroborate_tiktok(title),
+        "wikipedia": lambda: corroborate_wikipedia(title, author),
+        "reddit": lambda: corroborate_reddit(title, author),
+        "tiktok": lambda: _corroborate_tiktok(title, author),
         "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
         "youtube": lambda: corroborate_youtube(title, author),
         "web_intel": lambda: corroborate_web_intel(title, author),

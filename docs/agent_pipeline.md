@@ -102,19 +102,24 @@ detect_spiking_books(as_of_date)
 Corroboration runs in parallel across multiple platforms THE MOMENT a book-level
 spike is detected. It does NOT wait for a later pipeline step.
 
+Across search/social sources, corroboration now uses multiple query candidates
+per title (for example full title + author, normalized title + author, bare
+title fallback). Returned payloads include match-debug fields where available:
+`matched_query`, `match_confidence`, and `ambiguous_match`.
+
 #### Kindle BSR spike corroboration (`engine/corroboration.py:corroborate_spike`)
 
 Checks 7 sources in parallel:
 
 | Source | What it checks |
 |--------|----------------|
-| Google Trends | Live search interest for title + author |
-| Wikipedia | Recent pageview spike for the book's article |
-| Reddit | Posts mentioning the title across subreddits |
-| TikTok | Recent posts with the title in captions |
-| Instagram | Keyword search for the title |
-| YouTube | Recent videos about the title |
-| Web Intel | Perplexity research for cultural momentum, fan buzz, media coverage |
+| Google Trends | Live search interest using query-candidate fallback and validated match metadata |
+| Wikipedia | Search-resolved article selection + recent pageviews for the best validated page |
+| Reddit | Validated post matches for title/author context across query candidates |
+| TikTok | Validated caption matches across query candidates (not raw keyword hits) |
+| Instagram | Hashtag sampling + keyword fallback, both validated against title/author context |
+| YouTube | Validated video matches with query-candidate fallback and match metadata |
+| Web Intel | Perplexity research prompt seeded with query candidates; payload includes candidates used |
 
 Also generates an AI digest (2-3 sentence executive briefing via Claude) if any
 corroboration data is found.
@@ -149,6 +154,10 @@ engine/triage.py:score_corroboration(corr_dict, source)
      youtube:       up to 12 pts
      web_intel:     up to 12 pts
      instagram:     up to 10 pts
+  -> Usability gate before scoring:
+     ambiguous_match=true => source contributes 0
+     match_confidence < 0.6 => source contributes 0
+     (sources without match metadata keep legacy behavior)
   -> Breadth bonus: +10 per confirming source (max 4 sources = +40)
   -> Strong signal bonus: +10 if any source hits high-confidence thresholds
   -> Final score determines triage_status:
@@ -158,7 +167,7 @@ engine/triage.py:score_corroboration(corr_dict, source)
 ```
 
 The daily pipeline also runs `triage_pending_alerts()` (Step 7) which re-scores
-any alerts that are still `pending` or `NULL` triage status from the last 7
+any alerts that are still `pending` or `NULL` triage status from the last 30
 days. This catches alerts where triage failed on first attempt. It does NOT
 re-run corroboration -- it re-scores using existing corroboration data.
 
@@ -250,4 +259,4 @@ Users can still promote any alert via the UI:
 | `engine/promoter.py` | Auto-promote logic, shared promote writes, TikTok signal backfill |
 | `engine/cross_platform.py` | Portfolio scoring for tracked topics (separate from discovery) |
 | `config/scoring_weights.py` | Thresholds for strong signals, max points per source |
-| `scripts/validate_corroboration.py` | Diagnostic: tests each corroboration API with a known book |
+| `scripts/validate_corroboration.py` | Diagnostic: tests each corroboration API across multiple fixture books/cases |
