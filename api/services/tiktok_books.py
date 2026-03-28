@@ -235,9 +235,7 @@ def _fuzzy_kindle_matches(
             "SELECT id, asin, title, author FROM kindle_book ORDER BY id"
         )
         if books:
-            choices = {
-                i: normalize_match_text(b["title"]) for i, b in enumerate(books)
-            }
+            choices = {i: normalize_match_text(b["title"]) for i, b in enumerate(books)}
             fallback_limit = max(limit * _FUZZY_FALLBACK_LIMIT_MULTIPLIER, limit)
             if (
                 exact_candidates

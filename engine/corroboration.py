@@ -117,15 +117,15 @@ def _shared_match_signal(title, author, text):
         1 for token in title_tokens if _keyword_in_text(token, normalized_text)
     )
     title_ratio = (
-        matched_title_tokens / len(title_tokens) if title_tokens else (1.0 if title else 0.0)
+        matched_title_tokens / len(title_tokens)
+        if title_tokens
+        else (1.0 if title else 0.0)
     )
 
     matched_author_tokens = sum(
         1 for token in author_tokens if _keyword_in_text(token, normalized_text)
     )
-    author_ratio = (
-        matched_author_tokens / len(author_tokens) if author_tokens else 0.0
-    )
+    author_ratio = matched_author_tokens / len(author_tokens) if author_tokens else 0.0
 
     has_book_context = any(
         _keyword_in_text(keyword, normalized_text) for keyword in _BOOK_CONTEXT_HINTS
@@ -384,7 +384,9 @@ def _corroborate_instagram(title, author):
         return payload
 
     try:
-        hashtags = _generate_instagram_hashtags(title, author) if OPENROUTER_API_KEY else []
+        hashtags = (
+            _generate_instagram_hashtags(title, author) if OPENROUTER_API_KEY else []
+        )
         results = []
         hashtag_signals = []
         for hashtag in hashtags:
@@ -395,7 +397,9 @@ def _corroborate_instagram(title, author):
             if filtered_signal:
                 results.append(filtered_signal)
                 hashtag_signals.extend(signals)
-        payload = _build_instagram_corroboration_payload(hashtags, results, refreshed_at)
+        payload = _build_instagram_corroboration_payload(
+            hashtags, results, refreshed_at
+        )
         if payload["summary"]["sample_post_count"] > 0:
             payload["match_confidence"] = _best_match_confidence(hashtag_signals)
             payload["ambiguous_match"] = any(
@@ -456,7 +460,9 @@ def corroborate_google_trends(title, author=None):
             if not timeline:
                 continue
             recent_values = [
-                t["values"][0]["extracted_value"] for t in timeline[-4:] if t.get("values")
+                t["values"][0]["extracted_value"]
+                for t in timeline[-4:]
+                if t.get("values")
             ]
             if recent_values:
                 return {
@@ -492,9 +498,7 @@ def corroborate_wikipedia(title, author=None):
             )
             if search_resp.status_code != 200:
                 continue
-            search_results = (
-                search_resp.json().get("query", {}).get("search", [])
-            )
+            search_results = search_resp.json().get("query", {}).get("search", [])
             best_for_query = None
             for item in search_results:
                 result_title = str(item.get("title") or "")

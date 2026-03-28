@@ -13,7 +13,9 @@ def strip_title_suffixes(title: str | None) -> str:
     return cleaned.split(":", 1)[0].strip()
 
 
-def build_book_query_candidates(title: str | None, author: str | None = None) -> list[str]:
+def build_book_query_candidates(
+    title: str | None, author: str | None = None
+) -> list[str]:
     full_title = (title or "").strip()
     base_title = strip_title_suffixes(full_title)
     author_value = (author or "").strip()

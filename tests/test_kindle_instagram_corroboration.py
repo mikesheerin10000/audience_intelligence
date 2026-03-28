@@ -461,14 +461,18 @@ def test_corroborate_instagram_returns_error_payload_on_exception(monkeypatch):
     assert payload["error"] == "instagram_corroboration_failed"
 
 
-def test_corroborate_instagram_uses_keyword_fallback_when_hashtags_unusable(monkeypatch):
+def test_corroborate_instagram_uses_keyword_fallback_when_hashtags_unusable(
+    monkeypatch,
+):
     monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", None)
     monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
     monkeypatch.setattr(
         "sources.instagram.fetch_keyword_posts",
-        lambda query: []
-        if query == "Fourth Wing Rebecca Yarros"
-        else [{"user": {"pk": "u1", "username": "reader1"}}],
+        lambda query: (
+            []
+            if query == "Fourth Wing Rebecca Yarros"
+            else [{"user": {"pk": "u1", "username": "reader1"}}]
+        ),
     )
     monkeypatch.setattr(
         "sources.instagram.fetch_user_posts",
@@ -527,7 +531,11 @@ def test_corroborate_instagram_falls_back_when_hashtag_posts_are_noisy(monkeypat
     )
     monkeypatch.setattr(
         "sources.instagram.fetch_keyword_posts",
-        lambda query: [] if query == "Fourth Wing Rebecca Yarros" else [{"user": {"pk": "u2", "username": "reader2"}}],
+        lambda query: (
+            []
+            if query == "Fourth Wing Rebecca Yarros"
+            else [{"user": {"pk": "u2", "username": "reader2"}}]
+        ),
     )
     monkeypatch.setattr(
         "sources.instagram.fetch_user_posts",
