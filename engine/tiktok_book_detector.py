@@ -114,8 +114,8 @@ def corroborate_tiktok_book(title, author, as_of_date=None):
     # Kindle queries our DB and respects as_of_date for reproducible backfills.
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
-        "wikipedia": lambda: corroborate_wikipedia(title),
-        "reddit": lambda: corroborate_reddit(title),
+        "wikipedia": lambda: corroborate_wikipedia(title, author),
+        "reddit": lambda: corroborate_reddit(title, author),
         "kindle": lambda: _corroborate_kindle(title, author, as_of_date),
         "instagram": lambda: corroborate_instagram_for_book(None, title, author),
         "youtube": lambda: corroborate_youtube(title, author),

@@ -3,6 +3,7 @@ import logging
 import re
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import quote
 
 import requests
 
@@ -11,6 +12,11 @@ from config.settings import (
     LLM_MODEL,
     OPENROUTER_API_KEY,
     SERPAPI_KEY,
+)
+from engine.book_match import (
+    build_book_query_candidates,
+    normalize_match_text,
+    strip_title_suffixes,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,11 +51,104 @@ Rules:
 - Prefer precision over recall.
 """
 
+_BOOK_CONTEXT_HINTS = {
+    "author",
+    "book",
+    "books",
+    "novel",
+    "novella",
+    "series",
+    "chapter",
+    "chapters",
+    "read",
+    "reading",
+    "reread",
+    "audiobook",
+    "kindle",
+    "hardcover",
+    "paperback",
+    "spoiler",
+    "plot",
+    "characters",
+    "booktok",
+}
+_TITLE_STOPWORDS = {"a", "an", "the", "of", "and", "to", "in", "on"}
+
 
 def _mean(values):
     if not values:
         return 0.0
     return sum(values) / len(values)
+
+
+def _tokenize_normalized(text):
+    return [token for token in normalize_match_text(text).split() if token]
+
+
+def _keyword_in_text(keyword, text):
+    return bool(re.search(rf"\b{re.escape(keyword)}\b", text))
+
+
+def _shared_match_signal(title, author, text):
+    normalized_text = normalize_match_text(text)
+    base_title = strip_title_suffixes(title)
+    normalized_title = normalize_match_text(title)
+    normalized_base_title = normalize_match_text(base_title)
+    title_tokens = [
+        token
+        for token in _tokenize_normalized(base_title or title)
+        if token not in _TITLE_STOPWORDS
+    ]
+    author_tokens = _tokenize_normalized(author)
+
+    title_exact = bool(
+        normalized_title and _keyword_in_text(normalized_title, normalized_text)
+    ) or bool(
+        normalized_base_title
+        and _keyword_in_text(normalized_base_title, normalized_text)
+    )
+    matched_title_tokens = sum(
+        1 for token in title_tokens if _keyword_in_text(token, normalized_text)
+    )
+    title_ratio = (
+        matched_title_tokens / len(title_tokens) if title_tokens else (1.0 if title else 0.0)
+    )
+
+    matched_author_tokens = sum(
+        1 for token in author_tokens if _keyword_in_text(token, normalized_text)
+    )
+    author_ratio = (
+        matched_author_tokens / len(author_tokens) if author_tokens else 0.0
+    )
+
+    has_book_context = any(
+        _keyword_in_text(keyword, normalized_text) for keyword in _BOOK_CONTEXT_HINTS
+    )
+    short_title = len(title_tokens) <= 2
+    ambiguous_match = short_title and not has_book_context and author_ratio == 0.0
+
+    confidence = 0.0
+    confidence += 0.6 if title_exact else 0.0
+    confidence += min(0.3, title_ratio * 0.3)
+    if author_tokens:
+        confidence += min(0.2, author_ratio * 0.2)
+    confidence += 0.1 if has_book_context else 0.0
+    confidence = round(min(1.0, confidence), 3)
+
+    is_match = title_ratio >= 0.8 and (title_exact or has_book_context)
+    if author_tokens:
+        is_match = is_match and (author_ratio >= 0.5 or has_book_context)
+    is_match = is_match and not ambiguous_match
+
+    return {
+        "is_match": is_match,
+        "match_confidence": confidence,
+        "ambiguous_match": ambiguous_match,
+    }
+
+
+def _encode_wikipedia_article(title):
+    return quote(title.replace(" ", "_"), safe="()_")
 
 
 def _sanitize_instagram_hashtags(tags):
@@ -233,49 +332,102 @@ def corroborate_instagram_for_book(
     return _corroborate_instagram(title, author)
 
 
-def corroborate_google_trends(title, author):
+def corroborate_google_trends(title, author=None):
     if not SERPAPI_KEY:
         return None
     try:
-        search_term = f"{title} {author}" if author else title
-        resp = requests.get(
-            "https://serpapi.com/search.json",
-            params={
-                "engine": "google_trends",
-                "q": search_term,
-                "api_key": SERPAPI_KEY,
-            },
-            timeout=15,
-        )
-        if resp.status_code == 200:
+        for query in build_book_query_candidates(title, author):
+            match = _shared_match_signal(title, author, query)
+            if not match["is_match"]:
+                continue
+            resp = requests.get(
+                "https://serpapi.com/search.json",
+                params={
+                    "engine": "google_trends",
+                    "q": query,
+                    "api_key": SERPAPI_KEY,
+                },
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                continue
             data = resp.json()
             interest = data.get("interest_over_time", {})
             timeline = interest.get("timeline_data", [])
-            if timeline:
-                recent_values = [
-                    t["values"][0]["extracted_value"]
-                    for t in timeline[-4:]
-                    if t.get("values")
-                ]
-                if recent_values:
-                    return {
-                        "recent_avg": _mean(recent_values),
-                        "data_points": len(timeline),
-                    }
+            if not timeline:
+                continue
+            recent_values = [
+                t["values"][0]["extracted_value"] for t in timeline[-4:] if t.get("values")
+            ]
+            if recent_values:
+                return {
+                    "recent_avg": _mean(recent_values),
+                    "data_points": len(timeline),
+                    "matched_query": query,
+                    "match_confidence": match["match_confidence"],
+                    "ambiguous_match": match["ambiguous_match"],
+                }
     except Exception as e:
         logger.warning("Google Trends corroboration failed for %s: %s", title, e)
     return None
 
 
-def corroborate_wikipedia(title):
+def corroborate_wikipedia(title, author=None):
     try:
-        wiki_title = title.replace(" ", "_")
+        matched_page = None
+        matched_query = None
+        matched_signal = None
+
+        for query in build_book_query_candidates(title, author):
+            search_resp = requests.get(
+                "https://en.wikipedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "list": "search",
+                    "format": "json",
+                    "srlimit": 5,
+                    "srsearch": query,
+                },
+                headers={"User-Agent": "audience-intelligence/1.0"},
+                timeout=10,
+            )
+            if search_resp.status_code != 200:
+                continue
+            search_results = (
+                search_resp.json().get("query", {}).get("search", [])
+            )
+            best_for_query = None
+            for item in search_results:
+                result_title = str(item.get("title") or "")
+                result_snippet = str(item.get("snippet") or "")
+                signal = _shared_match_signal(
+                    title, author, f"{result_title} {result_snippet}"
+                )
+                if not signal["is_match"]:
+                    continue
+                if (
+                    best_for_query is None
+                    or signal["match_confidence"]
+                    > best_for_query["signal"]["match_confidence"]
+                ):
+                    best_for_query = {"title": result_title, "signal": signal}
+
+            if best_for_query is not None:
+                matched_page = best_for_query["title"]
+                matched_query = query
+                matched_signal = best_for_query["signal"]
+                break
+
+        if not matched_page:
+            return None
+
         today = date.today()
         start = (today - timedelta(days=30)).strftime("%Y%m%d00")
         end = today.strftime("%Y%m%d00")
+        article = _encode_wikipedia_article(matched_page)
         resp = requests.get(
             f"https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/"
-            f"en.wikipedia/all-access/all-agents/{wiki_title}/daily/{start}/{end}",
+            f"en.wikipedia/all-access/all-agents/{article}/daily/{start}/{end}",
             headers={"User-Agent": "audience-intelligence/1.0"},
             timeout=10,
         )
@@ -288,37 +440,65 @@ def corroborate_wikipedia(title):
                     "avg_daily_views": round(_mean(views), 1),
                     "total_views": sum(views),
                     "data_points": len(views),
+                    "matched_title": matched_page,
+                    "matched_query": matched_query,
+                    "match_confidence": matched_signal["match_confidence"],
+                    "ambiguous_match": matched_signal["ambiguous_match"],
                 }
     except Exception as e:
         logger.warning("Wikipedia corroboration failed for %s: %s", title, e)
     return None
 
 
-def corroborate_reddit(title):
+def corroborate_reddit(title, author=None):
     try:
-        search_term = f'"{title}"'
-        resp = requests.get(
-            "https://www.reddit.com/search.json",
-            params={"q": search_term, "sort": "new", "limit": 25, "t": "month"},
-            headers={"User-Agent": "audience-intelligence:v1.0"},
-            timeout=10,
-        )
-        if resp.status_code == 200:
+        for query in build_book_query_candidates(title, author):
+            query_signal = _shared_match_signal(title, author, query)
+            if not query_signal["is_match"]:
+                continue
+            resp = requests.get(
+                "https://www.reddit.com/search.json",
+                params={"q": query, "sort": "new", "limit": 25, "t": "month"},
+                headers={"User-Agent": "audience-intelligence:v1.0"},
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                continue
             data = resp.json()
             posts = data.get("data", {}).get("children", [])
-            if posts:
-                subreddits = set()
-                total_score = 0
-                for p in posts:
-                    pd = p.get("data", {})
-                    subreddits.add(pd.get("subreddit", ""))
-                    total_score += pd.get("score", 0)
-                return {
-                    "recent_posts": len(posts),
-                    "unique_subreddits": len(subreddits),
-                    "total_score": total_score,
-                    "subreddits": list(subreddits)[:10],
-                }
+            if not posts:
+                continue
+
+            matched_posts = []
+            for post in posts:
+                payload = post.get("data", {})
+                text = f"{payload.get('title') or ''} {payload.get('selftext') or ''}"
+                signal = _shared_match_signal(title, author, text)
+                if signal["is_match"]:
+                    matched_posts.append((payload, signal))
+
+            if not matched_posts:
+                continue
+
+            subreddits = set()
+            total_score = 0
+            best_confidence = 0.0
+            has_ambiguous = False
+            for payload, signal in matched_posts:
+                subreddits.add(payload.get("subreddit", ""))
+                total_score += payload.get("score", 0)
+                best_confidence = max(best_confidence, signal["match_confidence"])
+                has_ambiguous = has_ambiguous or signal["ambiguous_match"]
+
+            return {
+                "recent_posts": len(matched_posts),
+                "unique_subreddits": len(subreddits),
+                "total_score": total_score,
+                "subreddits": list(subreddits)[:10],
+                "matched_query": query,
+                "match_confidence": round(best_confidence, 3),
+                "ambiguous_match": has_ambiguous,
+            }
     except Exception as e:
         logger.warning("Reddit corroboration failed for %s: %s", title, e)
     return None
@@ -597,8 +777,8 @@ def corroborate_spike(asin, title, author):
     results = {}
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
-        "wikipedia": lambda: corroborate_wikipedia(title),
-        "reddit": lambda: corroborate_reddit(title),
+        "wikipedia": lambda: corroborate_wikipedia(title, author),
+        "reddit": lambda: corroborate_reddit(title, author),
         "tiktok": lambda: _corroborate_tiktok(title),
         "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
         "youtube": lambda: corroborate_youtube(title, author),
