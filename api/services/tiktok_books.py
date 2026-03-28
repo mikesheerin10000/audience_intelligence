@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import re
 
 from fastapi import HTTPException
 from rapidfuzz import fuzz
@@ -9,17 +8,13 @@ from rapidfuzz import process as fuzz_process
 
 from api.helpers import _safe_query, escape_like
 from api.services.keepa_search import search_keepa_books
+from engine.book_match import build_book_query_candidates, normalize_match_text
 
 _EXACT_TITLE_CANDIDATE_LIMIT = 25
 _FUZZY_FALLBACK_LIMIT_MULTIPLIER = 5
 _FUZZY_TITLE_SCORE_CUTOFF = 85
 
 logger = logging.getLogger(__name__)
-
-
-def _normalize_match_text(value: str | None) -> str:
-    tokens = re.findall(r"[^\W_]+", (value or "").casefold(), flags=re.UNICODE)
-    return " ".join(tokens)
 
 
 def _author_match_score(
@@ -29,8 +24,8 @@ def _author_match_score(
         return 0.0
     return float(
         fuzz.token_set_ratio(
-            _normalize_match_text(query_author),
-            _normalize_match_text(candidate_author),
+            normalize_match_text(query_author),
+            normalize_match_text(candidate_author),
         )
     )
 
@@ -59,7 +54,7 @@ def _rank_kindle_match(
     title_score: float,
     contains_title: bool = False,
 ) -> tuple[tuple[float, int, int, float, int], dict]:
-    candidate_title = _normalize_match_text(book["title"])
+    candidate_title = normalize_match_text(book["title"])
     author_score = _author_match_score(author, book.get("author"))
     return (
         (
@@ -90,11 +85,7 @@ def _dedupe_ranked_matches(
 def _keepa_kindle_matches(
     title: str, author: str | None = None, limit: int = 5
 ) -> list[dict]:
-    queries = []
-    if title and author:
-        queries.append(f"{title} {author}")
-    if title:
-        queries.append(title)
+    queries = build_book_query_candidates(title, author)
 
     seen_queries: set[str] = set()
     synthetic_id = -1
@@ -204,7 +195,7 @@ def _enrich_alert_status(
 def _fuzzy_kindle_matches(
     title: str, author: str | None = None, limit: int = 5
 ) -> list[dict]:
-    normalized_title = _normalize_match_text(title)
+    normalized_title = normalize_match_text(title)
     if not normalized_title:
         return []
 
@@ -221,7 +212,7 @@ def _fuzzy_kindle_matches(
     )
     if exact_candidates:
         for book in exact_candidates:
-            candidate_title = _normalize_match_text(book["title"])
+            candidate_title = normalize_match_text(book["title"])
             ranked_matches.append(
                 _rank_kindle_match(
                     book,
@@ -241,7 +232,7 @@ def _fuzzy_kindle_matches(
         )
         if books:
             choices = {
-                i: _normalize_match_text(b["title"]) for i, b in enumerate(books)
+                i: normalize_match_text(b["title"]) for i, b in enumerate(books)
             }
             fallback_limit = max(limit * _FUZZY_FALLBACK_LIMIT_MULTIPLIER, limit)
             if (
