@@ -314,13 +314,20 @@ def _fetch_instagram_keyword_signal(title, author=None):
     if not ENSEMBLEDATA_API_TOKEN:
         return None
 
-    from sources.instagram import fetch_keyword_posts, get_top_posts
+    from sources.instagram import (
+        _sample_posts_from_search,
+        fetch_keyword_posts,
+        get_top_posts,
+    )
 
     for query in build_book_query_candidates(title, author):
-        raw_posts = fetch_keyword_posts(query)
-        if not raw_posts:
+        search_results = fetch_keyword_posts(query)
+        if not search_results:
             continue
-        top_posts = get_top_posts(raw_posts, n=20)
+        sampled_posts = _sample_posts_from_search(search_results, max_users=2, depth=1)
+        if not sampled_posts:
+            continue
+        top_posts = get_top_posts(sampled_posts, n=20)
         matched_posts = []
         matched_signals = []
         for post in top_posts:
@@ -338,12 +345,35 @@ def _fetch_instagram_keyword_signal(title, author=None):
             "results": [
                 {
                     "hashtag": "keyword_search",
-                    "media_count": 0,
+                    "media_count": len(search_results),
                     "sample_posts": matched_posts[:MAX_INSTAGRAM_TOP_POSTS],
                 }
             ],
         }
     return None
+
+
+def _filter_instagram_signal_posts(signal, title, author=None):
+    if not signal:
+        return None, []
+
+    posts = signal.get("sample_posts") or []
+    filtered_posts = []
+    signals = []
+    for post in posts:
+        text = f"{post.get('caption') or ''} {post.get('author') or ''}"
+        match = _shared_match_signal(title, author, text)
+        if match["is_match"]:
+            filtered_posts.append(dict(post))
+            signals.append(match)
+    if not filtered_posts:
+        return None, []
+
+    return {
+        "hashtag": signal.get("hashtag"),
+        "media_count": int(signal.get("media_count") or 0),
+        "sample_posts": filtered_posts,
+    }, signals
 
 
 def _corroborate_instagram(title, author):
@@ -356,12 +386,21 @@ def _corroborate_instagram(title, author):
     try:
         hashtags = _generate_instagram_hashtags(title, author) if OPENROUTER_API_KEY else []
         results = []
+        hashtag_signals = []
         for hashtag in hashtags:
             signal = _fetch_instagram_hashtag_signal(hashtag)
-            if signal:
-                results.append(signal)
+            filtered_signal, signals = _filter_instagram_signal_posts(
+                signal, title, author
+            )
+            if filtered_signal:
+                results.append(filtered_signal)
+                hashtag_signals.extend(signals)
         payload = _build_instagram_corroboration_payload(hashtags, results, refreshed_at)
         if payload["summary"]["sample_post_count"] > 0:
+            payload["match_confidence"] = _best_match_confidence(hashtag_signals)
+            payload["ambiguous_match"] = any(
+                signal["ambiguous_match"] for signal in hashtag_signals
+            )
             return payload
 
         keyword_signal = _fetch_instagram_keyword_signal(title, author)

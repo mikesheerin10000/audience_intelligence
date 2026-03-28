@@ -2,6 +2,11 @@ import json
 import logging
 import sys
 import time
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY
 
@@ -58,7 +63,6 @@ SOURCES = [
         "name": "instagram",
         "keys": {
             "ENSEMBLEDATA_API_TOKEN": ENSEMBLEDATA_API_TOKEN,
-            "OPENROUTER_API_KEY": OPENROUTER_API_KEY,
         },
         "fn": lambda title, author: __import__(
             "engine.corroboration", fromlist=["corroborate_instagram_for_book"]
