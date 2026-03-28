@@ -310,6 +310,8 @@ def _notify_single_alert(alert_id):
 def triage_pending_alerts(days_back=30):
     from db.connection import execute_write
 
+    # This path only re-scores stored corroboration payloads; it does not
+    # re-fetch provider data.
     rows = execute_write(
         """
         SELECT id, source, corroboration

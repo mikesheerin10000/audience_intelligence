@@ -155,6 +155,44 @@ def test_google_trends_corroboration_falls_back_to_bare_title_query(monkeypatch)
 
     assert payload is not None
     assert payload["matched_query"] == "Fourth Wing"
+    assert payload["match_confidence"] == 0.7
+    assert payload["ambiguous_match"] is False
+
+
+def test_google_trends_marks_single_token_bare_title_queries_ambiguous(monkeypatch):
+    monkeypatch.setattr(corroboration, "SERPAPI_KEY", "test-key")
+
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://serpapi.com/search.json"
+        query = (params or {}).get("q", "")
+        if query == "It Stephen King":
+            return _FakeResponse(
+                200,
+                {"interest_over_time": {"timeline_data": []}},
+            )
+        if query == "It":
+            return _FakeResponse(
+                200,
+                {
+                    "interest_over_time": {
+                        "timeline_data": [
+                            {"values": [{"extracted_value": 70}]},
+                            {"values": [{"extracted_value": 75}]},
+                        ]
+                    }
+                },
+            )
+        return _FakeResponse(200, {"interest_over_time": {"timeline_data": []}})
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_google_trends("It", "Stephen King")
+
+    assert payload is not None
+    assert payload["matched_query"] == "It"
+    assert payload["match_confidence"] == 0.5
+    assert payload["ambiguous_match"] is True
 
 
 def test_reddit_corroboration_keeps_short_title_book_context_without_author_mention(
@@ -329,3 +367,14 @@ def test_youtube_corroboration_includes_match_metadata(monkeypatch):
     assert payload is not None
     assert payload["video_count"] == 1
     assert payload["matched_query"] == "Fourth Wing"
+
+
+def test_summarize_match_signals_uses_best_signal_not_any_ambiguous_flag():
+    summary = corroboration._summarize_match_signals(
+        [
+            {"match_confidence": 0.82, "ambiguous_match": False},
+            {"match_confidence": 0.55, "ambiguous_match": True},
+        ]
+    )
+
+    assert summary == {"match_confidence": 0.82, "ambiguous_match": False}

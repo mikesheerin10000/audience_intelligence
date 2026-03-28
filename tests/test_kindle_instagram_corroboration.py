@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from itertools import chain, repeat
+import sys
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -554,8 +556,37 @@ def test_corroborate_instagram_falls_back_when_hashtag_posts_are_noisy(monkeypat
     payload = corroboration._corroborate_instagram("Fourth Wing", "Rebecca Yarros")
 
     assert payload["status"] == "ready"
+    assert payload["generated_hashtags"] == []
     assert payload["summary"]["sample_post_count"] == 1
     assert payload["matched_query"] == "Fourth Wing"
+
+
+def test_generate_instagram_hashtags_uses_shared_openrouter_helper(monkeypatch):
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", "test-openrouter")
+    captured = {}
+
+    def fake_openai(*args, **kwargs):
+        del args, kwargs
+        raise AssertionError("OpenAI client should not be constructed directly")
+
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=fake_openai))
+
+    def fake_call_openrouter(model, max_tokens, messages):
+        captured["model"] = model
+        captured["max_tokens"] = max_tokens
+        captured["messages"] = messages
+        return '{"hashtags":["FourthWing", "bookstagram", "FourthWing"]}'
+
+    monkeypatch.setattr(corroboration, "_call_openrouter", fake_call_openrouter)
+
+    hashtags = corroboration._generate_instagram_hashtags(
+        "Fourth Wing", "Rebecca Yarros"
+    )
+
+    assert hashtags == ["fourthwing"]
+    assert captured["model"] == corroboration.LLM_MODEL
+    assert captured["max_tokens"] == 256
+    assert captured["messages"][0]["content"] == corroboration._INSTAGRAM_HASHTAG_PROMPT
 
 
 def test_corroborate_instagram_for_book_reuses_recent_payload_without_force(

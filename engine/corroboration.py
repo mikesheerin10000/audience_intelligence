@@ -153,10 +153,53 @@ def _shared_match_signal(title, author, text):
     }
 
 
-def _best_match_confidence(matches):
+def _summarize_match_signals(matches):
     if not matches:
-        return 0.0
-    return round(max(float(match["match_confidence"]) for match in matches), 3)
+        return {"match_confidence": 0.0, "ambiguous_match": False}
+
+    normalized_matches = []
+    for match in matches:
+        try:
+            confidence = round(float(match.get("match_confidence") or 0.0), 3)
+        except (AttributeError, TypeError, ValueError):
+            confidence = 0.0
+        normalized_matches.append(
+            {
+                "match_confidence": confidence,
+                "ambiguous_match": bool(match.get("ambiguous_match")),
+            }
+        )
+
+    return max(
+        normalized_matches,
+        key=lambda match: (
+            match["match_confidence"],
+            not match["ambiguous_match"],
+        ),
+    )
+
+
+def _google_trends_query_metadata(title, author, query):
+    # Trends gives us a timeline for the query string, not textual search results.
+    # This metadata is therefore query-level specificity, not content validation.
+    author_tokens = _tokenize_normalized(author)
+    query_tokens = _tokenize_normalized(query)
+    title_tokens = [
+        token
+        for token in _tokenize_normalized(strip_title_suffixes(title) or title)
+        if token not in _TITLE_STOPWORDS
+    ]
+    includes_author = bool(author_tokens) and all(
+        token in query_tokens for token in author_tokens
+    )
+    if includes_author:
+        return {"match_confidence": 1.0, "ambiguous_match": False}
+
+    ambiguous_match = len(title_tokens) <= 1
+    return {
+        "match_confidence": 0.5 if ambiguous_match else 0.7,
+        "ambiguous_match": ambiguous_match,
+    }
 
 
 def _encode_wikipedia_article(title):
@@ -269,14 +312,8 @@ def _generate_instagram_hashtags(title, author):
     if not OPENROUTER_API_KEY or not title:
         return []
 
-    from openai import OpenAI
-
-    client = OpenAI(
-        base_url="https://openrouter.ai/api/v1",
-        api_key=OPENROUTER_API_KEY,
-    )
     user_msg = f"Title: {title}\nAuthor: {author or ''}\n"
-    response = client.chat.completions.create(
+    text = _call_openrouter(
         model=LLM_MODEL,
         max_tokens=256,
         messages=[
@@ -284,7 +321,6 @@ def _generate_instagram_hashtags(title, author):
             {"role": "user", "content": user_msg},
         ],
     )
-    text = response.choices[0].message.content.strip()
     parsed = _extract_json_object(text)
     return _sanitize_instagram_hashtags(parsed.get("hashtags") or [])
 
@@ -338,10 +374,11 @@ def _fetch_instagram_keyword_signal(title, author=None):
                 matched_signals.append(signal)
         if not matched_posts:
             continue
+        summary = _summarize_match_signals(matched_signals)
         return {
             "matched_query": query,
-            "match_confidence": _best_match_confidence(matched_signals),
-            "ambiguous_match": any(s["ambiguous_match"] for s in matched_signals),
+            "match_confidence": summary["match_confidence"],
+            "ambiguous_match": summary["ambiguous_match"],
             "results": [
                 {
                     "hashtag": "keyword_search",
@@ -401,16 +438,15 @@ def _corroborate_instagram(title, author):
             hashtags, results, refreshed_at
         )
         if payload["summary"]["sample_post_count"] > 0:
-            payload["match_confidence"] = _best_match_confidence(hashtag_signals)
-            payload["ambiguous_match"] = any(
-                signal["ambiguous_match"] for signal in hashtag_signals
-            )
+            summary = _summarize_match_signals(hashtag_signals)
+            payload["match_confidence"] = summary["match_confidence"]
+            payload["ambiguous_match"] = summary["ambiguous_match"]
             return payload
 
         keyword_signal = _fetch_instagram_keyword_signal(title, author)
         if keyword_signal:
             payload = _build_instagram_corroboration_payload(
-                hashtags,
+                [],
                 keyword_signal["results"],
                 refreshed_at,
             )
@@ -442,7 +478,7 @@ def corroborate_google_trends(title, author=None):
         return None
     try:
         for query in build_book_query_candidates(title, author):
-            match = _shared_match_signal(title, author, query)
+            query_metadata = _google_trends_query_metadata(title, author, query)
             resp = requests.get(
                 "https://serpapi.com/search.json",
                 params={
@@ -469,8 +505,8 @@ def corroborate_google_trends(title, author=None):
                     "recent_avg": _mean(recent_values),
                     "data_points": len(timeline),
                     "matched_query": query,
-                    "match_confidence": match["match_confidence"],
-                    "ambiguous_match": match["ambiguous_match"],
+                    "match_confidence": query_metadata["match_confidence"],
+                    "ambiguous_match": query_metadata["ambiguous_match"],
                 }
     except Exception as e:
         logger.warning("Google Trends corroboration failed for %s: %s", title, e)
@@ -582,13 +618,12 @@ def corroborate_reddit(title, author=None):
 
             subreddits = set()
             total_score = 0
-            best_confidence = 0.0
-            has_ambiguous = False
-            for payload, signal in matched_posts:
+            signal_summary = _summarize_match_signals(
+                [signal for _, signal in matched_posts]
+            )
+            for payload, _signal in matched_posts:
                 subreddits.add(payload.get("subreddit", ""))
                 total_score += payload.get("score", 0)
-                best_confidence = max(best_confidence, signal["match_confidence"])
-                has_ambiguous = has_ambiguous or signal["ambiguous_match"]
 
             return {
                 "recent_posts": len(matched_posts),
@@ -596,8 +631,8 @@ def corroborate_reddit(title, author=None):
                 "total_score": total_score,
                 "subreddits": list(subreddits)[:10],
                 "matched_query": query,
-                "match_confidence": round(best_confidence, 3),
-                "ambiguous_match": has_ambiguous,
+                "match_confidence": signal_summary["match_confidence"],
+                "ambiguous_match": signal_summary["ambiguous_match"],
             }
     except Exception as e:
         logger.warning("Reddit corroboration failed for %s: %s", title, e)
@@ -687,8 +722,7 @@ def _corroborate_tiktok(title, author=None):
                 "top_posts": top_posts,
                 "daily_breakdown": daily_breakdown,
                 "matched_query": query,
-                "match_confidence": _best_match_confidence(match_signals),
-                "ambiguous_match": any(s["ambiguous_match"] for s in match_signals),
+                **_summarize_match_signals(match_signals),
             }
     except Exception as e:
         logger.warning("TikTok corroboration failed for %s: %s", title, e)
@@ -751,8 +785,7 @@ def corroborate_youtube(title, author=None):
                 "total_views": total_views,
                 "unique_creators": len(creators),
                 "matched_query": query,
-                "match_confidence": _best_match_confidence(signals),
-                "ambiguous_match": any(s["ambiguous_match"] for s in signals),
+                **_summarize_match_signals(signals),
             }
     except Exception as e:
         logger.warning("YouTube corroboration failed for %s: %s", title, e)
