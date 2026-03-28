@@ -556,7 +556,6 @@ def corroborate_wikipedia(title, author=None):
 def corroborate_reddit(title, author=None):
     try:
         for query in build_book_query_candidates(title, author):
-            query_signal = _shared_match_signal(title, author, query)
             resp = requests.get(
                 "https://www.reddit.com/search.json",
                 params={"q": query, "sort": "new", "limit": 25, "t": "month"},

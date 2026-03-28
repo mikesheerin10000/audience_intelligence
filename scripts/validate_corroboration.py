@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY  # noqa: E402
 
 logging.basicConfig(
     level=logging.WARNING,
