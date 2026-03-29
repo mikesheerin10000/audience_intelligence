@@ -67,6 +67,27 @@ def test_run_kindle_discovery_phase_uses_shared_scan_helper(monkeypatch):
     assert captured["top_n"] == settings.KINDLE_BESTSELLER_LIMIT
 
 
+def test_run_kindle_discovery_phase_does_not_store_empty_discoveries(monkeypatch):
+    from jobs import daily_discovery
+
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_shared_kindle_scan",
+        lambda *args, **kwargs: {"categories_scanned": 1, "rows_written": 10},
+    )
+    monkeypatch.setattr(daily_discovery, "get_tracked_categories", lambda: [])
+
+    def fail_store(_discoveries):
+        raise AssertionError("store_discoveries should not be called for Kindle scans")
+
+    monkeypatch.setattr(daily_discovery, "store_discoveries", fail_store)
+
+    result = daily_discovery.run_kindle_discovery_phase()
+
+    assert result["categories_scanned"] == 1
+    assert result["rows_written"] == 10
+
+
 def test_run_shared_kindle_scan_empty():
     from scripts.scan_kindle_categories import run_shared_kindle_scan
 

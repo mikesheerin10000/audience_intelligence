@@ -300,9 +300,7 @@ def test_kindle_auto_surface_for_strong_medium_alert():
 
     assert result.triage_status == "medium"
     assert (
-        should_auto_surface(
-            result, "kindle", origin, corroboration, {"is_likely_promo": False}
-        )
+        should_auto_surface(result, "kindle", origin, {"is_likely_promo": False})
         is True
     )
 
@@ -328,8 +326,8 @@ def test_kindle_auto_surface_rejects_promo_spike():
     base = json.dumps({"is_likely_promo": False})
     promo = json.dumps({"is_likely_promo": True})
 
-    assert should_auto_surface(result, "kindle", origin, corroboration, base) is True
-    assert should_auto_surface(result, "kindle", origin, corroboration, promo) is False
+    assert should_auto_surface(result, "kindle", origin, base) is True
+    assert should_auto_surface(result, "kindle", origin, promo) is False
 
 
 def test_kindle_auto_surface_requires_confirming_non_origin_source():
@@ -351,7 +349,7 @@ def test_kindle_auto_surface_requires_confirming_non_origin_source():
         source_scores={"origin_signal": 9.0},
     )
 
-    assert should_auto_surface(result, "kindle", origin, {}, details) is False
+    assert should_auto_surface(result, "kindle", origin, details) is False
 
 
 class TestTriageAlert(unittest.TestCase):

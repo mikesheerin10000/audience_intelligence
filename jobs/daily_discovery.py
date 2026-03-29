@@ -212,7 +212,6 @@ def run_kindle_discovery_phase() -> dict[str, Any]:
         top_n=settings.KINDLE_BESTSELLER_LIMIT,
         progress_sender=None,
     )
-    store_discoveries([])
     return summary
 
 

@@ -406,12 +406,12 @@ def _score_row_for_triage(row, corroboration):
     )
 
 
-def should_auto_surface(result, spike_source, origin, corroboration, details):
+def should_auto_surface(result, spike_source, origin, details_payload):
     if spike_source != "kindle":
         return False
     if not result or result.triage_status != "medium":
         return False
-    details = _normalize_json_dict(details)
+    details = _normalize_json_dict(details_payload)
     if details.get("is_likely_promo"):
         return False
     if result.score < KINDLE_AUTO_SURFACE_SCORE_THRESHOLD:
@@ -568,9 +568,8 @@ def triage_alert(
         result.reasons,
     )
 
-    origin_details = _normalize_json_dict((origin or {}).get("details"))
     auto_surfaceable = should_auto_surface(
-        result, spike_source, origin, corroboration, origin_details
+        result, spike_source, origin, (origin or {}).get("details")
     )
     newly_auto_surfaceable = auto_surfaceable and alert_was_new
     newly_high = (
