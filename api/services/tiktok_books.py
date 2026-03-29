@@ -79,7 +79,11 @@ def _run_tiktok_book_corroboration_job(
     try:
         from engine.tiktok_book_detector import run_tiktok_book_corroboration
 
-        payload = run_tiktok_book_corroboration(title, author)
+        payload = run_tiktok_book_corroboration(
+            title,
+            author,
+            include_instagram=True,
+        )
         corroboration = payload.get("corroboration")
         source_statuses = payload.get("source_statuses")
         if not isinstance(corroboration, dict):

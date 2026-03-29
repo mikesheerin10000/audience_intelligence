@@ -426,6 +426,25 @@ describe("routing", () => {
       expect(screen.queryByText("Emerging creators and hashtag momentum")).toBeNull();
     });
   });
+
+  it("shows Notifications in admin navigation", async () => {
+    mqMatches = false;
+    await renderAt("/");
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Notifications" })).toBeTruthy();
+    });
+  });
+
+  it("/digest explains alert and rescue email destination", async () => {
+    await renderAt("/digest");
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "This email address is used for digest delivery and as the default destination for alert and rescue emails.",
+        ),
+      ).toBeTruthy();
+    });
+  });
 });
 
 describe("auth routing", () => {
@@ -557,6 +576,7 @@ describe("auth routing", () => {
     });
     expect(screen.queryByText("Admin")).toBeNull();
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Notifications" })).toBeTruthy();
   });
 
   it("defers backend status fetch until after the initial authenticated render", async () => {

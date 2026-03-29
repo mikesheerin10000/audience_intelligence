@@ -23,6 +23,7 @@ class AlertRescueRequest(BaseModel):
     statuses: list[str] = ["pending", "medium", "noise"]
     dry_run: bool = True
     send_notifications: bool = False
+    refresh_corroboration: bool = False
 
 
 _ALERT_RESCUE_ALLOWED_STATUSES = {"pending", "medium", "noise", "high"}
@@ -455,6 +456,8 @@ def operations_alerts_rescue(payload: AlertRescueRequest, request: Request):
         cmd.append("--dry-run")
     elif not payload.send_notifications:
         cmd.append("--no-send-notifications")
+    if payload.refresh_corroboration:
+        cmd.append("--refresh-corroboration")
     job = start_job([cmd], label="Alert Rescue")
     return {"job_id": job.id}
 

@@ -55,6 +55,7 @@ export default function Operations({ authUser = null }: OperationsProps) {
   });
   const [rescueDryRun, setRescueDryRun] = useState(true);
   const [rescueSendNotifications, setRescueSendNotifications] = useState(false);
+  const [rescueRefreshCorroboration, setRescueRefreshCorroboration] = useState(false);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items)).catch((e) => setError(e instanceof Error ? e.message : "Failed to load topics"));
@@ -111,6 +112,7 @@ export default function Operations({ authUser = null }: OperationsProps) {
       statuses,
       dry_run: rescueDryRun,
       send_notifications: rescueDryRun ? false : rescueSendNotifications,
+      refresh_corroboration: rescueRefreshCorroboration,
     });
   };
 
@@ -172,12 +174,27 @@ export default function Operations({ authUser = null }: OperationsProps) {
             <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
               <input
                 type="checkbox"
+                checked={rescueRefreshCorroboration}
+                onChange={(e) => setRescueRefreshCorroboration(e.target.checked)}
+              />
+              Refresh corroboration from live providers
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <input
+                type="checkbox"
                 checked={rescueSendNotifications}
                 disabled={rescueDryRun}
                 onChange={(e) => setRescueSendNotifications(e.target.checked)}
               />
               Send notifications
             </label>
+            <p className="muted" style={{ margin: 0 }}>
+              When off, rescue uses stored corroboration only and does not call live providers. When on, rescue
+              re-checks live providers and may consume API quota.
+            </p>
+            <p className="muted" style={{ margin: 0 }}>
+              Dry run means no writes and no notifications.
+            </p>
             <div className="button-row">
               <button className="button" type="submit">
                 Run Alert Rescue

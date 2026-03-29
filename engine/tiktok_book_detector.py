@@ -171,22 +171,37 @@ def _tiktok_book_source_status(source, result):
     return "matched"
 
 
-def run_tiktok_book_corroboration(title, author, as_of_date=None):
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
-    # Note: google_trends/wikipedia/reddit hit live APIs and are not date-scoped.
-    # Kindle queries our DB and respects as_of_date for reproducible backfills.
+def _build_tiktok_book_corroboration_tasks(title, author, as_of_date, include_instagram):
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
         "wikipedia": lambda: corroborate_wikipedia(title, author),
         "reddit": lambda: corroborate_reddit(title, author),
         "kindle": lambda: _corroborate_kindle(title, author, as_of_date),
-        "instagram": lambda: corroborate_instagram_for_book(None, title, author),
         "web_intel": lambda: corroborate_web_intel(title, author),
     }
+    if include_instagram:
+        tasks["instagram"] = lambda: corroborate_instagram_for_book(None, title, author)
+    return tasks
+
+
+def run_tiktok_book_corroboration(
+    title, author, as_of_date=None, include_instagram=False
+):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    # Note: google_trends/wikipedia/reddit hit live APIs and are not date-scoped.
+    # Kindle queries our DB and respects as_of_date for reproducible backfills.
+    tasks = _build_tiktok_book_corroboration_tasks(
+        title,
+        author,
+        as_of_date,
+        include_instagram=include_instagram,
+    )
 
     results = {}
     source_statuses = {}
+    if not include_instagram:
+        source_statuses["instagram"] = {"status": "disabled"}
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
         for future in as_completed(futures):
@@ -208,7 +223,12 @@ def run_tiktok_book_corroboration(title, author, as_of_date=None):
 
 
 def corroborate_tiktok_book(title, author, as_of_date=None):
-    payload = run_tiktok_book_corroboration(title, author, as_of_date)
+    payload = run_tiktok_book_corroboration(
+        title,
+        author,
+        as_of_date,
+        include_instagram=False,
+    )
     return payload["corroboration"] or {}
 
 

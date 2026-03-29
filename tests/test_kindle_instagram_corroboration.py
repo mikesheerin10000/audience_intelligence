@@ -673,7 +673,51 @@ def test_corroborate_instagram_for_book_force_bypasses_recent_payload(monkeypatc
     assert payload["generated_hashtags"] == ["fresh"]
 
 
-def test_corroborate_spike_includes_instagram_payload(monkeypatch):
+def test_corroborate_spike_skips_instagram_payload_by_default(monkeypatch):
+    monkeypatch.setattr(
+        corroboration, "corroborate_google_trends", lambda title, author: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_wikipedia", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_reddit", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "_corroborate_tiktok", lambda title, author=None: None
+    )
+    calls = {"instagram": 0}
+    monkeypatch.setattr(
+        corroboration,
+        "corroborate_instagram_for_book",
+        lambda *_args, **_kwargs: (
+            calls.__setitem__("instagram", calls["instagram"] + 1)
+            or {
+                "status": "ready",
+                "generated_hashtags": ["fourthwing"],
+                "matched_hashtags": [],
+                "summary": {
+                    "sample_post_count": 0,
+                    "total_likes": 0,
+                    "total_comments": 0,
+                    "unique_creators": 0,
+                },
+                "top_posts": [],
+                "refreshed_at": "2026-03-14T12:00:00+00:00",
+                "source_api": "ensembledata_instagram_search",
+            }
+        ),
+    )
+
+    payload = corroboration.corroborate_spike(
+        "B000TEST", "Fourth Wing", "Rebecca Yarros"
+    )
+
+    assert calls["instagram"] == 0
+    assert "instagram" not in payload
+
+
+def test_corroborate_spike_can_include_instagram_payload_when_enabled(monkeypatch):
     monkeypatch.setattr(
         corroboration, "corroborate_google_trends", lambda title, author: None
     )
@@ -706,7 +750,10 @@ def test_corroborate_spike_includes_instagram_payload(monkeypatch):
     )
 
     payload = corroboration.corroborate_spike(
-        "B000TEST", "Fourth Wing", "Rebecca Yarros"
+        "B000TEST",
+        "Fourth Wing",
+        "Rebecca Yarros",
+        include_instagram=True,
     )
 
     assert payload["instagram"]["status"] == "ready"

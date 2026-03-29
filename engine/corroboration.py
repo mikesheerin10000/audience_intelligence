@@ -956,19 +956,30 @@ def _generate_ai_digest(title, author, corroboration):
     return None
 
 
-def corroborate_spike(asin, title, author):
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-
-    results = {}
+def _build_spike_corroboration_tasks(asin, title, author, include_instagram):
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
         "wikipedia": lambda: corroborate_wikipedia(title, author),
         "reddit": lambda: corroborate_reddit(title, author),
         "tiktok": lambda: _corroborate_tiktok(title, author),
-        "instagram": lambda: corroborate_instagram_for_book(asin, title, author),
         "youtube": lambda: corroborate_youtube(title, author),
         "web_intel": lambda: corroborate_web_intel(title, author),
     }
+    if include_instagram:
+        tasks["instagram"] = lambda: corroborate_instagram_for_book(asin, title, author)
+    return tasks
+
+
+def corroborate_spike(asin, title, author, include_instagram=False):
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    results = {}
+    tasks = _build_spike_corroboration_tasks(
+        asin,
+        title,
+        author,
+        include_instagram=include_instagram,
+    )
 
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
