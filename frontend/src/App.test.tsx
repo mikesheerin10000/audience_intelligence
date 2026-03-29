@@ -427,11 +427,11 @@ describe("routing", () => {
     });
   });
 
-  it("shows Notifications in admin navigation", async () => {
+  it("hides Notifications from admin navigation", async () => {
     mqMatches = false;
     await renderAt("/");
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Notifications" })).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Notifications" })).toBeNull();
     });
   });
 
@@ -648,7 +648,7 @@ describe("auth routing", () => {
     });
     expect(screen.queryByText("Admin")).toBeNull();
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Notifications" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Notifications" })).toBeNull();
   });
 
   it("defers backend status fetch until after the initial authenticated render", async () => {
