@@ -440,8 +440,10 @@ def test_rescue_recent_alerts_refresh_mode_calls_live_recorroboration(monkeypatc
     monkeypatch.setattr(
         triage_module,
         "_recorroborate_alert",
-        lambda _row: called.__setitem__("count", called["count"] + 1)
-        or {"google_trends": {"recent_avg": 80}},
+        lambda _row: (
+            called.__setitem__("count", called["count"] + 1)
+            or {"google_trends": {"recent_avg": 80}}
+        ),
     )
     monkeypatch.setattr(
         triage_module,

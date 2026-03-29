@@ -171,7 +171,9 @@ def _tiktok_book_source_status(source, result):
     return "matched"
 
 
-def _build_tiktok_book_corroboration_tasks(title, author, as_of_date, include_instagram):
+def _build_tiktok_book_corroboration_tasks(
+    title, author, as_of_date, include_instagram
+):
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
         "wikipedia": lambda: corroborate_wikipedia(title, author),
