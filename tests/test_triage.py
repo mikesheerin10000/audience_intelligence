@@ -409,7 +409,9 @@ def test_rescue_recent_alerts_uses_computed_prior_result_for_deltas(monkeypatch)
     assert result["newly_high"] == 1
 
 
-def test_rescue_recent_alerts_dry_run_reports_status_changes_without_writes(monkeypatch):
+def test_rescue_recent_alerts_dry_run_reports_status_changes_without_writes(
+    monkeypatch,
+):
     rows = [
         {
             "id": 1,

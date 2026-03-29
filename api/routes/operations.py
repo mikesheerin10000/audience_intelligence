@@ -29,10 +29,14 @@ _ALERT_RESCUE_ALLOWED_STATUSES = {"pending", "medium", "noise", "high"}
 
 
 def _validated_alert_rescue_statuses(statuses: list[str]) -> list[str]:
-    parsed = [status.strip().lower() for status in statuses if status and status.strip()]
+    parsed = [
+        status.strip().lower() for status in statuses if status and status.strip()
+    ]
     if not parsed:
         raise HTTPException(status_code=422, detail="At least one status is required")
-    invalid = sorted({status for status in parsed if status not in _ALERT_RESCUE_ALLOWED_STATUSES})
+    invalid = sorted(
+        {status for status in parsed if status not in _ALERT_RESCUE_ALLOWED_STATUSES}
+    )
     if invalid:
         allowed = ", ".join(sorted(_ALERT_RESCUE_ALLOWED_STATUSES))
         invalid_text = ", ".join(invalid)
