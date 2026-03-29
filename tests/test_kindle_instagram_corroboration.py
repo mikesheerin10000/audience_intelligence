@@ -1,6 +1,6 @@
+import sys
 from datetime import datetime, timedelta, timezone
 from itertools import chain, repeat
-import sys
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
