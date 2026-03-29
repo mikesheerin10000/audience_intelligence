@@ -11,6 +11,14 @@ from db.connection import execute_query, execute_write
 
 client = TestClient(app)
 
+DEFAULT_USER = {
+    "id": 1,
+    "username": "owner",
+    "must_change_password": False,
+    "is_admin": True,
+    "is_active": True,
+}
+
 CONFIG_KEY = "digest_settings"
 
 MIGRATION_SQL_PATH = Path("db/migrations/023_user_notification_settings.sql")
@@ -101,7 +109,13 @@ def _upsert_user_notification_settings(
 
 
 @pytest.fixture(autouse=True)
-def clean_config():
+def clean_config(monkeypatch):
+    monkeypatch.setattr(
+        digest_routes,
+        "require_current_user",
+        lambda request: DEFAULT_USER.copy(),
+        raising=False,
+    )
     _clear_config()
     _clear_user_notification_settings()
     yield
@@ -212,13 +226,7 @@ class TestUserNotificationSettings:
             alert_email_enabled=False,
             frequency="weekly",
         )
-        _write_raw(
-            {
-                "email_enabled": True,
-                "email_to": "shared@example.com",
-                "frequency": "daily",
-            }
-        )
+        _write_raw({"slack_webhook_url": "https://hooks.slack.com/shared"})
         monkeypatch.setattr(
             digest_routes,
             "require_current_user",
@@ -228,6 +236,13 @@ class TestUserNotificationSettings:
         resp = client.get("/api/digest/config")
         assert resp.status_code == 200
         body = resp.json()
+        expected_keys = {
+            "email_address",
+            "digest_email_enabled",
+            "alert_email_enabled",
+            "frequency",
+        }
+        assert set(body.keys()) == expected_keys
         assert body["email_address"] == "alice@example.com"
         assert body["digest_email_enabled"] is True
         assert body["alert_email_enabled"] is False
@@ -260,50 +275,39 @@ class TestUserNotificationSettings:
         assert rows[0]["email_address"] == "bob@example.com"
         assert rows[0]["digest_email_enabled"] is True
         assert rows[0]["alert_email_enabled"] is True
-# ---------------------------------------------------------------------------
-# Source detection: none / db / env
-# ---------------------------------------------------------------------------
 
+    def test_post_digest_config_disables_email_toggles_without_address(self, monkeypatch):
+        user_id = _insert_user("charlie")
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_address": "   ",
+                "digest_email_enabled": True,
+                "alert_email_enabled": True,
+                "frequency": "daily",
+            },
+        )
+        assert resp.status_code == 200
+        rows = execute_query(
+            "SELECT digest_email_enabled, alert_email_enabled FROM user_notification_settings WHERE user_id = %s",
+            [user_id],
+        )
+        assert rows[0]["digest_email_enabled"] is False
+        assert rows[0]["alert_email_enabled"] is False
 
-class TestWebhookSourceDetection:
-    def test_source_none_when_no_db_and_no_env(self, monkeypatch):
-        monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+    def test_get_digest_config_hides_slack_fields(self):
+        _write_raw({"slack_webhook_url": "https://hooks.slack.com/test", "slack_enabled": True})
         resp = client.get("/api/digest/config")
         assert resp.status_code == 200
-        assert resp.json()["slack_webhook_source"] == "none"
-
-    def test_source_env_when_env_set(self, monkeypatch):
-        monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/test")
-        resp = client.get("/api/digest/config")
-        assert resp.status_code == 200
-        assert resp.json()["slack_webhook_source"] == "env"
-
-    def test_source_db_when_saved(self, monkeypatch):
-        monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/saved"})
-        resp = client.get("/api/digest/config")
-        assert resp.status_code == 200
-        assert resp.json()["slack_webhook_source"] == "db"
-
-    def test_db_takes_precedence_over_env(self, monkeypatch):
-        monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/env")
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/db"})
-        resp = client.get("/api/digest/config")
-        assert resp.status_code == 200
-        assert resp.json()["slack_webhook_source"] == "db"
-
-    def test_no_webhook_secret_in_response(self, monkeypatch):
-        monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/secret")
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/db-secret"})
-        resp = client.get("/api/digest/config")
         body = resp.json()
-        assert "slack_webhook_url" not in body
-        body_str = json.dumps(body)
-        assert "secret" not in body_str
-        assert "hooks.slack.com" not in body_str
-
-
-# ---------------------------------------------------------------------------
+        assert "slack_enabled" not in body
+        assert "slack_webhook_source" not in body
 # Tri-state save: null (preserve), "" (clear), "https://..." (set)
 # ---------------------------------------------------------------------------
 
@@ -466,77 +470,3 @@ class TestWebhookValidation:
         raw = _read_raw()
         assert raw["slack_webhook_url"] == ""
 
-
-# ---------------------------------------------------------------------------
-# Source detection after state transitions
-# ---------------------------------------------------------------------------
-
-
-class TestSourceAfterTransitions:
-    def test_source_db_after_save(self, monkeypatch):
-        monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
-        client.post(
-            "/api/digest/config",
-            json={
-                "email_enabled": False,
-                "email_to": "",
-                "slack_enabled": True,
-                "slack_webhook_url": "https://hooks.slack.com/new",
-                "frequency": "daily",
-            },
-        )
-        resp = client.get("/api/digest/config")
-        assert resp.json()["slack_webhook_source"] == "db"
-
-    def test_source_none_after_clear_no_env(self, monkeypatch):
-        monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/will-clear"})
-        client.post(
-            "/api/digest/config",
-            json={
-                "email_enabled": False,
-                "email_to": "",
-                "slack_enabled": False,
-                "slack_webhook_url": "",
-                "frequency": "daily",
-            },
-        )
-        resp = client.get("/api/digest/config")
-        assert resp.json()["slack_webhook_source"] == "none"
-
-    def test_source_env_after_clear_with_env(self, monkeypatch):
-        monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/fallback")
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/db-override"})
-        resp = client.get("/api/digest/config")
-        assert resp.json()["slack_webhook_source"] == "db"
-
-        client.post(
-            "/api/digest/config",
-            json={
-                "email_enabled": False,
-                "email_to": "",
-                "slack_enabled": True,
-                "slack_webhook_url": "",
-                "frequency": "daily",
-            },
-        )
-        resp = client.get("/api/digest/config")
-        assert resp.json()["slack_webhook_source"] == "env"
-
-    def test_source_db_after_replace(self, monkeypatch):
-        monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/v1"})
-        client.post(
-            "/api/digest/config",
-            json={
-                "email_enabled": False,
-                "email_to": "",
-                "slack_enabled": True,
-                "slack_webhook_url": "https://hooks.slack.com/v2",
-                "frequency": "daily",
-            },
-        )
-        resp = client.get("/api/digest/config")
-        assert resp.json()["slack_webhook_source"] == "db"
-        raw = _read_raw()
-        assert raw["slack_webhook_url"] == "https://hooks.slack.com/v2"

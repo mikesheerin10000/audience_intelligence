@@ -10,10 +10,12 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 import requests
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from api.helpers import _safe_query, _safe_write
+from api.auth import service as auth_service
+from api.auth.dependencies import require_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +23,9 @@ router = APIRouter()
 
 
 class DigestConfig(BaseModel):
-    email_enabled: bool = False
-    email_to: str = ""
+    email_address: str = ""
+    digest_email_enabled: bool = False
+    alert_email_enabled: bool = False
     slack_enabled: bool = False
     slack_webhook_url: str = ""
     frequency: str = "daily"
@@ -50,44 +53,43 @@ def _save_config(cfg: dict):
 
 
 @router.get("/api/digest/config")
-def get_digest_config():
-    try:
-        cfg = _get_config()
-    except Exception:
-        logger.warning(
-            "Failed to load digest config, returning defaults", exc_info=True
-        )
-        cfg = {}
-    db_url = cfg.get("slack_webhook_url", "")
-    env_url = os.getenv("SLACK_WEBHOOK_URL", "")
-    return {
-        "email_enabled": cfg.get("email_enabled", False),
-        "email_to": cfg.get("email_to", ""),
-        "slack_enabled": cfg.get("slack_enabled", False),
-        "slack_webhook_source": "db" if db_url else ("env" if env_url else "none"),
-        "frequency": cfg.get("frequency", "daily"),
-    }
+def get_digest_config(request: Request):
+    current_user = require_current_user(request)
+    return auth_service.get_user_notification_settings(int(current_user["id"]))
 
 
 class DigestConfigUpdate(BaseModel):
-    email_enabled: bool = False
-    email_to: str = ""
+    email_address: str = ""
+    digest_email_enabled: bool = False
+    alert_email_enabled: bool = False
     slack_enabled: bool = False
     slack_webhook_url: str | None = None
     frequency: str = "daily"
 
 
 @router.post("/api/digest/config")
-def update_digest_config(payload: DigestConfigUpdate):
-    new_cfg = payload.model_dump()
+def update_digest_config(payload: DigestConfigUpdate, request: Request):
+    current_user = require_current_user(request)
+    user_id = int(current_user["id"])
+    email_address = payload.email_address or ""
+    digest_enabled = payload.digest_email_enabled and bool(email_address.strip())
+    alert_enabled = payload.alert_email_enabled and bool(email_address.strip())
+    auth_service.upsert_user_notification_settings(
+        user_id,
+        email_address=email_address,
+        digest_email_enabled=digest_enabled,
+        alert_email_enabled=alert_enabled,
+        frequency=payload.frequency,
+    )
+    payload_dict = payload.model_dump()
     try:
         existing = _get_config()
     except Exception:
         logger.warning("Failed to load existing digest config for merge", exc_info=True)
         existing = {}
-    webhook = new_cfg.get("slack_webhook_url")
+    webhook = payload_dict.get("slack_webhook_url")
     if webhook is None:
-        new_cfg["slack_webhook_url"] = existing.get("slack_webhook_url", "")
+        webhook = existing.get("slack_webhook_url", "")
     else:
         webhook = webhook.strip()
         if webhook and not webhook.startswith("https://"):
@@ -96,9 +98,12 @@ def update_digest_config(payload: DigestConfigUpdate):
             raise HTTPException(
                 status_code=422, detail="Slack webhook URL must start with https://"
             )
-        new_cfg["slack_webhook_url"] = webhook
+    slack_cfg = {
+        "slack_enabled": payload.slack_enabled,
+        "slack_webhook_url": webhook,
+    }
     try:
-        _save_config(new_cfg)
+        _save_config(slack_cfg)
     except Exception:
         logger.warning(
             "Config save failed, ensuring app_config table exists and retrying",
@@ -113,7 +118,7 @@ def update_digest_config(payload: DigestConfigUpdate):
             )
             """
         )
-        _save_config(new_cfg)
+        _save_config(slack_cfg)
     return {"ok": True}
 
 
