@@ -62,6 +62,31 @@ def _merge_corroboration_source_statuses(
     return merged or None
 
 
+def _resolved_tiktok_book_corroboration(existing, async_state):
+    if not isinstance(async_state, dict):
+        return existing, None
+
+    state_status = str(async_state.get("status") or "")
+    fresh_corroboration = (
+        async_state.get("corroboration")
+        if isinstance(async_state.get("corroboration"), dict)
+        else None
+    )
+    source_statuses = async_state.get("source_statuses")
+
+    if state_status == "ready":
+        return (
+            fresh_corroboration,
+            _merge_corroboration_source_statuses(source_statuses, fresh_corroboration),
+        )
+
+    merged_corroboration = _merge_corroboration_payloads(existing, fresh_corroboration)
+    return (
+        merged_corroboration,
+        _merge_corroboration_source_statuses(source_statuses, merged_corroboration),
+    )
+
+
 def _aggregate_book_mentions(rows: list[dict]) -> dict | None:
     if not rows:
         return None
@@ -298,11 +323,9 @@ def tiktok_book_detail(
         mention["book_author"] if mention else None,
         group_ids,
     )
-    corroboration = _merge_corroboration_payloads(
-        corroboration, corroboration_state.get("corroboration")
-    )
-    corroboration_source_statuses = _merge_corroboration_source_statuses(
-        corroboration_state.get("source_statuses"), corroboration
+    corroboration, corroboration_source_statuses = _resolved_tiktok_book_corroboration(
+        corroboration,
+        corroboration_state,
     )
 
     comment_signals = _safe_query(

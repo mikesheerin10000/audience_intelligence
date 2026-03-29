@@ -30,6 +30,7 @@ const CORROBORATION_SOURCE_ORDER = [
   "web_intel",
 ] as const;
 const CORROBORATION_POLL_INTERVAL_MS = 1000;
+const CORROBORATION_MAX_PENDING_POLLS = 60;
 
 const CORROBORATION_SOURCE_LABELS: Record<string, string> = {
   google_trends: "Google Trends",
@@ -150,6 +151,7 @@ export default function TikTokBookDetail({
   const [tracking, setTracking] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
   const [detailReload, setDetailReload] = useState(0);
+  const [corroborationPollCount, setCorroborationPollCount] = useState(0);
   const [activeGroupId, setActiveGroupId] = useState<number | null>(
     groupIds.length === 1 ? groupIds[0] : null,
   );
@@ -166,6 +168,7 @@ export default function TikTokBookDetail({
 
   useEffect(() => {
     setDetailReload(0);
+    setCorroborationPollCount(0);
   }, [activeGroupId, bookTitle, groupIdsKey]);
 
   useEffect(() => {
@@ -185,17 +188,24 @@ export default function TikTokBookDetail({
       .finally(() => setLoading(false));
   }, [activeGroupId, bookTitle, detailReload, groupIdsKey]);
 
+  const corroborationPollingTimedOut =
+    data?.corroboration_state === "pending" &&
+    corroborationPollCount >= CORROBORATION_MAX_PENDING_POLLS;
+
   useEffect(() => {
-    if (data?.corroboration_state !== "pending") return undefined;
+    if (data?.corroboration_state !== "pending" || corroborationPollingTimedOut) {
+      return undefined;
+    }
 
     const timeoutId = window.setTimeout(() => {
+      setCorroborationPollCount((current) => current + 1);
       setDetailReload((current) => current + 1);
     }, CORROBORATION_POLL_INTERVAL_MS);
 
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [data?.corroboration_state]);
+  }, [corroborationPollingTimedOut, data]);
 
   const handleTrack = async (autoSetup: boolean) => {
     setTracking(true);
@@ -479,7 +489,9 @@ export default function TikTokBookDetail({
             <div className="card" style={{ marginBottom: "1rem" }}>
               <h3>Corroboration</h3>
               <p className="muted" style={{ marginTop: "0.2rem", fontSize: "0.82rem" }}>
-                {data.corroboration_state === "pending"
+                {corroborationPollingTimedOut
+                  ? "Corroboration refresh is taking longer than expected. Automatic polling stopped; close and reopen to retry."
+                  : data.corroboration_state === "pending"
                   ? "Checking supporting sources in the background. This drawer refreshes automatically."
                   : data.corroboration_state === "error"
                     ? "Corroboration refresh failed. Existing matched sources are still shown below."

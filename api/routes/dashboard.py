@@ -342,32 +342,22 @@ def _build_summary():
     agent_findings = _load_findings("high")
     review_queue = _load_findings("medium")
 
-    high_alert_count_rows = _safe_query(
+    alert_count_rows = _safe_query(
         """
-        SELECT COUNT(*) AS cnt
+        SELECT triage_status, COUNT(*) AS cnt
         FROM discovery_alert
-        WHERE triage_status = 'high'
+        WHERE triage_status IN ('high', 'medium')
           AND status = 'new'
           AND detected_date >= %s
+        GROUP BY triage_status
         """,
         [week_ago],
     )
-    high_alert_count = (
-        int(high_alert_count_rows[0]["cnt"]) if high_alert_count_rows else 0
-    )
-    review_alert_count_rows = _safe_query(
-        """
-        SELECT COUNT(*) AS cnt
-        FROM discovery_alert
-        WHERE triage_status = 'medium'
-          AND status = 'new'
-          AND detected_date >= %s
-        """,
-        [week_ago],
-    )
-    review_alert_count = (
-        int(review_alert_count_rows[0]["cnt"]) if review_alert_count_rows else 0
-    )
+    alert_counts = {
+        str(row["triage_status"]): int(row["cnt"]) for row in alert_count_rows
+    }
+    high_alert_count = alert_counts.get("high", 0)
+    review_alert_count = alert_counts.get("medium", 0)
 
     surging = sum(
         1

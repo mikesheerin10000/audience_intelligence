@@ -86,29 +86,24 @@ def _run_tiktok_book_corroboration_job(
             corroboration = None
         if not isinstance(source_statuses, dict):
             source_statuses = _default_source_statuses("empty")
-        _set_tiktok_book_corroboration_state(
-            key,
-            {
-                "status": "ready",
-                "updated_at": _utc_now_iso(),
-                "source_statuses": source_statuses,
-                "corroboration": corroboration,
-            },
-        )
+        payload = {
+            "status": "ready",
+            "updated_at": _utc_now_iso(),
+            "source_statuses": source_statuses,
+            "corroboration": corroboration,
+        }
     except Exception:
         logger.exception("Async TikTok book corroboration failed for %s", title)
-        _set_tiktok_book_corroboration_state(
-            key,
-            {
-                "status": "error",
-                "updated_at": _utc_now_iso(),
-                "source_statuses": _default_source_statuses("empty"),
-                "corroboration": None,
-            },
-        )
-    finally:
-        with _tiktok_book_corroboration_lock:
-            _tiktok_book_corroboration_inflight.discard(key)
+        payload = {
+            "status": "error",
+            "updated_at": _utc_now_iso(),
+            "source_statuses": _default_source_statuses("error"),
+            "corroboration": None,
+        }
+
+    with _tiktok_book_corroboration_lock:
+        _set_tiktok_book_corroboration_state(key, payload)
+        _tiktok_book_corroboration_inflight.discard(key)
 
 
 def _prime_tiktok_book_corroboration(
@@ -117,20 +112,19 @@ def _prime_tiktok_book_corroboration(
     group_ids: list[int] | tuple[int, ...] = (),
 ) -> dict[str, object]:
     key = _tiktok_book_corroboration_key(title, author, group_ids)
-    cached = _tiktok_book_corroboration_cache.get(key)
-    if isinstance(cached, dict):
-        return cached
-
     pending_payload = {
         "status": "pending",
         "updated_at": _utc_now_iso(),
         "source_statuses": _default_source_statuses("pending"),
         "corroboration": None,
     }
-    _set_tiktok_book_corroboration_state(key, pending_payload)
-
     should_start = False
     with _tiktok_book_corroboration_lock:
+        cached = _tiktok_book_corroboration_cache.get(key)
+        if isinstance(cached, dict):
+            return cached
+
+        _set_tiktok_book_corroboration_state(key, pending_payload)
         if key not in _tiktok_book_corroboration_inflight:
             _tiktok_book_corroboration_inflight.add(key)
             should_start = True

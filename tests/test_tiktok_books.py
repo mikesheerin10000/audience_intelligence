@@ -611,6 +611,74 @@ def test_book_detail_returns_async_corroboration_metadata(monkeypatch):
     }
 
 
+def test_book_detail_ready_corroboration_does_not_merge_stale_stored_sources(
+    monkeypatch,
+):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM tiktok_book_mention" in normalized:
+            return [
+                {
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "post_count": 8,
+                    "total_views": 350,
+                    "first_seen": "2026-02-01",
+                    "last_seen": "2026-03-15",
+                    "topic_id": 77,
+                }
+            ]
+        if "FROM tiktok_post" in normalized:
+            return []
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "SELECT source_config->'keepa'->'asins' as asins_val" in normalized:
+            return [{"asins_val": ["B0SKY"]}]
+        if "FROM discovery_alert" in normalized:
+            return [
+                {
+                    "corroboration": {
+                        "reddit": {
+                            "recent_posts": 5,
+                            "unique_subreddits": 2,
+                        }
+                    }
+                }
+            ]
+        if "FROM tiktok_comment_signal" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_route, "_fuzzy_kindle_matches", lambda _title, _author=None: []
+    )
+    monkeypatch.setattr(
+        tiktok_books_route,
+        "_get_tiktok_book_corroboration_state",
+        lambda title, author, group_ids: {
+            "status": "ready",
+            "updated_at": "2026-03-28T12:05:00Z",
+            "source_statuses": {
+                "google_trends": {"status": "matched"},
+                "reddit": {"status": "empty"},
+            },
+            "corroboration": {"google_trends": {"recent_avg": 48}},
+        },
+        raising=False,
+    )
+
+    response = client.get("/api/tiktok/books/detail?book_title=Skybound&group_id=11")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["corroboration"] == {"google_trends": {"recent_avg": 48}}
+    assert body["corroboration_source_statuses"] == {
+        "google_trends": {"status": "matched"},
+        "reddit": {"status": "empty"},
+    }
+
+
 def test_fuzzy_kindle_matches_prefers_author_supported_title_matches(monkeypatch):
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
@@ -1014,6 +1082,34 @@ def test_track_book_primes_async_corroboration_without_blocking(monkeypatch):
     assert response.status_code == 200
     assert response.json() == {"topic_id": 91, "job_id": None}
     assert prime_calls == [("Skybound", "N. Ray", [11, 12])]
+
+
+def test_run_tiktok_book_corroboration_job_records_error_source_statuses(monkeypatch):
+    key = tiktok_books_service._tiktok_book_corroboration_key("Skybound", "N. Ray", ())
+    tiktok_books_service._tiktok_book_corroboration_cache.invalidate()
+    tiktok_books_service._tiktok_book_corroboration_inflight.clear()
+    monkeypatch.setattr(tiktok_books_service, "_source_available", lambda _source: True)
+    monkeypatch.setattr(
+        "engine.tiktok_book_detector.run_tiktok_book_corroboration",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("boom")),
+    )
+
+    tiktok_books_service._run_tiktok_book_corroboration_job(key, "Skybound", "N. Ray")
+
+    payload = tiktok_books_service._tiktok_book_corroboration_cache.get(key)
+    assert payload == {
+        "status": "error",
+        "updated_at": payload["updated_at"],
+        "source_statuses": {
+            "google_trends": {"status": "error"},
+            "wikipedia": {"status": "error"},
+            "reddit": {"status": "error"},
+            "kindle": {"status": "error"},
+            "instagram": {"status": "error"},
+            "web_intel": {"status": "error"},
+        },
+        "corroboration": None,
+    }
 
 
 def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(

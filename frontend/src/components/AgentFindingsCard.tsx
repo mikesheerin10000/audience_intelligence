@@ -39,6 +39,9 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
     `?triage_status=${finding.triage_status || "high"}`;
 
   if (finding.source === "tiktok_book" && finding.book_title) {
+    // TikTok book discoveries can be reviewed directly from the discovery
+    // workflow, including medium-confidence candidates that should not default
+    // to the broader high-confidence dashboard filter.
     const params = new URLSearchParams();
     params.set("book_title", finding.book_title);
     params.set("source", "dashboard");

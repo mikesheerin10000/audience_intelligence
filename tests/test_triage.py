@@ -269,7 +269,11 @@ class TestScoreCorroboration(unittest.TestCase):
             "details": {"velocity_ratio": 5.5},
         }
 
-        result = score_corroboration({}, "tiktok_book", origin=origin)
+        result = score_corroboration(
+            {"google_trends": {"recent_avg": 5}},
+            "tiktok_book",
+            origin=origin,
+        )
 
         assert result.triage_status != "high"
         assert result.score < 60

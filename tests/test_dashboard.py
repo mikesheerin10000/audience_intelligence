@@ -92,6 +92,10 @@ def _fake_dashboard_query(sql, params=None):
                 "book_title": None,
             },
         ]
+    if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+        return []
+    if "SELECT triage_status, COUNT(*) AS cnt" in normalized:
+        return []
     if "metric_name IN" in normalized:
         return []
     if "triage_status = 'high'" in normalized and "COUNT(*)" in normalized:
