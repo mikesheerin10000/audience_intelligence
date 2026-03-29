@@ -1,6 +1,4 @@
 import logging
-import math
-import time
 from datetime import date
 
 import requests

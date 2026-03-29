@@ -13,6 +13,7 @@ router = APIRouter()
 _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
+DASHBOARD_ALERT_WINDOW_DAYS = 30
 
 
 def _cached(key: str, ttl: int, fn):
@@ -62,6 +63,7 @@ def _bsr_label(bsr: float | None) -> str:
 
 def _build_summary():
     today = date.today()
+    dashboard_cutoff = today - timedelta(days=DASHBOARD_ALERT_WINDOW_DAYS)
     week_ago = today - timedelta(days=7)
 
     # Single query: topics + latest kindle category (subquery instead of LATERAL)
@@ -210,7 +212,7 @@ def _build_summary():
         ORDER BY da.detected_date DESC, da.improvement DESC NULLS LAST
         LIMIT 10
         """,
-        [week_ago],
+        [dashboard_cutoff],
     )
 
     # Metric changes: compare latest snapshot vs latest snapshot at or before
@@ -326,7 +328,7 @@ def _build_summary():
             ORDER BY corroboration_score DESC NULLS LAST
             LIMIT %s
             """,
-            [triage_status, week_ago, limit],
+            [triage_status, dashboard_cutoff, limit],
         )
         findings = [dict(r) for r in rows]
         for finding in findings:
@@ -351,7 +353,7 @@ def _build_summary():
           AND detected_date >= %s
         GROUP BY triage_status
         """,
-        [week_ago],
+        [dashboard_cutoff],
     )
     alert_counts = {
         str(row["triage_status"]): int(row["cnt"]) for row in alert_count_rows
@@ -383,7 +385,9 @@ def _build_summary():
     elif new_discoveries:
         discovery_count = len(new_discoveries)
         noun = "alert" if discovery_count == 1 else "alerts"
-        parts.append(f"{discovery_count} new {noun} this week")
+        parts.append(
+            f"{discovery_count} new {noun} in the last {DASHBOARD_ALERT_WINDOW_DAYS} days"
+        )
     summary_line = " / ".join(parts)
 
     return {
