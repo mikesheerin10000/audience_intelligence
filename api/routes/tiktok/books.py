@@ -9,7 +9,12 @@ from pydantic import BaseModel
 
 from api.helpers import PYTHON, _safe_query, _safe_write
 from api.jobs import start_job
-from api.services.tiktok_books import _enrich_alert_status, _fuzzy_kindle_matches
+from api.services.tiktok_books import (
+    _enrich_alert_status,
+    _fuzzy_kindle_matches,
+    _get_tiktok_book_corroboration_state,
+    _prime_tiktok_book_corroboration,
+)
 from api.utils.cache import TTLCache
 
 from .router import router
@@ -18,6 +23,43 @@ logger = logging.getLogger(__name__)
 
 _spiking_cache = TTLCache(ttl=timedelta(seconds=300))
 _SPIKING_CACHE_KEY = "__spiking__"
+
+
+def _merge_corroboration_payloads(existing, fresh):
+    if isinstance(existing, dict) and isinstance(fresh, dict):
+        merged = dict(existing)
+        merged.update(fresh)
+        return merged
+    if isinstance(fresh, dict):
+        return fresh
+    if isinstance(existing, dict):
+        return existing
+    return fresh or existing
+
+
+def _merge_corroboration_source_statuses(
+    source_statuses, corroboration
+) -> dict[str, dict[str, str]] | None:
+    if not isinstance(source_statuses, dict):
+        source_statuses = {}
+    merged = {key: dict(value or {}) for key, value in source_statuses.items()}
+    if not isinstance(corroboration, dict):
+        return merged or None
+
+    for source, payload in corroboration.items():
+        if source == "ai_digest" or not payload:
+            continue
+        current_status = str((merged.get(source) or {}).get("status") or "")
+        if current_status not in {
+            "matched",
+            "filtered_ambiguous",
+            "filtered_low_confidence",
+            "unavailable",
+            "error",
+        }:
+            merged[source] = {"status": "matched"}
+
+    return merged or None
 
 
 def _aggregate_book_mentions(rows: list[dict]) -> dict | None:
@@ -251,6 +293,17 @@ def tiktok_book_detail(
     kindle_matches = _fuzzy_kindle_matches(
         book_title, mention["book_author"] if mention else None
     )
+    corroboration_state = _get_tiktok_book_corroboration_state(
+        book_title,
+        mention["book_author"] if mention else None,
+        group_ids,
+    )
+    corroboration = _merge_corroboration_payloads(
+        corroboration, corroboration_state.get("corroboration")
+    )
+    corroboration_source_statuses = _merge_corroboration_source_statuses(
+        corroboration_state.get("source_statuses"), corroboration
+    )
 
     comment_signals = _safe_query(
         f"""
@@ -289,6 +342,9 @@ def tiktok_book_detail(
         "kindle_signals": kindle_signals,
         "kindle_matches": kindle_matches,
         "corroboration": corroboration,
+        "corroboration_state": corroboration_state.get("status"),
+        "corroboration_updated_at": corroboration_state.get("updated_at"),
+        "corroboration_source_statuses": corroboration_source_statuses,
         "adaptation_buzz_score": avg_buzz,
         "adaptation_sample_comments": all_sample_comments,
     }
@@ -296,6 +352,7 @@ def tiktok_book_detail(
 
 class TrackBookRequest(BaseModel):
     book_title: str
+    book_author: Optional[str] = None
     group_id: Optional[int] = None
     group_ids: Optional[list[int]] = None
     asin: Optional[str] = None
@@ -361,6 +418,19 @@ def tiktok_book_track(payload: TrackBookRequest):
         logger.warning(
             "Failed to auto-add topic %s to watchlist (tiktok promote)",
             topic_id,
+            exc_info=True,
+        )
+
+    try:
+        _prime_tiktok_book_corroboration(
+            payload.book_title,
+            payload.book_author,
+            group_ids,
+        )
+    except Exception:
+        logger.warning(
+            "Failed to prime TikTok book corroboration for %s",
+            payload.book_title,
             exc_info=True,
         )
 

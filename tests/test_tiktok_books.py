@@ -550,6 +550,67 @@ def test_book_detail_formats_comment_signal_query_for_multiple_group_ids(monkeyp
     assert body["adaptation_sample_comments"] == ["Needs a movie", "Netflix when?"]
 
 
+def test_book_detail_returns_async_corroboration_metadata(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM tiktok_book_mention" in normalized:
+            return [
+                {
+                    "book_title": "Skybound",
+                    "book_author": "N. Ray",
+                    "post_count": 8,
+                    "total_views": 350,
+                    "first_seen": "2026-02-01",
+                    "last_seen": "2026-03-15",
+                    "topic_id": None,
+                }
+            ]
+        if "FROM tiktok_post" in normalized:
+            return []
+        if "FROM signal_snapshot" in normalized:
+            return []
+        if "FROM topic" in normalized:
+            return []
+        if "FROM tiktok_comment_signal" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_route, "_fuzzy_kindle_matches", lambda _title, _author=None: []
+    )
+    monkeypatch.setattr(
+        tiktok_books_route,
+        "_get_tiktok_book_corroboration_state",
+        lambda title, author, group_ids: {
+            "status": "pending",
+            "updated_at": "2026-03-28T12:00:00Z",
+            "source_statuses": {
+                "google_trends": {"status": "pending"},
+                "reddit": {"status": "matched"},
+                "web_intel": {"status": "unavailable"},
+            },
+            "corroboration": {"reddit": {"recent_posts": 3, "unique_subreddits": 2}},
+        },
+        raising=False,
+    )
+
+    response = client.get("/api/tiktok/books/detail?book_title=Skybound&group_id=11")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["corroboration"] == {
+        "reddit": {"recent_posts": 3, "unique_subreddits": 2}
+    }
+    assert body["corroboration_state"] == "pending"
+    assert body["corroboration_updated_at"] == "2026-03-28T12:00:00Z"
+    assert body["corroboration_source_statuses"] == {
+        "google_trends": {"status": "pending"},
+        "reddit": {"status": "matched"},
+        "web_intel": {"status": "unavailable"},
+    }
+
+
 def test_fuzzy_kindle_matches_prefers_author_supported_title_matches(monkeypatch):
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
@@ -922,3 +983,81 @@ def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
         and params == [91, "Skybound", 11, 12]
         for sql, params in captured_writes
     )
+
+
+def test_track_book_primes_async_corroboration_without_blocking(monkeypatch):
+    prime_calls: list[tuple[str, str | None, list[int]]] = []
+
+    monkeypatch.setattr(
+        "engine.topic_resolver.create_topic", lambda *_args, **_kwargs: 91
+    )
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(tiktok_books_route, "_safe_write", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        tiktok_books_route,
+        "_prime_tiktok_book_corroboration",
+        lambda title, author, group_ids: prime_calls.append(
+            (title, author, list(group_ids))
+        ),
+        raising=False,
+    )
+
+    response = client.post(
+        "/api/tiktok/books/track",
+        json={
+            "book_title": "Skybound",
+            "book_author": "N. Ray",
+            "group_ids": [11, 12],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"topic_id": 91, "job_id": None}
+    assert prime_calls == [("Skybound", "N. Ray", [11, 12])]
+
+
+def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        detector,
+        "corroborate_google_trends",
+        lambda *_args, **_kwargs: {"recent_avg": 55},
+    )
+    monkeypatch.setattr(
+        detector, "corroborate_wikipedia", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(
+        detector,
+        "corroborate_reddit",
+        lambda *_args, **_kwargs: {
+            "recent_posts": 6,
+            "unique_subreddits": 2,
+            "match_confidence": 0.82,
+            "ambiguous_match": True,
+        },
+    )
+    monkeypatch.setattr(detector, "_corroborate_kindle", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        detector,
+        "corroborate_instagram_for_book",
+        lambda *_args, **_kwargs: {
+            "status": "empty",
+            "summary": {"sample_post_count": 0},
+        },
+    )
+    monkeypatch.setattr(
+        detector, "corroborate_web_intel", lambda *_args, **_kwargs: None
+    )
+
+    payload = detector.run_tiktok_book_corroboration("Skybound", "N. Ray")
+
+    assert payload["corroboration"] == {"google_trends": {"recent_avg": 55}}
+    assert payload["source_statuses"] == {
+        "google_trends": {"status": "matched"},
+        "wikipedia": {"status": "empty"},
+        "reddit": {"status": "filtered_ambiguous"},
+        "kindle": {"status": "empty"},
+        "instagram": {"status": "empty"},
+        "web_intel": {"status": "empty"},
+    }

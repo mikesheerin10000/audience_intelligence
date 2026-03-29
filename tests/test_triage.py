@@ -198,6 +198,82 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.score == 0
         assert not any("strong signal" in reason for reason in result.reasons)
 
+    def test_strong_tiktok_origin_boosts_partial_corroboration_into_medium(self):
+        corroboration = {"google_trends": {"recent_avg": 45}}
+        origin = {
+            "spike_metric": "post_count",
+            "current_value": 18,
+            "avg_7d": 18,
+            "avg_30d": 5,
+            "improvement": 2.6,
+            "details": {"velocity_ratio": 3.6},
+        }
+
+        without_origin = score_corroboration(corroboration, "tiktok_book")
+        with_origin = score_corroboration(
+            corroboration,
+            "tiktok_book",
+            origin=origin,
+        )
+
+        assert without_origin.triage_status == "noise"
+        assert with_origin.triage_status == "medium"
+        assert with_origin.score > without_origin.score
+        assert "origin_signal" in with_origin.source_scores
+
+    def test_tiktok_high_requires_strong_origin_gate(self):
+        corroboration = {
+            "google_trends": {"recent_avg": 80},
+            "wikipedia": {"avg_daily_views": 3000},
+            "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+        }
+        weak_origin = {
+            "spike_metric": "post_count",
+            "current_value": 3,
+            "avg_7d": 3,
+            "avg_30d": 1.8,
+            "improvement": 0.67,
+            "details": {"velocity_ratio": 1.67},
+        }
+        strong_origin = {
+            "spike_metric": "post_count",
+            "current_value": 18,
+            "avg_7d": 18,
+            "avg_30d": 5,
+            "improvement": 2.6,
+            "details": {"velocity_ratio": 3.6},
+        }
+
+        weak = score_corroboration(
+            corroboration,
+            "tiktok_book",
+            origin=weak_origin,
+        )
+        strong = score_corroboration(
+            corroboration,
+            "tiktok_book",
+            origin=strong_origin,
+        )
+
+        assert weak.triage_status == "medium"
+        assert strong.triage_status == "high"
+        assert strong.score > weak.score
+
+    def test_origin_only_never_auto_high(self):
+        origin = {
+            "spike_metric": "post_count",
+            "current_value": 22,
+            "avg_7d": 22,
+            "avg_30d": 4,
+            "improvement": 4.5,
+            "details": {"velocity_ratio": 5.5},
+        }
+
+        result = score_corroboration({}, "tiktok_book", origin=origin)
+
+        assert result.triage_status != "high"
+        assert result.score < 60
+
 
 class TestTriageAlert(unittest.TestCase):
     @patch("engine.promoter.auto_promote_alert")

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from rapidfuzz import fuzz
@@ -8,13 +10,148 @@ from rapidfuzz import process as fuzz_process
 
 from api.helpers import _safe_query, escape_like
 from api.services.keepa_search import search_keepa_books
+from api.utils.cache import TTLCache
+from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
 from engine.book_match import normalize_match_text
 
 _EXACT_TITLE_CANDIDATE_LIMIT = 25
 _FUZZY_FALLBACK_LIMIT_MULTIPLIER = 5
 _FUZZY_TITLE_SCORE_CUTOFF = 85
+_tiktok_book_corroboration_cache = TTLCache(ttl=timedelta(minutes=30), max_items=500)
+_tiktok_book_corroboration_lock = threading.Lock()
+_tiktok_book_corroboration_inflight: set[str] = set()
+_TIKTOK_BOOK_CORROBORATION_SOURCES = (
+    "google_trends",
+    "wikipedia",
+    "reddit",
+    "kindle",
+    "instagram",
+    "web_intel",
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _utc_now_iso() -> str:
+    return (
+        datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def _tiktok_book_corroboration_key(
+    title: str, author: str | None, group_ids: list[int] | tuple[int, ...]
+) -> str:
+    normalized_title = normalize_match_text(title)
+    normalized_author = normalize_match_text(author)
+    normalized_groups = ",".join(str(group_id) for group_id in sorted(group_ids))
+    return f"{normalized_title}|{normalized_author}|{normalized_groups}"
+
+
+def _source_available(source: str) -> bool:
+    if source == "google_trends":
+        return bool(SERPAPI_KEY)
+    if source == "instagram":
+        return bool(ENSEMBLEDATA_API_TOKEN)
+    if source == "web_intel":
+        return bool(OPENROUTER_API_KEY)
+    return True
+
+
+def _default_source_statuses(default_status: str) -> dict[str, dict[str, str]]:
+    statuses: dict[str, dict[str, str]] = {}
+    for source in _TIKTOK_BOOK_CORROBORATION_SOURCES:
+        statuses[source] = {
+            "status": default_status if _source_available(source) else "unavailable"
+        }
+    return statuses
+
+
+def _set_tiktok_book_corroboration_state(key: str, payload: dict[str, object]) -> None:
+    _tiktok_book_corroboration_cache.set(key, payload)
+
+
+def _run_tiktok_book_corroboration_job(
+    key: str, title: str, author: str | None
+) -> None:
+    try:
+        from engine.tiktok_book_detector import run_tiktok_book_corroboration
+
+        payload = run_tiktok_book_corroboration(title, author)
+        corroboration = payload.get("corroboration")
+        source_statuses = payload.get("source_statuses")
+        if not isinstance(corroboration, dict):
+            corroboration = None
+        if not isinstance(source_statuses, dict):
+            source_statuses = _default_source_statuses("empty")
+        _set_tiktok_book_corroboration_state(
+            key,
+            {
+                "status": "ready",
+                "updated_at": _utc_now_iso(),
+                "source_statuses": source_statuses,
+                "corroboration": corroboration,
+            },
+        )
+    except Exception:
+        logger.exception("Async TikTok book corroboration failed for %s", title)
+        _set_tiktok_book_corroboration_state(
+            key,
+            {
+                "status": "error",
+                "updated_at": _utc_now_iso(),
+                "source_statuses": _default_source_statuses("empty"),
+                "corroboration": None,
+            },
+        )
+    finally:
+        with _tiktok_book_corroboration_lock:
+            _tiktok_book_corroboration_inflight.discard(key)
+
+
+def _prime_tiktok_book_corroboration(
+    title: str,
+    author: str | None = None,
+    group_ids: list[int] | tuple[int, ...] = (),
+) -> dict[str, object]:
+    key = _tiktok_book_corroboration_key(title, author, group_ids)
+    cached = _tiktok_book_corroboration_cache.get(key)
+    if isinstance(cached, dict):
+        return cached
+
+    pending_payload = {
+        "status": "pending",
+        "updated_at": _utc_now_iso(),
+        "source_statuses": _default_source_statuses("pending"),
+        "corroboration": None,
+    }
+    _set_tiktok_book_corroboration_state(key, pending_payload)
+
+    should_start = False
+    with _tiktok_book_corroboration_lock:
+        if key not in _tiktok_book_corroboration_inflight:
+            _tiktok_book_corroboration_inflight.add(key)
+            should_start = True
+
+    if should_start:
+        thread = threading.Thread(
+            target=_run_tiktok_book_corroboration_job,
+            args=(key, title, author),
+            daemon=True,
+        )
+        thread.start()
+
+    return pending_payload
+
+
+def _get_tiktok_book_corroboration_state(
+    title: str,
+    author: str | None = None,
+    group_ids: list[int] | tuple[int, ...] = (),
+) -> dict[str, object]:
+    return _prime_tiktok_book_corroboration(title, author, group_ids)
 
 
 def _author_match_score(

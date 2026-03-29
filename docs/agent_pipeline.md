@@ -15,7 +15,7 @@ independent systems.
 tracked.
 
 - Stored in: `discovery_alert` table
-- Shown on: Home page "Agent Findings" section
+- Shown on: Home page "Agent Findings" section (`high`) and "Review Queue" (`medium`)
 - Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
 - Corroboration: Runs immediately at detection time for spiking books
 - Auto-promote: When an alert triages as `high`, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH` env var, default on). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
@@ -47,7 +47,7 @@ phases that fetch fresh data:
 | 1 | Kindle | `KindleSource.discover()` -- fetches top 50 books per tracked category via Keepa API, stores in `kindle_ranking` |
 | 2 | Google Trends | `GoogleTrendsSource.discover()` -- fetches trending topics in configured categories |
 | 3 | Reddit | `RedditSource.discover()` -- fetches trending posts from meta-subreddits |
-| 3b | TikTok | `TikTokSource.discover()` -- fetches posts from tracked hashtag groups via EnsembleData |
+| 3b | TikTok | `TikTokSource.discover()` -- fetches posts from tracked hashtag groups via EnsembleData, then `detect_spiking_books(..., store_alerts=True)` writes autonomous `tiktok_book` alerts |
 | 3c | Instagram | Gated by `INSTAGRAM_MODE` setting. Currently `keyword_only`: runs keyword searches for topics linked to tracked hashtag groups. Writes to `instagram_keyword_daily`. Set to `disabled` to skip entirely. |
 
 ### Step 2: Spike Detection (Post-Ingestion)
@@ -126,8 +126,8 @@ corroboration data is found.
 
 #### TikTok book spike corroboration (`engine/tiktok_book_detector.py:corroborate_tiktok_book`)
 
-Checks 7 sources in parallel (parity with Kindle, minus TikTok since that's the
-originating source):
+Checks 6 sources in parallel (parity with Kindle, minus TikTok since that's the
+originating source, and without YouTube in this path):
 
 | Source | What it checks |
 |--------|----------------|
@@ -136,8 +136,18 @@ originating source):
 | Reddit | Posts mentioning the title |
 | Kindle | BSR data from our DB (date-scoped for backfill reproducibility) |
 | Instagram | Keyword search for the title |
-| YouTube | Recent videos about the title |
 | Web Intel | Perplexity research for cultural momentum, fan buzz, media coverage |
+
+The API detail / track flow for TikTok books also primes asynchronous
+corroboration state. The drawer returns:
+
+- `corroboration_state`: `pending | ready | error`
+- `corroboration_updated_at`
+- `corroboration_source_statuses` per source:
+  `matched | empty | unavailable | error | filtered_ambiguous | filtered_low_confidence`
+
+This means the UI can show "checked but empty" vs "not available" instead of a
+blank corroboration block.
 
 ### Step 4: Triage (Scoring)
 
@@ -158,11 +168,18 @@ engine/triage.py:score_corroboration(corr_dict, source)
      ambiguous_match=true => source contributes 0
      match_confidence < 0.6 => source contributes 0
      (sources without match metadata keep legacy behavior)
+  -> Origin signal bonus:
+     TikTok book alerts get extra points for strong originating spike strength
+     (improvement + volume + velocity)
+     Kindle alerts get a smaller origin bonus from BSR strength + improvement
   -> Breadth bonus: +10 per confirming source (max 4 sources = +40)
   -> Strong signal bonus: +10 if any source hits high-confidence thresholds
+  -> TikTok `high` gate:
+     `tiktok_book` alerts only reach `high` when corroboration is strong AND
+     the originating TikTok spike is itself strong enough
   -> Final score determines triage_status:
      >= 60: "high"   (surfaces as Agent Finding on home page)
-     >= 30: "medium"
+     >= 30: "medium" (surfaces in the manual review queue)
      <  30: "noise"
 ```
 

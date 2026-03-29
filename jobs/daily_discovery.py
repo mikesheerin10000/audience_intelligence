@@ -222,11 +222,16 @@ def run_reddit_discovery_phase() -> dict[str, Any]:
     return {"count": len(reddit_discoveries)}
 
 
-def run_tiktok_discovery_phase() -> dict[str, Any]:
+def run_tiktok_discovery_phase(target_date: date | None = None) -> dict[str, Any]:
+    if target_date is None:
+        target_date = date.today()
     tiktok_source = TikTokSource()
     tiktok_discoveries = tiktok_source.discover()
     store_discoveries(tiktok_discoveries)
-    return {"count": len(tiktok_discoveries)}
+    from engine.tiktok_book_detector import detect_spiking_books
+
+    spiking_books = detect_spiking_books(as_of_date=target_date, store_alerts=True)
+    return {"count": len(tiktok_discoveries), "book_alerts": len(spiking_books)}
 
 
 def run_instagram_discovery_phase(ig_mode: str) -> dict[str, Any]:
@@ -446,7 +451,7 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
             results,
             checkpoint_key,
             checkpoint,
-            run_tiktok_discovery_phase,
+            lambda: run_tiktok_discovery_phase(target_date=target_date),
         )
 
         ig_mode = settings.INSTAGRAM_MODE

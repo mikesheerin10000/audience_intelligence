@@ -24,6 +24,35 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
   const displayTitle = finding.subject_author
     ? `${finding.subject_title} -- ${finding.subject_author}`
     : finding.subject_title;
+  const scoreChipStyle =
+    finding.triage_status === "medium"
+      ? {
+          background: "var(--warning-bg, #fef3c7)",
+          color: "var(--warning, #b45309)",
+        }
+      : {
+          background: "var(--success-bg, #dcfce7)",
+          color: "var(--success, #16a34a)",
+        };
+  let destination =
+    (SOURCE_FALLBACK_PATHS[finding.source] ?? "/kindle") +
+    `?triage_status=${finding.triage_status || "high"}`;
+
+  if (finding.source === "tiktok_book" && finding.book_title) {
+    const params = new URLSearchParams();
+    params.set("book_title", finding.book_title);
+    params.set("source", "dashboard");
+    params.set("view", "discoveries");
+    params.set("triage_status", finding.triage_status || "medium");
+    (finding.group_ids ?? []).forEach((groupId) => {
+      params.append("group_id", String(groupId));
+    });
+    destination = `/tiktok?${params.toString()}`;
+  } else if (finding.asin) {
+    destination = `/book/${finding.asin}`;
+  } else if (finding.topic_id) {
+    destination = `/topics/${finding.topic_id}`;
+  }
 
   return (
     <div className="agent-finding-card">
@@ -37,21 +66,14 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
             style={{
               fontSize: "0.65rem",
               fontWeight: 600,
-              background: "var(--success-bg, #dcfce7)",
-              color: "var(--success, #16a34a)",
+              ...scoreChipStyle,
             }}
           >
             Score {finding.corroboration_score}
           </span>
         )}
         <Link
-          to={
-            finding.topic_id
-              ? `/topics/${finding.topic_id}`
-              : finding.asin
-                ? `/book/${finding.asin}`
-                : (SOURCE_FALLBACK_PATHS[finding.source] ?? "/kindle") + "?triage_status=high"
-          }
+          to={destination}
           style={{ color: "inherit", textDecoration: "none", fontWeight: 600, fontSize: "0.95rem" }}
         >
           {displayTitle}

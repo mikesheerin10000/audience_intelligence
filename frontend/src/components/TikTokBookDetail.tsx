@@ -21,7 +21,127 @@ type Props = {
   onTracked?: () => void;
 };
 
-export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, onClose, onTracked }: Props) {
+const CORROBORATION_SOURCE_ORDER = [
+  "google_trends",
+  "wikipedia",
+  "reddit",
+  "kindle",
+  "instagram",
+  "web_intel",
+] as const;
+const CORROBORATION_POLL_INTERVAL_MS = 1000;
+
+const CORROBORATION_SOURCE_LABELS: Record<string, string> = {
+  google_trends: "Google Trends",
+  wikipedia: "Wikipedia",
+  reddit: "Reddit",
+  kindle: "Kindle",
+  instagram: "Instagram",
+  web_intel: "Web Intel",
+};
+
+function corroborationStatusLabel(status: string | null | undefined): string {
+  switch (status) {
+    case "matched":
+      return "Matched";
+    case "pending":
+      return "Pending";
+    case "unavailable":
+      return "Unavailable";
+    case "error":
+      return "Error";
+    case "filtered_ambiguous":
+      return "Filtered";
+    case "filtered_low_confidence":
+      return "Low confidence";
+    default:
+      return "Empty";
+  }
+}
+
+function corroborationStatusStyle(
+  status: string | null | undefined,
+): { background: string; color: string } {
+  if (status === "matched") {
+    return {
+      background: "var(--success-bg, #dcfce7)",
+      color: "var(--success, #15803d)",
+    };
+  }
+  if (status === "pending") {
+    return {
+      background: "var(--bg-subtle, rgba(15, 23, 42, 0.08))",
+      color: "var(--ink, #0f172a)",
+    };
+  }
+  if (status === "filtered_ambiguous" || status === "filtered_low_confidence") {
+    return {
+      background: "var(--warning-bg, #fef3c7)",
+      color: "var(--warning, #b45309)",
+    };
+  }
+  if (status === "error") {
+    return {
+      background: "var(--danger-bg, #fee2e2)",
+      color: "var(--danger, #b91c1c)",
+    };
+  }
+  return {
+    background: "var(--bg-subtle, rgba(15, 23, 42, 0.04))",
+    color: "var(--ink-muted, #475569)",
+  };
+}
+
+function corroborationSummary(
+  source: string,
+  payload: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!payload) return null;
+
+  if (source === "google_trends" && typeof payload.recent_avg === "number") {
+    return `${Math.round(payload.recent_avg)}/100 interest`;
+  }
+
+  if (source === "wikipedia" && typeof payload.avg_daily_views === "number") {
+    return `${Math.round(payload.avg_daily_views)} views/day`;
+  }
+
+  if (
+    source === "reddit" &&
+    typeof payload.recent_posts === "number" &&
+    typeof payload.unique_subreddits === "number"
+  ) {
+    return `${payload.recent_posts} posts across ${payload.unique_subreddits} subreddits`;
+  }
+
+  if (source === "kindle" && typeof payload.bsr_current === "number") {
+    return `BSR #${Math.round(payload.bsr_current).toLocaleString()}`;
+  }
+
+  if (source === "instagram") {
+    const summary = (payload.summary as Record<string, unknown> | undefined) ?? {};
+    if (
+      typeof summary.sample_post_count === "number" &&
+      typeof summary.total_likes === "number"
+    ) {
+      return `${summary.sample_post_count} posts, ${summary.total_likes.toLocaleString()} likes`;
+    }
+  }
+
+  if (source === "web_intel" && typeof payload.signal_strength === "string") {
+    return `Signal ${payload.signal_strength}`;
+  }
+
+  return null;
+}
+
+export default function TikTokBookDetail({
+  bookTitle,
+  groupIds,
+  groupOptions,
+  onClose,
+  onTracked,
+}: Props) {
   const navigate = useNavigate();
   const [data, setData] = useState<TikTokBookDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,6 +149,7 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
   const [asinInput, setAsinInput] = useState("");
   const [tracking, setTracking] = useState(false);
   const [trackError, setTrackError] = useState<string | null>(null);
+  const [detailReload, setDetailReload] = useState(0);
   const [activeGroupId, setActiveGroupId] = useState<number | null>(
     groupIds.length === 1 ? groupIds[0] : null,
   );
@@ -44,19 +165,37 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
   }, [activeGroupId, bookTitle, groupIdsKey]);
 
   useEffect(() => {
+    setDetailReload(0);
+  }, [activeGroupId, bookTitle, groupIdsKey]);
+
+  useEffect(() => {
     setLoading(true);
     setLoadError(null);
     const params = new URLSearchParams({ book_title: bookTitle });
     const requestGroupIds = activeGroupId != null ? [activeGroupId] : groupIds;
     requestGroupIds.forEach((id) => params.append("group_id", String(id)));
-    getJson<TikTokBookDetailResponse>(`/api/tiktok/books/detail?${params}`)
+    getJson<TikTokBookDetailResponse>(`/api/tiktok/books/detail?${params}`, {
+      cache: "no-store",
+    })
       .then(setData)
       .catch((err) => {
         setData(null);
         setLoadError(err instanceof Error ? err.message : "Could not load book details.");
       })
       .finally(() => setLoading(false));
-  }, [activeGroupId, bookTitle, groupIdsKey]);
+  }, [activeGroupId, bookTitle, detailReload, groupIdsKey]);
+
+  useEffect(() => {
+    if (data?.corroboration_state !== "pending") return undefined;
+
+    const timeoutId = window.setTimeout(() => {
+      setDetailReload((current) => current + 1);
+    }, CORROBORATION_POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [data?.corroboration_state]);
 
   const handleTrack = async (autoSetup: boolean) => {
     setTracking(true);
@@ -67,6 +206,7 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
         "/api/tiktok/books/track",
         {
           book_title: bookTitle,
+          book_author: mention?.book_author || undefined,
           group_ids: trackingGroupIds,
           asin: asinInput || undefined,
           auto_setup: autoSetup,
@@ -92,6 +232,11 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
   const topicId = mention?.topic_id ?? null;
   const showGroupFilters = groupIds.length > 1 && (groupOptions?.length ?? 0) > 0;
   const groupNameById = new Map((groupOptions ?? []).map((group) => [group.id, group.name]));
+  const corroboration = data?.corroboration ?? null;
+  const corroborationSourceStatuses = data?.corroboration_source_statuses ?? {};
+  const corroborationSources = CORROBORATION_SOURCE_ORDER.filter(
+    (source) => source in corroborationSourceStatuses || Boolean(corroboration?.[source]),
+  );
 
   const bsrData = kindleSignals.filter(
     (s: MetricPoint) => s.metric_name === "bsr" || s.metric_name === "best_sellers_rank"
@@ -329,6 +474,70 @@ export default function TikTokBookDetail({ bookTitle, groupIds, groupOptions, on
               </>
             )}
           </div>
+
+          {(data.corroboration_state || corroborationSources.length > 0 || corroboration) && (
+            <div className="card" style={{ marginBottom: "1rem" }}>
+              <h3>Corroboration</h3>
+              <p className="muted" style={{ marginTop: "0.2rem", fontSize: "0.82rem" }}>
+                {data.corroboration_state === "pending"
+                  ? "Checking supporting sources in the background. This drawer refreshes automatically."
+                  : data.corroboration_state === "error"
+                    ? "Corroboration refresh failed. Existing matched sources are still shown below."
+                    : "Cross-platform checks for supporting momentum around this book."}
+              </p>
+              {data.corroboration_updated_at && (
+                <p className="muted" style={{ marginTop: "0.2rem", fontSize: "0.75rem" }}>
+                  Last checked {data.corroboration_updated_at}
+                </p>
+              )}
+              <div style={{ display: "grid", gap: "0.55rem", marginTop: "0.75rem" }}>
+                {corroborationSources.map((source) => {
+                  const status = corroborationSourceStatuses[source]?.status ?? "empty";
+                  const summary = corroborationSummary(
+                    source,
+                    (corroboration?.[source] as Record<string, unknown> | undefined) ?? null,
+                  );
+                  const statusStyle = corroborationStatusStyle(status);
+
+                  return (
+                    <div
+                      key={source}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: "0.75rem",
+                        alignItems: "flex-start",
+                        padding: "0.55rem 0.65rem",
+                        border: "1px solid var(--border, #ddd)",
+                        borderRadius: "0.5rem",
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600 }}>
+                          {CORROBORATION_SOURCE_LABELS[source] ?? source}
+                        </div>
+                        {summary && (
+                          <div className="muted" style={{ fontSize: "0.8rem", marginTop: "0.15rem" }}>
+                            {summary}
+                          </div>
+                        )}
+                      </div>
+                      <span
+                        className="chip"
+                        style={{
+                          fontSize: "0.68rem",
+                          flexShrink: 0,
+                          ...statusStyle,
+                        }}
+                      >
+                        {corroborationStatusLabel(status)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Adaptation Buzz */}
           {data.adaptation_buzz_score != null && (
