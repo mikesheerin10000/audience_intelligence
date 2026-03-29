@@ -687,19 +687,24 @@ def rescue_recent_alerts(
         summary["scanned"] += 1
 
         try:
-            prior_status = row.get("triage_status") or "pending"
+            prior_stored_status = row.get("triage_status") or "pending"
             prior_corroboration = _normalize_json_dict(row.get("corroboration"))
+            prior_result = _score_row_for_triage(row, prior_corroboration)
+            prior_computed_status = prior_result.triage_status
             fresh_corroboration = _normalize_json_dict(_recorroborate_alert(row))
             merged_corroboration = _merge_corroboration(
                 prior_corroboration,
                 fresh_corroboration,
             )
             new_result = _score_row_for_triage(row, merged_corroboration)
+            new_computed_status = new_result.triage_status
 
-            if new_result.triage_status != prior_status:
+            if new_computed_status != prior_computed_status:
                 summary["would_change"] += 1
 
-            became_high = new_result.triage_status == "high" and prior_status != "high"
+            became_high = (
+                new_computed_status == "high" and prior_computed_status != "high"
+            )
             if became_high:
                 summary["newly_high"] += 1
 
@@ -735,13 +740,13 @@ def rescue_recent_alerts(
 
             if (
                 merged_corroboration != prior_corroboration
-                or result.triage_status != prior_status
+                or result.triage_status != prior_computed_status
             ):
                 summary["rescued"] += 1
             if (
                 send_notifications
                 and result.triage_status == "high"
-                and prior_status != "high"
+                and prior_stored_status != "high"
             ):
                 summary["notifications_sent"] += 1
         except Exception:

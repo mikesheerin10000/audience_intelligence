@@ -368,6 +368,47 @@ def test_merge_corroboration_does_not_replace_rich_prior_with_status_only_matche
     assert "unique_subreddits" in merged["reddit"]
 
 
+def test_rescue_recent_alerts_uses_computed_prior_result_for_deltas(monkeypatch):
+    rows = [
+        {
+            "id": 31,
+            "source": "kindle",
+            "source_ref": {"asin": "A31"},
+            "subject_title": "Book Delta",
+            "subject_author": "Author Delta",
+            "corroboration": {"google_trends": {"recent_avg": 10}},
+            "triage_status": "high",
+            "spike_metric": "bsr",
+            "current_value": 5000,
+            "avg_7d": 10000,
+            "avg_30d": 20000,
+            "improvement": 1.0,
+            "details": {},
+        }
+    ]
+
+    monkeypatch.setattr("db.connection.execute_query", lambda _q, _p=None: rows)
+    monkeypatch.setattr(
+        triage_module,
+        "corroborate_spike",
+        lambda asin, title, author: {
+            "google_trends": {"recent_avg": 80},
+            "wikipedia": {"avg_daily_views": 3000},
+            "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+        },
+        raising=False,
+    )
+
+    result = triage_module.rescue_recent_alerts(
+        days_back=90,
+        statuses=("high",),
+        dry_run=True,
+    )
+    assert result["scanned"] == 1
+    assert result["would_change"] == 1
+    assert result["newly_high"] == 1
+
+
 def test_rescue_recent_alerts_dry_run_reports_status_changes_without_writes(monkeypatch):
     rows = [
         {
@@ -482,12 +523,12 @@ def test_rescue_recent_alerts_revisits_pending_medium_and_noise(monkeypatch):
     assert result["scanned"] == 3
 
 
-def test_rescue_recent_alerts_newly_high_is_one_shot(monkeypatch):
+def test_rescue_recent_alerts_one_shot_notification_calls_notify_once(monkeypatch):
     rows = [
         {
-            "id": 21,
+            "id": 41,
             "source": "kindle",
-            "source_ref": {"asin": "A21"},
+            "source_ref": {"asin": "A41"},
             "subject_title": "Book D",
             "subject_author": "Author D",
             "corroboration": {"google_trends": {"recent_avg": 20}},
@@ -500,9 +541,9 @@ def test_rescue_recent_alerts_newly_high_is_one_shot(monkeypatch):
             "details": {},
         },
         {
-            "id": 22,
+            "id": 42,
             "source": "kindle",
-            "source_ref": {"asin": "A22"},
+            "source_ref": {"asin": "A42"},
             "subject_title": "Book E",
             "subject_author": "Author E",
             "corroboration": {"google_trends": {"recent_avg": 25}},
@@ -515,7 +556,15 @@ def test_rescue_recent_alerts_newly_high_is_one_shot(monkeypatch):
             "details": {},
         },
     ]
-    monkeypatch.setattr("db.connection.execute_query", lambda _q, _p=None: rows)
+
+    def fake_query(query, params=None):
+        if "SELECT triage_status FROM discovery_alert WHERE id = %s" in query:
+            alert_id = params[0]
+            status_map = {41: "medium", 42: "high"}
+            return [{"triage_status": status_map[alert_id]}]
+        return rows
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
     monkeypatch.setattr(
         triage_module,
         "corroborate_spike",
@@ -527,25 +576,21 @@ def test_rescue_recent_alerts_newly_high_is_one_shot(monkeypatch):
         raising=False,
     )
     monkeypatch.setattr(triage_module, "execute_write", lambda *_a, **_k: None)
+    monkeypatch.setattr("engine.promoter.auto_promote_alert", lambda _id: None)
 
-    calls = []
+    notify_calls = []
 
-    def fake_triage_alert(alert_id, corroboration, spike_source, origin=None):
-        calls.append((alert_id, spike_source))
-        return triage_module.TriageResult(
-            score=75.0,
-            triage_status="high",
-            reasons=[],
-            source_scores={},
-        )
+    def fake_notify(alert_id):
+        notify_calls.append(alert_id)
+        return {"notified": 1, "slack_sent": False, "email_sent": False}
 
-    monkeypatch.setattr(triage_module, "triage_alert", fake_triage_alert)
+    monkeypatch.setattr(triage_module, "_notify_single_alert", fake_notify)
 
     result = triage_module.rescue_recent_alerts(
         statuses=("medium", "high"), dry_run=False
     )
-    assert len(calls) == 2
-    assert result["newly_high"] == 1
+    assert notify_calls == [41]
+    assert result["notifications_sent"] == 1
 
 
 def test_notify_single_alert_sends_email_when_digest_email_enabled(monkeypatch):
