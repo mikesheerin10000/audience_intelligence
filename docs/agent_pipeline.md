@@ -188,10 +188,43 @@ any alerts that are still `pending` or `NULL` triage status from the last 30
 days. This catches alerts where triage failed on first attempt. It does NOT
 re-run corroboration -- it re-scores using existing corroboration data.
 
+### Step 4b: Rescue For Stranded Alerts
+
+Recent book alerts can also be rescued outside the daily pipeline via
+`engine/triage.py:rescue_recent_alerts()`.
+
+- Scope: recent `kindle` and `tiktok_book` alerts
+- Purpose: recover alerts that were stranded with weak, stale, or missing
+  corroboration
+- Behavior: re-fetches live rescue-time corroboration, merges it
+  conservatively with stored corroboration, then re-triages the alert
+- Guardrail: supports `--dry-run` so operators can backtest rescue results
+  before mutating alerts or sending notifications
+
+This is the intended recovery path for recent alerts that the initial detection
+or daily re-triage flow did not surface correctly. It is separate from
+`triage_pending_alerts()`: pending triage only re-scores stored payloads,
+whereas rescue actively pulls fresh corroboration again.
+
+Large rescue backtests are still bounded by provider quotas. On the synced
+production snapshot from March 29, 2026, a 90-day dry-run scanned 335 alerts
+and found 83 alerts that would change, including 5 that would become newly
+`high`, but it also exhausted EnsembleData's daily cap partway through the run.
+Operators should run the `pending`-only pass first or schedule the wider
+90-day sweep early in the quota window so later alerts are not evaluated with
+degraded provider coverage.
+
 ### Step 5: Notification
 
 If an alert is newly scored as `high`, the system sends a Slack/email
-notification via `notify_high_alerts()`.
+notification. Batch notifications still run through `notify_high_alerts()`, and
+single-alert promotions (including rescue promotions) notify immediately via
+`_notify_single_alert()`.
+
+Threshold or lookback-window tuning should be evaluated only after dry-run
+rescue backtests. If rescue still fails to surface useful recent alerts, then
+it makes sense to revisit the primary detection window or `medium` / `high`
+thresholds.
 
 ---
 

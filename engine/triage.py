@@ -18,6 +18,13 @@ ORIGIN_SIGNAL_MAX_POINTS = {
     "kindle": 12.0,
 }
 TIKTOK_HIGH_ORIGIN_SCORE_CUTOFF = 8.0
+_ERROR_STATUSES = {
+    "error",
+    "empty",
+    "unavailable",
+    "filtered_ambiguous",
+    "filtered_low_confidence",
+}
 
 STRONG_THRESHOLDS = {
     "google_trends": lambda d: d.get("recent_avg", 0) >= 40,
@@ -42,6 +49,74 @@ class TriageResult:
     triage_status: str
     reasons: list = field(default_factory=list)
     source_scores: dict = field(default_factory=dict)
+
+
+def _normalize_json_dict(value):
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except Exception:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _has_positive_source_payload(payload):
+    if not isinstance(payload, dict):
+        return bool(payload)
+    if not payload:
+        return False
+    status = str(payload.get("status") or "").strip().lower()
+    if status == "matched" and set(payload.keys()) == {"status"}:
+        return False
+    if status in _ERROR_STATUSES:
+        return False
+    if payload.get("parse_failed"):
+        return False
+    return True
+
+
+def _is_empty_or_error_payload(payload):
+    if payload is None:
+        return True
+    if isinstance(payload, dict):
+        if not payload:
+            return True
+        status = str(payload.get("status") or "").strip().lower()
+        if status == "matched" and set(payload.keys()) == {"status"}:
+            return True
+        if status in _ERROR_STATUSES:
+            return True
+        if payload.get("parse_failed"):
+            return True
+    return False
+
+
+def _merge_corroboration(prior, fresh):
+    prior = prior if isinstance(prior, dict) else {}
+    fresh = fresh if isinstance(fresh, dict) else {}
+
+    merged = {}
+    for source_key in set(prior) | set(fresh):
+        prior_payload = prior.get(source_key)
+        fresh_payload = fresh.get(source_key)
+
+        if _has_positive_source_payload(fresh_payload):
+            merged[source_key] = fresh_payload
+            continue
+
+        if _is_empty_or_error_payload(fresh_payload):
+            if _has_positive_source_payload(prior_payload):
+                merged[source_key] = prior_payload
+            elif fresh_payload not in (None, {}):
+                merged[source_key] = fresh_payload
+            continue
+
+        merged[source_key] = fresh_payload
+
+    return merged
 
 
 def _score_source(source_key, data):
@@ -308,7 +383,98 @@ def score_corroboration(corroboration, spike_source, origin=None):
     )
 
 
-def triage_alert(alert_id, corroboration, spike_source, origin=None):
+def _build_origin_payload(row):
+    details = _normalize_json_dict(row.get("details"))
+    return {
+        "spike_metric": row.get("spike_metric"),
+        "current_value": row.get("current_value"),
+        "avg_7d": row.get("avg_7d"),
+        "avg_30d": row.get("avg_30d"),
+        "improvement": row.get("improvement"),
+        "details": details if isinstance(details, dict) else {},
+    }
+
+
+def _score_row_for_triage(row, corroboration):
+    return score_corroboration(
+        corroboration,
+        row.get("source"),
+        origin=_build_origin_payload(row),
+    )
+
+
+def _load_corroborate_spike():
+    fn = globals().get("corroborate_spike")
+    if callable(fn):
+        return fn
+    from engine.corroboration import corroborate_spike as _corroborate_spike
+
+    globals()["corroborate_spike"] = _corroborate_spike
+    return _corroborate_spike
+
+
+def _load_tiktok_book_corroboration():
+    fn = globals().get("run_tiktok_book_corroboration")
+    if callable(fn):
+        return fn
+    from engine.tiktok_book_detector import (
+        run_tiktok_book_corroboration as _run_tiktok_book_corroboration,
+    )
+
+    globals()["run_tiktok_book_corroboration"] = _run_tiktok_book_corroboration
+    return _run_tiktok_book_corroboration
+
+
+def _recorroborate_alert(row):
+    source = row.get("source")
+    if source == "kindle":
+        source_ref = _normalize_json_dict(row.get("source_ref"))
+        corroborate_spike = _load_corroborate_spike()
+        return (
+            corroborate_spike(
+                source_ref.get("asin"),
+                row.get("subject_title"),
+                row.get("subject_author"),
+            )
+            or {}
+        )
+
+    if source == "tiktok_book":
+        run_tiktok_book_corroboration = _load_tiktok_book_corroboration()
+        payload = (
+            run_tiktok_book_corroboration(
+                row.get("subject_title"),
+                row.get("subject_author"),
+            )
+            or {}
+        )
+
+        if not isinstance(payload, dict):
+            return {}
+
+        if "corroboration" not in payload and "source_statuses" not in payload:
+            return payload
+
+        merged = _normalize_json_dict(payload.get("corroboration"))
+        source_statuses = _normalize_json_dict(payload.get("source_statuses"))
+        for source_key, status_payload in source_statuses.items():
+            status_payload = _normalize_json_dict(status_payload)
+            status = str(status_payload.get("status") or "").strip().lower()
+            if status and source_key not in merged:
+                merged[source_key] = {"status": status}
+        return merged
+
+    return {}
+
+
+def triage_alert(
+    alert_id,
+    corroboration,
+    spike_source,
+    origin=None,
+    send_notifications=True,
+    persist_corroboration=None,
+):
     result = score_corroboration(corroboration, spike_source, origin=origin)
     now = datetime.now(timezone.utc)
 
@@ -320,26 +486,50 @@ def triage_alert(alert_id, corroboration, spike_source, origin=None):
     )
     prior_status = prior[0]["triage_status"] if prior else None
 
-    execute_write(
-        """
-        UPDATE discovery_alert
-        SET corroboration_score = %s,
-            triage_status = %s,
-            triage_reasons = %s::jsonb,
-            triage_source_scores = %s::jsonb,
-            triaged_at = %s,
-            updated_at = NOW()
-        WHERE id = %s
-        """,
-        (
-            result.score,
-            result.triage_status,
-            json.dumps(result.reasons),
-            json.dumps(result.source_scores),
-            now,
-            alert_id,
-        ),
-    )
+    if persist_corroboration is not None:
+        execute_write(
+            """
+            UPDATE discovery_alert
+            SET corroboration = %s::jsonb,
+                corroboration_score = %s,
+                triage_status = %s,
+                triage_reasons = %s::jsonb,
+                triage_source_scores = %s::jsonb,
+                triaged_at = %s,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            (
+                json.dumps(persist_corroboration),
+                result.score,
+                result.triage_status,
+                json.dumps(result.reasons),
+                json.dumps(result.source_scores),
+                now,
+                alert_id,
+            ),
+        )
+    else:
+        execute_write(
+            """
+            UPDATE discovery_alert
+            SET corroboration_score = %s,
+                triage_status = %s,
+                triage_reasons = %s::jsonb,
+                triage_source_scores = %s::jsonb,
+                triaged_at = %s,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            (
+                result.score,
+                result.triage_status,
+                json.dumps(result.reasons),
+                json.dumps(result.source_scores),
+                now,
+                alert_id,
+            ),
+        )
     logger.info(
         "Triaged alert %s: score=%.1f status=%s reasons=%s",
         alert_id,
@@ -356,14 +546,40 @@ def triage_alert(alert_id, corroboration, spike_source, origin=None):
             auto_promote_alert(alert_id)
         except Exception as e:
             logger.warning("Auto-promote failed for alert %s: %s", alert_id, e)
-        try:
-            _notify_single_alert(alert_id)
-        except Exception as e:
-            logger.warning(
-                "Immediate notification failed for alert %s: %s", alert_id, e
-            )
+        if send_notifications:
+            try:
+                _notify_single_alert(alert_id)
+            except Exception as e:
+                logger.warning(
+                    "Immediate notification failed for alert %s: %s", alert_id, e
+                )
 
     return result
+
+
+def _resolve_notification_targets():
+    import os
+
+    webhook = os.getenv("SLACK_WEBHOOK_URL", "").strip()
+    email_to = os.getenv("ALERT_EMAIL_TO", "").strip()
+
+    if webhook and email_to:
+        return {"webhook": webhook, "email_to": email_to}
+
+    cfg = {}
+    try:
+        from api.routes.digest import _get_config
+
+        cfg = _get_config() or {}
+    except Exception:
+        cfg = {}
+
+    if not webhook:
+        webhook = str(cfg.get("slack_webhook_url") or "").strip()
+    if not email_to and cfg.get("email_enabled"):
+        email_to = str(cfg.get("email_to") or "").strip()
+
+    return {"webhook": webhook, "email_to": email_to}
 
 
 def _notify_single_alert(alert_id):
@@ -380,27 +596,37 @@ def _notify_single_alert(alert_id):
         (alert_id,),
     )
     if not rows:
-        return
+        return {"notified": 0, "slack_sent": False, "email_sent": False}
 
     alerts = [dict(rows[0])]
     text = _build_notification_text(alerts)
 
-    import os
+    from api.routes.digest import send_email_digest, send_slack_digest
 
-    webhook = os.getenv("SLACK_WEBHOOK_URL", "")
-    if not webhook:
+    targets = _resolve_notification_targets()
+    results = {"notified": len(alerts), "slack_sent": False, "email_sent": False}
+
+    if targets.get("webhook"):
         try:
-            from api.routes.digest import _get_config
+            results["slack_sent"] = send_slack_digest(targets["webhook"], text)
+        except Exception as e:
+            logger.warning("Slack notification failed: %s", e)
 
-            cfg = _get_config()
-            webhook = cfg.get("slack_webhook_url", "")
-        except Exception:
-            pass
+    if targets.get("email_to"):
+        try:
+            from datetime import date
 
-    if webhook:
-        from api.routes.digest import send_slack_digest
+            title = alerts[0].get("subject_title") or "discovery alert"
+            results["email_sent"] = send_email_digest(
+                targets["email_to"],
+                f"[Alert] High-confidence spike -- {title} -- {date.today()}",
+                f"<pre>{text}</pre>",
+                text,
+            )
+        except Exception as e:
+            logger.warning("Email notification failed: %s", e)
 
-        send_slack_digest(webhook, text)
+    return results
 
 
 def triage_pending_alerts(days_back=30):
@@ -443,6 +669,117 @@ def triage_pending_alerts(days_back=30):
     return triaged
 
 
+def rescue_recent_alerts(
+    days_back=90,
+    statuses=("pending", "medium", "noise"),
+    dry_run=False,
+    send_notifications=True,
+):
+    from db.connection import execute_query
+
+    status_list = [s for s in statuses if s]
+    if not status_list:
+        return {
+            "scanned": 0,
+            "rescued": 0,
+            "would_change": 0,
+            "newly_high": 0,
+            "failed": 0,
+            "notifications_sent": 0,
+        }
+
+    status_placeholders = ", ".join(["%s"] * len(status_list))
+    rows = execute_query(
+        f"""
+        SELECT id, source, source_ref, subject_title, subject_author,
+               corroboration, triage_status, spike_metric, current_value,
+               avg_7d, avg_30d, improvement, details
+        FROM discovery_alert
+        WHERE source IN ('kindle', 'tiktok_book')
+          AND COALESCE(triage_status, 'pending') IN ({status_placeholders})
+          AND detected_date >= CURRENT_DATE - %s
+        ORDER BY detected_date DESC, id DESC
+        """,
+        [*status_list, days_back],
+    )
+
+    summary = {
+        "scanned": 0,
+        "rescued": 0,
+        "would_change": 0,
+        "newly_high": 0,
+        "failed": 0,
+        "notifications_sent": 0,
+    }
+
+    for raw_row in rows:
+        row = dict(raw_row)
+        summary["scanned"] += 1
+
+        try:
+            prior_stored_status = row.get("triage_status") or "pending"
+            prior_corroboration = _normalize_json_dict(row.get("corroboration"))
+            prior_result = _score_row_for_triage(row, prior_corroboration)
+            prior_computed_status = prior_result.triage_status
+            fresh_corroboration = _normalize_json_dict(_recorroborate_alert(row))
+            merged_corroboration = _merge_corroboration(
+                prior_corroboration,
+                fresh_corroboration,
+            )
+            new_result = _score_row_for_triage(row, merged_corroboration)
+            new_computed_status = new_result.triage_status
+
+            if new_computed_status != prior_computed_status:
+                summary["would_change"] += 1
+
+            became_high = (
+                new_computed_status == "high" and prior_computed_status != "high"
+            )
+            if became_high:
+                summary["newly_high"] += 1
+
+            if dry_run:
+                continue
+
+            origin = _build_origin_payload(row)
+            persist_corroboration = None
+            if merged_corroboration != prior_corroboration:
+                persist_corroboration = merged_corroboration
+            result = triage_alert(
+                row["id"],
+                merged_corroboration,
+                row["source"],
+                origin=origin,
+                send_notifications=send_notifications,
+                persist_corroboration=persist_corroboration,
+            )
+
+            if (
+                merged_corroboration != prior_corroboration
+                or result.triage_status != prior_computed_status
+            ):
+                summary["rescued"] += 1
+            if (
+                send_notifications
+                and result.triage_status == "high"
+                and prior_stored_status != "high"
+            ):
+                summary["notifications_sent"] += 1
+        except Exception:
+            summary["failed"] += 1
+            logger.exception("Alert rescue failed for id=%s", row.get("id"))
+
+    logger.info(
+        "Rescue summary days_back=%s statuses=%s dry_run=%s send_notifications=%s -> %s",
+        days_back,
+        status_list,
+        dry_run,
+        send_notifications,
+        summary,
+    )
+    return summary
+
+
 def notify_high_alerts(days_back=1):
     from db.connection import execute_query
 
@@ -464,21 +801,12 @@ def notify_high_alerts(days_back=1):
     alerts = [dict(r) for r in rows]
     text = _build_notification_text(alerts)
 
-    import os
-
     from api.routes.digest import send_email_digest, send_slack_digest
 
     results = {"notified": len(alerts), "slack_sent": False, "email_sent": False}
 
-    webhook = os.getenv("SLACK_WEBHOOK_URL", "")
-    if not webhook:
-        try:
-            from api.routes.digest import _get_config
-
-            cfg = _get_config()
-            webhook = cfg.get("slack_webhook_url", "")
-        except Exception:
-            pass
+    targets = _resolve_notification_targets()
+    webhook = targets.get("webhook", "")
 
     if webhook:
         try:
@@ -486,16 +814,7 @@ def notify_high_alerts(days_back=1):
         except Exception as e:
             logger.warning("Slack notification failed: %s", e)
 
-    email_to = os.getenv("ALERT_EMAIL_TO", "")
-    if not email_to:
-        try:
-            from api.routes.digest import _get_config
-
-            cfg = _get_config()
-            if cfg.get("email_enabled"):
-                email_to = cfg.get("email_to", "")
-        except Exception:
-            pass
+    email_to = targets.get("email_to", "")
 
     if email_to:
         try:
@@ -562,11 +881,40 @@ if __name__ == "__main__":
         action="store_true",
         help="Send notifications for high-confidence alerts",
     )
+    parser.add_argument(
+        "--rescue",
+        action="store_true",
+        help="Re-corroborate and re-triage recent alerts",
+    )
     parser.add_argument("--days-back", type=int, default=7)
+    parser.add_argument(
+        "--statuses",
+        nargs="+",
+        default=["pending", "medium", "noise"],
+        help="Statuses to include in rescue mode",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Run rescue without writes or notifications",
+    )
+    parser.add_argument(
+        "--no-send-notifications",
+        action="store_true",
+        help="Disable immediate notifications in live rescue mode",
+    )
     args = parser.parse_args()
 
     if args.score_pending:
         result = triage_pending_alerts(days_back=args.days_back)
+        print(json.dumps(result, indent=2))
+    elif args.rescue:
+        result = rescue_recent_alerts(
+            days_back=args.days_back,
+            statuses=tuple(args.statuses),
+            dry_run=args.dry_run,
+            send_notifications=not args.no_send_notifications,
+        )
         print(json.dumps(result, indent=2))
     elif args.notify:
         result = notify_high_alerts(days_back=args.days_back)

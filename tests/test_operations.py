@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import api.app as app_mod
@@ -13,6 +14,16 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def _disable_auth(monkeypatch):
     monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
+
+
+@pytest.fixture(autouse=True)
+def _allow_admin_operations(monkeypatch):
+    monkeypatch.setattr(
+        operations,
+        "require_admin_user",
+        lambda request: {"id": 1, "is_admin": True},
+        raising=False,
+    )
 
 
 def test_pipeline_endpoint_starts_daily_pipeline_job(monkeypatch):
@@ -45,6 +56,97 @@ def test_pipeline_endpoint_starts_daily_pipeline_job(monkeypatch):
     ]
     assert captured["label"] == "Daily Pipeline"
     assert captured["stage_labels"] is None
+
+
+def test_pipeline_endpoint_runs_when_admin_present(monkeypatch):
+    captured: dict[str, object] = {}
+    admin_calls: list[object] = []
+
+    def fake_require_admin_user(request):
+        admin_calls.append(request)
+        return {"id": 1, "is_admin": True}
+
+    def fake_start_job(commands, label, stage_labels=None):
+        captured["commands"] = commands
+        captured["label"] = label
+        captured["stage_labels"] = stage_labels
+        return SimpleNamespace(id="job-pipeline-admin")
+
+    monkeypatch.setattr(
+        operations,
+        "require_admin_user",
+        fake_require_admin_user,
+        raising=False,
+    )
+    monkeypatch.setattr(operations, "start_job", fake_start_job)
+
+    response = client.post(
+        "/api/operations/pipeline",
+        json={"date": "2026-03-14"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"job_id": "job-pipeline-admin"}
+    assert captured["commands"] == [
+        [
+            operations.PYTHON,
+            "-m",
+            "jobs.daily_discovery",
+            "--date",
+            "2026-03-14",
+        ]
+    ]
+    assert len(admin_calls) == 1
+
+
+def test_alert_rescue_starts_job_with_expected_default_flags(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_start_job(commands, label, stage_labels=None):
+        captured["commands"] = commands
+        captured["label"] = label
+        captured["stage_labels"] = stage_labels
+        return SimpleNamespace(id="job-alert-rescue")
+
+    monkeypatch.setattr(operations, "start_job", fake_start_job)
+
+    response = client.post("/api/operations/alerts/rescue", json={})
+
+    assert response.status_code == 200
+    assert response.json() == {"job_id": "job-alert-rescue"}
+    assert captured["commands"] == [
+        [
+            operations.PYTHON,
+            "-m",
+            "engine.triage",
+            "--rescue",
+            "--days-back",
+            "90",
+            "--statuses",
+            "pending",
+            "medium",
+            "noise",
+            "--dry-run",
+        ]
+    ]
+    assert captured["stage_labels"] is None
+
+
+def test_alert_rescue_requires_admin(monkeypatch):
+    def fake_require_admin_user(_request):
+        raise HTTPException(status_code=403, detail="Forbidden")
+
+    monkeypatch.setattr(
+        operations,
+        "require_admin_user",
+        fake_require_admin_user,
+        raising=False,
+    )
+
+    response = client.post("/api/operations/alerts/rescue", json={})
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Forbidden"}
 
 
 def test_backfill_rejects_unknown_source():

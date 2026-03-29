@@ -2,15 +2,23 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
+import type { AuthUser } from "../lib/auth";
 import type { DiscoveryConfig, JobStartResponse, KindleCategory, Topic } from "../lib/types";
 import PageHeader from "../components/PageHeader";
 import JobConsole from "../components/JobConsole";
 
 const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"] as const;
+const ALERT_RESCUE_STATUSES = ["pending", "medium", "noise"] as const;
 const VALID_TABS = ["pipeline", "backfills"] as const;
 type Tab = (typeof VALID_TABS)[number];
+type AlertRescueStatus = (typeof ALERT_RESCUE_STATUSES)[number];
 
-export default function Operations() {
+type OperationsProps = {
+  authUser?: AuthUser | null;
+};
+
+export default function Operations({ authUser = null }: OperationsProps) {
+  const isAdmin = authUser?.is_admin ?? false;
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab") as Tab | null;
   const initialTab = tabParam && VALID_TABS.includes(tabParam) ? tabParam : "pipeline";
@@ -39,6 +47,14 @@ export default function Operations() {
   const [scanMode, setScanMode] = useState<"all" | "single">("all");
   const [scanCatId, setScanCatId] = useState<number | null>(null);
   const [scanTopN, setScanTopN] = useState(50);
+  const [rescueDaysBack, setRescueDaysBack] = useState(90);
+  const [rescueStatuses, setRescueStatuses] = useState<Record<AlertRescueStatus, boolean>>({
+    pending: true,
+    medium: true,
+    noise: true,
+  });
+  const [rescueDryRun, setRescueDryRun] = useState(true);
+  const [rescueSendNotifications, setRescueSendNotifications] = useState(false);
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items)).catch((e) => setError(e instanceof Error ? e.message : "Failed to load topics"));
@@ -66,6 +82,12 @@ export default function Operations() {
 
   const [scanSkipMessage, setScanSkipMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (rescueDryRun) {
+      setRescueSendNotifications(false);
+    }
+  }, [rescueDryRun]);
+
   const runJob = async (path: string, payload?: unknown) => {
     try {
       setError(null);
@@ -81,6 +103,17 @@ export default function Operations() {
     }
   };
 
+  const runAlertRescue = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const statuses = ALERT_RESCUE_STATUSES.filter((status) => rescueStatuses[status]);
+    await runJob("/api/operations/alerts/rescue", {
+      days_back: rescueDaysBack,
+      statuses,
+      dry_run: rescueDryRun,
+      send_notifications: rescueDryRun ? false : rescueSendNotifications,
+    });
+  };
+
   return (
     <section className="page">
       <PageHeader
@@ -93,6 +126,64 @@ export default function Operations() {
         <div className="callout error">
           <strong>Operation failed.</strong>
           <span>{error}</span>
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className="card inner" style={{ marginBottom: "1rem" }}>
+          <h4>Alert Rescue</h4>
+          <form className="form-grid" onSubmit={runAlertRescue}>
+            <label>
+              Days back
+              <input
+                type="number"
+                min={1}
+                value={rescueDaysBack}
+                onChange={(e) => setRescueDaysBack(Math.max(1, Number(e.target.value) || 1))}
+              />
+            </label>
+
+            <div className="button-row" style={{ gap: "1rem", flexWrap: "wrap" }}>
+              {ALERT_RESCUE_STATUSES.map((status) => (
+                <label key={status} style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                  <input
+                    type="checkbox"
+                    checked={rescueStatuses[status]}
+                    onChange={(e) =>
+                      setRescueStatuses((current) => ({
+                        ...current,
+                        [status]: e.target.checked,
+                      }))
+                    }
+                  />
+                  {status}
+                </label>
+              ))}
+            </div>
+
+            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <input
+                type="checkbox"
+                checked={rescueDryRun}
+                onChange={(e) => setRescueDryRun(e.target.checked)}
+              />
+              Dry run
+            </label>
+            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <input
+                type="checkbox"
+                checked={rescueSendNotifications}
+                disabled={rescueDryRun}
+                onChange={(e) => setRescueSendNotifications(e.target.checked)}
+              />
+              Send notifications
+            </label>
+            <div className="button-row">
+              <button className="button" type="submit">
+                Run Alert Rescue
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
