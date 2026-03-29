@@ -206,6 +206,14 @@ or daily re-triage flow did not surface correctly. It is separate from
 `triage_pending_alerts()`: pending triage only re-scores stored payloads,
 whereas rescue actively pulls fresh corroboration again.
 
+Large rescue backtests are still bounded by provider quotas. On the synced
+production snapshot from March 29, 2026, a 90-day dry-run scanned 335 alerts
+and found 83 alerts that would change, including 5 that would become newly
+`high`, but it also exhausted EnsembleData's daily cap partway through the run.
+Operators should run the `pending`-only pass first or schedule the wider
+90-day sweep early in the quota window so later alerts are not evaluated with
+degraded provider coverage.
+
 ### Step 5: Notification
 
 If an alert is newly scored as `high`, the system sends a Slack/email
