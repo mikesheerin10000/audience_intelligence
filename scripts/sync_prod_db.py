@@ -63,6 +63,13 @@ def rewrite_database_url_for_docker(database_url: str) -> str:
 def build_restore_command(dump_path: Path, local_database_url: str) -> list[str]:
     dump_dir = dump_path.parent.resolve()
     docker_database_url = rewrite_database_url_for_docker(local_database_url)
+    # pg_restore 17 emits `SET transaction_timeout = 0;`, which Postgres 16 rejects.
+    restore_script = (
+        "set -euo pipefail; "
+        f'pg_restore --clean --if-exists --no-owner --no-privileges --file - "/dump/{dump_path.name}" '
+        "| sed '/^SET transaction_timeout = 0;$/d' "
+        '| psql --dbname "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1'
+    )
     return [
         "docker",
         "run",
@@ -70,15 +77,12 @@ def build_restore_command(dump_path: Path, local_database_url: str) -> list[str]
         f"--add-host={DOCKER_HOST_GATEWAY}:host-gateway",
         "--volume",
         f"{dump_dir}:/dump",
+        "--env",
+        f"LOCAL_DATABASE_URL={docker_database_url}",
         POSTGRES_CLIENT_IMAGE,
-        "pg_restore",
-        "--clean",
-        "--if-exists",
-        "--no-owner",
-        "--no-privileges",
-        "--dbname",
-        docker_database_url,
-        f"/dump/{dump_path.name}",
+        "bash",
+        "-lc",
+        restore_script,
     ]
 
 

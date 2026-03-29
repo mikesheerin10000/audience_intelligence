@@ -95,6 +95,36 @@ def test_rewrite_database_url_for_docker_rewrites_localhost():
     )
 
 
+def test_build_restore_command_filters_transaction_timeout(tmp_path: Path):
+    dump_path = tmp_path / "railway-prod.dump"
+    dump_dir = dump_path.parent.resolve()
+    local_database_url = "postgresql://fandom:fandom@localhost:5432/fandom_radar"
+    docker_database_url = (
+        "postgresql://fandom:fandom@host.docker.internal:5432/fandom_radar"
+    )
+    restore_script = (
+        "set -euo pipefail; "
+        f'pg_restore --clean --if-exists --no-owner --no-privileges --file - "/dump/{dump_path.name}" '
+        "| sed '/^SET transaction_timeout = 0;$/d' "
+        '| psql --dbname "$LOCAL_DATABASE_URL" -v ON_ERROR_STOP=1'
+    )
+
+    assert sync_prod_db.build_restore_command(dump_path, local_database_url) == [
+        "docker",
+        "run",
+        "--rm",
+        f"--add-host={sync_prod_db.DOCKER_HOST_GATEWAY}:host-gateway",
+        "--volume",
+        f"{dump_dir}:/dump",
+        "--env",
+        f"LOCAL_DATABASE_URL={docker_database_url}",
+        sync_prod_db.POSTGRES_CLIENT_IMAGE,
+        "bash",
+        "-lc",
+        restore_script,
+    ]
+
+
 def test_sync_production_to_local_runs_expected_commands_and_cleans_dump(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
