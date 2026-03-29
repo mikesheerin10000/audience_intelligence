@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import app
+from api.routes import digest as digest_routes
 from db.connection import execute_query, execute_write
 
 client = TestClient(app)
@@ -36,13 +37,144 @@ def _write_raw(cfg: dict):
     )
 
 
+def _clear_user_notification_settings():
+    execute_write(
+        """
+        CREATE TABLE IF NOT EXISTS user_notification_settings (
+            user_id BIGINT PRIMARY KEY REFERENCES user_account(id) ON DELETE CASCADE,
+            email_address TEXT NOT NULL DEFAULT '',
+            digest_email_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            alert_email_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            frequency TEXT NOT NULL DEFAULT 'daily',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        [],
+    )
+    execute_write("DELETE FROM user_notification_settings", [])
+
+
+def _insert_user(username: str, *, is_admin: bool = False) -> int:
+    rows = execute_write(
+        """
+        INSERT INTO user_account (
+            username,
+            password_hash,
+            must_change_password,
+            is_admin,
+            is_active,
+            created_at,
+            updated_at
+        )
+        VALUES (%s, %s, FALSE, %s, TRUE, NOW(), NOW())
+        ON CONFLICT (username) DO UPDATE
+        SET updated_at = NOW()
+        RETURNING id
+        """,
+        [username, "placeholder-hash", is_admin],
+    )
+    return int(rows[0]["id"])
+
+
+def _upsert_user_notification_settings(
+    user_id: int,
+    *,
+    email_address: str,
+    digest_email_enabled: bool,
+    alert_email_enabled: bool,
+    frequency: str,
+):
+    execute_write(
+        """
+        INSERT INTO user_notification_settings (
+            user_id,
+            email_address,
+            digest_email_enabled,
+            alert_email_enabled,
+            frequency,
+            created_at,
+            updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, NOW(), NOW())
+        ON CONFLICT (user_id) DO UPDATE
+        SET email_address = EXCLUDED.email_address,
+            digest_email_enabled = EXCLUDED.digest_email_enabled,
+            alert_email_enabled = EXCLUDED.alert_email_enabled,
+            frequency = EXCLUDED.frequency,
+            updated_at = NOW()
+        """,
+        [user_id, email_address, digest_email_enabled, alert_email_enabled, frequency],
+    )
+
+
 @pytest.fixture(autouse=True)
 def clean_config():
     _clear_config()
+    _clear_user_notification_settings()
     yield
     _clear_config()
+    _clear_user_notification_settings()
 
 
+class TestUserNotificationSettings:
+    def test_get_digest_config_returns_current_user_settings(self, monkeypatch):
+        user_id = _insert_user("alice")
+        _upsert_user_notification_settings(
+            user_id,
+            email_address="alice@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="weekly",
+        )
+        _write_raw(
+            {
+                "email_enabled": True,
+                "email_to": "shared@example.com",
+                "frequency": "daily",
+            }
+        )
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        resp = client.get("/api/digest/config")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["email_address"] == "alice@example.com"
+        assert body["digest_email_enabled"] is True
+        assert body["alert_email_enabled"] is False
+        assert body["frequency"] == "weekly"
+
+    def test_post_digest_config_updates_only_current_user(self, monkeypatch):
+        user_id = _insert_user("bob")
+        _insert_user("eve")  # another user to ensure isolation
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_address": "bob@example.com",
+                "digest_email_enabled": True,
+                "alert_email_enabled": True,
+                "frequency": "daily",
+            },
+        )
+        assert resp.status_code == 200
+        rows = execute_query(
+            "SELECT email_address, digest_email_enabled, alert_email_enabled FROM user_notification_settings WHERE user_id = %s",
+            [user_id],
+        )
+        assert rows
+        assert rows[0]["email_address"] == "bob@example.com"
+        assert rows[0]["digest_email_enabled"] is True
+        assert rows[0]["alert_email_enabled"] is True
 # ---------------------------------------------------------------------------
 # Source detection: none / db / env
 # ---------------------------------------------------------------------------
