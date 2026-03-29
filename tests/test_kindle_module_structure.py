@@ -30,6 +30,20 @@ def test_kindle_scan_justfile_uses_shared_default():
     assert "KINDLE_DEFAULT" in match.group(1)
 
 
+def test_bootstrap_demo_keeps_legacy_default():
+    text = Path("justfile").read_text()
+    match = re.search(r'bootstrap-demo top_n="([^"]+)"', text)
+
+    assert match
+    assert match.group(1) == "50"
+
+
+def test_settings_define_kindle_limit_once():
+    text = Path("config/settings.py").read_text()
+
+    assert len(re.findall(r"^KINDLE_BESTSELLER_LIMIT =", text, re.MULTILINE)) == 1
+
+
 def test_run_kindle_discovery_phase_uses_shared_scan_helper(monkeypatch):
     from jobs import daily_discovery
 
