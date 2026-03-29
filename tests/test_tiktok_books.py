@@ -1117,6 +1117,11 @@ def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
 ):
     monkeypatch.setattr(
         detector,
+        "_tiktok_book_source_available",
+        lambda _source: True,
+    )
+    monkeypatch.setattr(
+        detector,
         "corroborate_google_trends",
         lambda *_args, **_kwargs: {"recent_avg": 55},
     )
