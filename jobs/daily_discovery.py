@@ -16,6 +16,10 @@ from db.app_config import (
 )
 from db.connection import execute_query, execute_write
 from engine import cross_platform, topic_resolver
+from scripts.scan_kindle_categories import (
+    get_tracked_categories,
+    run_shared_kindle_scan,
+)
 from sources.ao3 import AO3Source
 from sources.arctic_shift import ArcticShiftSource
 from sources.base import DiscoveryResult, MetricResult
@@ -34,7 +38,6 @@ from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
 from sources.youtube import YouTubeSource
-from scripts.scan_kindle_categories import get_tracked_categories, run_shared_kindle_scan
 
 logger = logging.getLogger(__name__)
 

@@ -574,9 +574,7 @@ def triage_alert(
     )
     newly_auto_surfaceable = auto_surfaceable and alert_was_new
     newly_high = (
-        alert_was_new
-        and result.triage_status == "high"
-        and prior_status != "high"
+        alert_was_new and result.triage_status == "high" and prior_status != "high"
     )
     if newly_high or newly_auto_surfaceable:
         try:

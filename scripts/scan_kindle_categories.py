@@ -30,6 +30,7 @@ _category_name_cache: dict[str, str] = {}
 KEEPA_CLIENT = KeepaClient(api_key=KEEPA_API_KEY, raise_on_error=True)
 DEFAULT_TOP_N = KINDLE_BESTSELLER_LIMIT
 
+
 def run_shared_kindle_scan(
     categories: list[dict[str, Any]],
     *,
@@ -97,7 +98,7 @@ def run_shared_kindle_scan(
         if not asins:
             logger.warning("  No best sellers returned for %s", cat_name)
             continue
-        asins = asins[: top_n]
+        asins = asins[:top_n]
         category_asins[cat_id] = asins
         category_meta[cat_id] = cat
         total_slots += len(asins)
@@ -216,6 +217,7 @@ def run_shared_kindle_scan(
         "rows_written": grand_total,
         "category_rows": category_rows,
     }
+
 
 def get_tracked_categories():
     return execute_query(

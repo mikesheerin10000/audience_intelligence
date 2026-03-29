@@ -16,8 +16,8 @@ def test_kindle_router_keeps_core_endpoint_paths():
 
 
 def test_kindle_scan_defaults_share_same_bestseller_limit():
-    import sources.kindle as kindle_source
     import scripts.scan_kindle_categories as scan_script
+    import sources.kindle as kindle_source
 
     assert kindle_source.BESTSELLER_LIMIT == scan_script.DEFAULT_TOP_N
 

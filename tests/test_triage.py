@@ -299,9 +299,12 @@ def test_kindle_auto_surface_for_strong_medium_alert():
     result = score_corroboration(corroboration, "kindle", origin=origin)
 
     assert result.triage_status == "medium"
-    assert should_auto_surface(
-        result, "kindle", origin, corroboration, {"is_likely_promo": False}
-    ) is True
+    assert (
+        should_auto_surface(
+            result, "kindle", origin, corroboration, {"is_likely_promo": False}
+        )
+        is True
+    )
 
 
 def test_kindle_auto_surface_rejects_promo_spike():
@@ -342,7 +345,10 @@ def test_kindle_auto_surface_requires_confirming_non_origin_source():
     }
     details = {"is_likely_promo": False}
     result = TriageResult(
-        score=47, triage_status="medium", reasons=[], source_scores={"origin_signal": 9.0}
+        score=47,
+        triage_status="medium",
+        reasons=[],
+        source_scores={"origin_signal": 9.0},
     )
 
     assert should_auto_surface(result, "kindle", origin, {}, details) is False
@@ -914,7 +920,10 @@ def test_rescue_recent_alerts_live_path_uses_single_write_for_corroboration_and_
         normalized = " ".join(query.split())
         if "FROM discovery_alert" in normalized and "detected_date >=" in normalized:
             return rows
-        if normalized == "SELECT triage_status, status FROM discovery_alert WHERE id = %s":
+        if (
+            normalized
+            == "SELECT triage_status, status FROM discovery_alert WHERE id = %s"
+        ):
             return [{"triage_status": "pending", "status": "pending"}]
         raise AssertionError(normalized)
 
