@@ -45,7 +45,6 @@ const baseNavSections = [
     label: "Reference",
     items: [
       { path: "/about-the-data", label: "About the Data" },
-      { path: "/digest", label: "Notifications" },
     ],
   },
 ];
