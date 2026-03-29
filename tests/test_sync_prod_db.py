@@ -11,9 +11,7 @@ def test_build_railway_dump_command_uses_public_database_url_and_docker(
     tmp_path: Path,
 ):
     dump_path = tmp_path / "railway-prod.dump"
-    production_database_url = (
-        "postgresql://prod:secret@public.railway.app:5432/railway"
-    )
+    production_database_url = "postgresql://prod:secret@public.railway.app:5432/railway"
     dump_dir = dump_path.parent.resolve()
 
     assert sync_prod_db.build_railway_dump_command(
@@ -58,9 +56,7 @@ def test_get_local_database_url_requires_explicit_env(monkeypatch: pytest.Monkey
 def test_get_production_database_url_reads_public_url_from_db_service(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    production_database_url = (
-        "postgresql://prod:secret@public.railway.app:5432/railway"
-    )
+    production_database_url = "postgresql://prod:secret@public.railway.app:5432/railway"
 
     def fake_run(cmd, check, capture_output=False, text=False, **kwargs):
         assert cmd == [
@@ -130,9 +126,7 @@ def test_sync_production_to_local_runs_expected_commands_and_cleans_dump(
 ):
     dump_path = tmp_path / "railway-prod.dump"
     local_database_url = "postgresql://fandom:fandom@localhost:5432/fandom_radar"
-    production_database_url = (
-        "postgresql://prod:secret@public.railway.app:5432/railway"
-    )
+    production_database_url = "postgresql://prod:secret@public.railway.app:5432/railway"
     commands: list[list[str]] = []
 
     def fake_run(cmd, check, capture_output=False, text=False, **kwargs):
@@ -187,9 +181,7 @@ def test_sync_production_to_local_removes_dump_after_failure(
 ):
     dump_path = tmp_path / "railway-prod.dump"
     local_database_url = "postgresql://fandom:fandom@localhost:5432/fandom_radar"
-    production_database_url = (
-        "postgresql://prod:secret@public.railway.app:5432/railway"
-    )
+    production_database_url = "postgresql://prod:secret@public.railway.app:5432/railway"
 
     def fake_run(cmd, check, capture_output=False, text=False, **kwargs):
         if cmd == [
