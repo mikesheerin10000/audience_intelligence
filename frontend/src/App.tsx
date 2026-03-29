@@ -289,7 +289,10 @@ export default function App() {
         ...baseNavSections,
         {
           label: "Admin",
-          items: [{ path: "/settings", label: "Settings" }],
+          items: [
+            { path: "/operations", label: "Operations" },
+            { path: "/settings", label: "Settings" },
+          ],
         },
       ]
     : baseNavSections;
@@ -402,7 +405,10 @@ export default function App() {
               <Route path="/instagram" element={<InstagramDiscovery />} />
               <Route path="/time-machine" element={<TimeMachine />} />
               <Route path="/backtests" element={<Backtests />} />
-              <Route path="/operations" element={<Operations />} />
+              <Route
+                path="/operations"
+                element={authUser.is_admin ? <Operations authUser={authUser} /> : <Navigate to="/" replace />}
+              />
               <Route path="/source-health" element={<SourceHealth />} />
               <Route path="/source-config" element={<SourceConfig />} />
               <Route path="/settings" element={<Settings authUser={authUser} />} />

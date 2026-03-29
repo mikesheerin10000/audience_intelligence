@@ -1,0 +1,176 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { invalidateCache } from "../lib/api";
+import Operations from "./Operations";
+
+vi.mock("../components/PageHeader", () => ({
+  default: ({ title, subtitle }: { title: string; subtitle?: string }) => (
+    <header>
+      <h1>{title}</h1>
+      {subtitle ? <p>{subtitle}</p> : null}
+    </header>
+  ),
+}));
+
+let latestJobId: string | null = null;
+
+vi.mock("../components/JobConsole", () => ({
+  default: ({ jobId }: { jobId: string | null }) => {
+    latestJobId = jobId;
+    return <div data-testid="job-console">Job {jobId}</div>;
+  },
+}));
+
+type TestUser = {
+  id: number;
+  username: string;
+  is_admin: boolean;
+  is_active: boolean;
+  must_change_password: boolean;
+};
+
+const adminUser: TestUser = {
+  id: 1,
+  username: "owner",
+  is_admin: true,
+  is_active: true,
+  must_change_password: false,
+};
+
+const nonAdminUser: TestUser = {
+  ...adminUser,
+  id: 2,
+  username: "member",
+  is_admin: false,
+};
+
+const emptyJson = (body: unknown = {}) =>
+  Promise.resolve(
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    }),
+  );
+
+describe("Operations alert rescue", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    invalidateCache();
+    latestJobId = null;
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      const method = init?.method ?? "GET";
+
+      if (url.includes("/api/topics/active-list")) {
+        return emptyJson({ items: [{ id: 1, display_name: "Topic 1", slug: "topic-1", status: "active" }] });
+      }
+      if (url.includes("/api/kindle/categories/tracked")) return emptyJson({ items: [] });
+      if (url.includes("/api/config/discovery")) {
+        return emptyJson({ trend_categories: { Books: 1 }, meta_subreddits: ["books"] });
+      }
+      if (url.includes("/api/system/api-keys")) return emptyJson({ missing: [] });
+      if (url.includes("/api/operations/alerts/rescue") && method === "POST") {
+        return emptyJson({ job_id: "job-rescue-123" });
+      }
+
+      return emptyJson({});
+    });
+  });
+
+  afterEach(() => {
+    invalidateCache();
+    fetchSpy.mockRestore();
+  });
+
+  function renderPage(user?: TestUser | null) {
+    render(
+      <MemoryRouter>
+        <Operations {...({ authUser: user } as any)} />
+      </MemoryRouter>,
+    );
+  }
+
+  it("shows the alert rescue form for admin users", async () => {
+    renderPage(adminUser);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Run pipelines and backfills" })).toBeTruthy();
+    });
+
+    expect(screen.getByRole("heading", { name: "Alert Rescue" })).toBeTruthy();
+    expect(screen.getByLabelText("Days back")).toBeTruthy();
+    expect(screen.getByLabelText("pending")).toBeTruthy();
+    expect(screen.getByLabelText("medium")).toBeTruthy();
+    expect(screen.getByLabelText("noise")).toBeTruthy();
+    expect(screen.getByLabelText("Dry run")).toBeTruthy();
+    expect(screen.getByLabelText("Send notifications")).toBeTruthy();
+  });
+
+  it("hides the alert rescue form for non-admin users", async () => {
+    renderPage(nonAdminUser);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Run pipelines and backfills" })).toBeTruthy();
+    });
+
+    expect(screen.queryByRole("heading", { name: "Alert Rescue" })).toBeNull();
+    expect(screen.queryByLabelText("Days back")).toBeNull();
+  });
+
+  it("posts rescue options and opens the job console", async () => {
+    renderPage(adminUser);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Alert Rescue" })).toBeTruthy();
+    });
+
+    const daysBackInput = screen.getByLabelText("Days back");
+    const pending = screen.getByLabelText("pending") as HTMLInputElement;
+    const medium = screen.getByLabelText("medium") as HTMLInputElement;
+    const noise = screen.getByLabelText("noise") as HTMLInputElement;
+    const dryRun = screen.getByLabelText("Dry run") as HTMLInputElement;
+    const sendNotifications = screen.getByLabelText("Send notifications") as HTMLInputElement;
+
+    expect(pending.checked).toBe(true);
+    expect(medium.checked).toBe(true);
+    expect(noise.checked).toBe(true);
+    expect(dryRun.checked).toBe(true);
+    expect(sendNotifications.disabled).toBe(true);
+
+    fireEvent.change(daysBackInput, { target: { value: "45" } });
+    fireEvent.click(medium);
+    fireEvent.click(noise);
+    fireEvent.click(dryRun);
+    fireEvent.click(sendNotifications);
+    fireEvent.click(screen.getByRole("button", { name: "Run Alert Rescue" }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "http://localhost:8000/api/operations/alerts/rescue",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "include",
+          body: JSON.stringify({
+            days_back: 45,
+            statuses: ["pending"],
+            dry_run: false,
+            send_notifications: true,
+          }),
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(latestJobId).toBe("job-rescue-123");
+      expect(screen.getByTestId("job-console")).toBeTruthy();
+    });
+  });
+});

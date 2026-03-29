@@ -122,6 +122,11 @@ beforeAll(() => {
     if (url.includes("/api/config/search-queries")) {
       return emptyJson({ trend_categories: { Books: 1 }, genre_search_queries: ["romance books"] });
     }
+    if (url.includes("/api/topics/active-list")) return emptyJson({ items: [] });
+    if (url.includes("/api/config/discovery")) {
+      return emptyJson({ trend_categories: { Books: 1 }, meta_subreddits: ["books"] });
+    }
+    if (url.includes("/api/system/api-keys")) return emptyJson({ missing: [] });
     if (url.includes("/api/alerts/counts")) return emptyJson({});
     if (url.includes("/api/alerts")) return emptyJson({ items: [], total: 0 });
     if (url.includes("/api/watchlist/archived")) return emptyJson({ items: [] });
@@ -523,6 +528,15 @@ describe("auth routing", () => {
       expect(screen.getByRole("heading", { name: "Scoring weights, topics, and categories" })).toBeTruthy();
     });
     expect(screen.queryByRole("button", { name: "Admin Users" })).toBeNull();
+  });
+
+  it("redirects non-admin users away from /operations", async () => {
+    authState = "authenticated_non_admin";
+    const loc = await renderAt("/operations");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    });
+    expect(loc.path).toBe("/");
   });
 
   it("shows an admin navigation section with settings for admin accounts", async () => {
