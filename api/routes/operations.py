@@ -3,9 +3,10 @@ from __future__ import annotations
 from datetime import date
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from api.auth.dependencies import require_admin_user
 from api.helpers import PYTHON, _safe_query
 from api.jobs import get_job, job_to_response, start_job
 
@@ -17,8 +18,34 @@ class PipelineRequest(BaseModel):
     quick: bool = False
 
 
+class AlertRescueRequest(BaseModel):
+    days_back: int = 90
+    statuses: list[str] = ["pending", "medium", "noise"]
+    dry_run: bool = True
+    send_notifications: bool = False
+
+
+_ALERT_RESCUE_ALLOWED_STATUSES = {"pending", "medium", "noise", "high"}
+
+
+def _validated_alert_rescue_statuses(statuses: list[str]) -> list[str]:
+    parsed = [status.strip().lower() for status in statuses if status and status.strip()]
+    if not parsed:
+        raise HTTPException(status_code=422, detail="At least one status is required")
+    invalid = sorted({status for status in parsed if status not in _ALERT_RESCUE_ALLOWED_STATUSES})
+    if invalid:
+        allowed = ", ".join(sorted(_ALERT_RESCUE_ALLOWED_STATUSES))
+        invalid_text = ", ".join(invalid)
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid statuses: {invalid_text}. Allowed statuses: {allowed}",
+        )
+    return parsed
+
+
 @router.post("/api/operations/pipeline")
-def operations_pipeline(payload: PipelineRequest):
+def operations_pipeline(payload: PipelineRequest, request: Request):
+    require_admin_user(request)
     try:
         date.fromisoformat(payload.date)
     except ValueError:
@@ -37,7 +64,8 @@ class BackfillRequest(BaseModel):
 
 
 @router.post("/api/operations/backfill/{source}")
-def operations_backfill(source: str, payload: BackfillRequest):
+def operations_backfill(source: str, payload: BackfillRequest, request: Request):
+    require_admin_user(request)
     allowed = {"wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"}
     if source not in allowed:
         raise HTTPException(status_code=400, detail="Unknown backfill source")
@@ -51,7 +79,8 @@ def operations_backfill(source: str, payload: BackfillRequest):
 
 
 @router.post("/api/operations/backfill/standard/all")
-def operations_backfill_all(payload: BackfillRequest):
+def operations_backfill_all(payload: BackfillRequest, request: Request):
+    require_admin_user(request)
     sources = ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"]
     commands = []
     for source in sources:
@@ -72,7 +101,8 @@ class GoogleTrendsBackfillRequest(BaseModel):
 
 
 @router.post("/api/operations/backfill/google-trends")
-def operations_backfill_gt(payload: GoogleTrendsBackfillRequest):
+def operations_backfill_gt(payload: GoogleTrendsBackfillRequest, request: Request):
+    require_admin_user(request)
     if not payload.keywords:
         raise HTTPException(status_code=400, detail="At least one keyword required")
     cmd = [
@@ -98,7 +128,8 @@ class RedditBackfillRequest(BaseModel):
 
 
 @router.post("/api/operations/backfill/reddit-mentions")
-def operations_backfill_reddit(payload: RedditBackfillRequest):
+def operations_backfill_reddit(payload: RedditBackfillRequest, request: Request):
+    require_admin_user(request)
     if not payload.keywords:
         raise HTTPException(status_code=400, detail="At least one keyword required")
     if not payload.subreddits:
@@ -168,7 +199,8 @@ def _kindle_already_scanned_today(category_id: int | None, top_n: int) -> dict |
 
 
 @router.post("/api/operations/kindle/scan")
-def operations_kindle_scan(payload: KindleScanRequest):
+def operations_kindle_scan(payload: KindleScanRequest, request: Request):
+    require_admin_user(request)
     if not payload.force:
         cached = _kindle_already_scanned_today(payload.category_id, payload.top_n)
         if cached:
@@ -205,7 +237,8 @@ class KindleWarmupRequest(BaseModel):
 
 
 @router.post("/api/operations/kindle/warmup")
-def operations_kindle_warmup(payload: KindleWarmupRequest):
+def operations_kindle_warmup(payload: KindleWarmupRequest, request: Request):
+    require_admin_user(request)
     commands = []
     for cid in payload.category_ids:
         commands.append(
@@ -276,7 +309,8 @@ def _tiktok_already_scanned_today(group_id: int | None) -> dict | None:
 
 
 @router.post("/api/operations/tiktok/scan")
-def operations_tiktok_scan(payload: TikTokScanRequest):
+def operations_tiktok_scan(payload: TikTokScanRequest, request: Request):
+    require_admin_user(request)
     if not payload.force:
         cached = _tiktok_already_scanned_today(payload.group_id)
         if cached:
@@ -310,7 +344,8 @@ class TikTokWarmupRequest(BaseModel):
 
 
 @router.post("/api/operations/tiktok/warmup")
-def operations_tiktok_warmup(payload: TikTokWarmupRequest):
+def operations_tiktok_warmup(payload: TikTokWarmupRequest, request: Request):
+    require_admin_user(request)
     cmd = [
         PYTHON,
         "-m",
@@ -375,7 +410,8 @@ def _instagram_already_scanned_today(group_id: int | None) -> dict | None:
 
 
 @router.post("/api/operations/instagram/scan")
-def operations_instagram_scan(payload: InstagramScanRequest):
+def operations_instagram_scan(payload: InstagramScanRequest, request: Request):
+    require_admin_user(request)
     if not payload.force:
         cached = _instagram_already_scanned_today(payload.group_id)
         if cached:
@@ -397,6 +433,28 @@ def operations_instagram_scan(payload: InstagramScanRequest):
     return {"job_id": job.id}
 
 
+@router.post("/api/operations/alerts/rescue")
+def operations_alerts_rescue(payload: AlertRescueRequest, request: Request):
+    require_admin_user(request)
+    statuses = _validated_alert_rescue_statuses(payload.statuses)
+    cmd = [
+        PYTHON,
+        "-m",
+        "engine.triage",
+        "--rescue",
+        "--days-back",
+        str(payload.days_back),
+        "--statuses",
+        *statuses,
+    ]
+    if payload.dry_run:
+        cmd.append("--dry-run")
+    elif not payload.send_notifications:
+        cmd.append("--no-send-notifications")
+    job = start_job([cmd], label="Alert Rescue")
+    return {"job_id": job.id}
+
+
 # --- Jobs API ---
 
 
@@ -407,7 +465,8 @@ def job_status(job_id: str, from_line: int = Query(0, ge=0)):
 
 
 @router.post("/api/jobs/{job_id}/cancel")
-def job_cancel(job_id: str):
+def job_cancel(job_id: str, request: Request):
+    require_admin_user(request)
     job = get_job(job_id)
     job.cancel()
     return {"ok": True}
