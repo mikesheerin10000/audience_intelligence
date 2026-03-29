@@ -360,6 +360,14 @@ def test_merge_corroboration_keeps_prior_positive_when_new_source_error():
     assert merged["google_trends"]["recent_avg"] == 55
 
 
+def test_merge_corroboration_does_not_replace_rich_prior_with_status_only_matched():
+    prior = {"reddit": {"recent_posts": 12, "unique_subreddits": 4}}
+    fresh = {"reddit": {"status": "matched"}}
+    merged = triage_module._merge_corroboration(prior, fresh)
+    assert merged["reddit"]["recent_posts"] == 12
+    assert "unique_subreddits" in merged["reddit"]
+
+
 def test_rescue_recent_alerts_dry_run_reports_status_changes_without_writes(monkeypatch):
     rows = [
         {

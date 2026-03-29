@@ -69,6 +69,8 @@ def _has_positive_source_payload(payload):
     if not payload:
         return False
     status = str(payload.get("status") or "").strip().lower()
+    if status == "matched" and set(payload.keys()) == {"status"}:
+        return False
     if status in _ERROR_STATUSES:
         return False
     if payload.get("parse_failed"):
@@ -83,6 +85,8 @@ def _is_empty_or_error_payload(payload):
         if not payload:
             return True
         status = str(payload.get("status") or "").strip().lower()
+        if status == "matched" and set(payload.keys()) == {"status"}:
+            return True
         if status in _ERROR_STATUSES:
             return True
         if payload.get("parse_failed"):
