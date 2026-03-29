@@ -10,7 +10,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
 import requests
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from api.helpers import _safe_query, _safe_write
@@ -62,7 +62,7 @@ class DigestConfigUpdate(BaseModel):
     email_address: str = ""
     digest_email_enabled: bool = False
     alert_email_enabled: bool = False
-    slack_enabled: bool = False
+    slack_enabled: bool | None = None
     slack_webhook_url: str | None = None
     frequency: str = "daily"
 
@@ -70,6 +70,33 @@ class DigestConfigUpdate(BaseModel):
 @router.post("/api/digest/config")
 def update_digest_config(payload: DigestConfigUpdate, request: Request):
     current_user = require_current_user(request)
+    try:
+        existing = _get_config()
+    except Exception:
+        logger.warning("Failed to load existing digest config for merge", exc_info=True)
+        existing = {}
+    fields_set = getattr(payload, "model_fields_set", None)
+    if fields_set is None:
+        fields_set = getattr(payload, "__fields_set__", set())
+    fields_set = set(fields_set or ())
+    slack_enabled = (
+        payload.slack_enabled
+        if "slack_enabled" in fields_set
+        else existing.get("slack_enabled", False)
+    )
+    if "slack_webhook_url" in fields_set:
+        if payload.slack_webhook_url is None:
+            webhook = str(existing.get("slack_webhook_url", "") or "").strip()
+        else:
+            webhook = str(payload.slack_webhook_url).strip()
+    else:
+        webhook = str(existing.get("slack_webhook_url", "") or "").strip()
+    if webhook and not webhook.startswith("https://"):
+        raise HTTPException(status_code=422, detail="Slack webhook URL must start with https://")
+    slack_cfg = {
+        "slack_enabled": bool(slack_enabled) if slack_enabled is not None else False,
+        "slack_webhook_url": webhook,
+    }
     user_id = int(current_user["id"])
     email_address = payload.email_address or ""
     digest_enabled = payload.digest_email_enabled and bool(email_address.strip())
@@ -81,27 +108,6 @@ def update_digest_config(payload: DigestConfigUpdate, request: Request):
         alert_email_enabled=alert_enabled,
         frequency=payload.frequency,
     )
-    payload_dict = payload.model_dump()
-    try:
-        existing = _get_config()
-    except Exception:
-        logger.warning("Failed to load existing digest config for merge", exc_info=True)
-        existing = {}
-    webhook = payload_dict.get("slack_webhook_url")
-    if webhook is None:
-        webhook = existing.get("slack_webhook_url", "")
-    else:
-        webhook = webhook.strip()
-        if webhook and not webhook.startswith("https://"):
-            from fastapi import HTTPException
-
-            raise HTTPException(
-                status_code=422, detail="Slack webhook URL must start with https://"
-            )
-    slack_cfg = {
-        "slack_enabled": payload.slack_enabled,
-        "slack_webhook_url": webhook,
-    }
     try:
         _save_config(slack_cfg)
     except Exception:
@@ -356,7 +362,8 @@ def send_slack_digest(webhook_url: str, text: str) -> bool:
 
 
 @router.post("/api/digest/send")
-def send_digest_now(force: bool = False):
+def send_digest_now(request: Request, force: bool = False):
+    current_user = require_current_user(request)
     try:
         cfg = _get_config()
     except Exception:
@@ -365,7 +372,8 @@ def send_digest_now(force: bool = False):
         )
         cfg = {}
 
-    frequency = cfg.get("frequency", "daily")
+    user_settings = auth_service.get_user_notification_settings(int(current_user["id"]))
+    frequency = user_settings.get("frequency", "daily")
     if not force and frequency == "weekly" and date.today().weekday() != 0:
         return {
             "generated": False,
@@ -386,10 +394,10 @@ def send_digest_now(force: bool = False):
         "preview_text": text,
     }
 
-    if cfg.get("email_enabled") and cfg.get("email_to"):
+    if user_settings["digest_email_enabled"] and user_settings["email_address"]:
         try:
             results["email_sent"] = send_email_digest(
-                cfg["email_to"],
+                user_settings["email_address"],
                 f"Audience Intelligence Digest -- {data['date']}",
                 html,
                 text,

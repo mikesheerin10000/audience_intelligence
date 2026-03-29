@@ -308,6 +308,48 @@ class TestUserNotificationSettings:
         body = resp.json()
         assert "slack_enabled" not in body
         assert "slack_webhook_source" not in body
+
+    def test_post_digest_config_preserves_slack_state_when_omitted(self):
+        _write_raw({"slack_enabled": True, "slack_webhook_url": "https://hooks.slack.com/keep"})
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_address": "owner@example.com",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
+                "frequency": "daily",
+            },
+        )
+        assert resp.status_code == 200
+        raw = _read_raw()
+        assert raw["slack_enabled"] is True
+        assert raw["slack_webhook_url"] == "https://hooks.slack.com/keep"
+
+    def test_post_digest_config_invalid_slack_does_not_persist_user_settings(self, monkeypatch):
+        user_id = _insert_user("grace")
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "email_address": "grace@example.com",
+                "digest_email_enabled": True,
+                "alert_email_enabled": True,
+                "slack_enabled": True,
+                "slack_webhook_url": "http://hooks.slack.com/insecure",
+                "frequency": "daily",
+            },
+        )
+        assert resp.status_code == 422
+        rows = execute_query(
+            "SELECT email_address FROM user_notification_settings WHERE user_id = %s",
+            [user_id],
+        )
+        assert not rows
 # Tri-state save: null (preserve), "" (clear), "https://..." (set)
 # ---------------------------------------------------------------------------
 
@@ -318,8 +360,9 @@ class TestWebhookTriStateSave:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": True,
                 "slack_webhook_url": None,
                 "frequency": "daily",
@@ -334,8 +377,9 @@ class TestWebhookTriStateSave:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": True,
                 "frequency": "daily",
             },
@@ -349,8 +393,9 @@ class TestWebhookTriStateSave:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": False,
                 "slack_webhook_url": "",
                 "frequency": "daily",
@@ -365,8 +410,9 @@ class TestWebhookTriStateSave:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": True,
                 "slack_webhook_url": "https://hooks.slack.com/new",
                 "frequency": "daily",
@@ -380,8 +426,9 @@ class TestWebhookTriStateSave:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": True,
                 "slack_webhook_url": "https://hooks.slack.com/first",
                 "frequency": "daily",
@@ -395,8 +442,9 @@ class TestWebhookTriStateSave:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": False,
                 "slack_webhook_url": None,
                 "frequency": "daily",
@@ -417,8 +465,9 @@ class TestWebhookValidation:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": True,
                 "slack_webhook_url": "http://hooks.slack.com/insecure",
                 "frequency": "daily",
@@ -430,8 +479,9 @@ class TestWebhookValidation:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": True,
                 "slack_webhook_url": "  https://hooks.slack.com/padded  ",
                 "frequency": "daily",
@@ -445,8 +495,9 @@ class TestWebhookValidation:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": True,
                 "slack_webhook_url": "not-a-url",
                 "frequency": "daily",
@@ -459,8 +510,9 @@ class TestWebhookValidation:
         resp = client.post(
             "/api/digest/config",
             json={
-                "email_enabled": False,
-                "email_to": "",
+                "email_address": "",
+                "digest_email_enabled": False,
+                "alert_email_enabled": False,
                 "slack_enabled": False,
                 "slack_webhook_url": "   ",
                 "frequency": "daily",
@@ -470,3 +522,79 @@ class TestWebhookValidation:
         raw = _read_raw()
         assert raw["slack_webhook_url"] == ""
 
+
+class TestDigestSend:
+    def test_send_digest_now_uses_current_user_settings(self, monkeypatch):
+        user_id = _insert_user("sender")
+        _upsert_user_notification_settings(
+            user_id,
+            email_address="sender@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="daily",
+        )
+        _write_raw({"email_enabled": True, "email_to": "legacy@example.com", "slack_enabled": False, "slack_webhook_url": ""})
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        sent = []
+
+        def fake_send_email(to_addr, subject, html, text):
+            sent.append(to_addr)
+            return True
+
+        monkeypatch.setattr(digest_routes, "send_email_digest", fake_send_email)
+        resp = client.post("/api/digest/send?force=true")
+        assert resp.status_code == 200
+        assert resp.json()["email_sent"] is True
+        assert sent == ["sender@example.com"]
+
+    def test_send_digest_now_skips_weekly_when_not_monday(self, monkeypatch):
+        user_id = _insert_user("weekly")
+        _upsert_user_notification_settings(
+            user_id,
+            email_address="weekly@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="weekly",
+        )
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        resp = client.post("/api/digest/send")
+        assert resp.status_code == 200
+        assert resp.json()["skipped"] is True
+        assert resp.json()["email_sent"] is False
+
+    def test_send_digest_now_respects_disabled_email(self, monkeypatch):
+        user_id = _insert_user("disabled")
+        _upsert_user_notification_settings(
+            user_id,
+            email_address="",
+            digest_email_enabled=False,
+            alert_email_enabled=False,
+            frequency="daily",
+        )
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        called = []
+
+        def fake_send_email(*args, **kwargs):
+            called.append(args)
+            return True
+
+        monkeypatch.setattr(digest_routes, "send_email_digest", fake_send_email)
+        resp = client.post("/api/digest/send?force=true")
+        assert resp.status_code == 200
+        assert resp.json()["email_sent"] is False
+        assert called == []
