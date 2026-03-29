@@ -258,6 +258,9 @@ def upsert_user_notification_settings(
 ) -> dict:
     clean_email = _normalize_email_value(email_address)
     clean_frequency = _normalize_frequency_value(frequency)
+    if not clean_email:
+        digest_email_enabled = False
+        alert_email_enabled = False
     _safe_write(
         """
         INSERT INTO user_notification_settings (
@@ -289,7 +292,7 @@ def list_alert_email_recipients() -> list[str]:
     return [row["email_address"] for row in rows if row.get("email_address")]
 
 
-def list_digest_email_recipients(frequency: str | None = None) -> list[str]:
+def list_digest_email_recipients(frequency: str | None = None) -> list[dict]:
     params = []
     query = """
         SELECT email_address
@@ -301,7 +304,14 @@ def list_digest_email_recipients(frequency: str | None = None) -> list[str]:
         query += " AND frequency = %s"
         params.append(_normalize_frequency_value(frequency))
     rows = _safe_query(query, params)
-    return [row["email_address"] for row in rows if row.get("email_address")]
+    return [
+        {
+            "email_address": row["email_address"],
+            "frequency": row.get("frequency") or "daily",
+        }
+        for row in rows
+        if row.get("email_address")
+    ]
 
 
 def change_password(
