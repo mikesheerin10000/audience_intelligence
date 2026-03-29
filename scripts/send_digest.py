@@ -1,6 +1,4 @@
 import os
-import sys
-from datetime import date
 
 from api.routes.digest import (
     _get_config,
@@ -13,20 +11,10 @@ from api.routes.digest import (
 
 
 def main():
-    force = "--force" in sys.argv
-
     try:
         cfg = _get_config()
     except Exception:
         cfg = {}
-
-    frequency = cfg.get("frequency", "daily")
-    if not force and frequency == "weekly" and date.today().weekday() != 0:
-        print(
-            f"Weekly digest only sends on Mondays. Today is {date.today().strftime('%A')}."
-        )
-        print("Use --force to send anyway.")
-        return
 
     print("Building digest...")
     data = build_digest_data()
@@ -38,11 +26,12 @@ def main():
 
     sent_any = False
 
-    if cfg.get("email_enabled") and cfg.get("email_to"):
-        print(f"Sending email to {cfg['email_to']}...")
+    email_to = os.getenv("DIGEST_EMAIL_TO", "").strip()
+    if email_to:
+        print(f"Sending email to {email_to}...")
         try:
             ok = send_email_digest(
-                cfg["email_to"],
+                email_to,
                 f"Audience Intelligence Digest -- {data['date']}",
                 html,
                 text,
@@ -65,7 +54,7 @@ def main():
     if not sent_any:
         print("No delivery channels configured or available.")
         print(
-            "Configure email/Slack in the Digest settings page, or set SMTP_HOST / SLACK_WEBHOOK_URL in .env"
+            "This script is operator/test-only. Set DIGEST_EMAIL_TO for a one-off email send, or use the in-app Notifications page for per-user email preferences."
         )
 
 

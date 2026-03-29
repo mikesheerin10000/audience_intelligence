@@ -210,6 +210,116 @@ def get_user_by_session_token(token: str | None) -> dict | None:
     return _row_to_user(rows[0])
 
 
+def _normalize_email_value(value: str | None) -> str:
+    return str(value or "").strip()
+
+
+def _normalize_frequency_value(value: str | None) -> str:
+    candidate = str(value or "daily").strip().lower()
+    return candidate if candidate in ("daily", "weekly") else "daily"
+
+
+def _row_to_notification_settings(row: dict) -> dict:
+    return {
+        "email_address": _normalize_email_value(row.get("email_address")),
+        "digest_email_enabled": bool(row.get("digest_email_enabled")),
+        "alert_email_enabled": bool(row.get("alert_email_enabled")),
+        "frequency": _normalize_frequency_value(row.get("frequency")),
+    }
+
+
+def get_user_notification_settings(user_id: int) -> dict:
+    rows = _safe_query(
+        """
+        SELECT email_address, digest_email_enabled, alert_email_enabled, frequency
+        FROM user_notification_settings
+        WHERE user_id = %s
+        LIMIT 1
+        """,
+        [user_id],
+    )
+    if not rows:
+        return {
+            "email_address": "",
+            "digest_email_enabled": False,
+            "alert_email_enabled": False,
+            "frequency": "daily",
+        }
+    return _row_to_notification_settings(rows[0])
+
+
+def upsert_user_notification_settings(
+    user_id: int,
+    *,
+    email_address: str,
+    digest_email_enabled: bool,
+    alert_email_enabled: bool,
+    frequency: str,
+) -> dict:
+    clean_email = _normalize_email_value(email_address)
+    clean_frequency = _normalize_frequency_value(frequency)
+    if not clean_email:
+        digest_email_enabled = False
+        alert_email_enabled = False
+    _safe_write(
+        """
+        INSERT INTO user_notification_settings (
+            user_id, email_address, digest_email_enabled,
+            alert_email_enabled, frequency, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, NOW(), NOW())
+        ON CONFLICT (user_id) DO UPDATE SET
+            email_address = EXCLUDED.email_address,
+            digest_email_enabled = EXCLUDED.digest_email_enabled,
+            alert_email_enabled = EXCLUDED.alert_email_enabled,
+            frequency = EXCLUDED.frequency,
+            updated_at = NOW()
+        """,
+        [
+            user_id,
+            clean_email,
+            digest_email_enabled,
+            alert_email_enabled,
+            clean_frequency,
+        ],
+    )
+    return get_user_notification_settings(user_id)
+
+
+def list_alert_email_recipients() -> list[str]:
+    rows = _safe_query(
+        """
+        SELECT email_address
+        FROM user_notification_settings
+        WHERE alert_email_enabled = TRUE
+          AND email_address <> ''
+        """
+    )
+    return [row["email_address"] for row in rows if row.get("email_address")]
+
+
+def list_digest_email_recipients(frequency: str | None = None) -> list[dict]:
+    params = []
+    query = """
+        SELECT email_address, frequency
+        FROM user_notification_settings
+        WHERE digest_email_enabled = TRUE
+          AND email_address <> ''
+    """
+    if frequency:
+        query += " AND frequency = %s"
+        params.append(_normalize_frequency_value(frequency))
+    rows = _safe_query(query, params)
+    return [
+        {
+            "email_address": row["email_address"],
+            "frequency": _normalize_frequency_value(row.get("frequency")),
+        }
+        for row in rows
+        if row.get("email_address")
+    ]
+
+
 def change_password(
     user_id: int, new_password: str, *, must_change_password: bool = False
 ) -> dict:

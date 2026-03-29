@@ -852,7 +852,7 @@ def test_rescue_recent_alerts_one_shot_notification_calls_notify_once(monkeypatc
     assert result["notifications_sent"] == 1
 
 
-def test_notify_single_alert_sends_email_when_digest_email_enabled(monkeypatch):
+def test_notify_single_alert_sends_email_to_all_opted_in_users(monkeypatch):
     def fake_query(_query, _params=None):
         return [
             {
@@ -872,21 +872,239 @@ def test_notify_single_alert_sends_email_when_digest_email_enabled(monkeypatch):
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
 
     import api.routes.digest as digest
+    from api.auth import service as auth_service
 
+    sent_to = []
+
+    monkeypatch.setattr(
+        auth_service,
+        "list_alert_email_recipients",
+        lambda: ["alerts-a@example.com", "alerts-b@example.com"],
+    )
+    monkeypatch.setattr(digest, "_get_config", lambda: {"slack_webhook_url": ""})
+    monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)
+    monkeypatch.setattr(
+        digest,
+        "send_email_digest",
+        lambda to_addr, *_a, **_k: sent_to.append(to_addr) or True,
+    )
+
+    result = triage_module._notify_single_alert(123)
+    assert sent_to == ["alerts-a@example.com", "alerts-b@example.com"]
+    assert result["email_sent"] is True
+
+
+def test_notify_single_alert_uses_filtered_opted_in_recipients(monkeypatch):
+    def fake_query(_query, _params=None):
+        return [
+            {
+                "id": 123,
+                "source": "kindle",
+                "subject_title": "Skybound",
+                "subject_author": "N. Ray",
+                "corroboration_score": 65,
+                "triage_reasons": json.dumps(["strong signal"]),
+                "improvement": 1.1,
+                "corroboration": json.dumps({}),
+            }
+        ]
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setenv("ALERT_EMAIL_TO", "")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
+
+    import api.routes.digest as digest
+    from api.auth import service as auth_service
+
+    sent_to = []
+
+    monkeypatch.setattr(
+        auth_service,
+        "list_alert_email_recipients",
+        lambda: ["alerts@example.com"],
+    )
+    monkeypatch.setattr(digest, "_get_config", lambda: {"slack_webhook_url": ""})
+    monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)
+    monkeypatch.setattr(
+        digest,
+        "send_email_digest",
+        lambda to_addr, *_a, **_k: sent_to.append(to_addr) or True,
+    )
+
+    result = triage_module._notify_single_alert(123)
+    assert sent_to == ["alerts@example.com"]
+    assert result["email_sent"] is True
+
+
+def test_notify_single_alert_ignores_shared_digest_email_target(monkeypatch):
+    def fake_query(_query, _params=None):
+        return [
+            {
+                "id": 123,
+                "source": "kindle",
+                "subject_title": "Skybound",
+                "subject_author": "N. Ray",
+                "corroboration_score": 65,
+                "triage_reasons": json.dumps(["strong signal"]),
+                "improvement": 1.1,
+                "corroboration": json.dumps({}),
+            }
+        ]
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setenv("ALERT_EMAIL_TO", "")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
+
+    import api.routes.digest as digest
+    from api.auth import service as auth_service
+
+    sent_to = []
+
+    monkeypatch.setattr(
+        auth_service,
+        "list_alert_email_recipients",
+        lambda: ["alerts@example.com"],
+    )
     monkeypatch.setattr(
         digest,
         "_get_config",
         lambda: {
             "email_enabled": True,
-            "email_to": "alerts@example.com",
+            "email_to": "digest@example.com",
             "slack_webhook_url": "",
         },
     )
     monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)
+    monkeypatch.setattr(
+        digest,
+        "send_email_digest",
+        lambda to_addr, *_a, **_k: sent_to.append(to_addr) or True,
+    )
+
+    result = triage_module._notify_single_alert(123)
+    assert sent_to == ["alerts@example.com"]
+    assert result["email_sent"] is True
+
+
+def test_notify_high_alerts_uses_alert_recipient_fanout(monkeypatch):
+    def fake_query(_query, _params=None):
+        return [
+            {
+                "id": 123,
+                "source": "kindle",
+                "subject_title": "Skybound",
+                "subject_author": "N. Ray",
+                "corroboration_score": 65,
+                "triage_reasons": json.dumps(["strong signal"]),
+                "improvement": 1.1,
+            }
+        ]
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setenv("ALERT_EMAIL_TO", "")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
+
+    import api.routes.digest as digest
+    from api.auth import service as auth_service
+
+    sent_to = []
+
+    monkeypatch.setattr(
+        auth_service,
+        "list_alert_email_recipients",
+        lambda: ["alerts-a@example.com", "alerts-b@example.com"],
+    )
+    monkeypatch.setattr(digest, "_get_config", lambda: {"slack_webhook_url": ""})
+    monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)
+    monkeypatch.setattr(
+        digest,
+        "send_email_digest",
+        lambda to_addr, *_a, **_k: sent_to.append(to_addr) or True,
+    )
+
+    result = triage_module.notify_high_alerts()
+    assert sent_to == ["alerts-a@example.com", "alerts-b@example.com"]
+    assert result["email_sent"] is True
+
+
+def test_notify_single_alert_continues_after_recipient_failure(monkeypatch):
+    def fake_query(_query, _params=None):
+        return [
+            {
+                "id": 123,
+                "source": "kindle",
+                "subject_title": "Skybound",
+                "subject_author": "N. Ray",
+                "corroboration_score": 65,
+                "triage_reasons": json.dumps(["strong signal"]),
+                "improvement": 1.1,
+                "corroboration": json.dumps({}),
+            }
+        ]
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setenv("ALERT_EMAIL_TO", "")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
+
+    import api.routes.digest as digest
+    from api.auth import service as auth_service
+
+    sent_to = []
+
+    monkeypatch.setattr(
+        auth_service,
+        "list_alert_email_recipients",
+        lambda: ["broken@example.com", "alerts@example.com"],
+    )
+    monkeypatch.setattr(digest, "_get_config", lambda: {"slack_webhook_url": ""})
+    monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)
+
+    def fake_send_email(to_addr, *_a, **_k):
+        sent_to.append(to_addr)
+        if to_addr == "broken@example.com":
+            raise RuntimeError("smtp failed")
+        return True
+
+    monkeypatch.setattr(digest, "send_email_digest", fake_send_email)
+
+    result = triage_module._notify_single_alert(123)
+    assert sent_to == ["broken@example.com", "alerts@example.com"]
+    assert result["email_sent"] is True
+
+
+def test_notify_single_alert_skips_recipient_lookup_failure(monkeypatch):
+    def fake_query(_query, _params=None):
+        return [
+            {
+                "id": 123,
+                "source": "kindle",
+                "subject_title": "Skybound",
+                "subject_author": "N. Ray",
+                "corroboration_score": 65,
+                "triage_reasons": json.dumps(["strong signal"]),
+                "improvement": 1.1,
+                "corroboration": json.dumps({}),
+            }
+        ]
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setenv("ALERT_EMAIL_TO", "")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
+
+    import api.routes.digest as digest
+    from api.auth import service as auth_service
+
+    monkeypatch.setattr(
+        auth_service,
+        "list_alert_email_recipients",
+        lambda: (_ for _ in ()).throw(RuntimeError("lookup failed")),
+    )
+    monkeypatch.setattr(digest, "_get_config", lambda: {"slack_webhook_url": ""})
+    monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)
     monkeypatch.setattr(digest, "send_email_digest", lambda *_a, **_k: True)
 
     result = triage_module._notify_single_alert(123)
-    assert result["email_sent"] is True
+    assert result["email_sent"] is False
 
 
 class TestGroupDetectorsNoCorroboration(unittest.TestCase):

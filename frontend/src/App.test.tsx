@@ -445,6 +445,78 @@ describe("routing", () => {
       ).toBeTruthy();
     });
   });
+
+  it("/digest shows personal email notification settings", async () => {
+    const original = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/digest/config")) {
+        return emptyJson({
+          email_address: "owner@example.com",
+          digest_email_enabled: true,
+          alert_email_enabled: false,
+          frequency: "weekly",
+        });
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/digest");
+      await waitFor(() => {
+        expect(screen.getByLabelText("Email address")).toBeTruthy();
+        expect(screen.getByLabelText("Enable digest emails")).toBeTruthy();
+        expect(screen.getByLabelText("Enable alert and rescue emails")).toBeTruthy();
+        expect(screen.getByDisplayValue("owner@example.com")).toBeTruthy();
+      });
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
+  it("/digest hides Slack controls from the notifications page", async () => {
+    await renderAt("/digest");
+    await waitFor(() => {
+      expect(screen.queryByText("Slack Digest")).toBeNull();
+      expect(screen.queryByText("Webhook URL")).toBeNull();
+    });
+  });
+
+  it("/digest disables email toggles until an email address is entered", async () => {
+    const original = fetchSpy.getMockImplementation()!;
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/digest/config")) {
+        return emptyJson({
+          email_address: "",
+          digest_email_enabled: false,
+          alert_email_enabled: false,
+          frequency: "daily",
+        });
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/digest");
+      await waitFor(() => {
+        expect((screen.getByLabelText("Enable digest emails") as HTMLInputElement).disabled).toBe(true);
+        expect((screen.getByLabelText("Enable alert and rescue emails") as HTMLInputElement).disabled).toBe(true);
+        expect(screen.getByText("Add an email address first")).toBeTruthy();
+      });
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
+  it("/digest explains that SMTP is operator-managed", async () => {
+    await renderAt("/digest");
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Email delivery is available once the app operator configures SMTP/i),
+      ).toBeTruthy();
+    });
+  });
 });
 
 describe("auth routing", () => {

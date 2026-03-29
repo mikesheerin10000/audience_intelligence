@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
-import { getJson, postJson } from "../lib/api";
 import PageHeader from "../components/PageHeader";
+import { getJson, postJson } from "../lib/api";
 
 type DigestConfigResponse = {
-  email_enabled: boolean;
-  email_to: string;
-  slack_enabled: boolean;
-  slack_webhook_source: "db" | "env" | "none";
-  frequency: string;
+  email_address?: string;
+  digest_email_enabled?: boolean;
+  alert_email_enabled?: boolean;
+  frequency?: string;
 };
 
 type DigestPreview = {
@@ -42,12 +41,9 @@ type SendResult = {
 };
 
 export default function DigestSettings() {
-  const [emailEnabled, setEmailEnabled] = useState(false);
-  const [emailTo, setEmailTo] = useState("");
-  const [slackEnabled, setSlackEnabled] = useState(false);
-  const [webhookSource, setWebhookSource] = useState<"db" | "env" | "none">("none");
-  const [newWebhookUrl, setNewWebhookUrl] = useState("");
-  const [clearWebhook, setClearWebhook] = useState(false);
+  const [emailAddress, setEmailAddress] = useState("");
+  const [digestEmailEnabled, setDigestEmailEnabled] = useState(false);
+  const [alertEmailEnabled, setAlertEmailEnabled] = useState(false);
   const [frequency, setFrequency] = useState("daily");
 
   const [preview, setPreview] = useState<DigestPreview | null>(null);
@@ -62,37 +58,32 @@ export default function DigestSettings() {
   useEffect(() => {
     getJson<DigestConfigResponse>("/api/digest/config")
       .then((cfg) => {
-        setEmailEnabled(cfg.email_enabled);
-        setEmailTo(cfg.email_to);
-        setSlackEnabled(cfg.slack_enabled);
-        setWebhookSource(cfg.slack_webhook_source);
-        setFrequency(cfg.frequency);
+        setEmailAddress(cfg.email_address ?? "");
+        setDigestEmailEnabled(cfg.digest_email_enabled ?? false);
+        setAlertEmailEnabled(cfg.alert_email_enabled ?? false);
+        setFrequency(cfg.frequency ?? "daily");
       })
       .catch(() => {});
   }, []);
+
+  const hasEmailAddress = emailAddress.trim().length > 0;
 
   const handleSave = async () => {
     setSaving(true);
     setSaved(false);
     setSaveError(null);
     try {
-      let webhookValue: string | null = null;
-      if (newWebhookUrl) {
-        webhookValue = newWebhookUrl;
-      } else if (clearWebhook) {
-        webhookValue = "";
-      }
       await postJson("/api/digest/config", {
-        email_enabled: emailEnabled,
-        email_to: emailTo,
-        slack_enabled: slackEnabled,
-        slack_webhook_url: webhookValue,
+        email_address: emailAddress,
+        digest_email_enabled: hasEmailAddress && digestEmailEnabled,
+        alert_email_enabled: hasEmailAddress && alertEmailEnabled,
         frequency,
       });
-      setNewWebhookUrl("");
-      setClearWebhook(false);
       const updated = await getJson<DigestConfigResponse>("/api/digest/config");
-      setWebhookSource(updated.slack_webhook_source);
+      setEmailAddress(updated.email_address ?? "");
+      setDigestEmailEnabled(updated.digest_email_enabled ?? false);
+      setAlertEmailEnabled(updated.alert_email_enabled ?? false);
+      setFrequency(updated.frequency ?? "daily");
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
@@ -120,7 +111,13 @@ export default function DigestSettings() {
       const result = await postJson<SendResult>("/api/digest/send?force=true");
       setSendResult(result);
     } catch (e) {
-      setSendResult({ generated: false, email_sent: false, slack_sent: false, preview_text: "", email_error: e instanceof Error ? e.message : "Failed" });
+      setSendResult({
+        generated: false,
+        email_sent: false,
+        slack_sent: false,
+        preview_text: "",
+        email_error: e instanceof Error ? e.message : "Failed",
+      });
     }
     setSending(false);
   };
@@ -129,91 +126,62 @@ export default function DigestSettings() {
     <div className="page">
       <PageHeader
         eyebrow="Notifications"
-        title="Daily Digest"
-        subtitle="Get a daily or weekly summary of your tracked IPs delivered via email or Slack."
+        title="Email Notifications"
+        subtitle="Manage your personal digest and alert delivery settings."
       />
 
-      <div className="grid grid-2">
-        <div className="card">
-          <h3 style={{ marginBottom: "1rem" }}>Email Digest</h3>
-          <div className="form-grid">
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <input
-                type="checkbox"
-                checked={emailEnabled}
-                onChange={(e) => setEmailEnabled(e.target.checked)}
-              />
-              Enable email digest
-            </label>
-            <label>
-              <span className="muted" style={{ fontSize: "0.8rem" }}>Send to</span>
-              <input
-                type="email"
-                placeholder="producer@studio.com"
-                value={emailTo}
-                onChange={(e) => setEmailTo(e.target.value)}
-                style={{ width: "100%" }}
-              />
-            </label>
+      <div className="card">
+        <h3 style={{ marginBottom: "1rem" }}>Your email settings</h3>
+        <div className="form-grid">
+          <label htmlFor="digest-email-address">
+            <span className="muted" style={{ fontSize: "0.8rem" }}>Email address</span>
+            <input
+              id="digest-email-address"
+              type="email"
+              placeholder="producer@studio.com"
+              value={emailAddress}
+              onChange={(e) => {
+                const nextValue = e.target.value;
+                setEmailAddress(nextValue);
+                if (!nextValue.trim()) {
+                  setDigestEmailEnabled(false);
+                  setAlertEmailEnabled(false);
+                }
+              }}
+              style={{ width: "100%" }}
+            />
+          </label>
+          <label htmlFor="digest-email-enabled" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <input
+              id="digest-email-enabled"
+              type="checkbox"
+              checked={digestEmailEnabled}
+              disabled={!hasEmailAddress}
+              onChange={(e) => setDigestEmailEnabled(e.target.checked)}
+            />
+            Enable digest emails
+          </label>
+          <label htmlFor="alert-email-enabled" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <input
+              id="alert-email-enabled"
+              type="checkbox"
+              checked={alertEmailEnabled}
+              disabled={!hasEmailAddress}
+              onChange={(e) => setAlertEmailEnabled(e.target.checked)}
+            />
+            Enable alert and rescue emails
+          </label>
+          {!hasEmailAddress && (
             <p className="muted" style={{ fontSize: "0.8rem" }}>
-              Requires SMTP_HOST, SMTP_USER, SMTP_PASS in .env
+              Add an email address first
             </p>
-            <p className="muted" style={{ fontSize: "0.8rem" }}>
-              This email address is used for digest delivery and is also used for alert and rescue emails.
-            </p>
-          </div>
-        </div>
-
-        <div className="card">
-          <h3 style={{ marginBottom: "1rem" }}>Slack Digest</h3>
-          <div className="form-grid">
-            <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <input
-                type="checkbox"
-                checked={slackEnabled}
-                onChange={(e) => setSlackEnabled(e.target.checked)}
-              />
-              Enable Slack digest
-            </label>
-            <label>
-              <span className="muted" style={{ fontSize: "0.8rem" }}>Webhook URL</span>
-              <input
-                type="url"
-                placeholder={webhookSource !== "none" ? "Enter new URL to replace" : "https://hooks.slack.com/services/..."}
-                value={newWebhookUrl}
-                onChange={(e) => { setNewWebhookUrl(e.target.value); setClearWebhook(false); }}
-                disabled={clearWebhook}
-                style={{ width: "100%", opacity: clearWebhook ? 0.5 : 1 }}
-              />
-            </label>
-            <p className="muted" style={{ fontSize: "0.8rem" }}>
-              {clearWebhook
-                ? "Webhook will be removed on save."
-                : webhookSource === "db"
-                  ? "Saved in database. Leave blank to keep, or paste a new URL to replace."
-                  : webhookSource === "env"
-                    ? "Set via SLACK_WEBHOOK_URL env var. Save a URL here to override, or manage in .env."
-                    : "Create an incoming webhook in your Slack workspace settings."}
-            </p>
-            {webhookSource === "db" && !clearWebhook && !newWebhookUrl && (
-              <button
-                className="button ghost"
-                style={{ fontSize: "0.8rem", padding: "0.3rem 0.8rem" }}
-                onClick={() => setClearWebhook(true)}
-              >
-                Remove saved webhook
-              </button>
-            )}
-            {clearWebhook && (
-              <button
-                className="button ghost"
-                style={{ fontSize: "0.8rem", padding: "0.3rem 0.8rem" }}
-                onClick={() => setClearWebhook(false)}
-              >
-                Cancel removal
-              </button>
-            )}
-          </div>
+          )}
+          <p className="muted" style={{ fontSize: "0.8rem" }}>
+            Email delivery is available once the app operator configures SMTP.
+          </p>
+          <p className="muted" style={{ fontSize: "0.8rem" }}>
+            This email address is used for digest delivery and is also used for alert and rescue emails.
+          </p>
         </div>
       </div>
 
@@ -260,11 +228,10 @@ export default function DigestSettings() {
         <div className={`callout ${sendResult.email_error || sendResult.slack_error ? "warning" : ""}`}>
           <strong>Digest {sendResult.generated ? "generated" : "failed"}</strong>
           {sendResult.email_sent && <span>Email sent successfully.</span>}
-          {sendResult.slack_sent && <span>Slack message sent successfully.</span>}
           {sendResult.email_error && <span>Email error: {sendResult.email_error}</span>}
           {sendResult.slack_error && <span>Slack error: {sendResult.slack_error}</span>}
-          {!sendResult.email_sent && !sendResult.slack_sent && !sendResult.email_error && !sendResult.slack_error && (
-            <span>No delivery channels configured. Enable email or Slack above and save.</span>
+          {!sendResult.email_sent && !sendResult.email_error && !sendResult.slack_error && (
+            <span>No email delivery configured. Add an email address above and enable digest emails.</span>
           )}
         </div>
       )}
@@ -289,7 +256,7 @@ export default function DigestSettings() {
               />
             </div>
             <div>
-              <p style={{ fontWeight: 600, fontSize: "0.85rem", marginBottom: "0.5rem" }}>Slack / Plain Text Preview</p>
+              <p style={{ fontWeight: 600, fontSize: "0.85rem", marginBottom: "0.5rem" }}>Plain Text Preview</p>
               <pre style={{
                 background: "#0f172a",
                 color: "#e2e8f0",
