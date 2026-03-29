@@ -159,7 +159,7 @@ export default function DigestSettings() {
               Requires SMTP_HOST, SMTP_USER, SMTP_PASS in .env
             </p>
             <p className="muted" style={{ fontSize: "0.8rem" }}>
-              This email address is used for digest delivery and as the default destination for alert and rescue emails.
+              This email address is used for digest delivery and is also used for alert and rescue emails.
             </p>
           </div>
         </div>

@@ -717,6 +717,42 @@ def test_corroborate_spike_skips_instagram_payload_by_default(monkeypatch):
     assert "instagram" not in payload
 
 
+def test_corroborate_spike_skips_instagram_payload_when_disabled_explicitly(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        corroboration, "corroborate_google_trends", lambda title, author: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_wikipedia", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_reddit", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "_corroborate_tiktok", lambda title, author=None: None
+    )
+    calls = {"instagram": 0}
+    monkeypatch.setattr(
+        corroboration,
+        "corroborate_instagram_for_book",
+        lambda *_args, **_kwargs: (
+            calls.__setitem__("instagram", calls["instagram"] + 1)
+            or {"status": "ready"}
+        ),
+    )
+
+    payload = corroboration.corroborate_spike(
+        "B000TEST",
+        "Fourth Wing",
+        "Rebecca Yarros",
+        include_instagram=False,
+    )
+
+    assert calls["instagram"] == 0
+    assert "instagram" not in payload
+
+
 def test_corroborate_spike_can_include_instagram_payload_when_enabled(monkeypatch):
     monkeypatch.setattr(
         corroboration, "corroborate_google_trends", lambda title, author: None

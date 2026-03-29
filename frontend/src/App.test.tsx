@@ -440,7 +440,7 @@ describe("routing", () => {
     await waitFor(() => {
       expect(
         screen.getByText(
-          "This email address is used for digest delivery and as the default destination for alert and rescue emails.",
+          "This email address is used for digest delivery and is also used for alert and rescue emails.",
         ),
       ).toBeTruthy();
     });

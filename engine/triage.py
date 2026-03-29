@@ -427,6 +427,8 @@ def _load_tiktok_book_corroboration():
 
 def _recorroborate_alert(row):
     source = row.get("source")
+    # Rescue live refresh re-runs the automatic corroboration policy. Manual/detail
+    # flows are the only places that opt back into Instagram explicitly.
     if source == "kindle":
         source_ref = _normalize_json_dict(row.get("source_ref"))
         corroborate_spike = _load_corroborate_spike()

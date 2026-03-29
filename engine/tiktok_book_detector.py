@@ -225,6 +225,8 @@ def run_tiktok_book_corroboration(
 
 
 def corroborate_tiktok_book(title, author, as_of_date=None):
+    # Keep the automatic alert entry point explicit about Instagram staying off.
+    # Manual/detail paths opt in through run_tiktok_book_corroboration(..., include_instagram=True).
     payload = run_tiktok_book_corroboration(
         title,
         author,
