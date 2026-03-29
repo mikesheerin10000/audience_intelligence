@@ -143,6 +143,22 @@ class TestNotificationServiceHelpers:
         weekly_list = auth_service.list_digest_email_recipients("weekly")
         assert not any(item["email_address"] == "weekly@example.com" for item in daily_list)
         assert any(item["email_address"] == "weekly@example.com" for item in weekly_list)
+        assert all(item["frequency"] == "weekly" for item in weekly_list)
+
+    def test_frequency_normalization(self):
+        user_id = _insert_user("freq_user")
+        auth_service.upsert_user_notification_settings(
+            user_id,
+            email_address="freq@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="MONTHLY",
+        )
+        rows = execute_query(
+            "SELECT frequency FROM user_notification_settings WHERE user_id = %s",
+            [user_id],
+        )
+        assert rows[0]["frequency"] == "daily"
 
     def test_upsert_updates_row(self):
         user_id = _insert_user("update_user")

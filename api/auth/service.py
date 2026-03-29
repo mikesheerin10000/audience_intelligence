@@ -215,8 +215,8 @@ def _normalize_email_value(value: str | None) -> str:
 
 
 def _normalize_frequency_value(value: str | None) -> str:
-    result = str(value or "daily").strip()
-    return result or "daily"
+    candidate = str(value or "daily").strip().lower()
+    return candidate if candidate in ("daily", "weekly") else "daily"
 
 
 def _row_to_notification_settings(row: dict) -> dict:
@@ -303,11 +303,19 @@ def list_digest_email_recipients(frequency: str | None = None) -> list[dict]:
     if frequency:
         query += " AND frequency = %s"
         params.append(_normalize_frequency_value(frequency))
-    rows = _safe_query(query, params)
+    rows = _safe_query(
+        """
+        SELECT email_address, frequency
+        FROM user_notification_settings
+        WHERE digest_email_enabled = TRUE
+          AND email_address <> ''
+        """ + (" AND frequency = %s" if frequency else ""),
+        params,
+    )
     return [
         {
             "email_address": row["email_address"],
-            "frequency": row.get("frequency") or "daily",
+            "frequency": _normalize_frequency_value(row.get("frequency")),
         }
         for row in rows
         if row.get("email_address")
