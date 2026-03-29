@@ -87,6 +87,29 @@ class TestScoreSource(unittest.TestCase):
         pts, _ = _score_source("google_trends", None)
         assert pts == 0.0
 
+    def test_ambiguous_match_returns_zero(self):
+        pts, reason = _score_source(
+            "reddit",
+            {
+                "recent_posts": 25,
+                "unique_subreddits": 5,
+                "ambiguous_match": True,
+            },
+        )
+        assert pts == 0.0
+        assert reason is None
+
+    def test_low_confidence_match_returns_zero(self):
+        pts, reason = _score_source(
+            "google_trends",
+            {
+                "recent_avg": 70,
+                "match_confidence": 0.59,
+            },
+        )
+        assert pts == 0.0
+        assert reason is None
+
 
 class TestScoreCorroboration(unittest.TestCase):
     def test_empty_corroboration_is_noise(self):
@@ -160,6 +183,20 @@ class TestScoreCorroboration(unittest.TestCase):
             "kindle",
         )
         assert "web_intel" not in result.source_scores
+
+    def test_ambiguous_strong_signal_does_not_trigger_bonus(self):
+        result = score_corroboration(
+            {
+                "reddit": {
+                    "recent_posts": 50,
+                    "unique_subreddits": 10,
+                    "ambiguous_match": True,
+                }
+            },
+            "kindle",
+        )
+        assert result.score == 0
+        assert not any("strong signal" in reason for reason in result.reasons)
 
 
 class TestTriageAlert(unittest.TestCase):

@@ -8,6 +8,7 @@ import api.services.tiktok_books as tiktok_books_service
 import engine.tiktok_book_detector as detector
 from api.app import app
 from api.routes.tiktok import books as tiktok_books_route
+from engine.book_match import build_book_query_candidates, normalize_match_text
 
 client = TestClient(app)
 
@@ -826,6 +827,73 @@ def test_fuzzy_kindle_matches_retries_title_only_when_author_query_is_weak(
 
     assert keepa_calls == ["Crescent City Sarah J. Maas", "Crescent City"]
     assert [match["asin"] for match in matches] == ["B0RIGHT"]
+
+
+def test_fuzzy_kindle_matches_keepa_fallback_uses_only_full_title_queries(
+    monkeypatch,
+):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return []
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    keepa_calls: list[str] = []
+
+    def fake_keepa_search(q, limit=5):
+        keepa_calls.append(q)
+        return {
+            "items": [
+                {
+                    "asin": "B0WEAK",
+                    "title": "Some Candidate",
+                    "author": "Someone",
+                    "image_url": None,
+                    "score": 10,
+                }
+            ],
+            "meta": {"used_ranked_fallback": True},
+        }
+
+    monkeypatch.setattr(tiktok_books_service, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        tiktok_books_service,
+        "search_keepa_books",
+        fake_keepa_search,
+        raising=False,
+    )
+
+    matches = tiktok_books_service._fuzzy_kindle_matches(
+        "Miles High: A Motorcycle Club Romance (The Grimm Tales of Smoky Vale Book 4)",
+        author="Gianni Holmes",
+    )
+
+    assert keepa_calls == [
+        "Miles High: A Motorcycle Club Romance (The Grimm Tales of Smoky Vale Book 4) Gianni Holmes",
+        "Miles High: A Motorcycle Club Romance (The Grimm Tales of Smoky Vale Book 4)",
+    ]
+    assert [match["asin"] for match in matches] == ["B0WEAK"]
+
+
+def test_build_book_query_candidates_strips_series_and_subtitle():
+    assert build_book_query_candidates(
+        "Miles High: A Motorcycle Club Romance (The Grimm Tales of Smoky Vale Book 4)",
+        "Gianni Holmes",
+    ) == [
+        "Miles High: A Motorcycle Club Romance (The Grimm Tales of Smoky Vale Book 4) Gianni Holmes",
+        "Miles High Gianni Holmes",
+        "Miles High: A Motorcycle Club Romance (The Grimm Tales of Smoky Vale Book 4)",
+        "Miles High",
+    ]
+
+
+def test_normalize_match_text_preserves_unicode():
+    assert normalize_match_text("東京") == "東京"
 
 
 def test_track_book_from_aggregate_updates_all_contributing_groups(monkeypatch):
