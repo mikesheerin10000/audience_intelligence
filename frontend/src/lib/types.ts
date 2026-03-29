@@ -228,6 +228,9 @@ export type TikTokBookDetailResponse = {
   kindle_signals: MetricPoint[];
   kindle_matches: KindleBookMatch[];
   corroboration: Record<string, unknown> | null;
+  corroboration_state: string | null;
+  corroboration_updated_at: string | null;
+  corroboration_source_statuses: Record<string, { status: string }> | null;
   adaptation_buzz_score: number | null;
   adaptation_sample_comments: string[];
 };
@@ -503,6 +506,8 @@ export type AgentFinding = {
   topic_id: number | null;
   ai_digest: string | null;
   asin: string | null;
+  group_ids?: number[] | null;
+  book_title?: string | null;
 };
 
 export type DiscoveryConfig = {

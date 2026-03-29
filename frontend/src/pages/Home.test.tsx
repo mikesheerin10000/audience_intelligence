@@ -63,7 +63,9 @@ const dashboardPayload = {
   new_discoveries: [],
   new_alert_count: 0,
   agent_findings: [],
+  review_queue: [],
   high_alert_count: 0,
+  review_alert_count: 0,
   summary_line: "Tracking 3 IPs",
 };
 
@@ -366,5 +368,51 @@ describe("Home agent findings", () => {
 
     expect(screen.getByRole("heading", { name: "Agent Findings" })).toBeTruthy();
     expect(screen.getByText(/No high-confidence signals detected this week/)).toBeTruthy();
+  });
+
+  it("shows a medium-confidence review queue with discovery deep links", async () => {
+    const reviewPayload = {
+      ...dashboardPayload,
+      review_queue: [
+        {
+          id: 44,
+          source: "tiktok_book",
+          subject_title: "Skybound",
+          subject_author: "N. Ray",
+          corroboration_score: 38,
+          triage_status: "medium",
+          triage_reasons: ["origin TikTok spike", "Google Trends avg=45"],
+          improvement: 1.1,
+          detected_date: "2026-03-21",
+          topic_id: null,
+          ai_digest: null,
+          asin: null,
+          group_ids: [11, 12],
+          book_title: "Skybound",
+        },
+      ],
+      review_alert_count: 1,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(reviewPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "Review Queue" })).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Skybound -- N. Ray" });
+    expect(link.getAttribute("href")).toContain("/tiktok?");
+    expect(link.getAttribute("href")).toContain("book_title=Skybound");
+    expect(link.getAttribute("href")).toContain("group_id=11");
+    expect(link.getAttribute("href")).toContain("group_id=12");
+    expect(link.getAttribute("href")).toContain("triage_status=medium");
   });
 });

@@ -309,45 +309,55 @@ def _build_summary():
             }
         )
 
-    agent_findings_rows = _safe_query(
+    def _load_findings(triage_status: str, limit: int = 5):
+        rows = _safe_query(
+            """
+            SELECT id, source, subject_title, subject_author,
+                   corroboration_score, triage_status, triage_reasons,
+                   improvement, detected_date, topic_id,
+                   corroboration->'ai_digest'->>'summary' AS ai_digest,
+                   source_ref->>'asin' AS asin,
+                   source_ref->'group_ids' AS group_ids,
+                   source_ref->>'book_title' AS book_title
+            FROM discovery_alert
+            WHERE triage_status = %s
+              AND detected_date >= %s
+              AND status = 'new'
+            ORDER BY corroboration_score DESC NULLS LAST
+            LIMIT %s
+            """,
+            [triage_status, week_ago, limit],
+        )
+        findings = [dict(r) for r in rows]
+        for finding in findings:
+            if finding.get("detected_date"):
+                finding["detected_date"] = str(finding["detected_date"])
+            reasons = finding.get("triage_reasons")
+            if isinstance(reasons, str):
+                import json
+
+                finding["triage_reasons"] = json.loads(reasons)
+        return findings
+
+    agent_findings = _load_findings("high")
+    review_queue = _load_findings("medium")
+
+    alert_count_rows = _safe_query(
         """
-        SELECT id, source, subject_title, subject_author,
-               corroboration_score, triage_status, triage_reasons,
-               improvement, detected_date, topic_id,
-               corroboration->'ai_digest'->>'summary' AS ai_digest,
-               source_ref->>'asin' AS asin
+        SELECT triage_status, COUNT(*) AS cnt
         FROM discovery_alert
-        WHERE triage_status = 'high'
-          AND detected_date >= %s
+        WHERE triage_status IN ('high', 'medium')
           AND status = 'new'
-        ORDER BY corroboration_score DESC NULLS LAST
-        LIMIT 5
+          AND detected_date >= %s
+        GROUP BY triage_status
         """,
         [week_ago],
     )
-    agent_findings = [dict(r) for r in agent_findings_rows]
-    for f in agent_findings:
-        if f.get("detected_date"):
-            f["detected_date"] = str(f["detected_date"])
-        reasons = f.get("triage_reasons")
-        if isinstance(reasons, str):
-            import json
-
-            f["triage_reasons"] = json.loads(reasons)
-
-    high_alert_count_rows = _safe_query(
-        """
-        SELECT COUNT(*) AS cnt
-        FROM discovery_alert
-        WHERE triage_status = 'high'
-          AND status = 'new'
-          AND detected_date >= %s
-        """,
-        [week_ago],
-    )
-    high_alert_count = (
-        int(high_alert_count_rows[0]["cnt"]) if high_alert_count_rows else 0
-    )
+    alert_counts = {
+        str(row["triage_status"]): int(row["cnt"]) for row in alert_count_rows
+    }
+    high_alert_count = alert_counts.get("high", 0)
+    review_alert_count = alert_counts.get("medium", 0)
 
     surging = sum(
         1
@@ -367,6 +377,9 @@ def _build_summary():
     if high_alert_count:
         noun = "finding" if high_alert_count == 1 else "findings"
         parts.append(f"{high_alert_count} high-confidence {noun}")
+    elif review_alert_count:
+        noun = "candidate" if review_alert_count == 1 else "candidates"
+        parts.append(f"{review_alert_count} review {noun}")
     elif new_discoveries:
         discovery_count = len(new_discoveries)
         noun = "alert" if discovery_count == 1 else "alerts"
@@ -379,7 +392,9 @@ def _build_summary():
         "new_discoveries": new_discoveries,
         "new_alert_count": len(new_discoveries),
         "agent_findings": agent_findings,
+        "review_queue": review_queue,
         "high_alert_count": high_alert_count,
+        "review_alert_count": review_alert_count,
         "summary_line": summary_line,
     }
 

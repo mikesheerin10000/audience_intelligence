@@ -77,7 +77,19 @@ def store_unified_alert(alert: DetectedAlert):
         try:
             from engine.triage import triage_alert
 
-            triage_alert(alert_id, alert.corroboration, alert.source)
+            triage_alert(
+                alert_id,
+                alert.corroboration,
+                alert.source,
+                origin={
+                    "spike_metric": alert.spike_metric,
+                    "current_value": alert.current_value,
+                    "avg_7d": alert.avg_7d,
+                    "avg_30d": alert.avg_30d,
+                    "improvement": alert.improvement,
+                    "details": alert.details,
+                },
+            )
         except Exception as e:
             logger.warning("Triage failed for alert %s: %s", alert_id, e)
 

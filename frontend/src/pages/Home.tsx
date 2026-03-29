@@ -43,7 +43,9 @@ type DashboardData = {
   new_discoveries: WhatsNewItem[];
   new_alert_count: number;
   agent_findings: AgentFinding[];
+  review_queue: AgentFinding[];
   high_alert_count: number;
+  review_alert_count: number;
   summary_line: string;
 };
 
@@ -476,11 +478,25 @@ export default function Home() {
                 No high-confidence signals detected this week.
                 The agent detects spiking books from Kindle BSR and TikTok,
                 then corroborates each across Google Trends, Reddit, Instagram,
-                YouTube, and web news. Alerts confirmed on multiple platforms
+                Kindle, and web news. Alerts confirmed on multiple platforms
                 surface here automatically.
               </p>
             </div>
           )}
+        </section>
+      )}
+
+      {summaryReady && (data?.review_queue ?? []).length > 0 && (
+        <section>
+          <h2 className="section-title">Review Queue</h2>
+          <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
+            Strong originating signals that have some corroboration, but still need manual review before promotion.
+          </p>
+          <div className="alert-list" style={{ gap: "0.5rem" }}>
+            {(data?.review_queue ?? []).map((finding) => (
+              <AgentFindingsCard key={finding.id} finding={finding} />
+            ))}
+          </div>
         </section>
       )}
 

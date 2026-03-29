@@ -13,6 +13,11 @@ from db.connection import execute_write
 
 logger = logging.getLogger(__name__)
 MATCH_CONFIDENCE_CUTOFF = 0.6
+ORIGIN_SIGNAL_MAX_POINTS = {
+    "tiktok_book": 20.0,
+    "kindle": 12.0,
+}
+TIKTOK_HIGH_ORIGIN_SCORE_CUTOFF = 8.0
 
 STRONG_THRESHOLDS = {
     "google_trends": lambda d: d.get("recent_avg", 0) >= 40,
@@ -153,7 +158,81 @@ def _passes_match_quality_gate(data):
         return False
 
 
-def score_corroboration(corroboration, spike_source):
+def _as_float(value, default=0.0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _score_origin_signal(spike_source, origin):
+    if not origin or not isinstance(origin, dict):
+        return 0.0, None
+
+    max_points = ORIGIN_SIGNAL_MAX_POINTS.get(spike_source)
+    if not max_points:
+        return 0.0, None
+
+    improvement = max(_as_float(origin.get("improvement")), 0.0)
+    avg_7d = max(
+        _as_float(origin.get("avg_7d"), _as_float(origin.get("current_value"))), 0.0
+    )
+    details = origin.get("details") or {}
+    velocity_ratio = max(_as_float(details.get("velocity_ratio"), 1.0), 1.0)
+    spike_metric = str(origin.get("spike_metric") or "")
+
+    if spike_source == "tiktok_book":
+        if avg_7d <= 0 or improvement <= 0:
+            return 0.0, None
+
+        improvement_ratio = min(improvement / 2.5, 1.0)
+        if spike_metric == "total_views":
+            volume_ratio = min(avg_7d / 100000.0, 1.0)
+        else:
+            volume_ratio = min(avg_7d / 15.0, 1.0)
+        velocity_component = min(max((velocity_ratio - 1.0) / 3.0, 0.0), 1.0)
+        ratio = (
+            (improvement_ratio * 0.5)
+            + (volume_ratio * 0.3)
+            + (velocity_component * 0.2)
+        )
+        pts = round(ratio * max_points, 1)
+        if pts <= 0:
+            return 0.0, None
+        return (
+            pts,
+            f"origin TikTok spike: {spike_metric or 'activity'} "
+            f"+{improvement * 100:.0f}%, avg_7d={avg_7d:.1f}, velocity={velocity_ratio:.2f}x",
+        )
+
+    if spike_source == "kindle":
+        if improvement <= 0:
+            return 0.0, None
+
+        current_value = max(_as_float(origin.get("current_value")), 0.0)
+        improvement_ratio = min(improvement / 0.8, 1.0)
+        if current_value <= 1000:
+            rank_ratio = 1.0
+        elif current_value <= 5000:
+            rank_ratio = 0.8
+        elif current_value <= 20000:
+            rank_ratio = 0.6
+        elif current_value <= 100000:
+            rank_ratio = 0.3
+        else:
+            rank_ratio = 0.1
+        pts = round(((improvement_ratio * 0.6) + (rank_ratio * 0.4)) * max_points, 1)
+        if pts <= 0:
+            return 0.0, None
+        return (
+            pts,
+            f"origin Kindle spike: bsr={current_value:.0f}, improvement=+{improvement * 100:.0f}%",
+        )
+
+    return 0.0, None
+
+
+def score_corroboration(corroboration, spike_source, origin=None):
     if not corroboration or not isinstance(corroboration, dict):
         return TriageResult(
             score=0, triage_status="noise", reasons=["no corroboration data"]
@@ -173,6 +252,13 @@ def score_corroboration(corroboration, spike_source):
                 confirming_sources += 1
 
     base_score = sum(source_scores.values())
+    origin_score = 0.0
+    origin_reason = None
+    if corroboration:
+        origin_score, origin_reason = _score_origin_signal(spike_source, origin)
+        if origin_score > 0:
+            source_scores["origin_signal"] = round(origin_score, 1)
+            reasons.append(origin_reason)
 
     breadth_bonus = 0
     if confirming_sources > 0:
@@ -194,7 +280,7 @@ def score_corroboration(corroboration, spike_source):
             reasons.append(f"strong signal from {source_key} (+{STRONG_SIGNAL_BONUS})")
             break
 
-    total = base_score + breadth_bonus + strong_bonus
+    total = base_score + origin_score + breadth_bonus + strong_bonus
     total = min(total, 100.0)
 
     if total >= TRIAGE_THRESHOLDS["high"]:
@@ -204,6 +290,16 @@ def score_corroboration(corroboration, spike_source):
     else:
         status = "noise"
 
+    if (
+        spike_source == "tiktok_book"
+        and status == "high"
+        and origin_score < TIKTOK_HIGH_ORIGIN_SCORE_CUTOFF
+    ):
+        status = "medium"
+        reasons.append(
+            "high alert withheld: originating TikTok spike is not yet strong enough"
+        )
+
     return TriageResult(
         score=round(total, 1),
         triage_status=status,
@@ -212,8 +308,8 @@ def score_corroboration(corroboration, spike_source):
     )
 
 
-def triage_alert(alert_id, corroboration, spike_source):
-    result = score_corroboration(corroboration, spike_source)
+def triage_alert(alert_id, corroboration, spike_source, origin=None):
+    result = score_corroboration(corroboration, spike_source, origin=origin)
     now = datetime.now(timezone.utc)
 
     from db.connection import execute_query
@@ -308,13 +404,14 @@ def _notify_single_alert(alert_id):
 
 
 def triage_pending_alerts(days_back=30):
-    from db.connection import execute_write
+    from db.connection import execute_query
 
     # This path only re-scores stored corroboration payloads; it does not
     # re-fetch provider data.
-    rows = execute_write(
+    rows = execute_query(
         """
-        SELECT id, source, corroboration
+        SELECT id, source, corroboration, spike_metric, current_value,
+               avg_7d, avg_30d, improvement, details
         FROM discovery_alert
         WHERE (triage_status IS NULL OR triage_status = 'pending')
           AND detected_date >= CURRENT_DATE - %s
@@ -328,7 +425,18 @@ def triage_pending_alerts(days_back=30):
         corr = row["corroboration"] or {}
         if isinstance(corr, str):
             corr = json.loads(corr)
-        result = triage_alert(row["id"], corr, row["source"])
+        details = row.get("details") or {}
+        if isinstance(details, str):
+            details = json.loads(details)
+        origin = {
+            "spike_metric": row.get("spike_metric"),
+            "current_value": row.get("current_value"),
+            "avg_7d": row.get("avg_7d"),
+            "avg_30d": row.get("avg_30d"),
+            "improvement": row.get("improvement"),
+            "details": details if isinstance(details, dict) else {},
+        }
+        result = triage_alert(row["id"], corr, row["source"], origin=origin)
         triaged[result.triage_status] = triaged.get(result.triage_status, 0) + 1
 
     logger.info("Triaged %d pending alerts: %s", len(rows), triaged)

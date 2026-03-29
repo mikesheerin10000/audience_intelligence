@@ -1,6 +1,7 @@
 import logging
 from datetime import date, timedelta
 
+from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
 from db.connection import execute_query
 from engine.base_detector import DetectedAlert, store_unified_alert
 from engine.bsr_detector import (
@@ -11,7 +12,6 @@ from engine.bsr_detector import (
 from engine.corroboration import (
     corroborate_instagram_for_book,
     corroborate_web_intel,
-    corroborate_youtube,
 )
 
 logger = logging.getLogger(__name__)
@@ -19,6 +19,15 @@ logger = logging.getLogger(__name__)
 MIN_IMPROVEMENT = 0.5
 MIN_VELOCITY_RATIO = 1.5
 MIN_POSTS_7D = 2
+MATCH_CONFIDENCE_CUTOFF = 0.6
+TIKTOK_BOOK_CORROBORATION_SOURCES = (
+    "google_trends",
+    "wikipedia",
+    "reddit",
+    "kindle",
+    "instagram",
+    "web_intel",
+)
 
 
 def _mean(values):
@@ -107,7 +116,62 @@ def _corroborate_kindle(title, author=None, as_of_date=None):
     return None
 
 
-def corroborate_tiktok_book(title, author, as_of_date=None):
+def _tiktok_book_source_available(source):
+    if source == "google_trends":
+        return bool(SERPAPI_KEY)
+    if source == "instagram":
+        return bool(ENSEMBLEDATA_API_TOKEN)
+    if source == "web_intel":
+        return bool(OPENROUTER_API_KEY)
+    return True
+
+
+def _passes_tiktok_book_match_quality(data):
+    if not data or not isinstance(data, dict):
+        return False
+    if data.get("ambiguous_match") is True:
+        return False
+    match_confidence = data.get("match_confidence")
+    if match_confidence is None:
+        return True
+    try:
+        return float(match_confidence) >= MATCH_CONFIDENCE_CUTOFF
+    except (TypeError, ValueError):
+        return False
+
+
+def _tiktok_book_source_status(source, result):
+    if source == "instagram" and isinstance(result, dict):
+        raw_status = str(result.get("status") or "")
+        if raw_status in {"empty", "unavailable", "error"}:
+            return raw_status
+
+    if result is None:
+        return "unavailable" if not _tiktok_book_source_available(source) else "empty"
+
+    if not isinstance(result, dict) or not result:
+        return "empty"
+
+    if result.get("ambiguous_match") is True:
+        return "filtered_ambiguous"
+
+    match_confidence = result.get("match_confidence")
+    if match_confidence is not None:
+        try:
+            if float(match_confidence) < MATCH_CONFIDENCE_CUTOFF:
+                return "filtered_low_confidence"
+        except (TypeError, ValueError):
+            return "filtered_low_confidence"
+
+    if source == "instagram":
+        summary = result.get("summary") or {}
+        if int(summary.get("sample_post_count") or 0) <= 0:
+            return str(result.get("status") or "empty")
+
+    return "matched"
+
+
+def run_tiktok_book_corroboration(title, author, as_of_date=None):
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     # Note: google_trends/wikipedia/reddit hit live APIs and are not date-scoped.
@@ -118,26 +182,34 @@ def corroborate_tiktok_book(title, author, as_of_date=None):
         "reddit": lambda: corroborate_reddit(title, author),
         "kindle": lambda: _corroborate_kindle(title, author, as_of_date),
         "instagram": lambda: corroborate_instagram_for_book(None, title, author),
-        "youtube": lambda: corroborate_youtube(title, author),
         "web_intel": lambda: corroborate_web_intel(title, author),
     }
 
     results = {}
+    source_statuses = {}
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:
         futures = {executor.submit(fn): key for key, fn in tasks.items()}
         for future in as_completed(futures):
             key = futures[future]
             try:
                 result = future.result()
-                if key == "instagram" and isinstance(result, dict):
-                    if result.get("status") == "error":
-                        continue
-                if result:
+                status = _tiktok_book_source_status(key, result)
+                source_statuses[key] = {"status": status}
+                if status == "matched" and result:
                     results[key] = result
             except Exception as e:
                 logger.warning("Corroboration %s failed: %s", key, e)
+                source_statuses[key] = {"status": "error"}
 
-    return results
+    return {
+        "corroboration": results or None,
+        "source_statuses": source_statuses,
+    }
+
+
+def corroborate_tiktok_book(title, author, as_of_date=None):
+    payload = run_tiktok_book_corroboration(title, author, as_of_date)
+    return payload["corroboration"] or {}
 
 
 def _bulk_daily_activity(as_of_date, days=90):
