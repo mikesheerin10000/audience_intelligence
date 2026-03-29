@@ -2,6 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
+import engine.triage as triage_module
 from engine.triage import _score_source, score_corroboration
 
 
@@ -343,6 +344,237 @@ class TestTriageAlert(unittest.TestCase):
         result = triage_alert(1, corr, "kindle")
         assert result.triage_status != "high"
         mock_notify.assert_not_called()
+
+
+def test_merge_corroboration_keeps_prior_positive_when_new_source_empty():
+    prior = {"reddit": {"recent_posts": 12, "unique_subreddits": 4}}
+    fresh = {"reddit": {}}
+    merged = triage_module._merge_corroboration(prior, fresh)
+    assert merged["reddit"]["recent_posts"] == 12
+
+
+def test_merge_corroboration_keeps_prior_positive_when_new_source_error():
+    prior = {"google_trends": {"recent_avg": 55}}
+    fresh = {"google_trends": {"status": "error"}}
+    merged = triage_module._merge_corroboration(prior, fresh)
+    assert merged["google_trends"]["recent_avg"] == 55
+
+
+def test_rescue_recent_alerts_dry_run_reports_status_changes_without_writes(monkeypatch):
+    rows = [
+        {
+            "id": 1,
+            "source": "kindle",
+            "source_ref": {"asin": "B001"},
+            "subject_title": "Skybound",
+            "subject_author": "N. Ray",
+            "corroboration": {"google_trends": {"recent_avg": 10}},
+            "triage_status": "pending",
+            "spike_metric": "bsr",
+            "current_value": 5000,
+            "avg_7d": 10000,
+            "avg_30d": 20000,
+            "improvement": 1.0,
+            "details": {},
+        }
+    ]
+
+    def fake_query(_query, _params=None):
+        return rows
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setattr(
+        triage_module,
+        "corroborate_spike",
+        lambda asin, title, author: {
+            "google_trends": {"recent_avg": 80},
+            "wikipedia": {"avg_daily_views": 3000},
+            "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+        },
+        raising=False,
+    )
+
+    def fail_write(*_args, **_kwargs):
+        raise AssertionError("dry-run should not write")
+
+    monkeypatch.setattr(triage_module, "execute_write", fail_write)
+    monkeypatch.setattr(
+        triage_module,
+        "_notify_single_alert",
+        lambda _alert_id: (_ for _ in ()).throw(
+            AssertionError("dry-run should not notify")
+        ),
+    )
+
+    result = triage_module.rescue_recent_alerts(days_back=90, dry_run=True)
+    assert result["scanned"] == 1
+    assert result["would_change"] == 1
+    assert result["notifications_sent"] == 0
+
+
+def test_rescue_recent_alerts_revisits_pending_medium_and_noise(monkeypatch):
+    rows = [
+        {
+            "id": 11,
+            "source": "kindle",
+            "source_ref": {"asin": "A11"},
+            "subject_title": "Book A",
+            "subject_author": "Author A",
+            "corroboration": {"google_trends": {"recent_avg": 15}},
+            "triage_status": "pending",
+            "spike_metric": "bsr",
+            "current_value": 7000,
+            "avg_7d": 10000,
+            "avg_30d": 20000,
+            "improvement": 0.8,
+            "details": {},
+        },
+        {
+            "id": 12,
+            "source": "kindle",
+            "source_ref": {"asin": "A12"},
+            "subject_title": "Book B",
+            "subject_author": "Author B",
+            "corroboration": {"google_trends": {"recent_avg": 35}},
+            "triage_status": "medium",
+            "spike_metric": "bsr",
+            "current_value": 4500,
+            "avg_7d": 9000,
+            "avg_30d": 18000,
+            "improvement": 1.0,
+            "details": {},
+        },
+        {
+            "id": 13,
+            "source": "kindle",
+            "source_ref": {"asin": "A13"},
+            "subject_title": "Book C",
+            "subject_author": "Author C",
+            "corroboration": {"google_trends": {"recent_avg": 5}},
+            "triage_status": "noise",
+            "spike_metric": "bsr",
+            "current_value": 20000,
+            "avg_7d": 25000,
+            "avg_30d": 30000,
+            "improvement": 0.2,
+            "details": {},
+        },
+    ]
+
+    monkeypatch.setattr("db.connection.execute_query", lambda _q, _p=None: rows)
+    monkeypatch.setattr(
+        triage_module,
+        "corroborate_spike",
+        lambda asin, title, author: {"google_trends": {"recent_avg": 45}},
+        raising=False,
+    )
+    monkeypatch.setattr(triage_module, "execute_write", lambda *_a, **_k: None)
+
+    result = triage_module.rescue_recent_alerts(dry_run=True)
+    assert result["scanned"] == 3
+
+
+def test_rescue_recent_alerts_newly_high_is_one_shot(monkeypatch):
+    rows = [
+        {
+            "id": 21,
+            "source": "kindle",
+            "source_ref": {"asin": "A21"},
+            "subject_title": "Book D",
+            "subject_author": "Author D",
+            "corroboration": {"google_trends": {"recent_avg": 20}},
+            "triage_status": "medium",
+            "spike_metric": "bsr",
+            "current_value": 3000,
+            "avg_7d": 8000,
+            "avg_30d": 16000,
+            "improvement": 1.3,
+            "details": {},
+        },
+        {
+            "id": 22,
+            "source": "kindle",
+            "source_ref": {"asin": "A22"},
+            "subject_title": "Book E",
+            "subject_author": "Author E",
+            "corroboration": {"google_trends": {"recent_avg": 25}},
+            "triage_status": "high",
+            "spike_metric": "bsr",
+            "current_value": 2500,
+            "avg_7d": 7000,
+            "avg_30d": 14000,
+            "improvement": 1.4,
+            "details": {},
+        },
+    ]
+    monkeypatch.setattr("db.connection.execute_query", lambda _q, _p=None: rows)
+    monkeypatch.setattr(
+        triage_module,
+        "corroborate_spike",
+        lambda asin, title, author: {
+            "google_trends": {"recent_avg": 80},
+            "wikipedia": {"avg_daily_views": 3000},
+            "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+        },
+        raising=False,
+    )
+    monkeypatch.setattr(triage_module, "execute_write", lambda *_a, **_k: None)
+
+    calls = []
+
+    def fake_triage_alert(alert_id, corroboration, spike_source, origin=None):
+        calls.append((alert_id, spike_source))
+        return triage_module.TriageResult(
+            score=75.0,
+            triage_status="high",
+            reasons=[],
+            source_scores={},
+        )
+
+    monkeypatch.setattr(triage_module, "triage_alert", fake_triage_alert)
+
+    result = triage_module.rescue_recent_alerts(
+        statuses=("medium", "high"), dry_run=False
+    )
+    assert len(calls) == 2
+    assert result["newly_high"] == 1
+
+
+def test_notify_single_alert_sends_email_when_digest_email_enabled(monkeypatch):
+    def fake_query(_query, _params=None):
+        return [
+            {
+                "id": 123,
+                "source": "kindle",
+                "subject_title": "Skybound",
+                "subject_author": "N. Ray",
+                "corroboration_score": 65,
+                "triage_reasons": json.dumps(["strong signal"]),
+                "improvement": 1.1,
+                "corroboration": json.dumps({}),
+            }
+        ]
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setenv("ALERT_EMAIL_TO", "")
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
+
+    import api.routes.digest as digest
+
+    monkeypatch.setattr(
+        digest,
+        "_get_config",
+        lambda: {
+            "email_enabled": True,
+            "email_to": "alerts@example.com",
+            "slack_webhook_url": "",
+        },
+    )
+    monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)
+    monkeypatch.setattr(digest, "send_email_digest", lambda *_a, **_k: True)
+
+    result = triage_module._notify_single_alert(123)
+    assert result["email_sent"] is True
 
 
 class TestGroupDetectorsNoCorroboration(unittest.TestCase):
