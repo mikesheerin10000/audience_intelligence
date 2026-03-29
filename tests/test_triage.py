@@ -523,6 +523,89 @@ def test_rescue_recent_alerts_revisits_pending_medium_and_noise(monkeypatch):
     assert result["scanned"] == 3
 
 
+def test_rescue_recent_alerts_expands_status_placeholders_in_query(monkeypatch):
+    captured = {}
+
+    def fake_query(query, params=None):
+        captured["query"] = " ".join(query.split())
+        captured["params"] = list(params or [])
+        return []
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+
+    result = triage_module.rescue_recent_alerts(
+        days_back=90,
+        statuses=("pending", "medium", "noise"),
+        dry_run=True,
+    )
+
+    assert result["scanned"] == 0
+    assert "ANY(%s)" not in captured["query"]
+    assert "IN (%s, %s, %s)" in captured["query"]
+    assert captured["params"] == ["pending", "medium", "noise", 90]
+
+
+def test_rescue_recent_alerts_live_path_uses_single_write_for_corroboration_and_triage(
+    monkeypatch,
+):
+    rows = [
+        {
+            "id": 51,
+            "source": "kindle",
+            "source_ref": {"asin": "A51"},
+            "subject_title": "Book F",
+            "subject_author": "Author F",
+            "corroboration": {"google_trends": {"recent_avg": 20}},
+            "triage_status": "pending",
+            "spike_metric": "bsr",
+            "current_value": 3000,
+            "avg_7d": 8000,
+            "avg_30d": 16000,
+            "improvement": 1.3,
+            "details": {},
+        }
+    ]
+    writes = []
+
+    def fake_query(query, params=None):
+        normalized = " ".join(query.split())
+        if "FROM discovery_alert" in normalized and "detected_date >=" in normalized:
+            return rows
+        if normalized == "SELECT triage_status FROM discovery_alert WHERE id = %s":
+            return [{"triage_status": "pending"}]
+        raise AssertionError(normalized)
+
+    monkeypatch.setattr("db.connection.execute_query", fake_query)
+    monkeypatch.setattr(
+        triage_module,
+        "corroborate_spike",
+        lambda asin, title, author: {
+            "google_trends": {"recent_avg": 80},
+            "wikipedia": {"avg_daily_views": 3000},
+            "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+        },
+        raising=False,
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "execute_write",
+        lambda query, params: writes.append((" ".join(query.split()), params)) or [],
+    )
+    monkeypatch.setattr("engine.promoter.auto_promote_alert", lambda _id: None)
+    monkeypatch.setattr(
+        triage_module,
+        "_notify_single_alert",
+        lambda _id: {"notified": 1, "slack_sent": False, "email_sent": True},
+    )
+
+    result = triage_module.rescue_recent_alerts(statuses=("pending",), dry_run=False)
+
+    assert result["rescued"] == 1
+    assert len(writes) == 1
+    assert "corroboration = %s::jsonb" in writes[0][0]
+    assert "corroboration_score = %s" in writes[0][0]
+
+
 def test_rescue_recent_alerts_one_shot_notification_calls_notify_once(monkeypatch):
     rows = [
         {

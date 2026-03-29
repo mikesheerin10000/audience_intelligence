@@ -468,7 +468,12 @@ def _recorroborate_alert(row):
 
 
 def triage_alert(
-    alert_id, corroboration, spike_source, origin=None, send_notifications=True
+    alert_id,
+    corroboration,
+    spike_source,
+    origin=None,
+    send_notifications=True,
+    persist_corroboration=None,
 ):
     result = score_corroboration(corroboration, spike_source, origin=origin)
     now = datetime.now(timezone.utc)
@@ -481,26 +486,50 @@ def triage_alert(
     )
     prior_status = prior[0]["triage_status"] if prior else None
 
-    execute_write(
-        """
-        UPDATE discovery_alert
-        SET corroboration_score = %s,
-            triage_status = %s,
-            triage_reasons = %s::jsonb,
-            triage_source_scores = %s::jsonb,
-            triaged_at = %s,
-            updated_at = NOW()
-        WHERE id = %s
-        """,
-        (
-            result.score,
-            result.triage_status,
-            json.dumps(result.reasons),
-            json.dumps(result.source_scores),
-            now,
-            alert_id,
-        ),
-    )
+    if persist_corroboration is not None:
+        execute_write(
+            """
+            UPDATE discovery_alert
+            SET corroboration = %s::jsonb,
+                corroboration_score = %s,
+                triage_status = %s,
+                triage_reasons = %s::jsonb,
+                triage_source_scores = %s::jsonb,
+                triaged_at = %s,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            (
+                json.dumps(persist_corroboration),
+                result.score,
+                result.triage_status,
+                json.dumps(result.reasons),
+                json.dumps(result.source_scores),
+                now,
+                alert_id,
+            ),
+        )
+    else:
+        execute_write(
+            """
+            UPDATE discovery_alert
+            SET corroboration_score = %s,
+                triage_status = %s,
+                triage_reasons = %s::jsonb,
+                triage_source_scores = %s::jsonb,
+                triaged_at = %s,
+                updated_at = NOW()
+            WHERE id = %s
+            """,
+            (
+                result.score,
+                result.triage_status,
+                json.dumps(result.reasons),
+                json.dumps(result.source_scores),
+                now,
+                alert_id,
+            ),
+        )
     logger.info(
         "Triaged alert %s: score=%.1f status=%s reasons=%s",
         alert_id,
@@ -659,18 +688,19 @@ def rescue_recent_alerts(
             "notifications_sent": 0,
         }
 
+    status_placeholders = ", ".join(["%s"] * len(status_list))
     rows = execute_query(
-        """
+        f"""
         SELECT id, source, source_ref, subject_title, subject_author,
                corroboration, triage_status, spike_metric, current_value,
                avg_7d, avg_30d, improvement, details
         FROM discovery_alert
         WHERE source IN ('kindle', 'tiktok_book')
-          AND COALESCE(triage_status, 'pending') = ANY(%s)
+          AND COALESCE(triage_status, 'pending') IN ({status_placeholders})
           AND detected_date >= CURRENT_DATE - %s
         ORDER BY detected_date DESC, id DESC
         """,
-        (status_list, days_back),
+        [*status_list, days_back],
     )
 
     summary = {
@@ -711,32 +741,18 @@ def rescue_recent_alerts(
             if dry_run:
                 continue
 
-            execute_write(
-                """
-                UPDATE discovery_alert
-                SET corroboration = %s::jsonb,
-                    updated_at = NOW()
-                WHERE id = %s
-                """,
-                (json.dumps(merged_corroboration), row["id"]),
-            )
-
             origin = _build_origin_payload(row)
-            if send_notifications:
-                result = triage_alert(
-                    row["id"],
-                    merged_corroboration,
-                    row["source"],
-                    origin=origin,
-                )
-            else:
-                result = triage_alert(
-                    row["id"],
-                    merged_corroboration,
-                    row["source"],
-                    origin=origin,
-                    send_notifications=False,
-                )
+            persist_corroboration = None
+            if merged_corroboration != prior_corroboration:
+                persist_corroboration = merged_corroboration
+            result = triage_alert(
+                row["id"],
+                merged_corroboration,
+                row["source"],
+                origin=origin,
+                send_notifications=send_notifications,
+                persist_corroboration=persist_corroboration,
+            )
 
             if (
                 merged_corroboration != prior_corroboration
