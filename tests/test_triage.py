@@ -871,8 +871,8 @@ def test_notify_single_alert_sends_email_to_all_opted_in_users(monkeypatch):
     monkeypatch.setenv("ALERT_EMAIL_TO", "")
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
 
-    from api.auth import service as auth_service
     import api.routes.digest as digest
+    from api.auth import service as auth_service
 
     sent_to = []
 
@@ -913,8 +913,8 @@ def test_notify_single_alert_skips_blank_and_non_opted_in_recipients(monkeypatch
     monkeypatch.setenv("ALERT_EMAIL_TO", "")
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
 
-    from api.auth import service as auth_service
     import api.routes.digest as digest
+    from api.auth import service as auth_service
 
     sent_to = []
 
@@ -955,8 +955,8 @@ def test_notify_single_alert_ignores_shared_digest_email_target(monkeypatch):
     monkeypatch.setenv("ALERT_EMAIL_TO", "")
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
 
-    from api.auth import service as auth_service
     import api.routes.digest as digest
+    from api.auth import service as auth_service
 
     sent_to = []
 
@@ -1004,8 +1004,8 @@ def test_notify_high_alerts_uses_alert_recipient_fanout(monkeypatch):
     monkeypatch.setenv("ALERT_EMAIL_TO", "")
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
 
-    from api.auth import service as auth_service
     import api.routes.digest as digest
+    from api.auth import service as auth_service
 
     sent_to = []
 
@@ -1046,8 +1046,8 @@ def test_notify_single_alert_continues_after_recipient_failure(monkeypatch):
     monkeypatch.setenv("ALERT_EMAIL_TO", "")
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
 
-    from api.auth import service as auth_service
     import api.routes.digest as digest
+    from api.auth import service as auth_service
 
     sent_to = []
 
@@ -1091,8 +1091,8 @@ def test_notify_single_alert_skips_recipient_lookup_failure(monkeypatch):
     monkeypatch.setenv("ALERT_EMAIL_TO", "")
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
 
-    from api.auth import service as auth_service
     import api.routes.digest as digest
+    from api.auth import service as auth_service
 
     monkeypatch.setattr(
         auth_service,

@@ -275,7 +275,13 @@ def upsert_user_notification_settings(
             frequency = EXCLUDED.frequency,
             updated_at = NOW()
         """,
-        [user_id, clean_email, digest_email_enabled, alert_email_enabled, clean_frequency],
+        [
+            user_id,
+            clean_email,
+            digest_email_enabled,
+            alert_email_enabled,
+            clean_frequency,
+        ],
     )
     return get_user_notification_settings(user_id)
 
@@ -309,7 +315,8 @@ def list_digest_email_recipients(frequency: str | None = None) -> list[dict]:
         FROM user_notification_settings
         WHERE digest_email_enabled = TRUE
           AND email_address <> ''
-        """ + (" AND frequency = %s" if frequency else ""),
+        """
+        + (" AND frequency = %s" if frequency else ""),
         params,
     )
     return [

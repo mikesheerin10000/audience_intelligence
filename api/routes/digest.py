@@ -13,9 +13,9 @@ import requests
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from api.helpers import _safe_query, _safe_write
 from api.auth import service as auth_service
 from api.auth.dependencies import require_current_user
+from api.helpers import _safe_query, _safe_write
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,9 @@ def update_digest_config(payload: DigestConfigUpdate, request: Request):
     else:
         webhook = str(existing.get("slack_webhook_url", "") or "").strip()
     if webhook and not webhook.startswith("https://"):
-        raise HTTPException(status_code=422, detail="Slack webhook URL must start with https://")
+        raise HTTPException(
+            status_code=422, detail="Slack webhook URL must start with https://"
+        )
     slack_cfg = {
         "slack_enabled": bool(slack_enabled) if slack_enabled is not None else False,
         "slack_webhook_url": webhook,

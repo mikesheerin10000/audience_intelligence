@@ -156,8 +156,12 @@ class TestNotificationServiceHelpers:
         )
         daily_list = auth_service.list_digest_email_recipients("daily")
         weekly_list = auth_service.list_digest_email_recipients("weekly")
-        assert not any(item["email_address"] == "weekly@example.com" for item in daily_list)
-        assert any(item["email_address"] == "weekly@example.com" for item in weekly_list)
+        assert not any(
+            item["email_address"] == "weekly@example.com" for item in daily_list
+        )
+        assert any(
+            item["email_address"] == "weekly@example.com" for item in weekly_list
+        )
         assert all(item["frequency"] == "weekly" for item in weekly_list)
 
     def test_frequency_normalization(self):
@@ -277,7 +281,9 @@ class TestUserNotificationSettings:
         assert rows[0]["digest_email_enabled"] is True
         assert rows[0]["alert_email_enabled"] is True
 
-    def test_post_digest_config_disables_email_toggles_without_address(self, monkeypatch):
+    def test_post_digest_config_disables_email_toggles_without_address(
+        self, monkeypatch
+    ):
         user_id = _insert_user("charlie")
         monkeypatch.setattr(
             digest_routes,
@@ -303,7 +309,9 @@ class TestUserNotificationSettings:
         assert rows[0]["alert_email_enabled"] is False
 
     def test_get_digest_config_hides_slack_fields(self):
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/test", "slack_enabled": True})
+        _write_raw(
+            {"slack_webhook_url": "https://hooks.slack.com/test", "slack_enabled": True}
+        )
         resp = client.get("/api/digest/config")
         assert resp.status_code == 200
         body = resp.json()
@@ -319,7 +327,12 @@ class TestUserNotificationSettings:
             alert_email_enabled=True,
             frequency="weekly",
         )
-        _write_raw({"slack_webhook_url": "https://hooks.slack.com/source", "slack_enabled": True})
+        _write_raw(
+            {
+                "slack_webhook_url": "https://hooks.slack.com/source",
+                "slack_enabled": True,
+            }
+        )
         monkeypatch.setattr(
             digest_routes,
             "require_current_user",
@@ -345,7 +358,9 @@ class TestUserNotificationSettings:
         assert rows[0]["frequency"] == "weekly"
 
     def test_post_digest_config_preserves_slack_state_when_omitted(self):
-        _write_raw({"slack_enabled": True, "slack_webhook_url": "https://hooks.slack.com/keep"})
+        _write_raw(
+            {"slack_enabled": True, "slack_webhook_url": "https://hooks.slack.com/keep"}
+        )
         resp = client.post(
             "/api/digest/config",
             json={
@@ -360,7 +375,9 @@ class TestUserNotificationSettings:
         assert raw["slack_enabled"] is True
         assert raw["slack_webhook_url"] == "https://hooks.slack.com/keep"
 
-    def test_post_digest_config_invalid_slack_does_not_persist_user_settings(self, monkeypatch):
+    def test_post_digest_config_invalid_slack_does_not_persist_user_settings(
+        self, monkeypatch
+    ):
         user_id = _insert_user("grace")
         monkeypatch.setattr(
             digest_routes,
@@ -385,6 +402,8 @@ class TestUserNotificationSettings:
             [user_id],
         )
         assert not rows
+
+
 # Tri-state save: null (preserve), "" (clear), "https://..." (set)
 # ---------------------------------------------------------------------------
 
@@ -576,7 +595,14 @@ class TestDigestSend:
             alert_email_enabled=False,
             frequency="daily",
         )
-        _write_raw({"email_enabled": True, "email_to": "legacy@example.com", "slack_enabled": False, "slack_webhook_url": ""})
+        _write_raw(
+            {
+                "email_enabled": True,
+                "email_to": "legacy@example.com",
+                "slack_enabled": False,
+                "slack_webhook_url": "",
+            }
+        )
         monkeypatch.setattr(
             digest_routes,
             "require_current_user",
@@ -610,6 +636,7 @@ class TestDigestSend:
             lambda request: {"id": user_id},
             raising=False,
         )
+
         class StaticDate:
             _today = datetime.date(2026, 3, 28)
 
