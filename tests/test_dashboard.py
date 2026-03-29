@@ -140,4 +140,54 @@ def test_build_summary_counts_only_filtered_discoveries(monkeypatch):
     summary = dashboard._build_summary()
 
     assert summary["new_alert_count"] == 2
-    assert summary["summary_line"].endswith("2 new alerts this week")
+    assert summary["summary_line"].endswith("2 new alerts in the last 30 days")
+
+
+def test_build_summary_uses_30_day_dashboard_window(monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 3, 31)
+
+    captured = {"discovery_cutoff": None, "finding_cutoff": None, "count_cutoff": None}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "da.source IN ('kindle', 'tiktok_book')" in normalized:
+            captured["discovery_cutoff"] = params[0]
+            return []
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            captured["finding_cutoff"] = params[1]
+            return []
+        if "SELECT triage_status, COUNT(*) AS cnt" in normalized:
+            captured["count_cutoff"] = params[0]
+            return []
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "date", FixedDate)
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary()
+
+    expected_cutoff = date(2026, 3, 1)
+    assert captured["discovery_cutoff"] == expected_cutoff
+    assert captured["finding_cutoff"] == expected_cutoff
+    assert captured["count_cutoff"] == expected_cutoff
+    assert summary["summary_line"] == "Tracking 1 IPs"

@@ -7,6 +7,8 @@ from datetime import date, datetime, timezone
 from config.scoring_weights import (
     BREADTH_BONUS_PER_SOURCE,
     CORROBORATION_WEIGHTS,
+    KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE,
+    KINDLE_AUTO_SURFACE_SCORE_THRESHOLD,
     STRONG_SIGNAL_BONUS,
     TRIAGE_THRESHOLDS,
 )
@@ -404,6 +406,27 @@ def _score_row_for_triage(row, corroboration):
     )
 
 
+def should_auto_surface(result, spike_source, origin, details_payload):
+    if spike_source != "kindle":
+        return False
+    if not result or result.triage_status != "medium":
+        return False
+    details = _normalize_json_dict(details_payload)
+    if details.get("is_likely_promo"):
+        return False
+    if result.score < KINDLE_AUTO_SURFACE_SCORE_THRESHOLD:
+        return False
+    origin_score, _ = _score_origin_signal("kindle", origin)
+    if origin_score < KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE:
+        return False
+    confirming_sources = [
+        name
+        for name, points in (result.source_scores or {}).items()
+        if name not in {"kindle", "origin_signal"} and points > 0
+    ]
+    return bool(confirming_sources)
+
+
 def _load_corroborate_spike():
     fn = globals().get("corroborate_spike")
     if callable(fn):
@@ -484,10 +507,14 @@ def triage_alert(
     from db.connection import execute_query
 
     prior = execute_query(
-        "SELECT triage_status FROM discovery_alert WHERE id = %s",
+        "SELECT triage_status, status FROM discovery_alert WHERE id = %s",
         (alert_id,),
     )
-    prior_status = prior[0]["triage_status"] if prior else None
+    prior_status = prior[0].get("triage_status") if prior else None
+    prior_alert_status = prior[0].get("status") if prior else None
+    if prior_alert_status is None:
+        prior_alert_status = "new"
+    alert_was_new = prior_alert_status == "new"
 
     if persist_corroboration is not None:
         execute_write(
@@ -541,8 +568,14 @@ def triage_alert(
         result.reasons,
     )
 
-    newly_high = result.triage_status == "high" and prior_status != "high"
-    if newly_high:
+    auto_surfaceable = should_auto_surface(
+        result, spike_source, origin, (origin or {}).get("details")
+    )
+    newly_auto_surfaceable = auto_surfaceable and alert_was_new
+    newly_high = (
+        alert_was_new and result.triage_status == "high" and prior_status != "high"
+    )
+    if newly_high or newly_auto_surfaceable:
         try:
             from engine.promoter import auto_promote_alert
 

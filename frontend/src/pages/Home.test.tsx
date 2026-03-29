@@ -367,7 +367,9 @@ describe("Home agent findings", () => {
     await renderPage();
 
     expect(screen.getByRole("heading", { name: "Agent Findings" })).toBeTruthy();
-    expect(screen.getByText(/No high-confidence signals detected this week/)).toBeTruthy();
+    expect(
+      screen.getByText(/No high-confidence signals detected in the last 30 days/)
+    ).toBeTruthy();
   });
 
   it("shows a medium-confidence review queue with discovery deep links", async () => {

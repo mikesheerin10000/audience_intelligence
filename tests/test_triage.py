@@ -280,6 +280,78 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.score < 60
 
 
+def test_kindle_auto_surface_for_strong_medium_alert():
+    from engine.triage import should_auto_surface
+
+    corroboration = {
+        "google_trends": {"recent_avg": 60},
+        "reddit": {"recent_posts": 10, "unique_subreddits": 3},
+    }
+    origin = {
+        "spike_metric": "bsr",
+        "current_value": 1800,
+        "avg_7d": 1800,
+        "avg_30d": 4000,
+        "improvement": 0.55,
+        "details": {"velocity_ratio": 2.2},
+    }
+
+    result = score_corroboration(corroboration, "kindle", origin=origin)
+
+    assert result.triage_status == "medium"
+    assert (
+        should_auto_surface(result, "kindle", origin, {"is_likely_promo": False})
+        is True
+    )
+
+
+def test_kindle_auto_surface_rejects_promo_spike():
+    from engine.triage import should_auto_surface
+
+    corroboration = {
+        "google_trends": {"recent_avg": 60},
+        "reddit": {"recent_posts": 10, "unique_subreddits": 3},
+    }
+    origin = {
+        "spike_metric": "bsr",
+        "current_value": 1800,
+        "avg_7d": 1800,
+        "avg_30d": 4000,
+        "improvement": 0.55,
+        "details": {"velocity_ratio": 2.2},
+    }
+
+    result = score_corroboration(corroboration, "kindle", origin=origin)
+
+    base = json.dumps({"is_likely_promo": False})
+    promo = json.dumps({"is_likely_promo": True})
+
+    assert should_auto_surface(result, "kindle", origin, base) is True
+    assert should_auto_surface(result, "kindle", origin, promo) is False
+
+
+def test_kindle_auto_surface_requires_confirming_non_origin_source():
+    from engine.triage import TriageResult, should_auto_surface
+
+    origin = {
+        "spike_metric": "bsr",
+        "current_value": 1800,
+        "avg_7d": 1800,
+        "avg_30d": 4000,
+        "improvement": 0.55,
+        "details": {"velocity_ratio": 2.2},
+    }
+    details = {"is_likely_promo": False}
+    result = TriageResult(
+        score=47,
+        triage_status="medium",
+        reasons=[],
+        source_scores={"origin_signal": 9.0},
+    )
+
+    assert should_auto_surface(result, "kindle", origin, details) is False
+
+
 class TestTriageAlert(unittest.TestCase):
     @patch("engine.promoter.auto_promote_alert")
     @patch("engine.triage._notify_single_alert")
@@ -343,6 +415,111 @@ class TestTriageAlert(unittest.TestCase):
         corr = {"google_trends": {"recent_avg": 30}}
         result = triage_alert(1, corr, "kindle")
         assert result.triage_status != "high"
+        mock_notify.assert_not_called()
+
+    @patch("engine.promoter.auto_promote_alert")
+    @patch("engine.triage._notify_single_alert")
+    @patch("engine.triage.execute_write")
+    @patch.object(triage_module, "score_corroboration")
+    @patch("db.connection.execute_query")
+    def test_high_does_not_promote_when_alert_not_new(
+        self, mock_query, mock_score, mock_write, mock_notify, mock_promote
+    ):
+        mock_query.return_value = [{"triage_status": "medium", "status": "promoted"}]
+        mock_score.return_value = triage_module.TriageResult(
+            score=80.0,
+            triage_status="high",
+            source_scores={"google_trends": 40.0},
+        )
+
+        corr = {"google_trends": {"recent_avg": 80}}
+
+        result = triage_module.triage_alert(1, corr, "kindle")
+
+        assert result.triage_status == "high"
+        mock_promote.assert_not_called()
+        mock_notify.assert_not_called()
+
+
+class TestTriageAlertAutoSurface(unittest.TestCase):
+    @patch.object(triage_module, "_notify_single_alert")
+    @patch("engine.promoter.auto_promote_alert")
+    @patch.object(triage_module, "should_auto_surface", return_value=True)
+    @patch.object(triage_module, "score_corroboration")
+    @patch("engine.triage.execute_write")
+    @patch("db.connection.execute_query")
+    def test_triage_alert_auto_surfaces_kindle_medium_once(
+        self,
+        mock_query,
+        mock_write,
+        mock_score,
+        mock_should_auto_surface,
+        mock_promote,
+        mock_notify,
+    ):
+        mock_query.return_value = [{"triage_status": "noise", "status": "new"}]
+        mock_score.return_value = triage_module.TriageResult(
+            score=50.0,
+            triage_status="medium",
+            source_scores={"google_trends": 30.0},
+        )
+
+        result = triage_module.triage_alert(
+            123,
+            {"google_trends": {"recent_avg": 55}},
+            "kindle",
+            origin={
+                "spike_metric": "bsr",
+                "current_value": 1800,
+                "avg_7d": 1800,
+                "avg_30d": 4000,
+                "improvement": 0.55,
+                "details": {"velocity_ratio": 2.2},
+            },
+        )
+
+        assert result.triage_status == "medium"
+        mock_promote.assert_called_once_with(123)
+        mock_notify.assert_called_once_with(123)
+
+    @patch.object(triage_module, "_notify_single_alert")
+    @patch("engine.promoter.auto_promote_alert")
+    @patch.object(triage_module, "should_auto_surface", return_value=True)
+    @patch.object(triage_module, "score_corroboration")
+    @patch("engine.triage.execute_write")
+    @patch("db.connection.execute_query")
+    def test_triage_alert_auto_surface_does_not_repeat(
+        self,
+        mock_query,
+        mock_write,
+        mock_score,
+        mock_should_auto_surface,
+        mock_promote,
+        mock_notify,
+    ):
+        mock_query.return_value = [{"triage_status": "medium", "status": "promoted"}]
+        mock_score.return_value = triage_module.TriageResult(
+            score=50.0,
+            triage_status="medium",
+            source_scores={"google_trends": 30.0},
+        )
+
+        result = triage_module.triage_alert(
+            123,
+            {"google_trends": {"recent_avg": 55}},
+            "kindle",
+            origin={
+                "spike_metric": "bsr",
+                "current_value": 1800,
+                "avg_7d": 1800,
+                "avg_30d": 4000,
+                "improvement": 0.55,
+                "details": {"velocity_ratio": 2.2},
+            },
+        )
+
+        assert result.triage_status == "medium"
+        mock_promote.assert_not_called()
         mock_notify.assert_not_called()
 
 
@@ -741,8 +918,11 @@ def test_rescue_recent_alerts_live_path_uses_single_write_for_corroboration_and_
         normalized = " ".join(query.split())
         if "FROM discovery_alert" in normalized and "detected_date >=" in normalized:
             return rows
-        if normalized == "SELECT triage_status FROM discovery_alert WHERE id = %s":
-            return [{"triage_status": "pending"}]
+        if (
+            normalized
+            == "SELECT triage_status, status FROM discovery_alert WHERE id = %s"
+        ):
+            return [{"triage_status": "pending", "status": "pending"}]
         raise AssertionError(normalized)
 
     monkeypatch.setattr("db.connection.execute_query", fake_query)
@@ -815,10 +995,14 @@ def test_rescue_recent_alerts_one_shot_notification_calls_notify_once(monkeypatc
     ]
 
     def fake_query(query, params=None):
-        if "SELECT triage_status FROM discovery_alert WHERE id = %s" in query:
+        if "SELECT triage_status, status FROM discovery_alert WHERE id = %s" in query:
             alert_id = params[0]
-            status_map = {41: "medium", 42: "high"}
-            return [{"triage_status": status_map[alert_id]}]
+            status_map = {
+                41: ("medium", "new"),
+                42: ("high", "promoted"),
+            }
+            triage_status, alert_status = status_map[alert_id]
+            return [{"triage_status": triage_status, "status": alert_status}]
         return rows
 
     monkeypatch.setattr("db.connection.execute_query", fake_query)

@@ -18,7 +18,7 @@ tracked.
 - Shown on: Home page "Agent Findings" section (`high`) and "Review Queue" (`medium`)
 - Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
 - Corroboration: Runs immediately at detection time for spiking books
-- Auto-promote: When an alert triages as `high`, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH` env var, default on). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
+- Auto-promote: When an alert triages as `high` or hits the Kindle-only auto-surface gate, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH`). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
 
 ### 2. Portfolio Signals (Tracked Topic Metrics)
 
@@ -44,7 +44,7 @@ phases that fetch fresh data:
 
 | Step | Source | What it does |
 |------|--------|--------------|
-| 1 | Kindle | `KindleSource.discover()` -- fetches top 50 books per tracked category via Keepa API, stores in `kindle_ranking` |
+| 1 | Kindle | Shared `run_shared_kindle_scan()` -- pulls the configured bestseller depth (`KINDLE_BESTSELLER_LIMIT`), deduplicates ASIN fetches across tracked categories, and writes the freshly merged `kindle_ranking` rows |
 | 2 | Google Trends | `GoogleTrendsSource.discover()` -- fetches trending topics in configured categories |
 | 3 | Reddit | `RedditSource.discover()` -- fetches trending posts from meta-subreddits |
 | 3b | TikTok | `TikTokSource.discover()` -- fetches posts from tracked hashtag groups via EnsembleData, then `detect_spiking_books(..., store_alerts=True)` writes autonomous `tiktok_book` alerts |
@@ -188,6 +188,8 @@ engine/triage.py:score_corroboration(corr_dict, source)
      <  30: "noise"
 ```
 
+Kindle alerts still require the `>= 60` score to be labeled `high`, but a Kindle-specific auto-surface gate will promote strong `medium` alerts (roughly score >= 45) whenever the originating spike is solid and at least one other source confirms the signal. That means the agent can surface compelling Kindle stories without waiting for every signal to reach the `high` band while keeping the existing `high` threshold as the operator-facing indicator.
+
 The daily pipeline also runs `triage_pending_alerts()` (Step 7) which re-scores
 any alerts that are still `pending` or `NULL` triage status from the last 30
 days. This catches alerts where triage failed on first attempt. It does NOT
@@ -223,7 +225,7 @@ rescue (the current default) does not have that live-provider quota exposure.
 
 ### Step 5: Notification
 
-If an alert is newly scored as `high`, the system sends a notification. Slack
+If an alert is newly scored as `high` or becomes Kindle-auto-surfaceable, the system sends a notification. Slack
 still uses the shared webhook path, while email now fans out to every user with
 `alert_email_enabled = TRUE` and a non-blank `email_address` in
 `user_notification_settings`. Batch notifications still run through

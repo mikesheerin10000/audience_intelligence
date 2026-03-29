@@ -16,6 +16,10 @@ from db.app_config import (
 )
 from db.connection import execute_query, execute_write
 from engine import cross_platform, topic_resolver
+from scripts.scan_kindle_categories import (
+    get_tracked_categories,
+    run_shared_kindle_scan,
+)
 from sources.ao3 import AO3Source
 from sources.arctic_shift import ArcticShiftSource
 from sources.base import DiscoveryResult, MetricResult
@@ -202,10 +206,13 @@ def _mark_kindle_keepa_success_if_present(source: str) -> None:
 
 
 def run_kindle_discovery_phase() -> dict[str, Any]:
-    kindle_source = KindleSource()
-    kindle_discoveries = kindle_source.discover()
-    store_discoveries(kindle_discoveries)
-    return {"count": len(kindle_discoveries)}
+    categories = get_tracked_categories()
+    summary = run_shared_kindle_scan(
+        categories,
+        top_n=settings.KINDLE_BESTSELLER_LIMIT,
+        progress_sender=None,
+    )
+    return summary
 
 
 def run_google_trends_discovery_phase() -> dict[str, Any]:
