@@ -563,10 +563,6 @@ def _resolve_notification_targets():
     import os
 
     webhook = os.getenv("SLACK_WEBHOOK_URL", "").strip()
-    email_to = os.getenv("ALERT_EMAIL_TO", "").strip()
-
-    if webhook and email_to:
-        return {"webhook": webhook, "email_to": email_to}
 
     cfg = {}
     try:
@@ -578,10 +574,22 @@ def _resolve_notification_targets():
 
     if not webhook:
         webhook = str(cfg.get("slack_webhook_url") or "").strip()
-    if not email_to and cfg.get("email_enabled"):
-        email_to = str(cfg.get("email_to") or "").strip()
 
-    return {"webhook": webhook, "email_to": email_to}
+    return {"webhook": webhook}
+
+
+def _list_alert_email_targets():
+    from api.auth import service as auth_service
+
+    recipients = []
+    try:
+        for recipient in auth_service.list_alert_email_recipients():
+            email = str(recipient or "").strip()
+            if email:
+                recipients.append(email)
+    except Exception as e:
+        logger.warning("Alert recipient lookup failed: %s", e)
+    return recipients
 
 
 def _notify_single_alert(alert_id):
@@ -614,19 +622,22 @@ def _notify_single_alert(alert_id):
         except Exception as e:
             logger.warning("Slack notification failed: %s", e)
 
-    if targets.get("email_to"):
-        try:
-            from datetime import date
+    email_targets = _list_alert_email_targets()
+    if email_targets:
+        from datetime import date
 
-            title = alerts[0].get("subject_title") or "discovery alert"
-            results["email_sent"] = send_email_digest(
-                targets["email_to"],
-                f"[Alert] High-confidence spike -- {title} -- {date.today()}",
-                f"<pre>{text}</pre>",
-                text,
-            )
-        except Exception as e:
-            logger.warning("Email notification failed: %s", e)
+        title = alerts[0].get("subject_title") or "discovery alert"
+        for email_to in email_targets:
+            try:
+                sent = send_email_digest(
+                    email_to,
+                    f"[Alert] High-confidence spike -- {title} -- {date.today()}",
+                    f"<pre>{text}</pre>",
+                    text,
+                )
+                results["email_sent"] = results["email_sent"] or bool(sent)
+            except Exception as e:
+                logger.warning("Email notification failed for %s: %s", email_to, e)
 
     return results
 
@@ -820,20 +831,21 @@ def notify_high_alerts(days_back=1):
         except Exception as e:
             logger.warning("Slack notification failed: %s", e)
 
-    email_to = targets.get("email_to", "")
+    email_targets = _list_alert_email_targets()
+    if email_targets:
+        from datetime import date
 
-    if email_to:
-        try:
-            from datetime import date
-
-            results["email_sent"] = send_email_digest(
-                email_to,
-                f"[Alert] {len(alerts)} high-confidence spike(s) -- {date.today()}",
-                f"<pre>{text}</pre>",
-                text,
-            )
-        except Exception as e:
-            logger.warning("Email notification failed: %s", e)
+        for email_to in email_targets:
+            try:
+                sent = send_email_digest(
+                    email_to,
+                    f"[Alert] {len(alerts)} high-confidence spike(s) -- {date.today()}",
+                    f"<pre>{text}</pre>",
+                    text,
+                )
+                results["email_sent"] = results["email_sent"] or bool(sent)
+            except Exception as e:
+                logger.warning("Email notification failed for %s: %s", email_to, e)
 
     logger.info("Notification results: %s", results)
     return results

@@ -223,10 +223,18 @@ rescue (the current default) does not have that live-provider quota exposure.
 
 ### Step 5: Notification
 
-If an alert is newly scored as `high`, the system sends a Slack/email
-notification. Batch notifications still run through `notify_high_alerts()`, and
-single-alert promotions (including rescue promotions) notify immediately via
-`_notify_single_alert()`.
+If an alert is newly scored as `high`, the system sends a notification. Slack
+still uses the shared webhook path, while email now fans out to every user with
+`alert_email_enabled = TRUE` and a non-blank `email_address` in
+`user_notification_settings`. Batch notifications still run through
+`notify_high_alerts()`, and single-alert promotions (including rescue
+promotions) notify immediately via `_notify_single_alert()`.
+
+Digest delivery is also per-user now. The Notifications page (`/digest`) saves
+each authenticated user's own `email_address`, `digest_email_enabled`,
+`alert_email_enabled`, and `frequency`. SMTP credentials remain operator-managed
+in server config / `.env`; end users only manage their own destination and
+preferences in the UI.
 
 Threshold or lookback-window tuning should be evaluated only after dry-run
 rescue backtests. If rescue still fails to surface useful recent alerts, then
