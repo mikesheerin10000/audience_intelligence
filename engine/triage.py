@@ -427,6 +427,8 @@ def _load_tiktok_book_corroboration():
 
 def _recorroborate_alert(row):
     source = row.get("source")
+    # Rescue live refresh re-runs the automatic corroboration policy. Manual/detail
+    # flows are the only places that opt back into Instagram explicitly.
     if source == "kindle":
         source_ref = _normalize_json_dict(row.get("source_ref"))
         corroborate_spike = _load_corroborate_spike()
@@ -674,6 +676,7 @@ def rescue_recent_alerts(
     statuses=("pending", "medium", "noise"),
     dry_run=False,
     send_notifications=True,
+    refresh_corroboration=False,
 ):
     from db.connection import execute_query
 
@@ -721,11 +724,13 @@ def rescue_recent_alerts(
             prior_corroboration = _normalize_json_dict(row.get("corroboration"))
             prior_result = _score_row_for_triage(row, prior_corroboration)
             prior_computed_status = prior_result.triage_status
-            fresh_corroboration = _normalize_json_dict(_recorroborate_alert(row))
-            merged_corroboration = _merge_corroboration(
-                prior_corroboration,
-                fresh_corroboration,
-            )
+            merged_corroboration = prior_corroboration
+            if refresh_corroboration:
+                fresh_corroboration = _normalize_json_dict(_recorroborate_alert(row))
+                merged_corroboration = _merge_corroboration(
+                    prior_corroboration,
+                    fresh_corroboration,
+                )
             new_result = _score_row_for_triage(row, merged_corroboration)
             new_computed_status = new_result.triage_status
 
@@ -770,11 +775,12 @@ def rescue_recent_alerts(
             logger.exception("Alert rescue failed for id=%s", row.get("id"))
 
     logger.info(
-        "Rescue summary days_back=%s statuses=%s dry_run=%s send_notifications=%s -> %s",
+        "Rescue summary days_back=%s statuses=%s dry_run=%s send_notifications=%s refresh_corroboration=%s -> %s",
         days_back,
         status_list,
         dry_run,
         send_notifications,
+        refresh_corroboration,
         summary,
     )
     return summary
@@ -884,7 +890,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--rescue",
         action="store_true",
-        help="Re-corroborate and re-triage recent alerts",
+        help="Re-triage recent alerts (optional live corroboration refresh)",
     )
     parser.add_argument("--days-back", type=int, default=7)
     parser.add_argument(
@@ -903,6 +909,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Disable immediate notifications in live rescue mode",
     )
+    parser.add_argument(
+        "--refresh-corroboration",
+        action="store_true",
+        help="Refresh live corroboration before rescue scoring",
+    )
     args = parser.parse_args()
 
     if args.score_pending:
@@ -914,6 +925,7 @@ if __name__ == "__main__":
             statuses=tuple(args.statuses),
             dry_run=args.dry_run,
             send_notifications=not args.no_send_notifications,
+            refresh_corroboration=args.refresh_corroboration,
         )
         print(json.dumps(result, indent=2))
     elif args.notify:

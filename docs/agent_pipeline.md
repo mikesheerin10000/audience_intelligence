@@ -109,7 +109,8 @@ title fallback). Returned payloads include match-debug fields where available:
 
 #### Kindle BSR spike corroboration (`engine/corroboration.py:corroborate_spike`)
 
-Checks 7 sources in parallel:
+Automatic Kindle alert corroboration checks 6 sources in parallel. Instagram
+auto-corroboration is disabled by default for this automatic path.
 
 | Source | What it checks |
 |--------|----------------|
@@ -117,7 +118,6 @@ Checks 7 sources in parallel:
 | Wikipedia | Search-resolved article selection + recent pageviews for the best validated page |
 | Reddit | Validated post matches for title/author context across query candidates |
 | TikTok | Validated caption matches across query candidates (not raw keyword hits) |
-| Instagram | Hashtag sampling + keyword fallback, both validated against title/author context |
 | YouTube | Validated video matches with query-candidate fallback and match metadata |
 | Web Intel | Perplexity research prompt seeded with query candidates; payload includes candidates used |
 
@@ -126,8 +126,9 @@ corroboration data is found.
 
 #### TikTok book spike corroboration (`engine/tiktok_book_detector.py:corroborate_tiktok_book`)
 
-Checks 6 sources in parallel (parity with Kindle, minus TikTok since that's the
-originating source, and without YouTube in this path):
+Automatic TikTok book corroboration checks 5 sources in parallel (parity with
+Kindle, minus TikTok since that's the originating source, and without YouTube
+in this path). Instagram auto-corroboration is disabled by default here too.
 
 | Source | What it checks |
 |--------|----------------|
@@ -135,7 +136,6 @@ originating source, and without YouTube in this path):
 | Wikipedia | Recent pageview data |
 | Reddit | Posts mentioning the title |
 | Kindle | BSR data from our DB (date-scoped for backfill reproducibility) |
-| Instagram | Keyword search for the title |
 | Web Intel | Perplexity research for cultural momentum, fan buzz, media coverage |
 
 The API detail / track flow for TikTok books also primes asynchronous
@@ -146,8 +146,13 @@ corroboration state. The drawer returns:
 - `corroboration_source_statuses` per source:
   `matched | empty | unavailable | error | filtered_ambiguous | filtered_low_confidence`
 
-This means the UI can show "checked but empty" vs "not available" instead of a
-blank corroboration block.
+In automatic TikTok alert corroboration (not the detail/track drawer path),
+Instagram can be intentionally skipped and surfaced as `disabled` so operators
+can distinguish "intentionally skipped" from "empty."
+
+Manual/detail flows still support explicit Instagram checks:
+- Kindle: `/api/kindle/book/{asin}/instagram/refresh` for direct refresh
+- Kindle full/detail + TikTok detail service: opt-in Instagram corroboration
 
 ### Step 4: Triage (Scoring)
 
@@ -196,23 +201,25 @@ Recent book alerts can also be rescued outside the daily pipeline via
 - Scope: recent `kindle` and `tiktok_book` alerts
 - Purpose: recover alerts that were stranded with weak, stale, or missing
   corroboration
-- Behavior: re-fetches live rescue-time corroboration, merges it
-  conservatively with stored corroboration, then re-triages the alert
-- Guardrail: supports `--dry-run` so operators can backtest rescue results
-  before mutating alerts or sending notifications
+- Default behavior: stored-only rescue (re-scores existing corroboration with no
+  live provider calls)
+- Optional mode: live re-corroboration can be explicitly enabled
+  (`refresh_corroboration`) before re-triage
+- `--dry-run` guardrail: no writes and no notifications (separate from live
+  corroboration refresh mode)
 
 This is the intended recovery path for recent alerts that the initial detection
 or daily re-triage flow did not surface correctly. It is separate from
-`triage_pending_alerts()`: pending triage only re-scores stored payloads,
-whereas rescue actively pulls fresh corroboration again.
+`triage_pending_alerts()`: pending triage only re-scores stored payloads.
+Rescue now behaves the same by default and only pulls fresh corroboration in
+explicit live re-corroboration mode.
 
-Large rescue backtests are still bounded by provider quotas. On the synced
-production snapshot from March 29, 2026, a 90-day dry-run scanned 335 alerts
-and found 83 alerts that would change, including 5 that would become newly
-`high`, but it also exhausted EnsembleData's daily cap partway through the run.
-Operators should run the `pending`-only pass first or schedule the wider
-90-day sweep early in the quota window so later alerts are not evaluated with
-degraded provider coverage.
+Provider quotas mainly matter when operators explicitly enable live
+re-corroboration during rescue. On the synced production snapshot from March
+29, 2026, a historical 90-day live-refresh dry-run scanned 335 alerts and found
+83 alerts that would change, including 5 that would become newly `high`, but it
+also exhausted EnsembleData's daily cap partway through the run. Stored-only
+rescue (the current default) does not have that live-provider quota exposure.
 
 ### Step 5: Notification
 

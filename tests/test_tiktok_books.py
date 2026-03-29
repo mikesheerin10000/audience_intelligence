@@ -1112,7 +1112,101 @@ def test_run_tiktok_book_corroboration_job_records_error_source_statuses(monkeyp
     }
 
 
+def test_run_tiktok_book_corroboration_job_requests_instagram_for_detail(
+    monkeypatch,
+):
+    key = tiktok_books_service._tiktok_book_corroboration_key("Skybound", "N. Ray", ())
+    tiktok_books_service._tiktok_book_corroboration_cache.invalidate()
+    tiktok_books_service._tiktok_book_corroboration_inflight.clear()
+    captured = {}
+
+    def fake_run(title, author, as_of_date=None, include_instagram=False):
+        captured["title"] = title
+        captured["author"] = author
+        captured["as_of_date"] = as_of_date
+        captured["include_instagram"] = include_instagram
+        return {
+            "corroboration": {"instagram": {"status": "ready"}},
+            "source_statuses": {"instagram": {"status": "matched"}},
+        }
+
+    monkeypatch.setattr(
+        "engine.tiktok_book_detector.run_tiktok_book_corroboration",
+        fake_run,
+    )
+
+    tiktok_books_service._run_tiktok_book_corroboration_job(key, "Skybound", "N. Ray")
+
+    payload = tiktok_books_service._tiktok_book_corroboration_cache.get(key)
+    assert captured == {
+        "title": "Skybound",
+        "author": "N. Ray",
+        "as_of_date": None,
+        "include_instagram": True,
+    }
+    assert payload == {
+        "status": "ready",
+        "updated_at": payload["updated_at"],
+        "source_statuses": {"instagram": {"status": "matched"}},
+        "corroboration": {"instagram": {"status": "ready"}},
+    }
+
+
 def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        detector,
+        "_tiktok_book_source_available",
+        lambda _source: True,
+    )
+    monkeypatch.setattr(
+        detector,
+        "corroborate_google_trends",
+        lambda *_args, **_kwargs: {"recent_avg": 55},
+    )
+    monkeypatch.setattr(
+        detector, "corroborate_wikipedia", lambda *_args, **_kwargs: None
+    )
+    monkeypatch.setattr(
+        detector,
+        "corroborate_reddit",
+        lambda *_args, **_kwargs: {
+            "recent_posts": 6,
+            "unique_subreddits": 2,
+            "match_confidence": 0.82,
+            "ambiguous_match": True,
+        },
+    )
+    monkeypatch.setattr(detector, "_corroborate_kindle", lambda *_args, **_kwargs: None)
+    instagram_calls = {"count": 0}
+    monkeypatch.setattr(
+        detector,
+        "corroborate_instagram_for_book",
+        lambda *_args, **_kwargs: (
+            instagram_calls.__setitem__("count", instagram_calls["count"] + 1)
+            or {"status": "empty", "summary": {"sample_post_count": 0}}
+        ),
+    )
+    monkeypatch.setattr(
+        detector, "corroborate_web_intel", lambda *_args, **_kwargs: None
+    )
+
+    payload = detector.run_tiktok_book_corroboration("Skybound", "N. Ray")
+
+    assert instagram_calls["count"] == 0
+    assert payload["corroboration"] == {"google_trends": {"recent_avg": 55}}
+    assert payload["source_statuses"] == {
+        "google_trends": {"status": "matched"},
+        "wikipedia": {"status": "empty"},
+        "reddit": {"status": "filtered_ambiguous"},
+        "kindle": {"status": "empty"},
+        "instagram": {"status": "disabled"},
+        "web_intel": {"status": "empty"},
+    }
+
+
+def test_run_tiktok_book_corroboration_can_include_instagram_when_enabled(
     monkeypatch,
 ):
     monkeypatch.setattr(
@@ -1151,7 +1245,11 @@ def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
         detector, "corroborate_web_intel", lambda *_args, **_kwargs: None
     )
 
-    payload = detector.run_tiktok_book_corroboration("Skybound", "N. Ray")
+    payload = detector.run_tiktok_book_corroboration(
+        "Skybound",
+        "N. Ray",
+        include_instagram=True,
+    )
 
     assert payload["corroboration"] == {"google_trends": {"recent_avg": 55}}
     assert payload["source_statuses"] == {

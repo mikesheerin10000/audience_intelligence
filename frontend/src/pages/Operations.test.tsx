@@ -112,6 +112,7 @@ describe("Operations alert rescue", () => {
     expect(screen.getByLabelText("noise")).toBeTruthy();
     expect(screen.getByLabelText("Dry run")).toBeTruthy();
     expect(screen.getByLabelText("Send notifications")).toBeTruthy();
+    expect(screen.getByLabelText("Refresh corroboration from live providers")).toBeTruthy();
   });
 
   it("hides the alert rescue form for non-admin users", async () => {
@@ -138,18 +139,21 @@ describe("Operations alert rescue", () => {
     const noise = screen.getByLabelText("noise") as HTMLInputElement;
     const dryRun = screen.getByLabelText("Dry run") as HTMLInputElement;
     const sendNotifications = screen.getByLabelText("Send notifications") as HTMLInputElement;
+    const refreshCorroboration = screen.getByLabelText("Refresh corroboration from live providers") as HTMLInputElement;
 
     expect(pending.checked).toBe(true);
     expect(medium.checked).toBe(true);
     expect(noise.checked).toBe(true);
     expect(dryRun.checked).toBe(true);
     expect(sendNotifications.disabled).toBe(true);
+    expect(refreshCorroboration.checked).toBe(false);
 
     fireEvent.change(daysBackInput, { target: { value: "45" } });
     fireEvent.click(medium);
     fireEvent.click(noise);
     fireEvent.click(dryRun);
     fireEvent.click(sendNotifications);
+    fireEvent.click(refreshCorroboration);
     fireEvent.click(screen.getByRole("button", { name: "Run Alert Rescue" }));
 
     await waitFor(() => {
@@ -163,6 +167,7 @@ describe("Operations alert rescue", () => {
             statuses: ["pending"],
             dry_run: false,
             send_notifications: true,
+            refresh_corroboration: true,
           }),
         }),
       );

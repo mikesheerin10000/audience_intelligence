@@ -368,6 +368,169 @@ def test_merge_corroboration_does_not_replace_rich_prior_with_status_only_matche
     assert "unique_subreddits" in merged["reddit"]
 
 
+def test_rescue_recent_alerts_default_mode_skips_live_recorroboration(monkeypatch):
+    rows = [
+        {
+            "id": 91,
+            "source": "kindle",
+            "source_ref": {"asin": "A91"},
+            "subject_title": "Book Default Rescue",
+            "subject_author": "Author Default",
+            "corroboration": {"google_trends": {"recent_avg": 40}},
+            "triage_status": "pending",
+            "spike_metric": "bsr",
+            "current_value": 5000,
+            "avg_7d": 10000,
+            "avg_30d": 20000,
+            "improvement": 1.0,
+            "details": {},
+        }
+    ]
+    called = {"count": 0}
+
+    monkeypatch.setattr("db.connection.execute_query", lambda _q, _p=None: rows)
+    monkeypatch.setattr(
+        triage_module,
+        "_recorroborate_alert",
+        lambda _row: called.__setitem__("count", called["count"] + 1) or {},
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "execute_write",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("dry-run should not write")
+        ),
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "_notify_single_alert",
+        lambda _alert_id: (_ for _ in ()).throw(
+            AssertionError("dry-run should not notify")
+        ),
+    )
+
+    result = triage_module.rescue_recent_alerts(days_back=90, dry_run=True)
+
+    assert result["scanned"] == 1
+    assert called["count"] == 0
+    assert result["notifications_sent"] == 0
+
+
+def test_rescue_recent_alerts_refresh_mode_calls_live_recorroboration(monkeypatch):
+    rows = [
+        {
+            "id": 92,
+            "source": "kindle",
+            "source_ref": {"asin": "A92"},
+            "subject_title": "Book Live Rescue",
+            "subject_author": "Author Live",
+            "corroboration": {"google_trends": {"recent_avg": 10}},
+            "triage_status": "pending",
+            "spike_metric": "bsr",
+            "current_value": 5000,
+            "avg_7d": 10000,
+            "avg_30d": 20000,
+            "improvement": 1.0,
+            "details": {},
+        }
+    ]
+    called = {"count": 0}
+
+    monkeypatch.setattr("db.connection.execute_query", lambda _q, _p=None: rows)
+    monkeypatch.setattr(
+        triage_module,
+        "_recorroborate_alert",
+        lambda _row: (
+            called.__setitem__("count", called["count"] + 1)
+            or {"google_trends": {"recent_avg": 80}}
+        ),
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "execute_write",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("dry-run should not write")
+        ),
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "_notify_single_alert",
+        lambda _alert_id: (_ for _ in ()).throw(
+            AssertionError("dry-run should not notify")
+        ),
+    )
+
+    result = triage_module.rescue_recent_alerts(
+        days_back=90,
+        dry_run=True,
+        refresh_corroboration=True,
+    )
+
+    assert result["scanned"] == 1
+    assert called["count"] == 1
+    assert result["would_change"] == 1
+    assert result["notifications_sent"] == 0
+
+
+def test_rescue_recent_alerts_stored_only_bypasses_merge_for_status_only_payload(
+    monkeypatch,
+):
+    rows = [
+        {
+            "id": 93,
+            "source": "kindle",
+            "source_ref": {"asin": "A93"},
+            "subject_title": "Book Status Only",
+            "subject_author": "Author Status",
+            "corroboration": {"google_trends": {"status": "error"}},
+            "triage_status": "pending",
+            "spike_metric": "bsr",
+            "current_value": 5000,
+            "avg_7d": 10000,
+            "avg_30d": 20000,
+            "improvement": 1.0,
+            "details": {},
+        }
+    ]
+
+    monkeypatch.setattr("db.connection.execute_query", lambda _q, _p=None: rows)
+    monkeypatch.setattr(
+        triage_module,
+        "_recorroborate_alert",
+        lambda _row: (_ for _ in ()).throw(
+            AssertionError("stored-only rescue should not fetch live corroboration")
+        ),
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "_merge_corroboration",
+        lambda _prior, _fresh: (_ for _ in ()).throw(
+            AssertionError("stored-only rescue should bypass merge")
+        ),
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "execute_write",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("dry-run should not write")
+        ),
+    )
+    monkeypatch.setattr(
+        triage_module,
+        "_notify_single_alert",
+        lambda _alert_id: (_ for _ in ()).throw(
+            AssertionError("dry-run should not notify")
+        ),
+    )
+
+    result = triage_module.rescue_recent_alerts(days_back=90, dry_run=True)
+
+    assert result["scanned"] == 1
+    assert result["would_change"] == 0
+    assert result["rescued"] == 0
+    assert result["notifications_sent"] == 0
+
+
 def test_rescue_recent_alerts_uses_computed_prior_result_for_deltas(monkeypatch):
     rows = [
         {
@@ -403,6 +566,7 @@ def test_rescue_recent_alerts_uses_computed_prior_result_for_deltas(monkeypatch)
         days_back=90,
         statuses=("high",),
         dry_run=True,
+        refresh_corroboration=True,
     )
     assert result["scanned"] == 1
     assert result["would_change"] == 1
@@ -457,7 +621,11 @@ def test_rescue_recent_alerts_dry_run_reports_status_changes_without_writes(
         ),
     )
 
-    result = triage_module.rescue_recent_alerts(days_back=90, dry_run=True)
+    result = triage_module.rescue_recent_alerts(
+        days_back=90,
+        dry_run=True,
+        refresh_corroboration=True,
+    )
     assert result["scanned"] == 1
     assert result["would_change"] == 1
     assert result["notifications_sent"] == 0
@@ -600,7 +768,11 @@ def test_rescue_recent_alerts_live_path_uses_single_write_for_corroboration_and_
         lambda _id: {"notified": 1, "slack_sent": False, "email_sent": True},
     )
 
-    result = triage_module.rescue_recent_alerts(statuses=("pending",), dry_run=False)
+    result = triage_module.rescue_recent_alerts(
+        statuses=("pending",),
+        dry_run=False,
+        refresh_corroboration=True,
+    )
 
     assert result["rescued"] == 1
     assert len(writes) == 1
@@ -672,7 +844,9 @@ def test_rescue_recent_alerts_one_shot_notification_calls_notify_once(monkeypatc
     monkeypatch.setattr(triage_module, "_notify_single_alert", fake_notify)
 
     result = triage_module.rescue_recent_alerts(
-        statuses=("medium", "high"), dry_run=False
+        statuses=("medium", "high"),
+        dry_run=False,
+        refresh_corroboration=True,
     )
     assert notify_calls == [41]
     assert result["notifications_sent"] == 1

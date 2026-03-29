@@ -116,7 +116,12 @@ def run_detection(category_id, as_of_date=None, corroborate=True):
     for alert in alerts:
         corr = {}
         if corroborate and not alert["is_likely_promo"]:
-            corr = corroborate_spike(alert["asin"], alert["title"], alert["author"])
+            corr = corroborate_spike(
+                alert["asin"],
+                alert["title"],
+                alert["author"],
+                include_instagram=False,
+            )
             alert["corroboration"] = corr
             logger.info(
                 "  Corroboration for %s: %s",

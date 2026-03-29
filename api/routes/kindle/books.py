@@ -112,7 +112,10 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
                 book = summary["book"]
                 if isinstance(book, dict):
                     corr = corroborate_spike(
-                        asin, str(book.get("title", "")), str(book.get("author", ""))
+                        asin,
+                        str(book.get("title", "")),
+                        str(book.get("author", "")),
+                        include_instagram=True,
                     )
                     if not isinstance(corr, dict):
                         corr = {}
@@ -202,7 +205,12 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
 
     title = str(product.get("title", ""))
     author = str(product.get("author", ""))
-    corroboration = corroborate_spike(asin, title, author)
+    corroboration = corroborate_spike(
+        asin,
+        title,
+        author,
+        include_instagram=True,
+    )
     if not isinstance(corroboration, dict):
         corroboration = {}
     _set_cached_corroboration(asin, corroboration)
