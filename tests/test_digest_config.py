@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,6 +11,9 @@ from db.connection import execute_query, execute_write
 client = TestClient(app)
 
 CONFIG_KEY = "digest_settings"
+
+MIGRATION_SQL_PATH = Path("db/migrations/023_user_notification_settings.sql")
+MIGRATION_SQL = MIGRATION_SQL_PATH.read_text()
 
 
 def _clear_config():
@@ -38,6 +42,7 @@ def _write_raw(cfg: dict):
 
 
 def _clear_user_notification_settings():
+    execute_write(MIGRATION_SQL, [])
     execute_write("DELETE FROM user_notification_settings", [])
 
 
