@@ -36,6 +36,7 @@ LLM_MODEL = "anthropic/claude-sonnet-4.6"
 SERPAPI_KEY = os.getenv("SERPAPI_KEY", "")
 
 KEEPA_API_KEY = os.getenv("KEEPA_API_KEY", "")
+KINDLE_BESTSELLER_LIMIT = int(os.getenv("KINDLE_BESTSELLER_LIMIT", "100"))
 
 TUMBLR_API_KEY = os.getenv("TUMBLR_API_KEY", "")
 

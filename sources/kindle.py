@@ -5,7 +5,7 @@ from datetime import date
 
 import requests
 
-from config.settings import KEEPA_API_KEY
+from config.settings import KEEPA_API_KEY, KINDLE_BESTSELLER_LIMIT
 from db.connection import execute_query, execute_write
 from scripts.backfill_keepa import (
     CSV_AMAZON_PRICE,
@@ -15,6 +15,7 @@ from scripts.backfill_keepa import (
     CSV_SALES_RANK,
     parse_interleaved,
 )
+from scripts.scan_kindle_categories import run_shared_kindle_scan
 from sources.base import BaseSource, DiscoveryResult, MetricResult
 from sources.keepa_client import KeepaClient
 
@@ -29,7 +30,7 @@ def _cat_filter(cat_ids_tuple):
 
 KEEPA_API = "https://api.keepa.com"
 PRODUCT_BATCH_SIZE = 20
-BESTSELLER_LIMIT = 100
+BESTSELLER_LIMIT = KINDLE_BESTSELLER_LIMIT
 
 
 class KindleSource(BaseSource):
@@ -162,149 +163,13 @@ class KindleSource(BaseSource):
         return None
 
     def discover(self) -> list[DiscoveryResult]:
-        logger.info("Starting Kindle bestseller discovery cycle (Keepa)")
         categories = self._get_tracked_categories()
-        if not categories:
-            logger.warning("No tracked Kindle categories found")
-            return []
-
-        today = date.today()
-        all_results = []
-
-        for cat in categories:
-            cat_id = cat["id"]
-            node_id = cat["amazon_node_id"]
-            cat_name = cat["category_name"]
-            cat_path = cat["category_path"]
-
-            existing = execute_query(
-                "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
-                (cat_id, today),
-            )
-            threshold = max(1, math.ceil(BESTSELLER_LIMIT * 0.8))
-            if existing and existing[0]["cnt"] >= threshold:
-                logger.info(
-                    "Category '%s' already has %d rankings (>= %d threshold), skipping",
-                    cat_name,
-                    existing[0]["cnt"],
-                    threshold,
-                )
-                continue
-
-            logger.info(
-                "Fetching bestsellers for category '%s' (node_id=%s)", cat_name, node_id
-            )
-            asins = self._fetch_bestseller_asins(node_id)
-            if asins is None:
-                logger.warning(
-                    "Failed to fetch bestsellers for category '%s'", cat_name
-                )
-                continue
-            if not asins:
-                logger.info("No bestsellers returned for category '%s'", cat_name)
-                continue
-
-            asins = asins[:BESTSELLER_LIMIT]
-
-            books_processed = 0
-            ku_count = 0
-
-            for i in range(0, len(asins), PRODUCT_BATCH_SIZE):
-                batch = asins[i : i + PRODUCT_BATCH_SIZE]
-                products = self._fetch_products(batch)
-
-                for rank_pos, product in enumerate(products, start=i + 1):
-                    bsr = self._get_current_bsr(product)
-                    book_id = self._upsert_book(product)
-                    if book_id is None:
-                        continue
-
-                    self._insert_ranking(book_id, cat_id, rank_pos, bsr, today)
-                    books_processed += 1
-
-                    if product.get("isKindleUnlimited", False):
-                        ku_count += 1
-
-                time.sleep(1)
-
-            yesterday = execute_query(
-                """
-                SELECT COUNT(DISTINCT book_id) as cnt
-                FROM kindle_ranking
-                WHERE category_id = %s AND snapshot_date = %s - INTERVAL '1 day'
-                """,
-                (cat_id, today),
-            )
-            _prev_count = yesterday[0]["cnt"] if yesterday else 0
-
-            today_books = execute_query(
-                """
-                SELECT COUNT(DISTINCT book_id) as cnt
-                FROM kindle_ranking
-                WHERE category_id = %s AND snapshot_date = %s
-                """,
-                (cat_id, today),
-            )
-            today_count = today_books[0]["cnt"] if today_books else 0
-
-            new_entrants = execute_query(
-                """
-                SELECT COUNT(*) as cnt FROM kindle_ranking kr
-                WHERE kr.category_id = %s AND kr.snapshot_date = %s
-                AND kr.book_id NOT IN (
-                    SELECT book_id FROM kindle_ranking
-                    WHERE category_id = %s AND snapshot_date = %s - INTERVAL '1 day'
-                )
-                """,
-                (cat_id, today, cat_id, today),
-            )
-            new_books = new_entrants[0]["cnt"] if new_entrants else 0
-
-            churn_rate = new_books / max(today_count, 1)
-            if churn_rate > 0.3:
-                growth_indicator = "high_churn"
-            elif churn_rate > 0.15:
-                growth_indicator = "moderate_churn"
-            else:
-                growth_indicator = None
-
-            confidence = min(
-                1.0, 0.4 + churn_rate + (ku_count / max(books_processed, 1)) * 0.2
-            )
-
-            result = DiscoveryResult(
-                source="kindle",
-                raw_title=cat_name,
-                confidence=round(confidence, 3),
-                growth_indicator=growth_indicator,
-                category_context=cat_path,
-                metadata={
-                    "node_id": node_id,
-                    "category_id": cat_id,
-                    "books_processed": books_processed,
-                    "new_entrants": new_books,
-                    "churn_rate": round(churn_rate, 4),
-                    "ku_count": ku_count,
-                    "snapshot_date": today.isoformat(),
-                },
-            )
-            all_results.append(result)
-            logger.info(
-                "Category '%s': %d books processed, %d new entrants, churn=%.2f%%",
-                cat_name,
-                books_processed,
-                new_books,
-                churn_rate * 100,
-            )
-
-        logger.info(
-            "Kindle discovery complete: %d categories scanned, %d results, %d API requests (tokens left: %s)",
-            len(categories),
-            len(all_results),
-            self._request_count,
-            self._tokens_left,
+        run_shared_kindle_scan(
+            categories,
+            top_n=KINDLE_BESTSELLER_LIMIT,
+            progress_sender=None,
         )
-        return all_results
+        return []
 
     def measure(
         self, topic_id: int, topic_slug: str, aliases: list[str]

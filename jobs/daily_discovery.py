@@ -34,6 +34,7 @@ from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
 from sources.youtube import YouTubeSource
+from scripts.scan_kindle_categories import get_tracked_categories, run_shared_kindle_scan
 
 logger = logging.getLogger(__name__)
 
@@ -202,10 +203,14 @@ def _mark_kindle_keepa_success_if_present(source: str) -> None:
 
 
 def run_kindle_discovery_phase() -> dict[str, Any]:
-    kindle_source = KindleSource()
-    kindle_discoveries = kindle_source.discover()
-    store_discoveries(kindle_discoveries)
-    return {"count": len(kindle_discoveries)}
+    categories = get_tracked_categories()
+    summary = run_shared_kindle_scan(
+        categories,
+        top_n=settings.KINDLE_BESTSELLER_LIMIT,
+        progress_sender=None,
+    )
+    store_discoveries([])
+    return summary
 
 
 def run_google_trends_discovery_phase() -> dict[str, Any]:

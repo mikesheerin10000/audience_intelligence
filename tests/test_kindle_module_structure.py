@@ -1,3 +1,6 @@
+import re
+from pathlib import Path
+
 from api.routes import kindle
 
 
@@ -10,3 +13,49 @@ def test_kindle_router_keeps_core_endpoint_paths():
     assert "/api/kindle/book/{asin}/full" in paths
     assert "/api/discoveries/google-trends/track" in paths
     assert "/api/discoveries/youtube/track" in paths
+
+
+def test_kindle_scan_defaults_share_same_bestseller_limit():
+    import sources.kindle as kindle_source
+    import scripts.scan_kindle_categories as scan_script
+
+    assert kindle_source.BESTSELLER_LIMIT == scan_script.DEFAULT_TOP_N
+
+
+def test_kindle_scan_justfile_uses_shared_default():
+    text = Path("justfile").read_text()
+    match = re.search(r'kindle-scan category_id="" top_n="([^"]+)"', text)
+
+    assert match
+    assert "KINDLE_DEFAULT" in match.group(1)
+
+
+def test_run_kindle_discovery_phase_uses_shared_scan_helper(monkeypatch):
+    from jobs import daily_discovery
+
+    captured = {}
+
+    def fake_scan(categories, *, top_n, **kwargs):
+        captured["categories"] = categories
+        captured["top_n"] = top_n
+        return {"categories_scanned": 3, "rows_written": 300}
+
+    monkeypatch.setattr(daily_discovery, "run_shared_kindle_scan", fake_scan)
+    monkeypatch.setattr(daily_discovery, "get_tracked_categories", lambda: [])
+
+    result = daily_discovery.run_kindle_discovery_phase()
+
+    assert result["categories_scanned"] == 3
+    assert result["rows_written"] == 300
+    assert captured["categories"] == []
+    from config import settings
+
+    assert captured["top_n"] == settings.KINDLE_BESTSELLER_LIMIT
+
+
+def test_run_shared_kindle_scan_empty():
+    from scripts.scan_kindle_categories import run_shared_kindle_scan
+
+    summary = run_shared_kindle_scan([])
+    assert summary["categories_requested"] == 0
+    assert summary["rows_written"] == 0

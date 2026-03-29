@@ -57,9 +57,11 @@ TikTokDiscovery           --> /api/operations/tiktok/scan --> scan + detect spik
 TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot table
 ```
 
-**Data flow**: Source scanners (Kindle, TikTok, Instagram) write raw data to source-specific tables, then spike detectors write to a unified `discovery_alert` inbox. When a user promotes an alert to a topic, AI resolves source identifiers and backfills historical data from 15 sources into `signal_snapshot`. A composite velocity score is computed across all sources.
+**Data flow**: Source scanners (Kindle, TikTok, Instagram) write raw data to source-specific tables, then spike detectors write to a unified `discovery_alert` inbox. The Kindle scanner now uses the shared `KINDLE_BESTSELLER_LIMIT` to pull the configured depth across the daily pipeline and the `just kindle-scan` command, while `bootstrap-demo` still pins `top_n=50` for legacy seed runs. When a user promotes an alert to a topic, AI resolves source identifiers and backfills historical data from 15 sources into `signal_snapshot`. A composite velocity score is computed across all sources.
 
 **Spike detection**: Both Kindle and TikTok detectors compare 7-day vs 30-day rolling averages. A spike fires when improvement >= 50% and velocity ratio >= 1.5x.
+
+Kindle `high` alerts still require a score of at least 60, but a Kindle-only auto-surface gate promotes strong medium alerts (typically scoring 45+) when the origin spike is solid and at least one other source confirms the signal, letting operators see promising Kindle stories before they reach the traditional `high` band.
 
 ## Data Sources
 
