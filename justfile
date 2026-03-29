@@ -53,7 +53,7 @@ frontend-install:
     cd frontend && npm install
 
 # Bootstrap Scan + Time Machine data (requires KEEPA_API_KEY). See README.
-bootstrap-demo top_n="50":
+bootstrap-demo top_n="100":
     #!/usr/bin/env bash
     set -euo pipefail
     echo "=== Step 1/2: Scanning tracked Kindle categories (top {{ top_n }} books each) ==="
@@ -85,7 +85,7 @@ quick date="":
 # This is the data that powers the Scan page and Time Machine.
 
 # Scan Kindle categories via Keepa into kindle_ranking (years of BSR history per book)
-kindle-scan category_id="" top_n="50":
+kindle-scan category_id="" top_n="100":
     uv run python -m scripts.scan_kindle_categories {{ if category_id != "" { "--category-id " + category_id } else { "--all" } }} --top-n {{ top_n }}
 
 # Detect BSR spikes from kindle_ranking and store discovery_alert rows (no API calls)

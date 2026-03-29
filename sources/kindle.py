@@ -5,7 +5,7 @@ from datetime import date
 
 import requests
 
-from config.settings import KEEPA_API_KEY
+from config.settings import KEEPA_API_KEY, KINDLE_BESTSELLER_LIMIT
 from db.connection import execute_query, execute_write
 from scripts.backfill_keepa import (
     CSV_AMAZON_PRICE,
@@ -29,7 +29,7 @@ def _cat_filter(cat_ids_tuple):
 
 KEEPA_API = "https://api.keepa.com"
 PRODUCT_BATCH_SIZE = 20
-BESTSELLER_LIMIT = 100
+BESTSELLER_LIMIT = KINDLE_BESTSELLER_LIMIT
 
 
 class KindleSource(BaseSource):

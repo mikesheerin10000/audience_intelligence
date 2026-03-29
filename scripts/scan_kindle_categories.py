@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 
 import requests
 
-from config.settings import KEEPA_API_KEY
+from config.settings import KEEPA_API_KEY, KINDLE_BESTSELLER_LIMIT
 from db.app_config import count_tracked_kindle_rows, record_kindle_keepa_success
 from db.connection import execute_batch, execute_query, execute_write
 from scripts.backfill_keepa import (
@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 _category_name_cache: dict[str, str] = {}
 
 KEEPA_CLIENT = KeepaClient(api_key=KEEPA_API_KEY, raise_on_error=True)
+DEFAULT_TOP_N = KINDLE_BESTSELLER_LIMIT
 
 
 def get_tracked_categories():
@@ -306,7 +307,7 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
 
 
 def scan_category(
-    category_db_id, node_id, category_name, top_n=50, today_only=False, force=False
+    category_db_id, node_id, category_name, top_n=DEFAULT_TOP_N, today_only=False, force=False
 ):
     logger.info(
         "Scanning category: %s (node %s, top %d, today_only=%s, force=%s)",
@@ -424,8 +425,8 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
     parser.add_argument(
         "--top-n",
         type=int,
-        default=50,
-        help="Number of top books per category (default 50)",
+        default=DEFAULT_TOP_N,
+        help=f"Number of top books per category (default {DEFAULT_TOP_N})",
     )
     parser.add_argument(
         "--today-only",
