@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.app import app
+from api.auth import service as auth_service
 from api.routes import digest as digest_routes
 from db.connection import execute_query, execute_write
 
@@ -106,6 +107,42 @@ def clean_config():
     yield
     _clear_config()
     _clear_user_notification_settings()
+
+
+class TestNotificationServiceHelpers:
+    def test_get_user_notification_settings_defaults(self):
+        user_id = _insert_user("helper_user")
+        settings = auth_service.get_user_notification_settings(user_id)
+        assert settings["email_address"] == ""
+        assert settings["digest_email_enabled"] is False
+        assert settings["alert_email_enabled"] is False
+        assert settings["frequency"] == "daily"
+
+    def test_upsert_user_notification_settings_and_list_alert_recipients(self):
+        user_id = _insert_user("recipient")
+        auth_service.upsert_user_notification_settings(
+            user_id,
+            email_address="notify@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=True,
+            frequency="daily",
+        )
+        recipients = auth_service.list_alert_email_recipients()
+        assert "notify@example.com" in recipients
+
+    def test_list_digest_recipients_respects_frequency(self):
+        user_id = _insert_user("weekly_user")
+        auth_service.upsert_user_notification_settings(
+            user_id,
+            email_address="weekly@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="weekly",
+        )
+        daily_list = auth_service.list_digest_email_recipients("daily")
+        weekly_list = auth_service.list_digest_email_recipients("weekly")
+        assert "weekly@example.com" not in daily_list
+        assert "weekly@example.com" in weekly_list
 
 
 class TestUserNotificationSettings:
