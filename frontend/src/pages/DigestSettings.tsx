@@ -133,9 +133,10 @@ export default function DigestSettings() {
       <div className="card">
         <h3 style={{ marginBottom: "1rem" }}>Your email settings</h3>
         <div className="form-grid">
-          <label>
+          <label htmlFor="digest-email-address">
             <span className="muted" style={{ fontSize: "0.8rem" }}>Email address</span>
             <input
+              id="digest-email-address"
               type="email"
               placeholder="producer@studio.com"
               value={emailAddress}
@@ -150,8 +151,9 @@ export default function DigestSettings() {
               style={{ width: "100%" }}
             />
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <label htmlFor="digest-email-enabled" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <input
+              id="digest-email-enabled"
               type="checkbox"
               checked={digestEmailEnabled}
               disabled={!hasEmailAddress}
@@ -159,8 +161,9 @@ export default function DigestSettings() {
             />
             Enable digest emails
           </label>
-          <label style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+          <label htmlFor="alert-email-enabled" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
             <input
+              id="alert-email-enabled"
               type="checkbox"
               checked={alertEmailEnabled}
               disabled={!hasEmailAddress}

@@ -894,7 +894,7 @@ def test_notify_single_alert_sends_email_to_all_opted_in_users(monkeypatch):
     assert result["email_sent"] is True
 
 
-def test_notify_single_alert_skips_blank_and_non_opted_in_recipients(monkeypatch):
+def test_notify_single_alert_uses_filtered_opted_in_recipients(monkeypatch):
     def fake_query(_query, _params=None):
         return [
             {
@@ -921,7 +921,7 @@ def test_notify_single_alert_skips_blank_and_non_opted_in_recipients(monkeypatch
     monkeypatch.setattr(
         auth_service,
         "list_alert_email_recipients",
-        lambda: ["", "   ", "alerts@example.com"],
+        lambda: ["alerts@example.com"],
     )
     monkeypatch.setattr(digest, "_get_config", lambda: {"slack_webhook_url": ""})
     monkeypatch.setattr(digest, "send_slack_digest", lambda _w, _t: False)

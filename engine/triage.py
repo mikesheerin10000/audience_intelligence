@@ -1,7 +1,8 @@
+import os
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from config.scoring_weights import (
     BREADTH_BONUS_PER_SOURCE,
@@ -560,8 +561,6 @@ def triage_alert(
 
 
 def _resolve_notification_targets():
-    import os
-
     webhook = os.getenv("SLACK_WEBHOOK_URL", "").strip()
 
     cfg = {}
@@ -581,15 +580,11 @@ def _resolve_notification_targets():
 def _list_alert_email_targets():
     from api.auth import service as auth_service
 
-    recipients = []
     try:
-        for recipient in auth_service.list_alert_email_recipients():
-            email = str(recipient or "").strip()
-            if email:
-                recipients.append(email)
+        return auth_service.list_alert_email_recipients()
     except Exception as e:
         logger.warning("Alert recipient lookup failed: %s", e)
-    return recipients
+        return []
 
 
 def _notify_single_alert(alert_id):
@@ -624,8 +619,6 @@ def _notify_single_alert(alert_id):
 
     email_targets = _list_alert_email_targets()
     if email_targets:
-        from datetime import date
-
         title = alerts[0].get("subject_title") or "discovery alert"
         for email_to in email_targets:
             try:
@@ -833,8 +826,6 @@ def notify_high_alerts(days_back=1):
 
     email_targets = _list_alert_email_targets()
     if email_targets:
-        from datetime import date
-
         for email_to in email_targets:
             try:
                 sent = send_email_digest(

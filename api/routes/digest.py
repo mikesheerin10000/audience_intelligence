@@ -22,15 +22,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-class DigestConfig(BaseModel):
-    email_address: str = ""
-    digest_email_enabled: bool = False
-    alert_email_enabled: bool = False
-    slack_enabled: bool = False
-    slack_webhook_url: str = ""
-    frequency: str = "daily"
-
-
 def _get_config() -> dict:
     rows = _safe_query(
         "SELECT config_value FROM app_config WHERE config_key = 'digest_settings' LIMIT 1"
@@ -99,6 +90,8 @@ def update_digest_config(payload: DigestConfigUpdate, request: Request):
         "slack_enabled": bool(slack_enabled) if slack_enabled is not None else False,
         "slack_webhook_url": webhook,
     }
+    # Keep Slack validation ahead of any writes so mixed storage updates stay
+    # effectively atomic for user-visible behavior.
     user_id = int(current_user["id"])
     user_settings = auth_service.get_user_notification_settings(user_id)
     email_field_names = {
@@ -404,6 +397,8 @@ def send_digest_now(request: Request, force: bool = False):
         cfg = {}
 
     user_settings = auth_service.get_user_notification_settings(int(current_user["id"]))
+    # "Send now" is intentionally a preview-to-self action from the UI.
+    # Scheduled/batch fan-out to all opted-in digest recipients is a separate path.
     frequency = user_settings.get("frequency", "daily")
     if not force and frequency == "weekly" and date.today().weekday() != 0:
         return {

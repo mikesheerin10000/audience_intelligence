@@ -301,7 +301,7 @@ def list_alert_email_recipients() -> list[str]:
 def list_digest_email_recipients(frequency: str | None = None) -> list[dict]:
     params = []
     query = """
-        SELECT email_address
+        SELECT email_address, frequency
         FROM user_notification_settings
         WHERE digest_email_enabled = TRUE
           AND email_address <> ''
@@ -309,16 +309,7 @@ def list_digest_email_recipients(frequency: str | None = None) -> list[dict]:
     if frequency:
         query += " AND frequency = %s"
         params.append(_normalize_frequency_value(frequency))
-    rows = _safe_query(
-        """
-        SELECT email_address, frequency
-        FROM user_notification_settings
-        WHERE digest_email_enabled = TRUE
-          AND email_address <> ''
-        """
-        + (" AND frequency = %s" if frequency else ""),
-        params,
-    )
+    rows = _safe_query(query, params)
     return [
         {
             "email_address": row["email_address"],
