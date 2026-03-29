@@ -98,16 +98,45 @@ def update_digest_config(payload: DigestConfigUpdate, request: Request):
         "slack_webhook_url": webhook,
     }
     user_id = int(current_user["id"])
-    email_address = payload.email_address or ""
-    digest_enabled = payload.digest_email_enabled and bool(email_address.strip())
-    alert_enabled = payload.alert_email_enabled and bool(email_address.strip())
-    auth_service.upsert_user_notification_settings(
-        user_id,
-        email_address=email_address,
-        digest_email_enabled=digest_enabled,
-        alert_email_enabled=alert_enabled,
-        frequency=payload.frequency,
-    )
+    user_settings = auth_service.get_user_notification_settings(user_id)
+    email_field_names = {
+        "email_address",
+        "digest_email_enabled",
+        "alert_email_enabled",
+        "frequency",
+    }
+    email_fields_set = fields_set & email_field_names
+    if email_fields_set:
+        email_address = (
+            payload.email_address
+            if "email_address" in email_fields_set
+            else user_settings["email_address"]
+        )
+        digest_toggle = (
+            payload.digest_email_enabled
+            if "digest_email_enabled" in email_fields_set
+            else user_settings["digest_email_enabled"]
+        )
+        alert_toggle = (
+            payload.alert_email_enabled
+            if "alert_email_enabled" in email_fields_set
+            else user_settings["alert_email_enabled"]
+        )
+        frequency = (
+            payload.frequency
+            if "frequency" in email_fields_set
+            else user_settings["frequency"]
+        )
+        clean_email = email_address or ""
+        digest_enabled = digest_toggle and bool(clean_email.strip())
+        alert_enabled = alert_toggle and bool(clean_email.strip())
+        auth_service.upsert_user_notification_settings(
+            user_id,
+            email_address=clean_email,
+            digest_email_enabled=digest_enabled,
+            alert_email_enabled=alert_enabled,
+            frequency=frequency,
+        )
     try:
         _save_config(slack_cfg)
     except Exception:

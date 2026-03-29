@@ -1,3 +1,4 @@
+import datetime
 import json
 from pathlib import Path
 
@@ -309,6 +310,40 @@ class TestUserNotificationSettings:
         assert "slack_enabled" not in body
         assert "slack_webhook_source" not in body
 
+    def test_partial_update_preserves_existing_email_settings(self, monkeypatch):
+        user_id = _insert_user("partial")
+        _upsert_user_notification_settings(
+            user_id,
+            email_address="partial@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=True,
+            frequency="weekly",
+        )
+        _write_raw({"slack_webhook_url": "https://hooks.slack.com/source", "slack_enabled": True})
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        resp = client.post(
+            "/api/digest/config",
+            json={
+                "slack_enabled": False,
+                "slack_webhook_url": "https://hooks.slack.com/updated",
+            },
+        )
+        assert resp.status_code == 200
+        rows = execute_query(
+            "SELECT email_address, digest_email_enabled, alert_email_enabled, frequency FROM user_notification_settings WHERE user_id = %s",
+            [user_id],
+        )
+        assert rows
+        assert rows[0]["email_address"] == "partial@example.com"
+        assert rows[0]["digest_email_enabled"] is True
+        assert rows[0]["alert_email_enabled"] is True
+        assert rows[0]["frequency"] == "weekly"
+
     def test_post_digest_config_preserves_slack_state_when_omitted(self):
         _write_raw({"slack_enabled": True, "slack_webhook_url": "https://hooks.slack.com/keep"})
         resp = client.post(
@@ -533,6 +568,14 @@ class TestDigestSend:
             alert_email_enabled=False,
             frequency="daily",
         )
+        other_id = _insert_user("other")
+        _upsert_user_notification_settings(
+            other_id,
+            email_address="other@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="daily",
+        )
         _write_raw({"email_enabled": True, "email_to": "legacy@example.com", "slack_enabled": False, "slack_webhook_url": ""})
         monkeypatch.setattr(
             digest_routes,
@@ -567,6 +610,14 @@ class TestDigestSend:
             lambda request: {"id": user_id},
             raising=False,
         )
+        class StaticDate:
+            _today = datetime.date(2026, 3, 28)
+
+            @classmethod
+            def today(cls):
+                return cls._today
+
+        monkeypatch.setattr(digest_routes, "date", StaticDate)
         resp = client.post("/api/digest/send")
         assert resp.status_code == 200
         assert resp.json()["skipped"] is True
@@ -598,3 +649,38 @@ class TestDigestSend:
         assert resp.status_code == 200
         assert resp.json()["email_sent"] is False
         assert called == []
+
+    def test_send_digest_now_ignores_other_users(self, monkeypatch):
+        user_id = _insert_user("isolate")
+        _upsert_user_notification_settings(
+            user_id,
+            email_address="isolate@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="daily",
+        )
+        other_id = _insert_user("extra")
+        _upsert_user_notification_settings(
+            other_id,
+            email_address="extra@example.com",
+            digest_email_enabled=True,
+            alert_email_enabled=False,
+            frequency="daily",
+        )
+        monkeypatch.setattr(
+            digest_routes,
+            "require_current_user",
+            lambda request: {"id": user_id},
+            raising=False,
+        )
+        sent = []
+
+        def fake_send_email(to_addr, subject, html, text):
+            sent.append(to_addr)
+            return True
+
+        monkeypatch.setattr(digest_routes, "send_email_digest", fake_send_email)
+        resp = client.post("/api/digest/send?force=true")
+        assert resp.status_code == 200
+        assert resp.json()["email_sent"] is True
+        assert sent == ["isolate@example.com"]
