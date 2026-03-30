@@ -21,7 +21,9 @@ _WEB_INTEL_MAX_ALERT_IDS = 25
 
 
 class DashboardWebIntelRefreshRequest(BaseModel):
-    alert_ids: list[int] = Field(default_factory=list, max_length=_WEB_INTEL_MAX_ALERT_IDS)
+    alert_ids: list[int] = Field(
+        default_factory=list, max_length=_WEB_INTEL_MAX_ALERT_IDS
+    )
 
 
 def _cached(key: str, ttl: int, fn):
