@@ -534,6 +534,12 @@ def filter_relevant_posts(posts, title, author=None):
             if signal["is_match"]:
                 strict_matches.append(post)
     except Exception:
+        logger.warning(
+            "Strict TikTok relevance matching failed for title=%r author=%r",
+            title,
+            author,
+            exc_info=True,
+        )
         strict_matches = []
 
     if strict_matches or is_generic_title:

@@ -135,7 +135,7 @@ def _tiktok_keyword_metric_rows(
         params,
     )
     if latest_only:
-        rows = [max(rows, key=lambda row: row.get("snapshot_date"))] if rows else []
+        rows = sorted(rows, key=lambda row: row.get("snapshot_date"), reverse=True)[:1]
 
     results: list[dict] = []
     for row in rows:
