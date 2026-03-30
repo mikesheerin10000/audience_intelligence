@@ -45,9 +45,7 @@ _KEYWORD_DAILY_UPSERT_SQL = """
 
 def _validated_days_back(days_back: int) -> int:
     if days_back < 1 or days_back > MAX_REPAIR_DAYS_BACK:
-        raise ValueError(
-            f"days_back must be between 1 and {MAX_REPAIR_DAYS_BACK}"
-        )
+        raise ValueError(f"days_back must be between 1 and {MAX_REPAIR_DAYS_BACK}")
     return days_back
 
 
@@ -151,7 +149,9 @@ def _target_topic_ids(
     else:
         raise ValueError(f"Unsupported repair scope: {scope}")
 
-    return _dedupe_ints(row["topic_id"] if "topic_id" in row else row["id"] for row in rows)
+    return _dedupe_ints(
+        row["topic_id"] if "topic_id" in row else row["id"] for row in rows
+    )
 
 
 def _store_topic_day(
@@ -164,7 +164,9 @@ def _store_topic_day(
     day_top: list[dict[str, object]],
     dry_run: bool,
 ) -> None:
-    meta = json.dumps({"keywords": keywords, "source_api": "ensembledata_keyword_search"})
+    meta = json.dumps(
+        {"keywords": keywords, "source_api": "ensembledata_keyword_search"}
+    )
     top_posts_json = json.dumps(day_top)
 
     if dry_run:
@@ -176,7 +178,14 @@ def _store_topic_day(
     )
     execute_write(
         UPSERT_SQL,
-        (topic_id, "tiktok", "avg_views", round(float(stats["avg_views"]), 2), meta, dt),
+        (
+            topic_id,
+            "tiktok",
+            "avg_views",
+            round(float(stats["avg_views"]), 2),
+            meta,
+            dt,
+        ),
     )
     execute_write(
         UPSERT_SQL,
@@ -233,7 +242,11 @@ def repair_topic_keyword_rows(
     today = today or date.today()
     start_date = today - timedelta(days=days_back - 1)
 
-    keywords = [str(keyword).strip() for keyword in cfg.get("keywords", []) if str(keyword).strip()]
+    keywords = [
+        str(keyword).strip()
+        for keyword in cfg.get("keywords", [])
+        if str(keyword).strip()
+    ]
     if not keywords:
         logger.warning("No TikTok keywords for topic %d", topic_id)
         return {

@@ -1,5 +1,5 @@
-from datetime import date
 import json
+from datetime import date
 
 from scripts import backfill_tiktok_keywords as repair_mod
 
@@ -84,9 +84,7 @@ def test_repair_topic_keyword_rows_uses_relevant_posts_and_zeros_stale_days(
     }
 
     keyword_writes = [
-        params
-        for sql, params in writes
-        if "INSERT INTO tiktok_keyword_daily" in sql
+        params for sql, params in writes if "INSERT INTO tiktok_keyword_daily" in sql
     ]
     assert keyword_writes == [
         (
