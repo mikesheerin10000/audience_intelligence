@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 
 import { relativeDate } from "../lib/dates";
+import { triageConfidenceLabel, triageScoreText, triageScoreTitle } from "../lib/format";
 import type { AgentFinding } from "../lib/types";
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -24,6 +25,9 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
   const displayTitle = finding.subject_author
     ? `${finding.subject_title} -- ${finding.subject_author}`
     : finding.subject_title;
+  const confidenceLabel = triageConfidenceLabel(finding.triage_status);
+  const scoreText = triageScoreText(finding.corroboration_score);
+  const scoreTitle = triageScoreTitle(finding.corroboration_score, finding.triage_reasons);
   const scoreChipStyle =
     finding.triage_status === "medium"
       ? {
@@ -63,7 +67,7 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
         <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
           {sourceLabel.toUpperCase()}
         </span>
-        {finding.corroboration_score != null && (
+        {finding.triage_status && finding.triage_status !== "pending" && (
           <span
             className="chip"
             style={{
@@ -72,7 +76,12 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
               ...scoreChipStyle,
             }}
           >
-            Score {finding.corroboration_score}
+            {confidenceLabel}
+          </span>
+        )}
+        {scoreText && (
+          <span className="muted" style={{ fontSize: "0.75rem" }} title={scoreTitle}>
+            {scoreText}
           </span>
         )}
         <Link

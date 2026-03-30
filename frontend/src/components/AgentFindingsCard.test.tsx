@@ -24,7 +24,7 @@ function makeFinding(overrides: Partial<AgentFinding> = {}): AgentFinding {
 }
 
 describe("AgentFindingsCard", () => {
-  it("renders title, author, score, and AI digest", () => {
+  it("renders title, author, confidence label, and AI digest", () => {
     render(
       <MemoryRouter>
         <AgentFindingsCard finding={makeFinding()} />
@@ -32,7 +32,11 @@ describe("AgentFindingsCard", () => {
     );
 
     expect(screen.getByText("Test Book -- Test Author")).toBeTruthy();
-    expect(screen.getByText("Score 78")).toBeTruthy();
+    expect(screen.getByText("High confidence")).toBeTruthy();
+    expect(screen.getByText("Internal score 78/100")).toBeTruthy();
+    expect(
+      screen.getByText("Internal score 78/100").getAttribute("title"),
+    ).toContain("internal ranking signal");
     expect(screen.getByText("KINDLE")).toBeTruthy();
     expect(screen.getByText("+85%")).toBeTruthy();
     expect(screen.getByText("Strong cross-platform surge driven by viral TikTok content.")).toBeTruthy();
@@ -55,7 +59,7 @@ describe("AgentFindingsCard", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByText(/Score/)).toBeNull();
+    expect(screen.queryByText(/Internal score/)).toBeNull();
     expect(screen.getByText("Test Book -- Test Author")).toBeTruthy();
   });
 

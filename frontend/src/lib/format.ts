@@ -15,3 +15,37 @@ export const CORR_SOURCE_LABELS: Record<string, string> = {
   web_intel: "Web Intelligence",
   ai_digest: "AI Brief",
 };
+
+export function triageConfidenceLabel(status: string | null | undefined): string {
+  switch (status) {
+    case "high":
+      return "High confidence";
+    case "medium":
+      return "Review queue";
+    case "noise":
+      return "Low confidence";
+    default:
+      return "Pending review";
+  }
+}
+
+export function triageScoreText(score: number | null | undefined): string | null {
+  if (score == null) return null;
+  return `Internal score ${score}/100`;
+}
+
+export function triageScoreTitle(
+  score: number | null | undefined,
+  reasons: string[] | null | undefined,
+): string | undefined {
+  if (score == null) return undefined;
+  const lines = [
+    `Internal ranking score: ${score}/100`,
+    "Higher scores reflect stronger corroboration across supporting sources.",
+    "This is an internal ranking signal, not a probability.",
+  ];
+  if (reasons && reasons.length > 0) {
+    lines.push(...reasons);
+  }
+  return lines.join("\n");
+}

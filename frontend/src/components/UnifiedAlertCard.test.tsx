@@ -8,6 +8,47 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("UnifiedAlertCard triage labels", () => {
+  it("shows client-facing confidence labels and keeps the numeric score in the tooltip", () => {
+    render(
+      <MemoryRouter>
+        <UnifiedAlertCard
+          alert={{
+            id: 99,
+            source: "kindle",
+            alert_type: "bsr_spike",
+            subject_type: "book",
+            subject_title: "Fourth Wing",
+            subject_author: "Rebecca Yarros",
+            source_ref: { asin: "B000TEST", book_id: 1, category_id: 1 },
+            spike_metric: "bsr",
+            current_value: 100,
+            avg_7d: 150,
+            avg_30d: 300,
+            improvement: 0.66,
+            details: {},
+            corroboration: null,
+            topic_id: null,
+            detected_date: "2026-03-14",
+            status: "new",
+            corroboration_score: 34,
+            triage_status: "high",
+            triage_reasons: ["Google Trends avg=65", "Reddit 15 posts across 5 subreddits"],
+            triage_source_scores: null,
+          }}
+          actions={<></>}
+        />
+      </MemoryRouter>,
+    );
+
+    const chip = screen.getByText("High confidence");
+    expect(chip).toBeTruthy();
+    expect(chip.getAttribute("title")).toContain("Internal ranking score: 34/100");
+    expect(chip.getAttribute("title")).toContain("not a probability");
+    expect(screen.queryByText(/HIGH 34/)).toBeNull();
+  });
+});
+
 describe("UnifiedAlertCard Instagram corroboration", () => {
   it("renders structured Instagram corroboration details", () => {
     render(

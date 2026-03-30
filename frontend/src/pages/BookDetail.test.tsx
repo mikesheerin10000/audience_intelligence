@@ -137,6 +137,80 @@ describe("BookDetail Instagram corroboration", () => {
     expect(screen.getByText("Instagram")).toBeTruthy();
   });
 
+  it("renders clickable TikTok corroboration posts instead of a summary-only row", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse(
+          buildBookResponse({
+            tiktok: {
+              recent_posts: 20,
+              total_views: 1087666,
+              unique_creators: 20,
+              top_posts: [
+                {
+                  id: "7350000000000000001",
+                  author: "booktokreader",
+                  desc: "Maybe It's Fate by Heidi McLaughlin",
+                  views: 542000,
+                  likes: 48100,
+                },
+              ],
+            },
+          }),
+        );
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
+    fireEvent.click(screen.getByText(/Corroboration \(1 source\)/));
+
+    const postLink = screen.getByRole("link", { name: /@booktokreader/i });
+    expect(postLink.getAttribute("href")).toBe(
+      "https://www.tiktok.com/@booktokreader/video/7350000000000000001",
+    );
+    expect(screen.getByText(/542\.0K views/i)).toBeTruthy();
+  });
+
+  it("renders Instagram empty-state copy instead of raw JSON", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse(
+          buildBookResponse({
+            instagram: {
+              status: "empty",
+              generated_hashtags: ["maybeitsfate", "heidimclaughlin"],
+              matched_hashtags: [],
+              summary: {
+                sample_post_count: 0,
+                total_likes: 0,
+                total_comments: 0,
+                unique_creators: 0,
+              },
+              top_posts: [],
+              refreshed_at: "2026-03-30T03:35:43.003506+00:00",
+              source_api: "ensembledata_instagram_search",
+            },
+          }),
+        );
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
+    fireEvent.click(screen.getByText(/Corroboration \(1 source\)/));
+
+    expect(screen.getByText("No meaningful Instagram signal found")).toBeTruthy();
+    expect(screen.queryByText(/generated_hashtags/i)).toBeNull();
+    expect(screen.queryByText(/source_api/i)).toBeNull();
+  });
+
   it("renders cleaned categories without exposing raw Amazon nodes", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
