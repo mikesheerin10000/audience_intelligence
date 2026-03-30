@@ -178,7 +178,13 @@ const sections: FaqSection[] = [
         id: "ai-corroboration",
         question: "How does cross-platform corroboration work with AI?",
         answer:
-          "When a Kindle BSR spike or TikTok book mention spike is detected, the system checks whether other platforms show concurrent activity for the same IP. Claude helps map the IP to the right identifiers on each platform (subreddit name, hashtag, fandom tag). If corroboration is strong enough (score \u2265 60), the book is automatically promoted to a tracked topic and the system begins ongoing monitoring. The corroboration is only as good as that mapping \u2014 for well-known IPs it's very reliable, for obscure or generically-named ones there may be false matches.",
+          "When a Kindle BSR spike or TikTok book mention spike is detected, the system checks whether other platforms show concurrent activity for the same IP. Claude helps map the IP to the right identifiers on each platform and the system records match-confidence metadata so weak or ambiguous matches contribute little or nothing. That corroboration is then auto-triaged into high, medium, or noise. High-confidence discoveries are automatically promoted into tracked topics and ongoing monitoring begins; medium-confidence ones stay in review for a human decision.",
+      },
+      {
+        id: "ai-auto-triage",
+        question: "What does the agent do automatically after it detects a spike?",
+        answer:
+          "The autonomous flow is: detect a book-level spike, corroborate it across other sources, score the evidence, assign a triage status, and then decide whether to promote it. High-confidence discoveries are auto-promoted into the tracked portfolio; medium-confidence discoveries stay in the review queue; low-confidence ones remain noise. Promotion is not just a label change \u2014 it creates a tracked topic and starts the background setup needed for ongoing monitoring.",
       },
     ],
   },
@@ -202,7 +208,7 @@ const sections: FaqSection[] = [
         id: "false-positives",
         question: "How do you avoid false positives?",
         answer:
-          "Cross-platform corroboration. A BSR spike alone could be a promo, and a TikTok mention spike alone could be a passing trend. But when either is confirmed by Reddit activity, Wikipedia pageview surges, YouTube content, and web news, it's a real signal. Books that corroborate strongly enough are automatically promoted to tracked topics.",
+          "Cross-platform corroboration plus match-quality gating. A BSR spike alone could be a promo, and a TikTok mention spike alone could be a passing trend. The system also downranks or ignores ambiguous matches \u2014 especially for generic titles that collide with ordinary language. Books that still corroborate strongly enough after that filtering are automatically promoted to tracked topics.",
       },
       {
         id: "early-detection",
@@ -232,7 +238,7 @@ const sections: FaqSection[] = [
         id: "discovery-signals",
         question: "What about New Discoveries \u2014 how are those scored?",
         answer:
-          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. High-confidence discoveries (strong corroboration across multiple platforms) are automatically promoted to tracked topics. Lower-confidence ones remain as untriaged alerts for manual review.",
+          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. Separately, the agent auto-triages each discovery as high, medium, or noise based on corroboration quality. High-confidence discoveries are automatically promoted to tracked topics; medium-confidence ones remain in review; low-confidence ones stay as alerts only.",
       },
       {
         id: "signal-colors",
@@ -244,7 +250,7 @@ const sections: FaqSection[] = [
         id: "portfolio-vs-discovery",
         question: "What's the difference between Portfolio Signals and New Discoveries?",
         answer:
-          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are untriaged alerts from scans \u2014 IPs the system found via Kindle BSR or TikTok mention spikes. High-confidence ones are auto-promoted to tracked topics; the rest sit as alerts for manual triage.",
+          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first; only the strongest ones are auto-promoted into the tracked portfolio, while the rest remain in review or noise.",
       },
     ],
   },

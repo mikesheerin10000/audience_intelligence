@@ -259,6 +259,68 @@ def test_reddit_corroboration_does_not_accept_bookish_subreddit_alone(monkeypatc
     assert payload is None
 
 
+def test_reddit_corroboration_rejects_generic_title_even_with_bookish_context(
+    monkeypatch,
+):
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://www.reddit.com/search.json"
+        query = (params or {}).get("q", "")
+        if query == "The Tenant Freida McFadden":
+            return _FakeResponse(200, _reddit_payload([]))
+        if query == "The Tenant":
+            return _FakeResponse(
+                200,
+                _reddit_payload(
+                    [
+                        {
+                            "title": "The Tenant ending discussion",
+                            "selftext": "I just finished this book and need theories.",
+                            "subreddit": "books",
+                            "score": 61,
+                        }
+                    ]
+                ),
+            )
+        return _FakeResponse(200, _reddit_payload([]))
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_reddit("The Tenant", "Freida McFadden")
+
+    assert payload is None
+
+
+def test_reddit_corroboration_keeps_generic_title_when_author_is_present(monkeypatch):
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://www.reddit.com/search.json"
+        query = (params or {}).get("q", "")
+        if query == "The Tenant Freida McFadden":
+            return _FakeResponse(
+                200,
+                _reddit_payload(
+                    [
+                        {
+                            "title": "Finished The Tenant by Freida McFadden",
+                            "selftext": "This book ending was wild.",
+                            "subreddit": "thrillers",
+                            "score": 88,
+                        }
+                    ]
+                ),
+            )
+        return _FakeResponse(200, _reddit_payload([]))
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_reddit("The Tenant", "Freida McFadden")
+
+    assert payload is not None
+    assert payload["recent_posts"] == 1
+    assert payload["matched_query"] == "The Tenant Freida McFadden"
+
+
 def test_tiktok_corroboration_keeps_only_validated_posts_and_records_query(monkeypatch):
     monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
 

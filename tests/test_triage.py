@@ -126,14 +126,14 @@ class TestScoreCorroboration(unittest.TestCase):
     def test_multi_source_medium(self):
         result = score_corroboration(
             {
-                "google_trends": {"recent_avg": 45},
-                "wikipedia": {"avg_daily_views": 500},
-                "reddit": {"recent_posts": 12, "unique_subreddits": 4},
+                "google_trends": {"recent_avg": 37},
+                "wikipedia": {"avg_daily_views": 200},
+                "reddit": {"recent_posts": 9, "unique_subreddits": 3},
             },
             "kindle",
         )
         assert result.triage_status == "medium"
-        assert 30 <= result.score < 60
+        assert 30 <= result.score < 40
         assert len(result.source_scores) == 3
 
     def test_strong_multi_source_high(self):
@@ -152,6 +152,27 @@ class TestScoreCorroboration(unittest.TestCase):
         )
         assert result.triage_status == "high"
         assert result.score >= 60
+
+    def test_tiktok_book_crosses_high_threshold_at_forty_points(self):
+        result = score_corroboration(
+            {
+                "reddit": {
+                    "recent_posts": 25,
+                    "unique_subreddits": 25,
+                }
+            },
+            "tiktok_book",
+            origin={
+                "spike_metric": "total_views",
+                "current_value": 95956.5,
+                "avg_7d": 95956.5,
+                "avg_30d": 31879.2,
+                "improvement": 2.01,
+                "details": {"velocity_ratio": 3.01},
+            },
+        )
+        assert result.triage_status == "high"
+        assert 40 <= result.score < 60
 
     def test_breadth_bonus_applied(self):
         single = score_corroboration({"google_trends": {"recent_avg": 50}}, "kindle")
@@ -281,12 +302,8 @@ class TestScoreCorroboration(unittest.TestCase):
 
 
 def test_kindle_auto_surface_for_strong_medium_alert():
-    from engine.triage import should_auto_surface
+    from engine.triage import TriageResult, should_auto_surface
 
-    corroboration = {
-        "google_trends": {"recent_avg": 60},
-        "reddit": {"recent_posts": 10, "unique_subreddits": 3},
-    }
     origin = {
         "spike_metric": "bsr",
         "current_value": 1800,
@@ -295,10 +312,12 @@ def test_kindle_auto_surface_for_strong_medium_alert():
         "improvement": 0.55,
         "details": {"velocity_ratio": 2.2},
     }
-
-    result = score_corroboration(corroboration, "kindle", origin=origin)
-
-    assert result.triage_status == "medium"
+    result = TriageResult(
+        score=47,
+        triage_status="medium",
+        reasons=[],
+        source_scores={"google_trends": 9.0, "origin_signal": 8.8},
+    )
     assert (
         should_auto_surface(result, "kindle", origin, {"is_likely_promo": False})
         is True
@@ -306,12 +325,8 @@ def test_kindle_auto_surface_for_strong_medium_alert():
 
 
 def test_kindle_auto_surface_rejects_promo_spike():
-    from engine.triage import should_auto_surface
+    from engine.triage import TriageResult, should_auto_surface
 
-    corroboration = {
-        "google_trends": {"recent_avg": 60},
-        "reddit": {"recent_posts": 10, "unique_subreddits": 3},
-    }
     origin = {
         "spike_metric": "bsr",
         "current_value": 1800,
@@ -320,8 +335,12 @@ def test_kindle_auto_surface_rejects_promo_spike():
         "improvement": 0.55,
         "details": {"velocity_ratio": 2.2},
     }
-
-    result = score_corroboration(corroboration, "kindle", origin=origin)
+    result = TriageResult(
+        score=47,
+        triage_status="medium",
+        reasons=[],
+        source_scores={"google_trends": 9.0, "origin_signal": 8.8},
+    )
 
     base = json.dumps({"is_likely_promo": False})
     promo = json.dumps({"is_likely_promo": True})

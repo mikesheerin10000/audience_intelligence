@@ -107,6 +107,13 @@ per title (for example full title + author, normalized title + author, bare
 title fallback). Returned payloads include match-debug fields where available:
 `matched_query`, `match_confidence`, and `ambiguous_match`.
 
+Generic-title hardening now sits inside this layer too. Short or highly generic
+titles such as "The Tenant", "Rare Blend", or "Maybe It's Fate" are treated as
+ambiguous unless the corroborating content also carries stronger evidence such
+as the author name or a clear disambiguator like `novel` / `series`. This keeps
+the lower alert threshold from surfacing landlord posts, generic "fate" videos,
+or other string-overlap false positives as discovery wins.
+
 #### Kindle BSR spike corroboration (`engine/corroboration.py:corroborate_spike`)
 
 Automatic Kindle alert corroboration checks 6 sources in parallel. Instagram
@@ -183,12 +190,20 @@ engine/triage.py:score_corroboration(corr_dict, source)
      `tiktok_book` alerts only reach `high` when corroboration is strong AND
      the originating TikTok spike is itself strong enough
   -> Final score determines triage_status:
-     >= 60: "high"   (surfaces as Agent Finding on home page)
+     >= 40: "high"   (surfaces as Agent Finding on home page)
      >= 30: "medium" (surfaces in the manual review queue)
      <  30: "noise"
 ```
 
-Kindle alerts still require the `>= 60` score to be labeled `high`, but a Kindle-specific auto-surface gate will promote strong `medium` alerts (roughly score >= 45) whenever the originating spike is solid and at least one other source confirms the signal. That means the agent can surface compelling Kindle stories without waiting for every signal to reach the `high` band while keeping the existing `high` threshold as the operator-facing indicator.
+In practice this means the agent now auto-triages more plausible discoveries
+into `high` without waiting for the older `>= 60` bar. The generic-title gate
+above is what keeps that lower threshold usable in production.
+
+The Kindle-specific auto-surface gate still exists in code as a secondary
+promotion path for strong `medium` alerts when the originating BSR spike is
+solid and at least one other source confirms the signal. With the current
+`high >= 40` threshold, most surfaced Kindle alerts will reach `high` directly
+rather than relying on that separate medium-only gate.
 
 The daily pipeline also runs `triage_pending_alerts()` (Step 7) which re-scores
 any alerts that are still `pending` or `NULL` triage status from the last 30
@@ -298,6 +313,16 @@ When `triage_alert()` scores an alert as `high` for the first time:
 
 Controlled by `AUTO_PROMOTE_HIGH` env var (default `"1"` = enabled, set `"0"` to
 disable and revert to manual-only).
+
+Operationally, the automatic path is:
+
+1. Detect a book-level spike from Kindle BSR or TikTok book mentions
+2. Run corroboration immediately across the supported sources for that alert type
+3. Auto-triage the alert into `high`, `medium`, or `noise`
+4. If it lands in `high` (or qualifies for the Kindle auto-surface exception),
+   promote it into a tracked topic and start setup jobs
+5. Once setup/backfill completes, the book can begin producing Portfolio
+   Signals like any other tracked topic
 
 ### Manual
 

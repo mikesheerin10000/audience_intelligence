@@ -28,7 +28,7 @@ CORROBORATION_WEIGHTS = {
 }
 
 TRIAGE_THRESHOLDS = {
-    "high": 60,
+    "high": 40,
     "medium": 30,
 }
 
