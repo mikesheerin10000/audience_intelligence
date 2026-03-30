@@ -138,14 +138,21 @@ def _persist_refreshed_kindle_alert(
     asin: str,
     corroboration: dict[str, object],
 ):
+    from engine.triage import _merge_corroboration as _merge_full_corroboration
+
+    current_corroboration = _normalize_alert_payload(alert.get("corroboration"))
+    merged_corroboration = _merge_full_corroboration(
+        current_corroboration,
+        corroboration,
+    )
     origin = _build_alert_origin_payload(alert)
     _triage_alert_with_persisted_corroboration(
         alert_id,
-        corroboration,
+        merged_corroboration,
         str(alert.get("source") or ""),
         origin,
     )
-    _set_cached_corroboration(asin, corroboration)
+    _set_cached_corroboration(asin, merged_corroboration)
 
     refreshed_rows = _safe_query(
         "SELECT * FROM discovery_alert WHERE id = %s",

@@ -18,6 +18,7 @@ from engine.book_match import (
     normalize_match_text,
     strip_title_suffixes,
 )
+from sources.social_helpers import classify_ensembledata_failure
 
 logger = logging.getLogger(__name__)
 
@@ -295,6 +296,13 @@ def _instagram_utcnow():
     return datetime.now(timezone.utc)
 
 
+def _is_nonpositive_corroboration_payload(payload):
+    if not isinstance(payload, dict):
+        return not bool(payload)
+    status = str(payload.get("status") or "").strip().lower()
+    return status in {"error", "empty", "rate_limited", "unavailable"}
+
+
 def _build_instagram_corroboration_payload(
     generated_hashtags, hashtag_results, refreshed_at
 ):
@@ -526,10 +534,15 @@ def _corroborate_instagram(title, author):
             payload["ambiguous_match"] = keyword_signal["ambiguous_match"]
         return payload
     except Exception as e:
-        logger.warning("Instagram corroboration failed for %s: %s", title, e)
+        status = classify_ensembledata_failure(e)
+        logger.warning("Instagram corroboration failed for %s (%s): %s", title, status, e)
         payload = _build_instagram_corroboration_payload([], [], refreshed_at)
-        payload["status"] = "error"
-        payload["error"] = "instagram_corroboration_failed"
+        payload["status"] = status
+        payload["error"] = (
+            "provider_rate_limited"
+            if status == "rate_limited"
+            else "instagram_corroboration_failed"
+        )
         return payload
 
 
@@ -804,7 +817,17 @@ def _corroborate_tiktok(title, author=None):
                 **_summarize_match_signals(match_signals),
             }
     except Exception as e:
-        logger.warning("TikTok corroboration failed for %s: %s", title, e)
+        status = classify_ensembledata_failure(e)
+        logger.warning("TikTok corroboration failed for %s (%s): %s", title, status, e)
+        return {
+            "status": status,
+            "error": (
+                "provider_rate_limited"
+                if status == "rate_limited"
+                else "tiktok_corroboration_failed"
+            ),
+            "source_api": "ensembledata_tiktok_keyword_search",
+        }
     return None
 
 
@@ -905,34 +928,39 @@ def _generate_ai_digest(title, author, corroboration):
         data_summary = []
         if "google_trends" in corroboration:
             gt = corroboration["google_trends"]
-            data_summary.append(
-                f"Google Trends: interest avg {gt.get('recent_avg', 'N/A')}/100"
-            )
+            if not _is_nonpositive_corroboration_payload(gt):
+                data_summary.append(
+                    f"Google Trends: interest avg {gt.get('recent_avg', 'N/A')}/100"
+                )
         if "wikipedia" in corroboration:
             w = corroboration["wikipedia"]
-            data_summary.append(
-                f"Wikipedia: {w.get('avg_daily_views', 0):.0f} daily views"
-            )
+            if not _is_nonpositive_corroboration_payload(w):
+                data_summary.append(
+                    f"Wikipedia: {w.get('avg_daily_views', 0):.0f} daily views"
+                )
         if "reddit" in corroboration:
             r = corroboration["reddit"]
-            data_summary.append(
-                f"Reddit: {r.get('recent_posts', 0)} posts across "
-                f"{r.get('unique_subreddits', 0)} subreddits"
-            )
+            if not _is_nonpositive_corroboration_payload(r):
+                data_summary.append(
+                    f"Reddit: {r.get('recent_posts', 0)} posts across "
+                    f"{r.get('unique_subreddits', 0)} subreddits"
+                )
         if "tiktok" in corroboration:
             t = corroboration["tiktok"]
-            data_summary.append(
-                f"TikTok: {t.get('recent_posts', 0)} posts, "
-                f"{t.get('total_views', 0):,} views, "
-                f"{t.get('unique_creators', 0)} creators"
-            )
+            if not _is_nonpositive_corroboration_payload(t):
+                data_summary.append(
+                    f"TikTok: {t.get('recent_posts', 0)} posts, "
+                    f"{t.get('total_views', 0):,} views, "
+                    f"{t.get('unique_creators', 0)} creators"
+                )
         if "instagram" in corroboration:
             ig = corroboration["instagram"]
-            summary = ig.get("summary") or {}
-            data_summary.append(
-                f"Instagram: {summary.get('sample_post_count', 0)} posts, "
-                f"{summary.get('total_likes', 0):,} likes"
-            )
+            if not _is_nonpositive_corroboration_payload(ig):
+                summary = ig.get("summary") or {}
+                data_summary.append(
+                    f"Instagram: {summary.get('sample_post_count', 0)} posts, "
+                    f"{summary.get('total_likes', 0):,} likes"
+                )
         if "web_intel" in corroboration:
             wi = corroboration["web_intel"]
             if not wi.get("parse_failed"):

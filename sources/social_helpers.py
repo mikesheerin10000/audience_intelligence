@@ -3,11 +3,48 @@ from __future__ import annotations
 import random
 import time
 
+from ensembledata.api.errors import (
+    STATUS_429_RATE_LIMIT_EXCEEDED,
+    STATUS_495_UNITS_DEPLETED,
+)
+
 from db.connection import execute_query
+
+ENSEMBLEDATA_RATE_LIMIT_CODES = {
+    STATUS_429_RATE_LIMIT_EXCEEDED,
+    STATUS_495_UNITS_DEPLETED,
+}
 
 
 def ed_sleep(base: float = 1.0) -> None:
     time.sleep(base + random.uniform(0, 0.5))
+
+
+def ensembledata_status_code(exc: Exception | None) -> int | None:
+    if exc is None:
+        return None
+
+    for attr in ("status_code", "code"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+
+    for arg in getattr(exc, "args", ()):
+        if isinstance(arg, int):
+            return arg
+        if isinstance(arg, (tuple, list)) and arg and isinstance(arg[0], int):
+            return arg[0]
+
+    return None
+
+
+def is_ensembledata_rate_limited(exc: Exception | None) -> bool:
+    status_code = ensembledata_status_code(exc)
+    return status_code in ENSEMBLEDATA_RATE_LIMIT_CODES
+
+
+def classify_ensembledata_failure(exc: Exception | None) -> str:
+    return "rate_limited" if is_ensembledata_rate_limited(exc) else "error"
 
 
 def already_fetched_today(
