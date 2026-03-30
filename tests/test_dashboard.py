@@ -308,7 +308,10 @@ def test_build_summary_includes_persisted_web_intel_summary(monkeypatch):
 
     summary = dashboard._build_summary()
 
-    assert "corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary" in captured["finding_sql"]
+    assert (
+        "corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary"
+        in captured["finding_sql"]
+    )
     assert summary["agent_findings"][0]["web_intel_summary"] == (
         "BookTok momentum and trade coverage are both climbing."
     )

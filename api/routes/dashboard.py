@@ -59,7 +59,9 @@ def _fetch_web_intel(title: str, author: str | None) -> dict[str, object] | None
     return payload if isinstance(payload, dict) else None
 
 
-def _persist_alert_corroboration(alert_id: int, corroboration: dict[str, object]) -> None:
+def _persist_alert_corroboration(
+    alert_id: int, corroboration: dict[str, object]
+) -> None:
     _safe_write(
         """
         UPDATE discovery_alert

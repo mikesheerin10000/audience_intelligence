@@ -50,7 +50,9 @@ class TestBuildPromoteWrites:
         assert any("category" in w[0] for w in writes)
 
     @patch("engine.promoter.load_topic_config", return_value={})
-    def test_kindle_source_seeds_reddit_broader_config_from_corroboration(self, _mock_cfg):
+    def test_kindle_source_seeds_reddit_broader_config_from_corroboration(
+        self, _mock_cfg
+    ):
         alert = {
             "subject_title": "Fourth Wing",
             "subject_author": "Rebecca Yarros",
