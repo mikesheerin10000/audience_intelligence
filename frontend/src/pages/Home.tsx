@@ -391,6 +391,7 @@ export default function Home() {
   const topics = data?.topics ?? [];
   const portfolio = data?.portfolio_signals ?? [];
   const discoveries = data?.new_discoveries ?? [];
+  const reviewQueue = data?.review_queue ?? [];
   const bookLinkState = { returnTo: "/", returnLabel: "Dashboard" };
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
   const categoryOptions = Array.from(new Set(topics.map(categoryLabel))).sort((a, b) => a.localeCompare(b));
@@ -433,6 +434,7 @@ export default function Home() {
       return true;
     })
     .sort((a, b) => compareArchivedTopics(a, b, archivedSortKey));
+  const hasKindleReviewQueue = reviewQueue.some((finding) => finding.source === "kindle");
 
   function clearTopicControls() {
     setSearchQuery("");
@@ -458,20 +460,11 @@ export default function Home() {
         <section>
           <h2 className="section-title">Agent Findings</h2>
           {(data?.agent_findings ?? []).length > 0 ? (
-            <>
-              <div className="alert-list" style={{ gap: "0.5rem" }}>
-                {(data?.agent_findings ?? []).map((finding) => (
-                  <AgentFindingsCard key={finding.id} finding={finding} />
-                ))}
-              </div>
-              <Link
-                to="/kindle?triage_status=high"
-                className="muted"
-                style={{ fontSize: "0.8rem", display: "inline-block", marginTop: "0.4rem" }}
-              >
-                View all in Kindle alerts
-              </Link>
-            </>
+            <div className="alert-list" style={{ gap: "0.5rem" }}>
+              {(data?.agent_findings ?? []).map((finding) => (
+                <AgentFindingsCard key={finding.id} finding={finding} />
+              ))}
+            </div>
           ) : (
             <div className="card" style={{ padding: "1rem 1.2rem", opacity: 0.85 }}>
               <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
@@ -486,17 +479,26 @@ export default function Home() {
         </section>
       )}
 
-      {summaryReady && (data?.review_queue ?? []).length > 0 && (
+      {summaryReady && reviewQueue.length > 0 && (
         <section>
           <h2 className="section-title">Review Queue</h2>
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
             Strong originating signals that have some corroboration, but still need manual review before promotion.
           </p>
           <div className="alert-list" style={{ gap: "0.5rem" }}>
-            {(data?.review_queue ?? []).map((finding) => (
+            {reviewQueue.map((finding) => (
               <AgentFindingsCard key={finding.id} finding={finding} />
             ))}
           </div>
+          {hasKindleReviewQueue && (
+            <Link
+              to="/kindle?triage_status=medium"
+              className="muted"
+              style={{ fontSize: "0.8rem", display: "inline-block", marginTop: "0.4rem" }}
+            >
+              View all in Kindle alerts
+            </Link>
+          )}
         </section>
       )}
 
