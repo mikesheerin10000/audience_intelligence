@@ -1151,14 +1151,14 @@ def test_run_tiktok_book_corroboration_job_records_error_source_statuses(monkeyp
             "wikipedia": {"status": "error"},
             "reddit": {"status": "error"},
             "kindle": {"status": "error"},
-            "instagram": {"status": "error"},
+            "instagram": {"status": "disabled"},
             "web_intel": {"status": "error"},
         },
         "corroboration": None,
     }
 
 
-def test_run_tiktok_book_corroboration_job_requests_instagram_for_detail(
+def test_run_tiktok_book_corroboration_job_keeps_instagram_disabled_for_detail(
     monkeypatch,
 ):
     key = tiktok_books_service._tiktok_book_corroboration_key("Skybound", "N. Ray", ())
@@ -1172,8 +1172,8 @@ def test_run_tiktok_book_corroboration_job_requests_instagram_for_detail(
         captured["as_of_date"] = as_of_date
         captured["include_instagram"] = include_instagram
         return {
-            "corroboration": {"instagram": {"status": "ready"}},
-            "source_statuses": {"instagram": {"status": "matched"}},
+            "corroboration": None,
+            "source_statuses": {"instagram": {"status": "disabled"}},
         }
 
     monkeypatch.setattr(
@@ -1188,14 +1188,28 @@ def test_run_tiktok_book_corroboration_job_requests_instagram_for_detail(
         "title": "Skybound",
         "author": "N. Ray",
         "as_of_date": None,
-        "include_instagram": True,
+        "include_instagram": False,
     }
     assert payload == {
         "status": "ready",
         "updated_at": payload["updated_at"],
-        "source_statuses": {"instagram": {"status": "matched"}},
-        "corroboration": {"instagram": {"status": "ready"}},
+        "source_statuses": {"instagram": {"status": "disabled"}},
+        "corroboration": None,
     }
+
+
+def test_prime_tiktok_book_corroboration_marks_instagram_disabled_while_pending():
+    tiktok_books_service._tiktok_book_corroboration_cache.invalidate()
+    tiktok_books_service._tiktok_book_corroboration_inflight.clear()
+
+    payload = tiktok_books_service._prime_tiktok_book_corroboration(
+        "Skybound",
+        "N. Ray",
+        (),
+    )
+
+    assert payload["status"] == "pending"
+    assert payload["source_statuses"]["instagram"] == {"status": "disabled"}
 
 
 def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(

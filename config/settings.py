@@ -19,6 +19,10 @@ def _default_auth_cookie_secure() -> bool:
     return bool(os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PROJECT_ID"))
 
 
+def _default_instagram_mode() -> str:
+    return os.getenv("INSTAGRAM_MODE", "disabled")
+
+
 DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql://user:pass@localhost:5432/fandom_radar"
 )
@@ -62,7 +66,7 @@ TIKTOK_HASHTAG_MAX_CURSOR = 150
 TIKTOK_COMMENT_POSTS_PER_GROUP = 5
 TIKTOK_COMMENT_MAX_PER_POST = 30
 TIKTOK_STORED_POSTS_LIMIT = 100
-INSTAGRAM_MODE = "keyword_only"
+INSTAGRAM_MODE = _default_instagram_mode()
 
 PYTRENDS_COOLDOWN_SECONDS = 60
 PYTRENDS_BATCH_SIZE = 5
