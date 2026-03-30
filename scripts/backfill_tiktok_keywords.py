@@ -10,6 +10,7 @@ from typing import Iterable
 from db.connection import execute_query, execute_write
 from scripts.common import UPSERT_SQL
 from scripts.progress import emit_job_progress
+from sources.social_helpers import classify_ensembledata_failure
 from sources.tiktok import (
     aggregate_posts_by_date,
     bucket_posts_by_date,
@@ -274,15 +275,18 @@ def repair_topic_keyword_rows(
 
     all_posts: list[dict] = []
     seen_ids: set[str] = set()
+    successful_fetches = 0
     for keyword in keywords:
         logger.info("Searching TikTok for '%s'...", keyword)
         try:
             posts = fetch_keyword_posts(keyword, period="30")
         except Exception as exc:
-            logger.error("  Failed for '%s': %s", keyword, exc)
+            failure_status = classify_ensembledata_failure(exc)
+            logger.error("  Failed for '%s' (%s): %s", keyword, failure_status, exc)
             time.sleep(1)
             continue
 
+        successful_fetches += 1
         deduped = 0
         for post in posts:
             pid = str(post.get("id") or post.get("video_id") or "").strip()
@@ -294,6 +298,21 @@ def repair_topic_keyword_rows(
             deduped += 1
         logger.info("  '%s': %d posts (%d new)", keyword, len(posts), deduped)
         time.sleep(1)
+
+    if successful_fetches == 0:
+        logger.warning(
+            "Skipping topic %d (%s): no successful TikTok keyword fetches; leaving stored rows unchanged",
+            topic_id,
+            title,
+        )
+        return {
+            "topic_id": topic_id,
+            "fetched_posts": 0,
+            "relevant_posts": 0,
+            "days_written": 0,
+            "days_zeroed": 0,
+            "dry_run": dry_run,
+        }
 
     relevant_posts = filter_relevant_posts(all_posts, title, author)
     relevant_daily = {

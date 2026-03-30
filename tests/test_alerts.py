@@ -71,3 +71,73 @@ def test_list_alerts_supports_tiktok_source_alias(monkeypatch):
     assert len(captured_sql) == 2
     assert "source IN ('tiktok_group', 'tiktok_book')" in captured_sql[1]
     assert "triage_status = %s" in captured_sql[1]
+
+
+def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(
+    monkeypatch,
+):
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(
+        alerts,
+        "_build_alert_origin_payload",
+        lambda row: {"source": row["source"]},
+    )
+    monkeypatch.setattr(
+        alerts,
+        "_triage_alert_with_persisted_corroboration",
+        lambda alert_id, corroboration, spike_source, origin: captured.update(
+            {
+                "alert_id": alert_id,
+                "corroboration": corroboration,
+                "spike_source": spike_source,
+                "origin": origin,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        alerts,
+        "_set_cached_corroboration",
+        lambda asin, payload: captured.update({"asin": asin, "cached": payload}),
+    )
+    monkeypatch.setattr(
+        alerts,
+        "_safe_query",
+        lambda sql, params=None: [
+            {
+                "id": 7,
+                "source": "kindle",
+                "source_ref": {"asin": "B123"},
+                "corroboration": captured["corroboration"],
+            }
+        ],
+    )
+
+    prior = {
+        "instagram": {
+            "status": "ready",
+            "summary": {"sample_post_count": 4},
+            "top_posts": [{"id": "ig-1"}],
+        }
+    }
+    refreshed = {
+        "instagram": {
+            "status": "rate_limited",
+            "error": "provider_rate_limited",
+        }
+    }
+
+    result = alerts._persist_refreshed_kindle_alert(
+        7,
+        {
+            "id": 7,
+            "source": "kindle",
+            "corroboration": prior,
+        },
+        "B123",
+        refreshed,
+    )
+
+    assert captured["corroboration"] == prior
+    assert captured["cached"] == prior
+    assert result["corroboration"] == prior

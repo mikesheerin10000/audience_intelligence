@@ -139,3 +139,53 @@ def test_load_author_from_db_returns_none_when_topic_has_multiple_authors(monkey
     )
 
     assert repair_mod._load_author_from_db(3705) is None
+
+
+def test_repair_topic_keyword_rows_skips_writes_when_all_fetches_rate_limit(
+    monkeypatch,
+):
+    writes: list[tuple[str, tuple]] = []
+
+    class FakeRateLimitError(Exception):
+        def __init__(self):
+            super().__init__((495, "Maximum requests limit reached for today.", 0))
+            self.status_code = 495
+
+    monkeypatch.setattr(
+        repair_mod,
+        "fetch_keyword_posts",
+        lambda keyword, period="30": (_ for _ in ()).throw(FakeRateLimitError()),
+    )
+    monkeypatch.setattr(
+        repair_mod,
+        "execute_query",
+        lambda sql, params=None: (
+            [{"book_author": "Katherina Maura"}]
+            if "SELECT DISTINCT book_author" in " ".join(sql.split())
+            else [{"snapshot_date": date(2026, 3, 29)}]
+        ),
+    )
+    monkeypatch.setattr(
+        repair_mod,
+        "execute_write",
+        lambda sql, params=None: writes.append((sql, params)),
+    )
+    monkeypatch.setattr(repair_mod.time, "sleep", lambda _seconds: None)
+
+    result = repair_mod.repair_topic_keyword_rows(
+        3705,
+        {"keywords": ["The Way Love Feels"], "label": "The Way Love Feels"},
+        days_back=30,
+        dry_run=False,
+        today=date(2026, 3, 30),
+    )
+
+    assert result == {
+        "topic_id": 3705,
+        "fetched_posts": 0,
+        "relevant_posts": 0,
+        "days_written": 0,
+        "days_zeroed": 0,
+        "dry_run": False,
+    }
+    assert writes == []

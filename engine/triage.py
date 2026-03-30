@@ -24,6 +24,7 @@ TIKTOK_HIGH_ORIGIN_SCORE_CUTOFF = 8.0
 _ERROR_STATUSES = {
     "error",
     "empty",
+    "rate_limited",
     "unavailable",
     "filtered_ambiguous",
     "filtered_low_confidence",

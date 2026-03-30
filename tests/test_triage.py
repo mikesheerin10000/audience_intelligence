@@ -300,6 +300,40 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.triage_status != "high"
         assert result.score < 60
 
+    def test_rate_limited_source_payload_is_not_scored(self):
+        pts, reason = _score_source(
+            "instagram",
+            {"status": "rate_limited", "error": "provider_rate_limited"},
+        )
+        assert pts == 0.0
+        assert reason is None
+
+
+def test_merge_corroboration_preserves_prior_positive_on_rate_limited_source():
+    merged = triage_module._merge_corroboration(
+        {
+            "instagram": {
+                "status": "ready",
+                "summary": {"sample_post_count": 3},
+                "top_posts": [{"id": "1"}],
+            }
+        },
+        {
+            "instagram": {
+                "status": "rate_limited",
+                "error": "provider_rate_limited",
+            }
+        },
+    )
+
+    assert merged == {
+        "instagram": {
+            "status": "ready",
+            "summary": {"sample_post_count": 3},
+            "top_posts": [{"id": "1"}],
+        }
+    }
+
 
 def test_kindle_auto_surface_end_to_end_for_strong_medium_alert():
     from engine.triage import should_auto_surface

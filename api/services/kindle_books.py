@@ -29,14 +29,20 @@ def _set_cached_corroboration(asin: str, payload: dict[str, object] | None) -> N
 def _merge_corroboration(
     current: dict[str, object] | None, instagram_payload: dict[str, object]
 ) -> dict[str, object]:
-    merged = deepcopy(current or {})
-    merged["instagram"] = deepcopy(instagram_payload or {})
-    return merged
+    from engine.triage import _merge_corroboration as _merge_source_payloads
+
+    return _merge_source_payloads(
+        deepcopy(current or {}),
+        {"instagram": deepcopy(instagram_payload or {})},
+    )
 
 
 def _persist_instagram_corroboration(
-    asin: str, instagram_payload: dict[str, object]
+    asin: str,
+    instagram_payload: dict[str, object],
+    current_corroboration: dict[str, object] | None = None,
 ) -> None:
+    merged = _merge_corroboration(current_corroboration, instagram_payload)
     _safe_write(
         """
         WITH latest AS (
@@ -47,11 +53,11 @@ def _persist_instagram_corroboration(
             LIMIT 1
         )
         UPDATE discovery_alert da
-        SET corroboration = COALESCE(da.corroboration, '{}'::jsonb) || %s::jsonb
+        SET corroboration = %s::jsonb
         FROM latest
         WHERE da.id = latest.id
         """,
-        [asin, json.dumps({"instagram": instagram_payload})],
+        [asin, json.dumps(merged)],
     )
 
 

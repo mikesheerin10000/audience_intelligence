@@ -87,7 +87,11 @@ def kindle_book_refresh_instagram(asin: str, force: bool = Query(False)):
 
     merged = _merge_corroboration(current_corroboration, instagram)
     _set_cached_corroboration(asin, merged)
-    _persist_instagram_corroboration(asin, instagram)
+    _persist_instagram_corroboration(
+        asin,
+        instagram,
+        current_corroboration=current_corroboration,
+    )
     summary["corroboration"] = merged
 
     return {
