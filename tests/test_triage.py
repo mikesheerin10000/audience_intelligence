@@ -321,7 +321,10 @@ def test_kindle_auto_surface_end_to_end_for_strong_medium_alert():
 
     assert result.triage_status == "medium"
     assert 35 <= result.score < 40
-    assert should_auto_surface(result, "kindle", origin, {"is_likely_promo": False}) is True
+    assert (
+        should_auto_surface(result, "kindle", origin, {"is_likely_promo": False})
+        is True
+    )
 
 
 def test_kindle_auto_surface_for_strong_medium_alert():
