@@ -79,6 +79,32 @@ _BOOK_CONTEXT_HINTS = {
     "finished",
 }
 _TITLE_STOPWORDS = {"a", "an", "the", "of", "and", "to", "in", "on"}
+_TITLE_FILLER_TOKENS = {
+    "it",
+    "its",
+    "s",
+    "my",
+    "your",
+    "our",
+    "his",
+    "her",
+    "their",
+    "maybe",
+}
+_GENERIC_TITLE_TOKENS = {
+    "blend",
+    "fate",
+    "rare",
+    "tenant",
+}
+_STRONG_BOOK_DISAMBIGUATORS = {
+    "novel",
+    "novella",
+    "series",
+    "paperback",
+    "hardcover",
+    "audiobook",
+}
 
 
 def _mean(values):
@@ -93,6 +119,19 @@ def _tokenize_normalized(text):
 
 def _keyword_in_text(keyword, text):
     return bool(re.search(rf"\b{re.escape(keyword)}\b", text))
+
+
+def _meaningful_title_tokens(title):
+    return [
+        token
+        for token in _tokenize_normalized(title)
+        if token not in _TITLE_STOPWORDS and token not in _TITLE_FILLER_TOKENS
+    ]
+
+
+def _is_generic_title(title):
+    tokens = _meaningful_title_tokens(strip_title_suffixes(title) or title)
+    return bool(tokens) and all(token in _GENERIC_TITLE_TOKENS for token in tokens)
 
 
 def _shared_match_signal(title, author, text):
@@ -130,8 +169,18 @@ def _shared_match_signal(title, author, text):
     has_book_context = any(
         _keyword_in_text(keyword, normalized_text) for keyword in _BOOK_CONTEXT_HINTS
     )
+    has_strong_disambiguator = any(
+        _keyword_in_text(keyword, normalized_text)
+        for keyword in _STRONG_BOOK_DISAMBIGUATORS
+    )
     short_title = len(title_tokens) <= 2
+    generic_title = _is_generic_title(base_title or title)
+    generic_title_without_disambiguation = (
+        generic_title and author_ratio == 0.0 and not has_strong_disambiguator
+    )
     ambiguous_match = short_title and not has_book_context and author_ratio == 0.0
+    if generic_title_without_disambiguation:
+        ambiguous_match = True
 
     confidence = 0.0
     confidence += 0.6 if title_exact else 0.0
@@ -139,6 +188,8 @@ def _shared_match_signal(title, author, text):
     if author_tokens:
         confidence += min(0.2, author_ratio * 0.2)
     confidence += 0.1 if has_book_context else 0.0
+    if generic_title_without_disambiguation:
+        confidence = min(confidence, 0.59)
     confidence = round(min(1.0, confidence), 3)
 
     is_match = title_ratio >= 0.8 and (title_exact or has_book_context)
@@ -195,7 +246,7 @@ def _google_trends_query_metadata(title, author, query):
     if includes_author:
         return {"match_confidence": 1.0, "ambiguous_match": False}
 
-    ambiguous_match = len(title_tokens) <= 1
+    ambiguous_match = len(title_tokens) <= 1 or _is_generic_title(title)
     return {
         "match_confidence": 0.5 if ambiguous_match else 0.7,
         "ambiguous_match": ambiguous_match,
