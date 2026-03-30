@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson, putJson, deleteJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
+import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type {
   JobStatus,
   TikTokBookMention,
@@ -263,7 +264,7 @@ export default function TikTokDiscovery() {
   const triageParam = searchParams.get("triage_status");
   const [groups, setGroups] = useState<TikTokHashtagGroup[]>([]);
   const [groupStats, setGroupStats] = useState<TikTokGroupStats[]>([]);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = usePersistedJobId("tiktok-discovery");
   const [triageAlerts, setTriageAlerts] = useState<UnifiedAlert[]>([]);
   const [triageLoading, setTriageLoading] = useState(false);
 

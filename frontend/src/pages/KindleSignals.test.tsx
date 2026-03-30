@@ -115,6 +115,7 @@ describe("KindleSignals pagination and filters", () => {
 
   beforeEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     Object.defineProperty(window.Element.prototype, "scrollIntoView", {
       configurable: true,
       value: vi.fn(),
@@ -161,6 +162,7 @@ describe("KindleSignals pagination and filters", () => {
 
   afterEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     fetchSpy.mockRestore();
   });
 
@@ -279,6 +281,7 @@ describe("KindleSignals scan deduplication", () => {
 
   beforeEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     Object.defineProperty(window.Element.prototype, "scrollIntoView", {
       configurable: true,
       value: vi.fn(),
@@ -325,6 +328,7 @@ describe("KindleSignals scan deduplication", () => {
 
   afterEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     fetchSpy.mockRestore();
   });
 
@@ -362,6 +366,7 @@ describe("KindleSignals triage URL hydration and scoped API", () => {
 
   beforeEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     Object.defineProperty(window.Element.prototype, "scrollIntoView", {
       configurable: true,
       value: vi.fn(),
@@ -386,6 +391,7 @@ describe("KindleSignals triage URL hydration and scoped API", () => {
 
   afterEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     fetchSpy.mockRestore();
   });
 
@@ -426,6 +432,7 @@ describe("KindleSignals corroboration refresh", () => {
 
   beforeEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     Object.defineProperty(window.Element.prototype, "scrollIntoView", {
       configurable: true,
       value: vi.fn(),
@@ -474,6 +481,7 @@ describe("KindleSignals corroboration refresh", () => {
 
   afterEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     fetchSpy.mockRestore();
   });
 

@@ -17,9 +17,20 @@ vi.mock("../components/PageHeader", () => ({
 let latestJobId: string | null = null;
 
 vi.mock("../components/JobConsole", () => ({
-  default: ({ jobId }: { jobId: string | null }) => {
+  default: ({
+    jobId,
+    onDone,
+  }: {
+    jobId: string | null;
+    onDone?: (status: { status: string; lines: string[] }) => void;
+  }) => {
     latestJobId = jobId;
-    return <div data-testid="job-console">Job {jobId}</div>;
+    return (
+      <div data-testid="job-console">
+        <div>Job {jobId}</div>
+        <button onClick={() => onDone?.({ status: "complete", lines: [] })}>Finish job</button>
+      </div>
+    );
   },
 }));
 
@@ -60,6 +71,7 @@ describe("Operations alert rescue", () => {
   beforeEach(() => {
     invalidateCache();
     latestJobId = null;
+    sessionStorage.clear();
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url =
         typeof input === "string"
@@ -90,6 +102,7 @@ describe("Operations alert rescue", () => {
 
   afterEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     fetchSpy.mockRestore();
   });
 
@@ -180,6 +193,76 @@ describe("Operations alert rescue", () => {
       expect(latestJobId).toBe("job-rescue-123");
       expect(screen.getByTestId("job-console")).toBeTruthy();
     });
+  });
+
+  it("restores an active job console after remount", async () => {
+    const firstRender = render(
+      <MemoryRouter>
+        <Operations {...({ authUser: adminUser } as any)} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Alert Rescue" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run Alert Rescue" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("job-console")).toBeTruthy();
+      expect(latestJobId).toBe("job-rescue-123");
+    });
+
+    firstRender.unmount();
+
+    render(
+      <MemoryRouter>
+        <Operations {...({ authUser: adminUser } as any)} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("job-console")).toBeTruthy();
+      expect(latestJobId).toBe("job-rescue-123");
+    });
+  });
+
+  it("clears persisted job state after the job completes", async () => {
+    const firstRender = render(
+      <MemoryRouter>
+        <Operations {...({ authUser: adminUser } as any)} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Alert Rescue" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run Alert Rescue" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("job-console")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Finish job" }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId("job-console")).toBeNull();
+    });
+
+    firstRender.unmount();
+
+    render(
+      <MemoryRouter>
+        <Operations {...({ authUser: adminUser } as any)} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Run pipelines and backfills" })).toBeTruthy();
+    });
+
+    expect(screen.queryByTestId("job-console")).toBeNull();
   });
 
   it("posts TikTok keyword repair options and opens the job console", async () => {

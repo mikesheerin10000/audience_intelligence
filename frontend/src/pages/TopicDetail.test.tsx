@@ -91,11 +91,13 @@ let fetchSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   invalidateCache();
+  sessionStorage.clear();
   fetchSpy = vi.spyOn(globalThis, "fetch");
 });
 
 afterEach(() => {
   invalidateCache();
+  sessionStorage.clear();
   vi.useRealTimers();
   fetchSpy.mockRestore();
 });

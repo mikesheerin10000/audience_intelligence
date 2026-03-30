@@ -105,6 +105,7 @@ describe("TikTokDiscovery", () => {
 
   beforeEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     requestedUrls.length = 0;
     trackBodies.length = 0;
     latestJobConsoleProps = null;
@@ -315,6 +316,7 @@ describe("TikTokDiscovery", () => {
 
   afterEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     fetchSpy.mockRestore();
   });
 

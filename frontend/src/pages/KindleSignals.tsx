@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
+import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type { JobStatus, KindleCategory, UnifiedAlert } from "../lib/types";
 import PageHeader from "../components/PageHeader";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
@@ -142,7 +143,7 @@ export default function KindleSignals() {
   const [counts, setCounts] = useState<Record<string, number | string>>({});
   const [trackedIpCount, setTrackedIpCount] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = usePersistedJobId("kindle-signals");
   const [refreshKey, setRefreshKey] = useState(0);
   const [scanStatus, setScanStatus] = useState<JobStatus | null>(null);
   const [scanLatestLine, setScanLatestLine] = useState<string | null>(null);

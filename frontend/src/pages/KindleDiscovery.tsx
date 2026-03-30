@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
+import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type { KindleCategory, KindleCategoryHistory } from "../lib/types";
 import BookSearchBar from "../components/BookSearchBar";
 import JobConsole from "../components/JobConsole";
@@ -35,15 +36,16 @@ export default function KindleDiscovery() {
   const [selectedAvailable, setSelectedAvailable] = useState<number[]>([]);
   const [selectedTracked, setSelectedTracked] = useState<number[]>([]);
   const [categoryHistory, setCategoryHistory] = useState<KindleCategoryHistory[]>([]);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = usePersistedJobId("kindle-discovery");
   const [refreshKey, setRefreshKey] = useState(0);
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState(CATEGORY_OPTIONS[0]);
   const [error, setError] = useState<string | null>(null);
 
   const handleJobDone = useCallback(() => {
+    setJobId(null);
     setRefreshKey((k) => k + 1);
-  }, []);
+  }, [setJobId]);
 
   useEffect(() => {
     getJson<{ items: KindleCategory[] }>("/api/kindle/categories").then((resp) => {

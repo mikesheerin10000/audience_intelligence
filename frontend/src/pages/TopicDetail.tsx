@@ -6,6 +6,7 @@ import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
 import { fmtNum } from "../lib/format";
 import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "../lib/sources";
+import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
@@ -721,7 +722,7 @@ export default function TopicDetailPage() {
   const [watchlist, setWatchlist] = useState(false);
   const [interpretations, setInterpretations] = useState<Record<string, Interpretation>>({});
   const [error, setError] = useState<string | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = usePersistedJobId(`topic-detail:${topicId ?? "unknown"}`);
   const [settingUp, setSettingUp] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [metricDays, setMetricDays] = useState(90);
@@ -930,8 +931,9 @@ export default function TopicDetailPage() {
   };
 
   const handleJobDone = useCallback((_status: JobStatus) => {
+    setJobId(null);
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, setJobId]);
 
   const handleBookNoteSaved = useCallback((resp: BookNoteSaveResponse) => {
     setTopic((prev) => (
