@@ -2,7 +2,7 @@ import unittest
 from datetime import date
 from unittest.mock import patch
 
-from engine.spike_detector import _mean, compute_velocity
+from engine.spike_detector import METRIC_SOURCE_MAP, _mean, compute_velocity
 
 
 class TestMean(unittest.TestCase):
@@ -45,7 +45,7 @@ class TestComputeVelocity(unittest.TestCase):
     def test_flat_trend(self, mock_breakout, mock_history):
         mock_breakout.return_value = False
         mock_history.return_value = [50.0] * 30
-        result = compute_velocity(1, "youtube", "video_count_7d", date(2026, 1, 15))
+        result = compute_velocity(1, "reddit", "posts_per_day_avg", date(2026, 1, 15))
         assert result is not None
         assert result >= 0
         assert result <= 100
@@ -56,7 +56,7 @@ class TestComputeVelocity(unittest.TestCase):
         mock_breakout.return_value = False
         values = [10.0] * 23 + [50.0] * 7
         mock_history.return_value = values
-        result = compute_velocity(1, "youtube", "total_views_7d", date(2026, 1, 15))
+        result = compute_velocity(1, "reddit", "subscriber_count", date(2026, 1, 15))
         assert result is not None
         assert result > 40
 
@@ -77,9 +77,12 @@ class TestComputeVelocity(unittest.TestCase):
         mock_breakout.return_value = False
         values = [10.0] * 23 + [40.0] * 7
         mock_history.return_value = values
-        result = compute_velocity(1, "youtube", "total_views_7d", date(2026, 1, 15))
+        result = compute_velocity(1, "reddit", "subscriber_count", date(2026, 1, 15))
         assert result is not None
         assert result > 40
+
+    def test_metric_source_map_excludes_youtube(self):
+        assert "youtube" not in METRIC_SOURCE_MAP
 
 
 if __name__ == "__main__":

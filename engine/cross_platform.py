@@ -9,7 +9,6 @@ logger = logging.getLogger(__name__)
 
 SOURCE_VELOCITY_COLUMN = {
     "google_trends": "google_trends_velocity",
-    "youtube": "youtube_velocity",
     "reddit": "reddit_velocity",
     "kindle": "kindle_velocity",
     "tiktok": "tiktok_velocity",
@@ -62,10 +61,10 @@ def compute_composite_score(topic_id, score_date):
         "topic_id": topic_id,
         "score_date": score_date,
         "google_trends_velocity": velocities_by_source.get("google_trends", 0.0),
-        "youtube_velocity": velocities_by_source.get("youtube", 0.0),
         "reddit_velocity": velocities_by_source.get("reddit", 0.0),
         "kindle_velocity": velocities_by_source.get("kindle", 0.0),
         "tiktok_velocity": velocities_by_source.get("tiktok", 0.0),
+        "youtube_velocity": 0.0,
         "platform_count": platform_count,
         "platform_breadth_score": round(breadth_score, 4),
         "composite_score": round(composite, 4),

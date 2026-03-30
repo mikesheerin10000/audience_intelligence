@@ -17,9 +17,9 @@ SOURCES_ORDER = [
     "ao3",
     "goodreads",
     "tumblr",
-    "youtube",
     "keepa",
 ]
+REMOVED_SOURCES = {"youtube"}
 
 
 def slugify(name):
@@ -86,7 +86,7 @@ def export_from_db():
             for src in SOURCES_ORDER:
                 if src in sc:
                     entry["sources"][src] = sc[src]
-            for src in sorted(set(sc.keys()) - set(SOURCES_ORDER)):
+            for src in sorted(set(sc.keys()) - set(SOURCES_ORDER) - REMOVED_SOURCES):
                 entry["sources"][src] = sc[src]
 
         if t["id"] in kindle_by_topic:

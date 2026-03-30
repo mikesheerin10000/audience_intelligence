@@ -9,12 +9,14 @@ class TestScoringWeights(unittest.TestCase):
     def test_all_sources_have_weights(self):
         expected = {
             "google_trends",
-            "youtube",
             "reddit",
             "kindle",
             "tiktok",
         }
         assert set(SOURCE_WEIGHTS.keys()) == expected
+
+    def test_youtube_weight_removed(self):
+        assert "youtube" not in SOURCE_WEIGHTS
 
     def test_weights_positive(self):
         for source, weight in SOURCE_WEIGHTS.items():

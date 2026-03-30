@@ -13,7 +13,6 @@ SOURCE_LABELS = {
     "tiktok": "TikTok",
     "reddit": "Reddit",
     "google_trends": "Google Trends",
-    "youtube": "YouTube",
     "wikipedia": "Wikipedia",
     "ao3": "AO3",
     "goodreads": "Goodreads",
@@ -110,6 +109,16 @@ def _interpret_metric(
         return "No new works"
 
     if source == "goodreads":
+        if metric_name == "avg_rating":
+            if current >= 4.5:
+                return "Excellent reader rating"
+            if current >= 4.0:
+                return "Strong reader rating"
+            if current >= 3.5:
+                return "Solid reader rating"
+            if current > 0:
+                return "Mixed reader rating"
+            return "No reader rating yet"
         if current >= 100:
             return "Heavy reader discussion"
         if current >= 20:
@@ -255,10 +264,9 @@ METRIC_PRIORITY = {
     "tiktok": ["posts_per_day", "avg_views"],
     "reddit": ["posts_per_day_avg", "dedicated_posts_per_day", "subscriber_count"],
     "google_trends": ["interest_over_time"],
-    "youtube": ["view_count", "views", "video_count"],
     "wikipedia": ["page_views"],
     "ao3": ["new_works"],
-    "goodreads": ["new_reviews_sampled", "review_count"],
+    "goodreads": ["new_reviews_sampled", "total_reviews", "total_ratings", "avg_rating"],
     "tumblr": ["posts_per_day"],
     "amazon_reviews": ["review_count"],
     "bluesky": ["posts_per_day", "total_likes", "total_reposts"],

@@ -82,7 +82,6 @@ const SOURCE_CONFIG_VISIBILITY_MAP: Record<string, string[]> = {
   kindle: ["kindle"],
   reddit: ["reddit"],
   google_trends: ["google_trends"],
-  youtube: ["youtube"],
   wikipedia: ["wikipedia"],
   ao3: ["ao3"],
   goodreads: ["goodreads"],

@@ -69,13 +69,6 @@ SOURCES = [
         ).corroborate_instagram_for_book(None, title, author),
     },
     {
-        "name": "youtube",
-        "keys": {"ENSEMBLEDATA_API_TOKEN": ENSEMBLEDATA_API_TOKEN},
-        "fn": lambda title, author: __import__(
-            "engine.corroboration", fromlist=["corroborate_youtube"]
-        ).corroborate_youtube(title, author),
-    },
-    {
         "name": "web_intel",
         "keys": {"OPENROUTER_API_KEY": OPENROUTER_API_KEY},
         "fn": lambda title, author: __import__(

@@ -173,7 +173,6 @@ engine/triage.py:score_corroboration(corr_dict, source)
      reddit:        up to 15 pts
      wikipedia:     up to 12 pts
      tiktok:        up to 12 pts
-     youtube:       up to 12 pts
      web_intel:     up to 12 pts
      instagram:     up to 10 pts
   -> Usability gate before scoring:

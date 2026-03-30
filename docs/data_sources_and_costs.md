@@ -55,7 +55,6 @@ Cost estimates and integration notes for each data source, aimed at a production
 | [NYT Books API](https://developer.nytimes.com/docs/books-product/1/overview) | Free (4,000 req/day) | NYT bestseller lists (fiction, nonfiction, by genre). Different signal than Kindle -- captures mainstream breakout rather than category-specific trends. | Low. REST API, returns JSON. New source module. |
 | [Google Books API](https://developers.google.com/books) | Free | Book metadata (title, author, description, categories). Not sales data. | Low. Useful for enriching topic metadata, not signal detection. |
 | Bookstat | ~$200+/month (dashboard only, no API) | Estimated ebook and audiobook unit sales across retailers. Gold standard for publishers. | High. No API -- would require manual data entry or scraping their dashboard. |
-| YouTube Data API v3 | Free (10,000 units/day) | Video search, channel stats, trending. Already stubbed out in `sources/youtube.py` but disabled. | Low. Already partially built. |
 | TikTok | No public API for trend data | BookTok, FoodTok, etc. trend data. Would need scraping or a third-party provider. | High. No reliable programmatic access. |
 
 ---

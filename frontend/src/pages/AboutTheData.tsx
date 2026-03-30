@@ -130,7 +130,7 @@ const sections: FaqSection[] = [
         id: "goodreads",
         question: "What about Goodreads?",
         answer:
-          "We track total ratings, review counts, and average ratings. Goodreads is useful for gauging the size of a book's readership, but the data updates slowly and the platform's scraping protections make it less reliable than other sources.",
+          "We track total ratings, total text reviews, average ratings, and sampled review velocity over time. Goodreads is useful for gauging the size and activity of a book's readership, but the data updates slowly and scrape reliability can vary.",
       },
       {
         id: "trade-press",
@@ -166,7 +166,7 @@ const sections: FaqSection[] = [
         id: "ai-tiktok-book-detection",
         question: "How are books detected from TikTok posts?",
         answer:
-          "The TikTok scan pulls captions from scanned TikTok posts to extract specific book titles and authors, then normalizes obvious abbreviations like ACOTAR to the canonical title. It ignores trope-style hashtags unless the caption points to a specific book. When a book spikes in TikTok mentions, it gets the same full cross-platform corroboration as a Kindle BSR spike \u2014 Google Trends, Wikipedia, Reddit, Instagram, YouTube, and web news are all checked. This is currently caption-based only: it does not read on-screen text, video frames, or audio, so books mentioned only in the video itself can be missed.",
+          "The TikTok scan pulls captions from scanned TikTok posts to extract specific book titles and authors, then normalizes obvious abbreviations like ACOTAR to the canonical title. It ignores trope-style hashtags unless the caption points to a specific book. When a book spikes in TikTok mentions, it gets the same full cross-platform corroboration as a Kindle BSR spike \u2014 Google Trends, Wikipedia, Reddit, Instagram, and web news are checked. This is currently caption-based only: it does not read on-screen text, video frames, or audio, so books mentioned only in the video itself can be missed.",
       },
       {
         id: "ai-generic-titles",

@@ -39,9 +39,6 @@ STRONG_THRESHOLDS = {
         d.get("recent_posts", 0) >= 20 and d.get("total_views", 0) >= 50000
     ),
     "instagram": lambda d: (d.get("summary") or {}).get("sample_post_count", 0) >= 5,
-    "youtube": lambda d: (
-        d.get("video_count", 0) >= 5 and d.get("total_views", 0) >= 10000
-    ),
     "web_intel": lambda d: d.get("signal_strength") in ("strong", "moderate"),
 }
 
@@ -189,17 +186,6 @@ def _score_source(source_key, data):
         ratio = (post_ratio + like_ratio) / 2
         pts = ratio * max_points
         return pts, f"Instagram {posts} posts, {likes:,} likes"
-
-    if source_key == "youtube":
-        videos = data.get("video_count", 0)
-        views = data.get("total_views", 0)
-        if videos <= 0:
-            return 0.0, None
-        vid_ratio = min(videos / 20.0, 1.0)
-        view_ratio = min(views / 100000.0, 1.0)
-        ratio = (vid_ratio + view_ratio) / 2
-        pts = ratio * max_points
-        return pts, f"YouTube {videos} videos, {views:,} views"
 
     if source_key == "web_intel":
         if data.get("parse_failed"):

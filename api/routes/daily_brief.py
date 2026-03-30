@@ -312,17 +312,7 @@ def daily_brief_inbox(limit: int = Query(20, ge=1, le=100)):
         """,
         [min(limit, 20)],
     )
-    yt = _safe_query(
-        """
-        SELECT video_title as topic_title, search_query as query_category, discovery_date
-        FROM youtube_discovery
-        WHERE topic_id IS NULL
-        ORDER BY discovery_date DESC
-        LIMIT %s
-        """,
-        [min(limit, 20)],
-    )
-    return {"kindle": inbox, "google_trends": gt, "youtube": yt}
+    return {"kindle": inbox, "google_trends": gt}
 
 
 class SparklineRequest(BaseModel):

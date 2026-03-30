@@ -530,20 +530,13 @@ function CorroborationSection({
                     {data.matched_title != null && <span className="muted">{String(data.matched_title)}</span>}
                   </>
                 )}
-                {key === "youtube" && (
-                  <>
-                    {data.video_count != null && <span>Videos: <strong>{String(data.video_count)}</strong></span>}
-                    {data.total_views != null && <span>Total views: <strong>{Number(data.total_views).toLocaleString()}</strong></span>}
-                    {data.unique_creators != null && <span>Creators: <strong>{String(data.unique_creators)}</strong></span>}
-                  </>
-                )}
                 {key === "web_intel" && (
                   <WebIntelDetails data={data} />
                 )}
                 {key === "ai_digest" && typeof data.summary === "string" && (
                   <p style={{ margin: 0, fontSize: "0.8rem", lineHeight: 1.4 }}>{data.summary}</p>
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "youtube", "web_intel", "ai_digest"].includes(key) && (
+                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "web_intel", "ai_digest"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(data, null, 2)}
                   </pre>

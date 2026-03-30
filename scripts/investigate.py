@@ -254,34 +254,7 @@ def investigate(topic_id, skip_sources=None):
             logger.info("  SKIPPED: TUMBLR_API_KEY not set")
             results["Tumblr"] = None
 
-    # 7. YouTube
-    if "youtube" not in skip:
-        if has_api_key("YOUTUBE_API_KEY"):
-            yt_cfg = config.get("youtube")
-            if yt_cfg:
-                results["YouTube"] = run_script(
-                    "YouTube",
-                    [
-                        *uv,
-                        "scripts.backfill_youtube",
-                        "--topic-id",
-                        tid,
-                        "--config-json",
-                        json.dumps(yt_cfg),
-                    ],
-                )
-            else:
-                logger.info("--- YouTube ---")
-                logger.info(
-                    "  SKIPPED: no youtube config (run: just resolve %d)", topic_id
-                )
-                results["YouTube"] = None
-        else:
-            logger.info("--- YouTube ---")
-            logger.info("  SKIPPED: YOUTUBE_API_KEY not set")
-            results["YouTube"] = None
-
-    # 8. Bluesky
+    # 7. Bluesky
     if "bluesky" not in skip:
         bluesky_cfg = config.get("bluesky")
         if bluesky_cfg:
@@ -448,7 +421,7 @@ def main():
         nargs="*",
         default=[],
         help="Sources to skip (google_trends, reddit, wikipedia, "
-        "ao3, goodreads, tumblr, youtube, keepa, tiktok)",
+        "ao3, goodreads, tumblr, keepa, tiktok)",
     )
     parser.add_argument(
         "--_measure-reddit", type=int, metavar="TOPIC_ID", help=argparse.SUPPRESS

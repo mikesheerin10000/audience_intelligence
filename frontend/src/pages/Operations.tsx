@@ -7,7 +7,7 @@ import type { DiscoveryConfig, JobStartResponse, KindleCategory, Topic } from ".
 import PageHeader from "../components/PageHeader";
 import JobConsole from "../components/JobConsole";
 
-const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"] as const;
+const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "keepa"] as const;
 const ALERT_RESCUE_STATUSES = ["pending", "medium", "noise"] as const;
 const VALID_TABS = ["pipeline", "backfills"] as const;
 type Tab = (typeof VALID_TABS)[number];
