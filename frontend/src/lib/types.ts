@@ -506,6 +506,7 @@ export type AgentFinding = {
   detected_date: string;
   topic_id: number | null;
   ai_digest: string | null;
+  web_intel_summary?: string | null;
   asin: string | null;
   group_ids?: number[] | null;
   book_title?: string | null;

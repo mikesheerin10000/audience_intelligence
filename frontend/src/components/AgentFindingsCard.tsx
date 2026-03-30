@@ -18,7 +18,13 @@ const SOURCE_FALLBACK_PATHS: Record<string, string> = {
   instagram_group: "/instagram",
 };
 
-export default function AgentFindingsCard({ finding }: { finding: AgentFinding }) {
+export default function AgentFindingsCard({
+  finding,
+  webIntelLoading = false,
+}: {
+  finding: AgentFinding;
+  webIntelLoading?: boolean;
+}) {
   const sourceLabel = SOURCE_LABELS[finding.source] || finding.source;
   const improvementPct =
     finding.improvement != null ? `+${(finding.improvement * 100).toFixed(0)}%` : null;
@@ -104,7 +110,17 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
           {finding.ai_digest}
         </p>
       )}
-      {!finding.ai_digest && finding.triage_reasons && finding.triage_reasons.length > 0 && (
+      {finding.web_intel_summary && (
+        <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem", lineHeight: 1.45 }}>
+          <strong>Web Intel:</strong> {finding.web_intel_summary}
+        </p>
+      )}
+      {!finding.web_intel_summary && webIntelLoading && (
+        <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
+          Web Intel loading...
+        </p>
+      )}
+      {!finding.ai_digest && !finding.web_intel_summary && !webIntelLoading && finding.triage_reasons && finding.triage_reasons.length > 0 && (
         <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
           {finding.triage_reasons.slice(0, 3).join(" / ")}
         </p>

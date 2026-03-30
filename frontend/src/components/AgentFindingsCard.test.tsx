@@ -19,6 +19,7 @@ function makeFinding(overrides: Partial<AgentFinding> = {}): AgentFinding {
     topic_id: null,
     ai_digest: "Strong cross-platform surge driven by viral TikTok content.",
     asin: null,
+    web_intel_summary: null,
     ...overrides,
   };
 }
@@ -50,6 +51,37 @@ describe("AgentFindingsCard", () => {
     );
 
     expect(screen.getByText(/Google Trends avg=65/)).toBeTruthy();
+  });
+
+  it("renders a short web intel summary when available", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard
+          finding={makeFinding({
+            ai_digest: null,
+            web_intel_summary: "BookTok chatter is accelerating and trade press has started to notice.",
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/Web Intel:/)).toBeTruthy();
+    expect(
+      screen.getByText("BookTok chatter is accelerating and trade press has started to notice."),
+    ).toBeTruthy();
+  });
+
+  it("renders a muted loading placeholder while web intel is hydrating", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard
+          finding={makeFinding({ ai_digest: null, web_intel_summary: null })}
+          webIntelLoading
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Web Intel loading...")).toBeTruthy();
   });
 
   it("handles null corroboration_score", () => {

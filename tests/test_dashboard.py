@@ -1,6 +1,11 @@
 from datetime import date
 
+from fastapi.testclient import TestClient
+
+from api.app import app
 from api.routes import dashboard
+
+client = TestClient(app)
 
 
 def _normalize_sql(sql: str) -> str:
@@ -248,3 +253,136 @@ def test_build_summary_loads_high_findings_even_after_promotion(monkeypatch):
     assert summary["agent_findings"][0]["subject_title"] == "Hot Book"
     assert "1 high-confidence finding" in summary["summary_line"]
     assert "status = 'new'" not in captured["finding_sql"]
+
+
+def test_build_summary_includes_persisted_web_intel_summary(monkeypatch):
+    captured = {"finding_sql": None}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return []
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            captured["finding_sql"] = normalized
+            return [
+                {
+                    "id": 99,
+                    "source": "kindle",
+                    "subject_title": "Hot Book",
+                    "subject_author": "A. Author",
+                    "corroboration_score": 82,
+                    "triage_status": "high",
+                    "triage_reasons": ["Reddit 20 posts"],
+                    "improvement": 1.2,
+                    "detected_date": date(2026, 3, 20),
+                    "topic_id": 5,
+                    "ai_digest": "Strong surge across platforms.",
+                    "web_intel_summary": "BookTok momentum and trade coverage are both climbing.",
+                    "asin": "B000TEST",
+                    "group_ids": None,
+                    "book_title": None,
+                }
+            ]
+        if "SELECT triage_status, COUNT(*) AS cnt" in normalized:
+            return [{"triage_status": "high", "cnt": 1}]
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary()
+
+    assert "corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary" in captured["finding_sql"]
+    assert summary["agent_findings"][0]["web_intel_summary"] == (
+        "BookTok momentum and trade coverage are both climbing."
+    )
+
+
+def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypatch):
+    captured = {"writes": []}
+    rows = {
+        42: {
+            "id": 42,
+            "source": "kindle",
+            "subject_title": "Fourth Wing",
+            "subject_author": "Rebecca Yarros",
+            "corroboration": {},
+        },
+        43: {
+            "id": 43,
+            "source": "tiktok_book",
+            "subject_title": "Skybound",
+            "subject_author": "N. Ray",
+            "corroboration": {"web_intel": {"buzz_summary": "Already cached."}},
+        },
+        44: {
+            "id": 44,
+            "source": "instagram_group",
+            "subject_title": "Ignore Me",
+            "subject_author": None,
+            "corroboration": {},
+        },
+    }
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM discovery_alert" in normalized and "WHERE id = ANY(%s)" in normalized:
+            return [rows[i] for i in params[0]]
+        raise AssertionError(sql)
+
+    def fake_write(sql, params=None):
+        captured["writes"].append((sql, params))
+        return []
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+    monkeypatch.setattr(dashboard, "_safe_write", fake_write, raising=False)
+    monkeypatch.setattr(
+        dashboard,
+        "_fetch_web_intel",
+        lambda title, author: {
+            "buzz_summary": f"{title} is breaking out.",
+            "signal_strength": "strong",
+        },
+        raising=False,
+    )
+
+    response = client.post(
+        "/api/dashboard/findings/web-intel",
+        json={"alert_ids": [42, 43, 44]},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"] == [
+        {
+            "alert_id": 42,
+            "status": "ready",
+            "web_intel_summary": "Fourth Wing is breaking out.",
+        },
+        {
+            "alert_id": 43,
+            "status": "cached",
+            "web_intel_summary": "Already cached.",
+        },
+        {
+            "alert_id": 44,
+            "status": "skipped",
+            "web_intel_summary": None,
+        },
+    ]
+    assert len(captured["writes"]) == 1
