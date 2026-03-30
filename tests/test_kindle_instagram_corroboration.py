@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from api.app import app
+from api.routes import alerts as alerts_route
 from api.routes.kindle import books as kindle_books_route
 from api.services import kindle_books, kindle_categories
 from config import settings
@@ -997,3 +998,147 @@ def test_refresh_instagram_endpoint_passes_force_query(monkeypatch):
     assert captured["force"] is True
     assert captured["existing_instagram"] == recent_payload
     assert response.json()["instagram"]["generated_hashtags"] == ["fresh"]
+
+
+def test_refresh_alert_corroboration_rejects_non_kindle_alert(monkeypatch):
+    monkeypatch.setattr(
+        alerts_route,
+        "_safe_query",
+        lambda sql, params=None: [
+            {
+                "id": 42,
+                "source": "tiktok_book",
+                "source_ref": {"group_id": 123},
+                "subject_title": "Fourth Wing",
+                "subject_author": "Rebecca Yarros",
+            }
+        ],
+    )
+
+    response = client.post("/api/alerts/42/refresh-corroboration")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Corroboration refresh is only supported for Kindle alerts"
+
+
+def test_refresh_alert_corroboration_refreshes_kindle_sources_and_retriages(
+    monkeypatch,
+):
+    captured = {"queries": []}
+    initial_row = {
+        "id": 42,
+        "source": "kindle",
+        "source_ref": {"asin": "B000TEST"},
+        "subject_title": "Fourth Wing",
+        "subject_author": "Rebecca Yarros",
+        "spike_metric": "bsr",
+        "current_value": 120,
+        "avg_7d": 240,
+        "avg_30d": 480,
+        "improvement": 0.5,
+        "details": {"is_likely_promo": False},
+        "corroboration": {"reddit": {"recent_posts": 2}},
+        "triage_status": "pending",
+        "status": "new",
+    }
+    updated_row = {
+        **initial_row,
+        "corroboration": {
+            "reddit": {"recent_posts": 4},
+            "instagram": {"status": "ready", "generated_hashtags": ["fourthwing"]},
+        },
+        "corroboration_score": 61.0,
+        "triage_status": "high",
+        "triage_reasons": ["Instagram corroboration increased confidence"],
+        "triage_source_scores": {"instagram": 9.0},
+    }
+
+    def fake_safe_query(sql, params=None):
+        captured["queries"].append((sql, params))
+        if "WHERE id = %s" not in sql:
+            raise AssertionError(f"Unexpected query: {sql}")
+        if len(captured["queries"]) == 1:
+            return [initial_row]
+        return [updated_row]
+
+    monkeypatch.setattr(alerts_route, "_safe_query", fake_safe_query)
+    monkeypatch.setattr(
+        alerts_route,
+        "_refresh_kindle_alert_corroboration",
+        lambda asin, title, author: (
+            captured.setdefault(
+                "refresh_call",
+                {"asin": asin, "title": title, "author": author},
+            )
+            and {
+                "reddit": {"recent_posts": 4},
+                "instagram": {
+                    "status": "ready",
+                    "generated_hashtags": ["fourthwing"],
+                },
+            }
+        ),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        alerts_route,
+        "_build_alert_origin_payload",
+        lambda row: (
+            captured.__setitem__("origin_row", row),
+            {"origin": "payload"},
+        )[-1],
+        raising=False,
+    )
+    monkeypatch.setattr(
+        alerts_route,
+        "_triage_alert_with_persisted_corroboration",
+        lambda alert_id, corroboration, spike_source, origin: captured.setdefault(
+            "triage_call",
+            {
+                "alert_id": alert_id,
+                "corroboration": corroboration,
+                "spike_source": spike_source,
+                "origin": origin,
+            },
+        ),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        alerts_route,
+        "_set_cached_corroboration",
+        lambda asin, payload: captured.setdefault("cache", (asin, payload)),
+        raising=False,
+    )
+
+    response = client.post("/api/alerts/42/refresh-corroboration")
+
+    assert response.status_code == 200
+    assert response.json()["triage_status"] == "high"
+    assert response.json()["corroboration"]["instagram"]["status"] == "ready"
+    assert captured["refresh_call"] == {
+        "asin": "B000TEST",
+        "title": "Fourth Wing",
+        "author": "Rebecca Yarros",
+    }
+    assert captured["triage_call"] == {
+        "alert_id": 42,
+        "corroboration": {
+            "reddit": {"recent_posts": 4},
+            "instagram": {
+                "status": "ready",
+                "generated_hashtags": ["fourthwing"],
+            },
+        },
+        "spike_source": "kindle",
+        "origin": {"origin": "payload"},
+    }
+    assert captured["cache"] == (
+        "B000TEST",
+        {
+            "reddit": {"recent_posts": 4},
+            "instagram": {
+                "status": "ready",
+                "generated_hashtags": ["fourthwing"],
+            },
+        },
+    )

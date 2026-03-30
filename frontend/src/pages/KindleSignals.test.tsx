@@ -16,9 +16,20 @@ vi.mock("../components/PageHeader", () => ({
 }));
 
 vi.mock("../components/UnifiedAlertCard", () => ({
-  default: ({ alert, actions }: { alert: UnifiedAlert; actions?: unknown }) => (
+  default: ({
+    alert,
+    actions,
+    hiddenCorroborationSources,
+  }: {
+    alert: UnifiedAlert;
+    actions?: unknown;
+    hiddenCorroborationSources?: string[];
+  }) => (
     <article>
       <h2>{alert.subject_title}</h2>
+      <div data-testid={`hidden-sources-${alert.id}`}>
+        {(hiddenCorroborationSources ?? []).join(",")}
+      </div>
       <div>{actions as React.ReactNode}</div>
     </article>
   ),
@@ -404,6 +415,154 @@ describe("KindleSignals triage URL hydration and scoped API", () => {
       expect(summaryUrl).toBeTruthy();
       expect(summaryUrl).toContain("source=kindle");
       expect(summaryUrl).toContain("status=new");
+    });
+  });
+});
+
+describe("KindleSignals corroboration refresh", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let alertListRequests = 0;
+  let requests: Array<{ url: string; method: string }> = [];
+
+  beforeEach(() => {
+    invalidateCache();
+    Object.defineProperty(window.Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    alertListRequests = 0;
+    requests = [];
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      const method =
+        init?.method ??
+        (input instanceof Request ? input.method : "GET");
+      requests.push({ url, method });
+
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 1,
+          dismissed: 0,
+          _last_scan_date: "2026-03-16",
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/1/refresh-corroboration") && method === "POST") {
+        return emptyJson({
+          ...makeAlert(1),
+          corroboration: { instagram: { status: "ready" } },
+          triage_status: "high",
+        });
+      }
+      if (url.includes("/api/alerts?")) {
+        alertListRequests += 1;
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+  });
+
+  afterEach(() => {
+    invalidateCache();
+    fetchSpy.mockRestore();
+  });
+
+  it("renders a refresh corroboration action on Kindle new alerts and leaves instagram visible", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+
+    expect(screen.getByRole("button", { name: "Refresh corroboration" })).toBeTruthy();
+    expect(screen.getByTestId("hidden-sources-1").textContent).toBe("");
+  });
+
+  it("posts a single-alert corroboration refresh and reloads the alert list", async () => {
+    const refreshResponse = deferredJson();
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      const method =
+        init?.method ??
+        (input instanceof Request ? input.method : "GET");
+      requests.push({ url, method });
+
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 1,
+          dismissed: 0,
+          _last_scan_date: "2026-03-16",
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/1/refresh-corroboration") && method === "POST") {
+        return refreshResponse.promise;
+      }
+      if (url.includes("/api/alerts?")) {
+        alertListRequests += 1;
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    const button = await screen.findByRole("button", { name: "Refresh corroboration" });
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Refreshing..." })).toBeTruthy();
+    });
+
+    refreshResponse.resolve({
+      ...makeAlert(1),
+      corroboration: { instagram: { status: "ready" } },
+      triage_status: "high",
+    });
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.url.includes("/api/alerts/1/refresh-corroboration") &&
+            request.method === "POST",
+        ),
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(alertListRequests).toBeGreaterThan(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Refresh corroboration" })).toBeTruthy();
     });
   });
 });

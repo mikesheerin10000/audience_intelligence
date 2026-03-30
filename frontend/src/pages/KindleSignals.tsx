@@ -182,6 +182,7 @@ export default function KindleSignals() {
   const [selectedAlertIds, setSelectedAlertIds] = useState<Set<number>>(new Set());
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [bulkTracking, setBulkTracking] = useState(false);
+  const [refreshingAlertIds, setRefreshingAlertIds] = useState<Set<number>>(new Set());
   const [focusedAlertId, setFocusedAlertId] = useState<number | null>(null);
   const pageResetReadyRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -555,6 +556,31 @@ export default function KindleSignals() {
       setError(err instanceof Error ? err.message : "Failed to track category");
     }
   };
+
+  const handleRefreshCorroboration = useCallback(async (alertId: number) => {
+    if (refreshingAlertIds.has(alertId)) return;
+    setRefreshingAlertIds((prev) => {
+      const next = new Set(prev);
+      next.add(alertId);
+      return next;
+    });
+
+    try {
+      await postJson(`/api/alerts/${alertId}/refresh-corroboration`);
+      refreshAlerts();
+      showToast("Corroboration refreshed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to refresh corroboration");
+      showToast("Corroboration refresh failed. Please retry.");
+    } finally {
+      setRefreshingAlertIds((prev) => {
+        if (!prev.has(alertId)) return prev;
+        const next = new Set(prev);
+        next.delete(alertId);
+        return next;
+      });
+    }
+  }, [refreshAlerts, refreshingAlertIds, showToast]);
 
   const handleUndoStatus = useCallback(async () => {
     const pendingUndo = undoStateRef.current;
@@ -1202,7 +1228,7 @@ export default function KindleSignals() {
               >
                 <UnifiedAlertCard
                   alert={alert}
-                  hiddenCorroborationSources={["instagram"]}
+                  hiddenCorroborationSources={activeTab === "new" ? [] : ["instagram"]}
                   headerControl={(
                     <label
                       style={{
@@ -1224,6 +1250,15 @@ export default function KindleSignals() {
                   )}
                   actions={
                     <>
+                      {activeTab === "new" && (
+                        <button
+                          className="button ghost"
+                          onClick={() => handleRefreshCorroboration(alert.id)}
+                          disabled={refreshingAlertIds.has(alert.id)}
+                        >
+                          {refreshingAlertIds.has(alert.id) ? "Refreshing..." : "Refresh corroboration"}
+                        </button>
+                      )}
                       {alert.topic_id ? (
                         <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
                           Open topic
