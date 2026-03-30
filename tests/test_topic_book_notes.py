@@ -1,5 +1,4 @@
-from datetime import datetime, timezone
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi.testclient import TestClient
 
@@ -105,7 +104,10 @@ def test_topic_metrics_prefers_tiktok_keyword_daily_over_mixed_signal_snapshot_r
 ):
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
-        if "FROM signal_snapshot" in normalized and "ORDER BY snapshot_date ASC" in normalized:
+        if (
+            "FROM signal_snapshot" in normalized
+            and "ORDER BY snapshot_date ASC" in normalized
+        ):
             assert params == [3701, date(2025, 12, 30)]
             return [
                 {
@@ -137,7 +139,10 @@ def test_topic_metrics_prefers_tiktok_keyword_daily_over_mixed_signal_snapshot_r
                     "metadata": {"asin": "A000FIRST"},
                 },
             ]
-        if "FROM tiktok_keyword_daily" in normalized and "GROUP BY snapshot_date" in normalized:
+        if (
+            "FROM tiktok_keyword_daily" in normalized
+            and "GROUP BY snapshot_date" in normalized
+        ):
             assert params == [3701, date(2025, 12, 30)]
             return [
                 {
@@ -240,7 +245,10 @@ def test_topic_metrics_prefers_tiktok_keyword_daily_over_mixed_signal_snapshot_r
 def test_topic_latest_signals_prefers_latest_tiktok_keyword_snapshot(monkeypatch):
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
-        if "FROM signal_snapshot" in normalized and "ORDER BY source, metric_name, snapshot_date DESC" in normalized:
+        if (
+            "FROM signal_snapshot" in normalized
+            and "ORDER BY source, metric_name, snapshot_date DESC" in normalized
+        ):
             assert params == [3701]
             return [
                 {
@@ -258,7 +266,10 @@ def test_topic_latest_signals_prefers_latest_tiktok_keyword_snapshot(monkeypatch
                     "metadata": {"asin": "A000FIRST"},
                 },
             ]
-        if "FROM tiktok_keyword_daily" in normalized and "GROUP BY snapshot_date" in normalized:
+        if (
+            "FROM tiktok_keyword_daily" in normalized
+            and "GROUP BY snapshot_date" in normalized
+        ):
             assert params == [3701]
             return [
                 {

@@ -29,7 +29,10 @@ def test_keyword_timeline_filters_generic_top_posts_with_book_author(monkeypatch
                     "avg_likes": 139.0,
                 }
             ]
-        if "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts" in normalized:
+        if (
+            "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
+            in normalized
+        ):
             assert params == [3701]
             return [
                 {

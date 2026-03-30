@@ -128,16 +128,14 @@ def _tiktok_keyword_metric_rows(
                     ELSE 0 END AS avg_views,
                SUM(unique_creators)::real AS unique_creators
         FROM tiktok_keyword_daily
-        WHERE {' AND '.join(clauses)}
+        WHERE {" AND ".join(clauses)}
         GROUP BY snapshot_date
         ORDER BY snapshot_date {"DESC" if latest_only else "ASC"}
         """,
         params,
     )
     if latest_only:
-        rows = (
-            [max(rows, key=lambda row: row.get("snapshot_date"))] if rows else []
-        )
+        rows = [max(rows, key=lambda row: row.get("snapshot_date"))] if rows else []
 
     results: list[dict] = []
     for row in rows:
