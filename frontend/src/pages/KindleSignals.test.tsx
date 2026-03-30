@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateCache } from "../lib/api";
 import type { UnifiedAlert } from "../lib/types";
-import KindleSignals from "./KindleSignals";
+import KindleSignals, { claimExclusiveAlertRefresh } from "./KindleSignals";
 
 vi.mock("../components/PageHeader", () => ({
   default: ({ title, actions }: { title: string; actions?: unknown }) => (
@@ -649,5 +649,17 @@ describe("KindleSignals corroboration refresh", () => {
           request.method === "POST",
       ),
     ).toBe(false);
+  });
+});
+
+describe("claimExclusiveAlertRefresh", () => {
+  it("rejects duplicate and cross-action in-flight refreshes for the same alert", () => {
+    const corroboration = new Set<number>();
+    const instagram = new Set<number>();
+
+    expect(claimExclusiveAlertRefresh(corroboration, instagram, 7)).toBe(true);
+    expect(corroboration.has(7)).toBe(true);
+    expect(claimExclusiveAlertRefresh(corroboration, instagram, 7)).toBe(false);
+    expect(claimExclusiveAlertRefresh(instagram, corroboration, 7)).toBe(false);
   });
 });

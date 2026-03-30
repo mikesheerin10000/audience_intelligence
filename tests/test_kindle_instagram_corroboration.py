@@ -1,3 +1,4 @@
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from itertools import chain, repeat
@@ -1270,6 +1271,69 @@ def test_refresh_alert_instagram_merges_payload_and_retriages(monkeypatch):
             },
         },
     )
+
+
+def test_refresh_alert_instagram_normalizes_string_corroboration_in_response(
+    monkeypatch,
+):
+    initial_row = {
+        "id": 42,
+        "source": "kindle",
+        "source_ref": {"asin": "B000TEST"},
+        "subject_title": "Fourth Wing",
+        "subject_author": "Rebecca Yarros",
+        "spike_metric": "bsr",
+        "current_value": 120,
+        "avg_7d": 240,
+        "avg_30d": 480,
+        "improvement": 0.5,
+        "details": {"is_likely_promo": False},
+        "corroboration": {"reddit": {"recent_posts": 2}},
+        "triage_status": "pending",
+        "status": "new",
+    }
+    updated_row = {
+        **initial_row,
+        "corroboration": json.dumps(
+            {
+                "reddit": {"recent_posts": 2},
+                "instagram": {"status": "ready", "generated_hashtags": ["fourthwing"]},
+            }
+        ),
+    }
+    calls = {"count": 0}
+
+    def fake_safe_query(sql, params=None):
+        if "WHERE id = %s" not in sql:
+            raise AssertionError(f"Unexpected query: {sql}")
+        calls["count"] += 1
+        return [initial_row] if calls["count"] == 1 else [updated_row]
+
+    monkeypatch.setattr(alerts_route, "_safe_query", fake_safe_query)
+    monkeypatch.setattr(
+        alerts_route,
+        "_refresh_kindle_alert_instagram",
+        lambda *_args, **_kwargs: {"status": "ready", "generated_hashtags": ["fourthwing"]},
+        raising=False,
+    )
+    monkeypatch.setattr(
+        alerts_route,
+        "_triage_alert_with_persisted_corroboration",
+        lambda *_args, **_kwargs: None,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        alerts_route,
+        "_set_cached_corroboration",
+        lambda *_args, **_kwargs: None,
+        raising=False,
+    )
+
+    response = client.post("/api/alerts/42/refresh-instagram")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["corroboration"]["instagram"]["status"] == "ready"
 
 
 def test_kindle_book_full_lazy_corroboration_excludes_instagram(monkeypatch):

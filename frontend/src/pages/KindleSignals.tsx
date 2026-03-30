@@ -116,6 +116,16 @@ function catLabel(cat: KindleCategory): string {
   return cat.category_name;
 }
 
+export function claimExclusiveAlertRefresh(
+  activeSet: Set<number>,
+  conflictingSet: Set<number>,
+  alertId: number,
+): boolean {
+  if (activeSet.has(alertId) || conflictingSet.has(alertId)) return false;
+  activeSet.add(alertId);
+  return true;
+}
+
 export default function KindleSignals() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -189,6 +199,8 @@ export default function KindleSignals() {
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addCategoryRef = useRef<HTMLSelectElement>(null);
   const alertRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const refreshingAlertIdsRef = useRef<Set<number>>(new Set());
+  const refreshingInstagramAlertIdsRef = useRef<Set<number>>(new Set());
   const alertsRef = useRef<UnifiedAlert[]>([]);
   const focusedAlertIdRef = useRef<number | null>(null);
   const undoStateRef = useRef<{
@@ -559,7 +571,15 @@ export default function KindleSignals() {
   };
 
   const handleRefreshCorroboration = useCallback(async (alertId: number) => {
-    if (refreshingAlertIds.has(alertId) || refreshingInstagramAlertIds.has(alertId)) return;
+    if (
+      !claimExclusiveAlertRefresh(
+        refreshingAlertIdsRef.current,
+        refreshingInstagramAlertIdsRef.current,
+        alertId,
+      )
+    ) {
+      return;
+    }
     setRefreshingAlertIds((prev) => {
       const next = new Set(prev);
       next.add(alertId);
@@ -574,6 +594,7 @@ export default function KindleSignals() {
       setError(err instanceof Error ? err.message : "Failed to refresh corroboration");
       showToast("Corroboration refresh failed. Please retry.");
     } finally {
+      refreshingAlertIdsRef.current.delete(alertId);
       setRefreshingAlertIds((prev) => {
         if (!prev.has(alertId)) return prev;
         const next = new Set(prev);
@@ -581,10 +602,18 @@ export default function KindleSignals() {
         return next;
       });
     }
-  }, [refreshAlerts, refreshingAlertIds, refreshingInstagramAlertIds, showToast]);
+  }, [refreshAlerts, showToast]);
 
   const handleRefreshInstagram = useCallback(async (alertId: number) => {
-    if (refreshingAlertIds.has(alertId) || refreshingInstagramAlertIds.has(alertId)) return;
+    if (
+      !claimExclusiveAlertRefresh(
+        refreshingInstagramAlertIdsRef.current,
+        refreshingAlertIdsRef.current,
+        alertId,
+      )
+    ) {
+      return;
+    }
     setRefreshingInstagramAlertIds((prev) => {
       const next = new Set(prev);
       next.add(alertId);
@@ -599,6 +628,7 @@ export default function KindleSignals() {
       setError(err instanceof Error ? err.message : "Failed to refresh Instagram");
       showToast("Instagram refresh failed. Please retry.");
     } finally {
+      refreshingInstagramAlertIdsRef.current.delete(alertId);
       setRefreshingInstagramAlertIds((prev) => {
         if (!prev.has(alertId)) return prev;
         const next = new Set(prev);
@@ -606,7 +636,7 @@ export default function KindleSignals() {
         return next;
       });
     }
-  }, [refreshAlerts, refreshingAlertIds, refreshingInstagramAlertIds, showToast]);
+  }, [refreshAlerts, showToast]);
 
   const handleUndoStatus = useCallback(async () => {
     const pendingUndo = undoStateRef.current;

@@ -152,7 +152,12 @@ def _persist_refreshed_kindle_alert(
     )
     if not refreshed_rows:
         raise HTTPException(status_code=404, detail="Alert not found after refresh")
-    return refreshed_rows[0]
+    refreshed = dict(refreshed_rows[0])
+    refreshed["source_ref"] = _normalize_alert_payload(refreshed.get("source_ref"))
+    refreshed["corroboration"] = _normalize_alert_payload(
+        refreshed.get("corroboration")
+    )
+    return refreshed
 
 
 @router.get("/api/alerts")
