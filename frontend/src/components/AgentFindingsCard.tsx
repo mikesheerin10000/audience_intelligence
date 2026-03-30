@@ -42,7 +42,11 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
     (SOURCE_FALLBACK_PATHS[finding.source] ?? "/kindle") +
     `?triage_status=${finding.triage_status || "high"}`;
 
-  if (finding.source === "tiktok_book" && finding.book_title) {
+  if (finding.topic_id) {
+    destination = `/topics/${finding.topic_id}`;
+  } else if (finding.asin) {
+    destination = `/book/${finding.asin}`;
+  } else if (finding.source === "tiktok_book" && finding.book_title) {
     // TikTok book discoveries can be reviewed directly from the discovery
     // workflow, including medium-confidence candidates that should not default
     // to the broader high-confidence dashboard filter.
@@ -55,10 +59,6 @@ export default function AgentFindingsCard({ finding }: { finding: AgentFinding }
       params.append("group_id", String(groupId));
     });
     destination = `/tiktok?${params.toString()}`;
-  } else if (finding.asin) {
-    destination = `/book/${finding.asin}`;
-  } else if (finding.topic_id) {
-    destination = `/topics/${finding.topic_id}`;
   }
 
   return (

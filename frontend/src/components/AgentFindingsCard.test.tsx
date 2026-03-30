@@ -85,6 +85,44 @@ describe("AgentFindingsCard", () => {
     expect(link.getAttribute("href")).toBe("/book/B000TEST");
   });
 
+  it("links promoted tiktok book findings to the tracked topic instead of TikTok discovery", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard
+          finding={makeFinding({
+            source: "tiktok_book",
+            topic_id: 42,
+            asin: null,
+            book_title: "Test Book",
+            group_ids: [11],
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
+    expect(link.getAttribute("href")).toBe("/topics/42");
+  });
+
+  it("links tiktok book findings to book detail when an ASIN is already known", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard
+          finding={makeFinding({
+            source: "tiktok_book",
+            topic_id: null,
+            asin: "B000TEST",
+            book_title: "Test Book",
+            group_ids: [11],
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
+    expect(link.getAttribute("href")).toBe("/book/B000TEST");
+  });
+
   it("links to kindle alerts when kindle source with no topic_id or asin", () => {
     render(
       <MemoryRouter>
