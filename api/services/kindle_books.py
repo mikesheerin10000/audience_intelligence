@@ -115,11 +115,11 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
             alert_corroboration = alert_rows[0]["corroboration"]
 
     cached_corroboration = _get_cached_corroboration(asin)
-    if cached_corroboration is not None:
-        corroboration = cached_corroboration
-    elif alert_corroboration is not None:
+    if alert_corroboration is not None:
         corroboration = alert_corroboration
         _set_cached_corroboration(asin, corroboration)
+    elif cached_corroboration is not None:
+        corroboration = cached_corroboration
     else:
         corroboration = None
 

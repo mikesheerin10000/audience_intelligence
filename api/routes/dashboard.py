@@ -312,6 +312,7 @@ def _build_summary():
         )
 
     def _load_findings(triage_status: str, limit: int = 5):
+        statuses = ["new", "promoted"] if triage_status == "high" else ["new"]
         rows = _safe_query(
             """
             SELECT id, source, subject_title, subject_author,
@@ -324,11 +325,11 @@ def _build_summary():
             FROM discovery_alert
             WHERE triage_status = %s
               AND detected_date >= %s
-              AND status = 'new'
+              AND status = ANY(%s)
             ORDER BY corroboration_score DESC NULLS LAST
             LIMIT %s
             """,
-            [triage_status, dashboard_cutoff, limit],
+            [triage_status, dashboard_cutoff, statuses, limit],
         )
         findings = [dict(r) for r in rows]
         for finding in findings:
@@ -348,9 +349,17 @@ def _build_summary():
         """
         SELECT triage_status, COUNT(*) AS cnt
         FROM discovery_alert
-        WHERE triage_status IN ('high', 'medium')
-          AND status = 'new'
-          AND detected_date >= %s
+        WHERE detected_date >= %s
+          AND (
+              (
+                triage_status = 'high'
+                AND status IN ('new', 'promoted')
+              )
+              OR (
+                triage_status = 'medium'
+                AND status = 'new'
+              )
+          )
         GROUP BY triage_status
         """,
         [dashboard_cutoff],
