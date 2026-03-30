@@ -79,7 +79,18 @@ _BOOK_CONTEXT_HINTS = {
     "finished",
 }
 _TITLE_STOPWORDS = {"a", "an", "the", "of", "and", "to", "in", "on"}
-_TITLE_FILLER_TOKENS = {"it", "its", "s", "my", "your", "our", "his", "her", "their", "maybe"}
+_TITLE_FILLER_TOKENS = {
+    "it",
+    "its",
+    "s",
+    "my",
+    "your",
+    "our",
+    "his",
+    "her",
+    "their",
+    "maybe",
+}
 _GENERIC_TITLE_TOKENS = {
     "blend",
     "fate",
@@ -129,7 +140,9 @@ def _shared_match_signal(title, author, text):
     normalized_title = normalize_match_text(title)
     normalized_base_title = normalize_match_text(base_title)
     title_tokens = [
-        token for token in _tokenize_normalized(base_title or title) if token not in _TITLE_STOPWORDS
+        token
+        for token in _tokenize_normalized(base_title or title)
+        if token not in _TITLE_STOPWORDS
     ]
     author_tokens = _tokenize_normalized(author)
 
