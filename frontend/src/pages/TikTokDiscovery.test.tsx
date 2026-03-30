@@ -294,7 +294,6 @@ describe("TikTokDiscovery", () => {
               wikipedia: { status: "empty" },
               kindle: { status: "empty" },
               instagram: { status: "empty" },
-              web_intel: { status: "unavailable" },
             },
             adaptation_buzz_score: null,
             adaptation_sample_comments: [],
@@ -1006,8 +1005,7 @@ describe("TikTokDiscovery", () => {
     expect(screen.getByText("Google News")).toBeTruthy();
     expect(screen.getByText("Matched")).toBeTruthy();
     expect(screen.getByText("2 matched articles across 2 outlets")).toBeTruthy();
-    expect(screen.getByText("Web Intel")).toBeTruthy();
-    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.queryByText("Web Intel")).toBeNull();
     expect(screen.queryByText("Reddit")).toBeNull();
     expect(screen.queryByText("3 posts across 2 subreddits")).toBeNull();
   });

@@ -28,7 +28,6 @@ const CORROBORATION_SOURCE_ORDER = [
   "wikipedia",
   "kindle",
   "instagram",
-  "web_intel",
 ] as const;
 const CORROBORATION_POLL_INTERVAL_MS = 1000;
 const CORROBORATION_MAX_PENDING_POLLS = 60;
@@ -41,7 +40,6 @@ const CORROBORATION_SOURCE_LABELS: Record<string, string> = {
   reddit: "Reddit",
   kindle: "Kindle",
   instagram: "Instagram",
-  web_intel: "Web Intel",
 };
 
 function corroborationStatusLabel(status: string | null | undefined): string {
@@ -146,10 +144,6 @@ function corroborationSummary(
     ) {
       return `${summary.sample_post_count} posts, ${summary.total_likes.toLocaleString()} likes`;
     }
-  }
-
-  if (source === "web_intel" && typeof payload.signal_strength === "string") {
-    return `Signal ${payload.signal_strength}`;
   }
 
   return null;

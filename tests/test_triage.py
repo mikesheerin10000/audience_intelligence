@@ -51,17 +51,6 @@ class TestScoreSource(unittest.TestCase):
         assert pts == 0.0
         assert reason is None
 
-    def test_removed_web_intel_source_returns_zero(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {
-                "signal_strength": "strong",
-                "web_mentions": [{"title": "x"}],
-            },
-        )
-        assert pts == 0.0
-        assert reason is None
-
     def test_unknown_source_returns_zero(self):
         pts, _ = _score_source("nonexistent", {"foo": 1})
         assert pts == 0.0
@@ -181,20 +170,6 @@ class TestScoreCorroboration(unittest.TestCase):
             {"google_trends": {"recent_avg": 50}}, "google_trends"
         )
         assert not any("breadth" in r for r in result.reasons)
-
-    def test_parse_failed_web_intel_excluded(self):
-        result = score_corroboration(
-            {
-                "google_trends": {"recent_avg": 50},
-                "web_intel": {
-                    "parse_failed": True,
-                    "signal_strength": "strong",
-                    "buzz_summary": "raw llm output",
-                },
-            },
-            "kindle",
-        )
-        assert "web_intel" not in result.source_scores
 
     def test_ambiguous_strong_signal_does_not_trigger_bonus(self):
         result = score_corroboration(
