@@ -489,10 +489,14 @@ describe("KindleSignals corroboration refresh", () => {
     });
 
     expect(screen.getByRole("button", { name: "Refresh corroboration" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Refresh Instagram" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Refresh Instagram" }).getAttribute("title"),
+    ).toContain("extra LLM/API tokens");
     expect(screen.getByTestId("hidden-sources-1").textContent).toBe("");
   });
 
-  it("posts a single-alert corroboration refresh and reloads the alert list", async () => {
+  it("posts a single-alert corroboration refresh and reloads the alert list without hitting instagram", async () => {
     const refreshResponse = deferredJson();
     fetchSpy.mockRestore();
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -519,6 +523,9 @@ describe("KindleSignals corroboration refresh", () => {
       if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
       if (url.includes("/api/alerts/1/refresh-corroboration") && method === "POST") {
         return refreshResponse.promise;
+      }
+      if (url.includes("/api/alerts/1/refresh-instagram") && method === "POST") {
+        throw new Error("Instagram refresh should not run for default corroboration refresh");
       }
       if (url.includes("/api/alerts?")) {
         alertListRequests += 1;
@@ -564,5 +571,83 @@ describe("KindleSignals corroboration refresh", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Refresh corroboration" })).toBeTruthy();
     });
+  });
+
+  it("posts a separate instagram refresh only when the user clicks the instagram button", async () => {
+    const instagramResponse = deferredJson();
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      const method =
+        init?.method ??
+        (input instanceof Request ? input.method : "GET");
+      requests.push({ url, method });
+
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 1,
+          dismissed: 0,
+          _last_scan_date: "2026-03-16",
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/1/refresh-corroboration") && method === "POST") {
+        throw new Error("Default corroboration refresh should not run for instagram-only refresh");
+      }
+      if (url.includes("/api/alerts/1/refresh-instagram") && method === "POST") {
+        return instagramResponse.promise;
+      }
+      if (url.includes("/api/alerts?")) {
+        alertListRequests += 1;
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    const button = await screen.findByRole("button", { name: "Refresh Instagram" });
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Refreshing Instagram..." })).toBeTruthy();
+    });
+
+    instagramResponse.resolve({
+      ...makeAlert(1),
+      corroboration: { instagram: { status: "ready" } },
+      triage_status: "high",
+    });
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.url.includes("/api/alerts/1/refresh-instagram") &&
+            request.method === "POST",
+        ),
+      ).toBe(true);
+    });
+    expect(
+      requests.some(
+        (request) =>
+          request.url.includes("/api/alerts/1/refresh-corroboration") &&
+          request.method === "POST",
+      ),
+    ).toBe(false);
   });
 });

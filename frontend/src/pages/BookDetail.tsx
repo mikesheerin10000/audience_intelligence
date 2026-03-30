@@ -15,6 +15,7 @@ export default function BookDetail() {
   const [data, setData] = useState<BookFullResponse & { latest_snapshot?: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshingInstagram, setRefreshingInstagram] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
 
@@ -46,6 +47,34 @@ export default function BookDetail() {
       setError(err.message || "Refresh failed");
     } finally {
       setRefreshing(false);
+    }
+  }
+
+  async function handleRefreshInstagram() {
+    if (!asin || refreshingInstagram) return;
+    setRefreshingInstagram(true);
+    try {
+      const refreshed = data?.alert
+        ? await postJson<{ corroboration?: Record<string, unknown> }>(
+          `/api/alerts/${data.alert.id}/refresh-instagram`,
+        )
+        : await postJson<{ corroboration?: Record<string, unknown> }>(
+          `/api/kindle/book/${asin}/instagram/refresh`,
+        );
+      if (refreshed.corroboration && typeof refreshed.corroboration === "object") {
+        setData((prev) => (
+          prev
+            ? {
+              ...prev,
+              corroboration: refreshed.corroboration as Record<string, unknown>,
+            }
+            : prev
+        ));
+      }
+    } catch (err: any) {
+      setError(err.message || "Instagram refresh failed");
+    } finally {
+      setRefreshingInstagram(false);
     }
   }
 
@@ -162,6 +191,14 @@ export default function BookDetail() {
         <button className="button ghost" onClick={handleRefreshKeepa} disabled={refreshing}>
           {refreshing ? "Refreshing..." : "Refresh from Keepa API"}
         </button>
+        <button
+          className="button ghost"
+          onClick={handleRefreshInstagram}
+          disabled={refreshingInstagram}
+          title="Instagram corroboration uses extra LLM/API tokens, so it only runs when you request it."
+        >
+          {refreshingInstagram ? "Refreshing Instagram..." : "Refresh Instagram"}
+        </button>
         {alert && alert.status !== "dismissed" && (
           <button className="button ghost" onClick={handleDismiss} disabled={acting}>
             Dismiss
@@ -258,7 +295,7 @@ function CategoryChartCard({
 
 function CorroborationSection({ corroboration }: { corroboration: Record<string, unknown> }) {
   const sources = Object.entries(corroboration).filter(
-    ([key]) => key !== "spiking_categories" && key !== "instagram",
+    ([key]) => key !== "spiking_categories",
   );
   if (sources.length === 0) return null;
 

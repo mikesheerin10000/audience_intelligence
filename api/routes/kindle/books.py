@@ -115,7 +115,7 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
                         asin,
                         str(book.get("title", "")),
                         str(book.get("author", "")),
-                        include_instagram=True,
+                        include_instagram=False,
                     )
                     if not isinstance(corr, dict):
                         corr = {}
@@ -209,7 +209,7 @@ def kindle_book_full(asin: str, refresh: bool = Query(False)):
         asin,
         title,
         author,
-        include_instagram=True,
+        include_instagram=False,
     )
     if not isinstance(corroboration, dict):
         corroboration = {}

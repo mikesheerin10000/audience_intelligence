@@ -8,7 +8,11 @@ from pydantic import BaseModel
 
 from api.helpers import PYTHON, _safe_query, _safe_transaction, _safe_write
 from api.jobs import start_job
-from api.services.kindle_books import _build_book_summary, _set_cached_corroboration
+from api.services.kindle_books import (
+    _build_book_summary,
+    _merge_corroboration,
+    _set_cached_corroboration,
+)
 from db.app_config import get_kindle_keepa_last_success_date
 from engine.promoter import (
     backfill_tiktok_signals,
@@ -30,7 +34,10 @@ def _to_iso_date_str(value) -> str | None:
 
 
 def _refresh_kindle_alert_corroboration(
-    asin: str, title: str, author: str | None
+    asin: str,
+    title: str,
+    author: str | None,
+    include_instagram: bool = False,
 ) -> dict[str, object]:
     from engine.corroboration import corroborate_spike
 
@@ -38,7 +45,26 @@ def _refresh_kindle_alert_corroboration(
         asin,
         title,
         author,
-        include_instagram=True,
+        include_instagram=include_instagram,
+    )
+    return payload if isinstance(payload, dict) else {}
+
+
+def _refresh_kindle_alert_instagram(
+    asin: str,
+    title: str,
+    author: str | None,
+    existing_instagram: dict[str, object] | None = None,
+    force: bool = False,
+) -> dict[str, object]:
+    from engine.bsr_detector import corroborate_instagram_for_book
+
+    payload = corroborate_instagram_for_book(
+        asin,
+        title,
+        author,
+        force=force,
+        existing_instagram=existing_instagram,
     )
     return payload if isinstance(payload, dict) else {}
 
@@ -64,6 +90,69 @@ def _triage_alert_with_persisted_corroboration(
         origin=origin,
         persist_corroboration=corroboration,
     )
+
+
+def _normalize_alert_payload(value) -> dict[str, object]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _load_refreshable_kindle_alert(alert_id: int):
+    rows = _safe_query(
+        "SELECT * FROM discovery_alert WHERE id = %s",
+        [alert_id],
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Alert not found")
+
+    alert = rows[0]
+    if alert.get("source") != "kindle":
+        raise HTTPException(
+            status_code=400,
+            detail="Corroboration refresh is only supported for Kindle alerts",
+        )
+
+    source_ref = _normalize_alert_payload(alert.get("source_ref"))
+    asin = str(source_ref.get("asin") or "").strip()
+    title = str(alert.get("subject_title") or "").strip()
+    author = str(alert.get("subject_author") or "").strip()
+    if not asin or not title:
+        raise HTTPException(
+            status_code=400,
+            detail="Kindle alert is missing ASIN or title for corroboration refresh",
+        )
+    return alert, asin, title, author
+
+
+def _persist_refreshed_kindle_alert(
+    alert_id: int,
+    alert: dict[str, object],
+    asin: str,
+    corroboration: dict[str, object],
+):
+    origin = _build_alert_origin_payload(alert)
+    _triage_alert_with_persisted_corroboration(
+        alert_id,
+        corroboration,
+        str(alert.get("source") or ""),
+        origin,
+    )
+    _set_cached_corroboration(asin, corroboration)
+
+    refreshed_rows = _safe_query(
+        "SELECT * FROM discovery_alert WHERE id = %s",
+        [alert_id],
+    )
+    if not refreshed_rows:
+        raise HTTPException(status_code=404, detail="Alert not found after refresh")
+    return refreshed_rows[0]
 
 
 @router.get("/api/alerts")
@@ -267,55 +356,34 @@ def get_alert(alert_id: int):
 
 @router.post("/api/alerts/{alert_id}/refresh-corroboration")
 def refresh_alert_corroboration(alert_id: int):
-    rows = _safe_query(
-        "SELECT * FROM discovery_alert WHERE id = %s",
-        [alert_id],
+    alert, asin, title, author = _load_refreshable_kindle_alert(alert_id)
+    corroboration = _refresh_kindle_alert_corroboration(
+        asin,
+        title,
+        author,
+        include_instagram=False,
     )
-    if not rows:
-        raise HTTPException(status_code=404, detail="Alert not found")
+    return _persist_refreshed_kindle_alert(alert_id, alert, asin, corroboration)
 
-    alert = rows[0]
-    if alert.get("source") != "kindle":
-        raise HTTPException(
-            status_code=400,
-            detail="Corroboration refresh is only supported for Kindle alerts",
-        )
 
-    source_ref = alert.get("source_ref")
-    if isinstance(source_ref, str):
-        try:
-            source_ref = json.loads(source_ref)
-        except json.JSONDecodeError:
-            source_ref = {}
-    if not isinstance(source_ref, dict):
-        source_ref = {}
-
-    asin = str(source_ref.get("asin") or "").strip()
-    title = str(alert.get("subject_title") or "").strip()
-    author = str(alert.get("subject_author") or "").strip()
-    if not asin or not title:
-        raise HTTPException(
-            status_code=400,
-            detail="Kindle alert is missing ASIN or title for corroboration refresh",
-        )
-
-    corroboration = _refresh_kindle_alert_corroboration(asin, title, author)
-    origin = _build_alert_origin_payload(alert)
-    _triage_alert_with_persisted_corroboration(
-        alert_id,
-        corroboration,
-        str(alert.get("source") or ""),
-        origin,
+@router.post("/api/alerts/{alert_id}/refresh-instagram")
+def refresh_alert_instagram(alert_id: int):
+    alert, asin, title, author = _load_refreshable_kindle_alert(alert_id)
+    current_corroboration = _normalize_alert_payload(alert.get("corroboration"))
+    existing_instagram = (
+        current_corroboration.get("instagram")
+        if isinstance(current_corroboration.get("instagram"), dict)
+        else None
     )
-    _set_cached_corroboration(asin, corroboration)
-
-    refreshed_rows = _safe_query(
-        "SELECT * FROM discovery_alert WHERE id = %s",
-        [alert_id],
+    instagram = _refresh_kindle_alert_instagram(
+        asin,
+        title,
+        author,
+        existing_instagram=existing_instagram,
+        force=False,
     )
-    if not refreshed_rows:
-        raise HTTPException(status_code=404, detail="Alert not found after refresh")
-    return refreshed_rows[0]
+    merged = _merge_corroboration(current_corroboration, instagram)
+    return _persist_refreshed_kindle_alert(alert_id, alert, asin, merged)
 
 
 VALID_ALERT_STATUSES = {"new", "promoted", "dismissed", "archived"}
