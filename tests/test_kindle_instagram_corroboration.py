@@ -434,7 +434,9 @@ def test_build_book_summary_prefers_alert_corroboration_over_stale_cache(monkeyp
         raise AssertionError(f"unexpected query: {sql}")
 
     monkeypatch.setattr(kindle_books, "_safe_query", fake_query)
-    monkeypatch.setattr(kindle_books, "_book_categories_with_timeline", lambda book_id: [])
+    monkeypatch.setattr(
+        kindle_books, "_book_categories_with_timeline", lambda book_id: []
+    )
     monkeypatch.setattr(
         kindle_books,
         "_normalize_book_categories",
@@ -444,7 +446,9 @@ def test_build_book_summary_prefers_alert_corroboration_over_stale_cache(monkeyp
             "category_note": None,
         },
     )
-    monkeypatch.setattr(kindle_books, "_get_cached_corroboration", lambda asin: stale_cached)
+    monkeypatch.setattr(
+        kindle_books, "_get_cached_corroboration", lambda asin: stale_cached
+    )
 
     written = {}
 
@@ -458,7 +462,9 @@ def test_build_book_summary_prefers_alert_corroboration_over_stale_cache(monkeyp
 
     assert summary is not None
     assert summary["corroboration"] == alert_corroboration
-    assert summary["corroboration"]["tiktok"]["top_posts"][0]["author"] == "archivedbyemmy"
+    assert (
+        summary["corroboration"]["tiktok"]["top_posts"][0]["author"] == "archivedbyemmy"
+    )
     assert written == {"asin": "B000TEST", "payload": alert_corroboration}
 
 
