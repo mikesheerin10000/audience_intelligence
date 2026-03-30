@@ -6,6 +6,8 @@ export function fmtNum(n: number): string {
 
 export const CORR_SOURCE_LABELS: Record<string, string> = {
   google_trends: "Google Trends",
+  serpapi_news: "Google News",
+  serpapi_organic: "Google Search",
   wikipedia: "Wikipedia",
   reddit: "Reddit",
   tiktok: "TikTok",

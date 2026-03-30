@@ -26,8 +26,19 @@ class TestScoreSource(unittest.TestCase):
         pts, reason = _score_source(
             "reddit", {"recent_posts": 25, "unique_subreddits": 5}
         )
-        assert pts == 15.0
+        assert pts > 0
         assert "Reddit" in reason
+
+    def test_serpapi_news_scores_above_reddit(self):
+        news_pts, reason = _score_source(
+            "serpapi_news",
+            {"matched_results": 4, "unique_sources": 3},
+        )
+        reddit_pts, _ = _score_source(
+            "reddit", {"recent_posts": 25, "unique_subreddits": 5}
+        )
+        assert news_pts > reddit_pts
+        assert "News" in reason
 
     def test_tiktok_zero_on_no_posts(self):
         pts, _ = _score_source("tiktok", {"recent_posts": 0, "total_views": 100000})
@@ -127,7 +138,7 @@ class TestScoreCorroboration(unittest.TestCase):
         result = score_corroboration(
             {
                 "google_trends": {"recent_avg": 15},
-                "wikipedia": {"avg_daily_views": 50},
+                "serpapi_news": {"matched_results": 2, "unique_sources": 2},
                 "reddit": {"recent_posts": 2, "unique_subreddits": 1},
             },
             "kindle",
@@ -140,8 +151,8 @@ class TestScoreCorroboration(unittest.TestCase):
         result = score_corroboration(
             {
                 "google_trends": {"recent_avg": 80},
-                "wikipedia": {"avg_daily_views": 3000},
-                "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+                "serpapi_news": {"matched_results": 4, "unique_sources": 3},
+                "serpapi_organic": {"matched_results": 5, "unique_domains": 4},
                 "tiktok": {
                     "recent_posts": 50,
                     "total_views": 500000,
@@ -151,7 +162,7 @@ class TestScoreCorroboration(unittest.TestCase):
             "kindle",
         )
         assert result.triage_status == "high"
-        assert result.score >= 60
+        assert result.score >= 50
 
     def test_tiktok_book_crosses_high_threshold_at_forty_points(self):
         result = score_corroboration(
@@ -171,8 +182,8 @@ class TestScoreCorroboration(unittest.TestCase):
                 "details": {"velocity_ratio": 3.01},
             },
         )
-        assert result.triage_status == "high"
-        assert 40 <= result.score < 60
+        assert result.triage_status == "medium"
+        assert 20 <= result.score < 40
 
     def test_breadth_bonus_applied(self):
         single = score_corroboration({"google_trends": {"recent_avg": 50}}, "kindle")

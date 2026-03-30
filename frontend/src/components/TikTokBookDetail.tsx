@@ -23,8 +23,9 @@ type Props = {
 
 const CORROBORATION_SOURCE_ORDER = [
   "google_trends",
+  "serpapi_news",
+  "serpapi_organic",
   "wikipedia",
-  "reddit",
   "kindle",
   "instagram",
   "web_intel",
@@ -34,6 +35,8 @@ const CORROBORATION_MAX_PENDING_POLLS = 60;
 
 const CORROBORATION_SOURCE_LABELS: Record<string, string> = {
   google_trends: "Google Trends",
+  serpapi_news: "Google News",
+  serpapi_organic: "Google Search",
   wikipedia: "Wikipedia",
   reddit: "Reddit",
   kindle: "Kindle",
@@ -105,6 +108,22 @@ function corroborationSummary(
 
   if (source === "wikipedia" && typeof payload.avg_daily_views === "number") {
     return `${Math.round(payload.avg_daily_views)} views/day`;
+  }
+
+  if (
+    source === "serpapi_news" &&
+    typeof payload.matched_results === "number" &&
+    typeof payload.unique_sources === "number"
+  ) {
+    return `${payload.matched_results} matched articles across ${payload.unique_sources} outlets`;
+  }
+
+  if (
+    source === "serpapi_organic" &&
+    typeof payload.matched_results === "number" &&
+    typeof payload.unique_domains === "number"
+  ) {
+    return `${payload.matched_results} matched pages across ${payload.unique_domains} domains`;
   }
 
   if (

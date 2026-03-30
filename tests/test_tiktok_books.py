@@ -758,6 +758,50 @@ def test_fuzzy_kindle_matches_prefers_author_supported_title_matches(monkeypatch
     assert matches[0]["score"] > matches[1]["score"]
 
 
+def test_corroborate_kindle_prefers_author_supported_match(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            normalized
+            == "SELECT id, asin, title, author FROM kindle_book WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT %s"
+        ):
+            return [
+                {
+                    "id": 1,
+                    "asin": "B0WRONG",
+                    "title": "Behind Closed Doors",
+                    "author": "B. A. Paris",
+                },
+                {
+                    "id": 2,
+                    "asin": "B0RIGHT",
+                    "title": "Behind Closed Doors (Kept in Paradise)",
+                    "author": "Rose, Shain",
+                },
+            ]
+        if normalized == "SELECT id, asin, title, author FROM kindle_book ORDER BY id":
+            return []
+        if "FROM kindle_ranking" in normalized:
+            assert params[0] == 2
+            return [
+                {"snapshot_date": date(2026, 3, 1), "best_bsr": 1500},
+                {"snapshot_date": date(2026, 3, 2), "best_bsr": 1200},
+            ]
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(detector, "execute_query", fake_query)
+
+    payload = detector._corroborate_kindle(
+        "Behind Closed Doors",
+        author="Shain Rose",
+        as_of_date=date(2026, 3, 2),
+    )
+
+    assert payload is not None
+    assert payload["asin"] == "B0RIGHT"
+    assert payload["matched_title"] == "Behind Closed Doors (Kept in Paradise)"
+
+
 def test_fuzzy_kindle_matches_suppresses_weak_false_positives(monkeypatch):
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
@@ -1148,11 +1192,12 @@ def test_run_tiktok_book_corroboration_job_records_error_source_statuses(monkeyp
         "updated_at": payload["updated_at"],
         "source_statuses": {
             "google_trends": {"status": "error"},
+            "serpapi_news": {"status": "error"},
+            "serpapi_organic": {"status": "error"},
             "wikipedia": {"status": "error"},
             "reddit": {"status": "error"},
             "kindle": {"status": "error"},
             "instagram": {"status": "disabled"},
-            "web_intel": {"status": "error"},
         },
         "corroboration": None,
     }
@@ -1226,6 +1271,16 @@ def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
         lambda *_args, **_kwargs: {"recent_avg": 55},
     )
     monkeypatch.setattr(
+        detector,
+        "corroborate_serpapi_news",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        detector,
+        "corroborate_serpapi_organic",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
         detector, "corroborate_wikipedia", lambda *_args, **_kwargs: None
     )
     monkeypatch.setattr(
@@ -1248,21 +1303,18 @@ def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
             or {"status": "empty", "summary": {"sample_post_count": 0}}
         ),
     )
-    monkeypatch.setattr(
-        detector, "corroborate_web_intel", lambda *_args, **_kwargs: None
-    )
-
     payload = detector.run_tiktok_book_corroboration("Skybound", "N. Ray")
 
     assert instagram_calls["count"] == 0
     assert payload["corroboration"] == {"google_trends": {"recent_avg": 55}}
     assert payload["source_statuses"] == {
         "google_trends": {"status": "matched"},
+        "serpapi_news": {"status": "empty"},
+        "serpapi_organic": {"status": "empty"},
         "wikipedia": {"status": "empty"},
         "reddit": {"status": "filtered_ambiguous"},
         "kindle": {"status": "empty"},
         "instagram": {"status": "disabled"},
-        "web_intel": {"status": "empty"},
     }
 
 
@@ -1278,6 +1330,16 @@ def test_run_tiktok_book_corroboration_can_include_instagram_when_enabled(
         detector,
         "corroborate_google_trends",
         lambda *_args, **_kwargs: {"recent_avg": 55},
+    )
+    monkeypatch.setattr(
+        detector,
+        "corroborate_serpapi_news",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        detector,
+        "corroborate_serpapi_organic",
+        lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
         detector, "corroborate_wikipedia", lambda *_args, **_kwargs: None
@@ -1301,10 +1363,6 @@ def test_run_tiktok_book_corroboration_can_include_instagram_when_enabled(
             "summary": {"sample_post_count": 0},
         },
     )
-    monkeypatch.setattr(
-        detector, "corroborate_web_intel", lambda *_args, **_kwargs: None
-    )
-
     payload = detector.run_tiktok_book_corroboration(
         "Skybound",
         "N. Ray",
@@ -1314,9 +1372,10 @@ def test_run_tiktok_book_corroboration_can_include_instagram_when_enabled(
     assert payload["corroboration"] == {"google_trends": {"recent_avg": 55}}
     assert payload["source_statuses"] == {
         "google_trends": {"status": "matched"},
+        "serpapi_news": {"status": "empty"},
+        "serpapi_organic": {"status": "empty"},
         "wikipedia": {"status": "empty"},
         "reddit": {"status": "filtered_ambiguous"},
         "kindle": {"status": "empty"},
         "instagram": {"status": "empty"},
-        "web_intel": {"status": "empty"},
     }

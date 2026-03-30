@@ -9,6 +9,8 @@ import ChartBoundary from "../components/ChartBoundary";
 import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
 import {
   InstagramCorroborationDetails,
+  SerpapiNewsDetails,
+  SerpapiOrganicDetails,
   TikTokCorroborationDetails,
   WebIntelDetails,
 } from "../components/CorroborationDetails";
@@ -300,7 +302,7 @@ function CategoryChartCard({
 
 function CorroborationSection({ corroboration }: { corroboration: Record<string, unknown> }) {
   const sources = Object.entries(corroboration).filter(
-    ([key]) => key !== "spiking_categories",
+    ([key]) => key !== "spiking_categories" && key !== "reddit",
   );
   if (sources.length === 0) return null;
 
@@ -329,6 +331,12 @@ function CorroborationSection({ corroboration }: { corroboration: Record<string,
                     {d.total_views != null && <span>Total (30d): <strong>{Number(d.total_views).toLocaleString()}</strong></span>}
                   </>
                 )}
+                {key === "serpapi_news" && (
+                  <SerpapiNewsDetails data={d} />
+                )}
+                {key === "serpapi_organic" && (
+                  <SerpapiOrganicDetails data={d} />
+                )}
                 {key === "reddit" && (
                   <>
                     {d.recent_posts != null && <span>Recent posts: <strong>{String(d.recent_posts)}</strong></span>}
@@ -344,7 +352,7 @@ function CorroborationSection({ corroboration }: { corroboration: Record<string,
                 {key === "web_intel" && (
                   <WebIntelDetails data={d} />
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "web_intel"].includes(key) && (
+                {!["google_trends", "serpapi_news", "serpapi_organic", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "web_intel"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(d, null, 2)}
                   </pre>

@@ -156,6 +156,64 @@ describe("TikTokBookDetail polling", () => {
     expect(detailRequests).toBe(2);
   });
 
+  it("de-emphasizes Reddit in the book drawer while surfacing Google News corroboration", async () => {
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/tiktok/books/detail?")) {
+        return jsonResponse({
+          mention: {
+            book_title: "Skybound",
+            book_author: "N. Ray",
+            post_count: 8,
+            total_views: 350,
+            first_seen: "2026-02-01",
+            last_seen: "2026-03-15",
+            topic_id: null,
+          },
+          posts: [],
+          kindle_signals: [],
+          kindle_matches: [],
+          corroboration: {
+            reddit: { recent_posts: 3, unique_subreddits: 2 },
+            serpapi_news: { matched_results: 2, unique_sources: 2 },
+          },
+          corroboration_state: "ready",
+          corroboration_updated_at: "2026-03-28T12:00:03Z",
+          corroboration_source_statuses: {
+            reddit: { status: "matched" },
+            serpapi_news: { status: "matched" },
+          },
+          adaptation_buzz_score: null,
+          adaptation_sample_comments: [],
+        });
+      }
+
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokBookDetail
+          bookTitle="Skybound"
+          groupIds={[11]}
+          onClose={() => undefined}
+        />
+      </MemoryRouter>,
+    );
+
+    await flushDetailLoad();
+
+    expect(screen.getByText("Google News")).toBeTruthy();
+    expect(screen.getByText("2 matched articles across 2 outlets")).toBeTruthy();
+    expect(screen.queryByText("Reddit")).toBeNull();
+  });
+
   it("stops polling and shows a timeout message when corroboration stays pending", async () => {
     let detailRequests = 0;
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
