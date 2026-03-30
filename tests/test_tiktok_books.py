@@ -93,6 +93,52 @@ def test_spiking_books_response_includes_group_ids(monkeypatch):
     ]
 
 
+def test_trending_books_response_includes_group_ids(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        assert "ARRAY_AGG(DISTINCT g.name) as group_names" in normalized
+        assert "ARRAY_AGG(DISTINCT bm.group_id) as group_ids" in normalized
+        return [
+            {
+                "book_title": "Skybound",
+                "book_author": "N. Ray",
+                "post_count": 8,
+                "total_views": 350,
+                "first_seen": "2026-02-01",
+                "last_seen": "2026-03-15",
+                "group_count": 2,
+                "group_names": ["Romantasy", "BookTok General"],
+                "group_ids": [11, 12],
+                "topic_id": None,
+                "first_group_id": 11,
+                "velocity": 18,
+            }
+        ]
+
+    monkeypatch.setattr(tiktok_books_route, "_safe_query", fake_query)
+    monkeypatch.setattr(tiktok_books_route, "_enrich_alert_status", lambda rows: None)
+
+    response = client.get("/api/tiktok/books/trending")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == [
+        {
+            "book_title": "Skybound",
+            "book_author": "N. Ray",
+            "post_count": 8,
+            "total_views": 350,
+            "first_seen": "2026-02-01",
+            "last_seen": "2026-03-15",
+            "group_count": 2,
+            "group_names": ["Romantasy", "BookTok General"],
+            "group_ids": [11, 12],
+            "topic_id": None,
+            "first_group_id": 11,
+            "velocity": 18,
+        }
+    ]
+
+
 def test_book_detail_aggregates_multiple_group_ids(monkeypatch):
     def fake_query(sql, params=None):
         params = list(params or [])

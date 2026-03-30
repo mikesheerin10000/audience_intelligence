@@ -244,6 +244,7 @@ export type TikTokTrendingBook = {
   last_seen: string;
   group_count: number;
   group_names: string[];
+  group_ids: number[];
   topic_id: number | null;
   first_group_id: number;
   velocity: number;

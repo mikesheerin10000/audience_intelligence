@@ -15,8 +15,6 @@ export default function BookDetail() {
   const [data, setData] = useState<BookFullResponse & { latest_snapshot?: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [instagramLoading, setInstagramLoading] = useState(false);
-  const [instagramError, setInstagramError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
 
@@ -98,33 +96,6 @@ export default function BookDetail() {
     }
   }
 
-  async function handleRefreshInstagram() {
-    if (!asin || instagramLoading) return;
-    setInstagramLoading(true);
-    setInstagramError(null);
-    try {
-      const resp = await postJson<{
-        instagram: Record<string, unknown>;
-        corroboration?: Record<string, unknown>;
-      }>(`/api/kindle/book/${asin}/instagram/refresh`, {});
-      setData((prev) => {
-        if (!prev) return prev;
-        const nextCorroboration = resp.corroboration ?? {
-          ...(prev.corroboration || {}),
-          instagram: resp.instagram,
-        };
-        return {
-          ...prev,
-          corroboration: nextCorroboration,
-        };
-      });
-    } catch (err: any) {
-      setInstagramError(err.message || "Instagram refresh failed");
-    } finally {
-      setInstagramLoading(false);
-    }
-  }
-
   function handleBookNoteSaved(resp: BookNoteSaveResponse) {
     setData((prev) => (
       prev
@@ -166,9 +137,6 @@ export default function BookDetail() {
     corroboration,
     alert,
   } = data;
-  const instagramCorroboration = isRecord(corroboration)
-    ? asRecord(corroboration.instagram)
-    : null;
 
   return (
     <div style={{ padding: "1.5rem", maxWidth: 960 }}>
@@ -236,13 +204,6 @@ export default function BookDetail() {
           </div>
         </div>
       )}
-
-      <InstagramCorroborationCard
-        instagram={instagramCorroboration}
-        loading={instagramLoading}
-        error={instagramError}
-        onRefresh={handleRefreshInstagram}
-      />
 
       {/* Corroboration */}
       {corroboration && Object.keys(corroboration).length > 0 && (
@@ -351,215 +312,4 @@ function CorroborationSection({ corroboration }: { corroboration: Record<string,
       </div>
     </details>
   );
-}
-
-type InstagramCorroborationCardProps = {
-  instagram: Record<string, unknown> | null;
-  loading: boolean;
-  error: string | null;
-  onRefresh: () => void;
-};
-
-function InstagramCorroborationCard({
-  instagram,
-  loading,
-  error,
-  onRefresh,
-}: InstagramCorroborationCardProps) {
-  const status = typeof instagram?.status === "string" ? instagram.status : null;
-  const generatedHashtags = toStringList(instagram?.generated_hashtags);
-  const matchedHashtags = toRecordList(instagram?.matched_hashtags);
-  const topPosts = toRecordList(instagram?.top_posts);
-  const summary = asRecord(instagram?.summary);
-  const refreshedAt =
-    typeof instagram?.refreshed_at === "string" ? instagram.refreshed_at : null;
-
-  return (
-    <div className="card" style={{ padding: "1rem", marginBottom: "1.5rem" }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          gap: "1rem",
-          alignItems: "flex-start",
-          flexWrap: "wrap",
-        }}
-      >
-        <div>
-          <h3 style={{ margin: 0 }}>Instagram corroboration</h3>
-          <p className="muted" style={{ margin: "0.35rem 0 0" }}>
-            Book-specific Instagram evidence generated from exact-match hashtags.
-          </p>
-        </div>
-        <button className="button ghost" onClick={onRefresh} disabled={loading}>
-          {loading
-            ? "Loading Instagram..."
-            : instagram
-              ? "Refresh Instagram"
-              : "Load Instagram corroboration"}
-        </button>
-      </div>
-
-      {loading && (
-        <p className="muted" style={{ marginTop: "0.75rem" }}>
-          Generating hashtags and searching Instagram...
-        </p>
-      )}
-
-      {error && (
-        <div className="callout error" style={{ marginTop: "0.75rem" }}>
-          <strong>Instagram refresh failed.</strong>
-          <span>{error}</span>
-        </div>
-      )}
-
-      {!loading && !instagram && !error && (
-        <p className="muted" style={{ marginTop: "0.75rem" }}>
-          Load Instagram corroboration when you want book-specific supporting evidence.
-        </p>
-      )}
-
-      {status === "unavailable" && (
-        <p className="muted" style={{ marginTop: "0.75rem" }}>
-          Instagram corroboration is unavailable in this environment.
-        </p>
-      )}
-
-      {status === "empty" && (
-        <p className="muted" style={{ marginTop: "0.75rem" }}>
-          No meaningful Instagram signal was found for the generated hashtags.
-        </p>
-      )}
-
-      {status === "error" && !error && (
-        <p className="muted" style={{ marginTop: "0.75rem" }}>
-          Instagram corroboration could not be refreshed right now. Try again.
-        </p>
-      )}
-
-      {instagram && status === "ready" && (
-        <div style={{ marginTop: "0.9rem", display: "flex", flexDirection: "column", gap: "0.9rem" }}>
-          {generatedHashtags.length > 0 && (
-            <div>
-              <strong style={{ fontSize: "0.85rem" }}>Generated hashtags</strong>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.45rem" }}>
-                {generatedHashtags.map((tag) => (
-                  <span key={tag} className="chip muted">#{tag}</span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
-              gap: "0.5rem",
-            }}
-          >
-            <MetricTile
-              label="Sample posts"
-              value={summary && summary.sample_post_count != null ? String(summary.sample_post_count) : "--"}
-            />
-            <MetricTile
-              label="Total likes"
-              value={summary && summary.total_likes != null ? Number(summary.total_likes).toLocaleString() : "--"}
-            />
-            <MetricTile
-              label="Total comments"
-              value={summary && summary.total_comments != null ? Number(summary.total_comments).toLocaleString() : "--"}
-            />
-            <MetricTile
-              label="Creators"
-              value={summary && summary.unique_creators != null ? String(summary.unique_creators) : "--"}
-            />
-          </div>
-
-          {matchedHashtags.length > 0 && (
-            <div>
-              <strong style={{ fontSize: "0.85rem" }}>Matched hashtags</strong>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", marginTop: "0.45rem" }}>
-                {matchedHashtags.map((item, index) => (
-                  <div
-                    key={`${String(item.hashtag || "hashtag")}-${index}`}
-                    className="card inner"
-                    style={{ padding: "0.6rem 0.75rem" }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-                      <strong>#{String(item.hashtag || "")}</strong>
-                      <span className="muted" style={{ fontSize: "0.85rem" }}>
-                        {Number(item.media_count || 0).toLocaleString()} media · {String(item.sample_post_count || 0)} sampled posts
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {topPosts.length > 0 && (
-            <div>
-              <strong style={{ fontSize: "0.85rem" }}>Top posts</strong>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.45rem" }}>
-                {topPosts.map((post, index) => (
-                  <div
-                    key={`${String(post.id || "post")}-${index}`}
-                    className="card inner"
-                    style={{ padding: "0.75rem" }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
-                      <strong>{String(post.author || "Unknown creator")}</strong>
-                      <span className="muted" style={{ fontSize: "0.85rem" }}>
-                        {Number(post.likes || 0).toLocaleString()} likes · {Number(post.comments || 0).toLocaleString()} comments
-                      </span>
-                    </div>
-                    {typeof post.caption === "string" && post.caption.length > 0 && (
-                      <p style={{ margin: "0.45rem 0 0", fontSize: "0.9rem" }}>
-                        {String(post.caption)}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {refreshedAt && (
-            <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
-              Last checked {refreshedAt}
-            </p>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function MetricTile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="card inner" style={{ padding: "0.65rem 0.75rem" }}>
-      <div className="muted" style={{ fontSize: "0.75rem", marginBottom: "0.2rem" }}>
-        {label}
-      </div>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return isRecord(value) ? value : null;
-}
-
-function toStringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === "string");
-}
-
-function toRecordList(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isRecord);
 }

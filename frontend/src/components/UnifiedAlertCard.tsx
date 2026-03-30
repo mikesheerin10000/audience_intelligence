@@ -598,11 +598,21 @@ function WebIntelDetails({ data }: { data: Record<string, unknown> }) {
   );
 }
 
-function CorroborationSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
+function CorroborationSection({
+  corroboration,
+  hiddenSources = [],
+}: {
+  corroboration?: Record<string, unknown> | null;
+  hiddenSources?: string[];
+}) {
   if (!corroboration) return null;
+  const hiddenSourceSet = new Set(hiddenSources);
   // Filter out spiking_categories (shown in KindleDetails) and ai_digest (shown separately)
   const sources = Object.entries(corroboration).filter(
-    ([key]) => key !== "spiking_categories" && key !== "ai_digest"
+    ([key]) =>
+      key !== "spiking_categories" &&
+      key !== "ai_digest" &&
+      !hiddenSourceSet.has(key)
   );
   if (sources.length === 0) return null;
 
@@ -745,10 +755,12 @@ export default function UnifiedAlertCard({
   alert,
   actions,
   headerControl,
+  hiddenCorroborationSources = [],
 }: {
   alert: UnifiedAlert;
   actions: ReactNode;
   headerControl?: ReactNode;
+  hiddenCorroborationSources?: string[];
 }) {
   const sourceLabel = SOURCE_LABELS[alert.source] || alert.source;
   const metricLabel = alert.spike_metric ? (METRIC_LABELS[alert.spike_metric] || alert.spike_metric) : "";
@@ -870,7 +882,10 @@ export default function UnifiedAlertCard({
         {actions}
       </div>
 
-      <CorroborationSection corroboration={alert.corroboration} />
+      <CorroborationSection
+        corroboration={alert.corroboration}
+        hiddenSources={hiddenCorroborationSources}
+      />
     </div>
   );
 }

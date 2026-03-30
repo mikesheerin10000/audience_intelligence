@@ -152,6 +152,7 @@ export default function TikTokBookDetail({
   const [trackError, setTrackError] = useState<string | null>(null);
   const [detailReload, setDetailReload] = useState(0);
   const [corroborationPollCount, setCorroborationPollCount] = useState(0);
+  const [backgroundRefreshError, setBackgroundRefreshError] = useState<string | null>(null);
   const [activeGroupId, setActiveGroupId] = useState<number | null>(
     groupIds.length === 1 ? groupIds[0] : null,
   );
@@ -169,23 +170,40 @@ export default function TikTokBookDetail({
   useEffect(() => {
     setDetailReload(0);
     setCorroborationPollCount(0);
+    setBackgroundRefreshError(null);
   }, [activeGroupId, bookTitle, groupIdsKey]);
 
   useEffect(() => {
-    setLoading(true);
-    setLoadError(null);
+    const isBackgroundPoll = detailReload > 0;
+    if (!isBackgroundPoll) {
+      setLoading(true);
+      setLoadError(null);
+    }
     const params = new URLSearchParams({ book_title: bookTitle });
     const requestGroupIds = activeGroupId != null ? [activeGroupId] : groupIds;
     requestGroupIds.forEach((id) => params.append("group_id", String(id)));
     getJson<TikTokBookDetailResponse>(`/api/tiktok/books/detail?${params}`, {
       cache: "no-store",
     })
-      .then(setData)
-      .catch((err) => {
-        setData(null);
-        setLoadError(err instanceof Error ? err.message : "Could not load book details.");
+      .then((resp) => {
+        setData(resp);
+        setBackgroundRefreshError(null);
       })
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!isBackgroundPoll) {
+          setData(null);
+          setLoadError(err instanceof Error ? err.message : "Could not load book details.");
+          return;
+        }
+        setBackgroundRefreshError(
+          "Latest background refresh failed. Showing the last successful corroboration snapshot.",
+        );
+      })
+      .finally(() => {
+        if (!isBackgroundPoll) {
+          setLoading(false);
+        }
+      });
   }, [activeGroupId, bookTitle, detailReload, groupIdsKey]);
 
   const corroborationPollingTimedOut =
@@ -500,6 +518,18 @@ export default function TikTokBookDetail({
               {data.corroboration_updated_at && (
                 <p className="muted" style={{ marginTop: "0.2rem", fontSize: "0.75rem" }}>
                   Last checked {data.corroboration_updated_at}
+                </p>
+              )}
+              {backgroundRefreshError && (
+                <p
+                  className="muted"
+                  style={{
+                    marginTop: "0.2rem",
+                    fontSize: "0.75rem",
+                    color: "var(--warning, #b45309)",
+                  }}
+                >
+                  {backgroundRefreshError}
                 </p>
               )}
               <div style={{ display: "grid", gap: "0.55rem", marginTop: "0.75rem" }}>

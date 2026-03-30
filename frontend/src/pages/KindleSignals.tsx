@@ -1202,6 +1202,7 @@ export default function KindleSignals() {
               >
                 <UnifiedAlertCard
                   alert={alert}
+                  hiddenCorroborationSources={["instagram"]}
                   headerControl={(
                     <label
                       style={{

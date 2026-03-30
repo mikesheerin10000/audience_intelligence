@@ -205,6 +205,7 @@ def tiktok_books_trending(
                MAX(bm.last_seen) as last_seen,
                COUNT(DISTINCT bm.group_id) as group_count,
                ARRAY_AGG(DISTINCT g.name) as group_names,
+               ARRAY_AGG(DISTINCT bm.group_id) as group_ids,
                MAX(bm.topic_id) as topic_id,
                MIN(bm.group_id) as first_group_id,
                CASE WHEN GREATEST(CURRENT_DATE - MIN(bm.first_seen), 1) > 0

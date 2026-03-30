@@ -30,6 +30,12 @@ def test_kindle_scan_justfile_uses_shared_default():
     assert "KINDLE_DEFAULT" in match.group(1)
 
 
+def test_kindle_justfile_default_uses_supported_env_syntax():
+    text = Path("justfile").read_text()
+
+    assert 'KINDLE_DEFAULT := env("KINDLE_BESTSELLER_LIMIT", "100")' in text
+
+
 def test_bootstrap_demo_keeps_legacy_default():
     text = Path("justfile").read_text()
     match = re.search(r'bootstrap-demo top_n="([^"]+)"', text)

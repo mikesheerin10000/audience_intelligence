@@ -1316,9 +1316,16 @@ export default function TikTokDiscovery() {
                           <td style={{ padding: "0.4rem 0.5rem" }}>
                             <button
                               onClick={() => {
-                                openBookDetail(b.book_title, [
-                                  b.first_group_id,
-                                ]);
+                                openBookDetail(
+                                  b.book_title,
+                                  b.group_ids,
+                                  b.group_ids.map((id) => ({
+                                    id,
+                                    name:
+                                      groups.find((group) => group.id === id)
+                                        ?.name ?? `Group ${id}`,
+                                  })),
+                                );
                               }}
                               style={{
                                 background: "none",

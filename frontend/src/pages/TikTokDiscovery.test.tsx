@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -174,6 +174,7 @@ describe("TikTokDiscovery", () => {
                 last_seen: "2026-03-15",
                 group_count: 2,
                 group_names: ["Romantasy", "BookTok General"],
+                group_ids: [11, 12],
                 topic_id: null,
                 first_group_id: 11,
                 velocity: 18,
@@ -763,6 +764,178 @@ describe("TikTokDiscovery", () => {
     ).toBeTruthy();
   });
 
+  it("opens an aggregate book drawer from a trending row", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const trendingHeading = await screen.findByRole("heading", {
+      name: "Trending Books (All Groups)",
+    });
+    const trendingCard = trendingHeading.closest(".card");
+    expect(trendingCard).toBeTruthy();
+
+    fireEvent.click(
+      within(trendingCard as HTMLElement).getByRole("button", {
+        name: "Skybound",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(
+        requestedUrls.some(
+          (url) =>
+            url.includes("/api/tiktok/books/detail?") &&
+            url.includes("book_title=Skybound") &&
+            url.includes("group_id=11") &&
+            url.includes("group_id=12"),
+        ),
+      ).toBe(true);
+    });
+
+    expect(screen.getByRole("button", { name: "All Groups" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Romantasy" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "BookTok General" }),
+    ).toBeTruthy();
+  });
+
+  it("maps trending group buttons by group id instead of relying on array order", async () => {
+    let detailUrls: string[] = [];
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      requestedUrls.push(url);
+
+      if (url.includes("/api/tiktok/groups/stats")) {
+        return jsonResponse({
+          items: [
+            { id: 11, name: "Romantasy", tracked: true, days_with_data: 18 },
+            { id: 12, name: "BookTok General", tracked: true, days_with_data: 10 },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/groups")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 11,
+              name: "Romantasy",
+              hashtags: ["romantasy"],
+              tracked: true,
+              days_with_data: 18,
+              topic_id: null,
+            },
+            {
+              id: 12,
+              name: "BookTok General",
+              hashtags: ["booktok"],
+              tracked: true,
+              days_with_data: 10,
+              topic_id: null,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/trending")) {
+        return jsonResponse({
+          items: [
+            {
+              book_title: "Skybound",
+              book_author: "N. Ray",
+              post_count: 8,
+              total_views: 350,
+              first_seen: "2026-02-01",
+              last_seen: "2026-03-15",
+              group_count: 2,
+              group_names: ["Romantasy", "BookTok General"],
+              group_ids: [12, 11],
+              topic_id: null,
+              first_group_id: 11,
+              velocity: 18,
+              alert_status: null,
+              watchlist_active: false,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/spiking")) {
+        return jsonResponse({ items: [] });
+      }
+
+      if (url.includes("/api/alerts?")) {
+        return jsonResponse({ items: [], total: 0 });
+      }
+
+      if (url.includes("/api/tiktok/books/detail?")) {
+        detailUrls.push(url);
+        return jsonResponse({
+          mention: {
+            book_title: "Skybound",
+            book_author: "N. Ray",
+            post_count: 8,
+            total_views: 350,
+            first_seen: "2026-02-01",
+            last_seen: "2026-03-15",
+            topic_id: null,
+          },
+          posts: [],
+          kindle_signals: [],
+          kindle_matches: [],
+          corroboration: null,
+          corroboration_state: "ready",
+          corroboration_updated_at: "2026-03-28T12:00:00Z",
+          corroboration_source_statuses: {},
+          adaptation_buzz_score: null,
+          adaptation_sample_comments: [],
+        });
+      }
+
+      return jsonResponse({ items: [] });
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const trendingHeading = await screen.findByRole("heading", {
+      name: "Trending Books (All Groups)",
+    });
+    const trendingCard = trendingHeading.closest(".card");
+    expect(trendingCard).toBeTruthy();
+
+    fireEvent.click(
+      within(trendingCard as HTMLElement).getByRole("button", { name: "Skybound" }),
+    );
+
+    await waitFor(() => {
+      expect(detailUrls.length).toBe(1);
+    });
+    expect(detailUrls[0]).toContain("group_id=12");
+    expect(detailUrls[0]).toContain("group_id=11");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Romantasy" }));
+
+    await waitFor(() => {
+      expect(detailUrls.length).toBe(2);
+    });
+    expect(detailUrls[1]).toContain("group_id=11");
+    expect(detailUrls[1]).not.toContain("group_id=12");
+  });
+
   it("shows grouped TikTok videos with expandable snapshot history", async () => {
     render(
       <MemoryRouter>
@@ -894,6 +1067,7 @@ describe("TikTokDiscovery", () => {
               last_seen: "2026-03-15",
               group_count: 2,
               group_names: ["Romantasy", "BookTok General"],
+              group_ids: [11, 12],
               topic_id: null,
               first_group_id: 11,
               velocity: 18,
