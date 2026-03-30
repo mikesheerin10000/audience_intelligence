@@ -60,9 +60,16 @@ def _source_available(source: str) -> bool:
     return True
 
 
-def _default_source_statuses(default_status: str) -> dict[str, dict[str, str]]:
+def _default_source_statuses(
+    default_status: str,
+    disabled_sources: set[str] | None = None,
+) -> dict[str, dict[str, str]]:
+    disabled_sources = disabled_sources or set()
     statuses: dict[str, dict[str, str]] = {}
     for source in _TIKTOK_BOOK_CORROBORATION_SOURCES:
+        if source in disabled_sources:
+            statuses[source] = {"status": "disabled"}
+            continue
         statuses[source] = {
             "status": default_status if _source_available(source) else "unavailable"
         }
@@ -82,14 +89,17 @@ def _run_tiktok_book_corroboration_job(
         payload = run_tiktok_book_corroboration(
             title,
             author,
-            include_instagram=True,
+            include_instagram=False,
         )
         corroboration = payload.get("corroboration")
         source_statuses = payload.get("source_statuses")
         if not isinstance(corroboration, dict):
             corroboration = None
         if not isinstance(source_statuses, dict):
-            source_statuses = _default_source_statuses("empty")
+            source_statuses = _default_source_statuses(
+                "empty",
+                disabled_sources={"instagram"},
+            )
         payload = {
             "status": "ready",
             "updated_at": _utc_now_iso(),
@@ -101,7 +111,10 @@ def _run_tiktok_book_corroboration_job(
         payload = {
             "status": "error",
             "updated_at": _utc_now_iso(),
-            "source_statuses": _default_source_statuses("error"),
+            "source_statuses": _default_source_statuses(
+                "error",
+                disabled_sources={"instagram"},
+            ),
             "corroboration": None,
         }
 
@@ -119,7 +132,10 @@ def _prime_tiktok_book_corroboration(
     pending_payload = {
         "status": "pending",
         "updated_at": _utc_now_iso(),
-        "source_statuses": _default_source_statuses("pending"),
+        "source_statuses": _default_source_statuses(
+            "pending",
+            disabled_sources={"instagram"},
+        ),
         "corroboration": None,
     }
     should_start = False

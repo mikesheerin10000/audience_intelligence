@@ -927,8 +927,8 @@ def test_refresh_instagram_endpoint_updates_corroboration(monkeypatch):
     monkeypatch.setattr(
         kindle_books_route,
         "_persist_instagram_corroboration",
-        lambda asin, instagram_payload: captured.setdefault(
-            "persist", (asin, instagram_payload)
+        lambda asin, instagram_payload, current_corroboration=None: captured.setdefault(
+            "persist", (asin, instagram_payload, current_corroboration)
         ),
     )
     monkeypatch.setattr(
@@ -1013,7 +1013,7 @@ def test_refresh_instagram_endpoint_passes_existing_payload_when_present(monkeyp
     monkeypatch.setattr(
         kindle_books_route,
         "_persist_instagram_corroboration",
-        lambda asin, instagram_payload: None,
+        lambda asin, instagram_payload, current_corroboration=None: None,
     )
     monkeypatch.setattr(
         bsr_detector,
@@ -1071,7 +1071,7 @@ def test_refresh_instagram_endpoint_passes_force_query(monkeypatch):
     monkeypatch.setattr(
         kindle_books_route,
         "_persist_instagram_corroboration",
-        lambda asin, instagram_payload: None,
+        lambda asin, instagram_payload, current_corroboration=None: None,
     )
     monkeypatch.setattr(
         bsr_detector,
