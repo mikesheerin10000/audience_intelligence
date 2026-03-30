@@ -201,6 +201,26 @@ def _shared_match_signal(title, author, text):
         "is_match": is_match,
         "match_confidence": confidence,
         "ambiguous_match": ambiguous_match,
+        "author_ratio": round(author_ratio, 3),
+    }
+
+
+def _social_match_signal(title, author, text):
+    signal = _shared_match_signal(title, author, text)
+    if not signal["is_match"]:
+        return signal
+
+    if not _is_generic_title(title):
+        return signal
+
+    if float(signal.get("author_ratio") or 0.0) >= 0.5:
+        return signal
+
+    return {
+        "is_match": False,
+        "match_confidence": min(signal["match_confidence"], 0.59),
+        "ambiguous_match": True,
+        "author_ratio": signal.get("author_ratio", 0.0),
     }
 
 
@@ -419,7 +439,7 @@ def _fetch_instagram_keyword_signal(title, author=None):
         matched_signals = []
         for post in top_posts:
             text = f"{post.get('caption') or ''} {post.get('author') or ''}"
-            signal = _shared_match_signal(title, author, text)
+            signal = _social_match_signal(title, author, text)
             if signal["is_match"]:
                 matched_posts.append(dict(post))
                 matched_signals.append(signal)
@@ -450,7 +470,7 @@ def _filter_instagram_signal_posts(signal, title, author=None):
     signals = []
     for post in posts:
         text = f"{post.get('caption') or ''} {post.get('author') or ''}"
-        match = _shared_match_signal(title, author, text)
+        match = _social_match_signal(title, author, text)
         if match["is_match"]:
             filtered_posts.append(dict(post))
             signals.append(match)
@@ -529,6 +549,14 @@ def corroborate_google_trends(title, author=None):
         return None
     try:
         for query in build_book_query_candidates(title, author):
+            if _is_generic_title(title):
+                author_tokens = _tokenize_normalized(author)
+                query_tokens = _tokenize_normalized(query)
+                includes_author = bool(author_tokens) and all(
+                    token in query_tokens for token in author_tokens
+                )
+                if not includes_author:
+                    continue
             query_metadata = _google_trends_query_metadata(title, author, query)
             resp = requests.get(
                 "https://serpapi.com/search.json",
@@ -660,7 +688,7 @@ def corroborate_reddit(title, author=None):
             for post in posts:
                 payload = post.get("data", {})
                 text = f"{payload.get('title') or ''} {payload.get('selftext') or ''}"
-                signal = _shared_match_signal(title, author, text)
+                signal = _social_match_signal(title, author, text)
                 if signal["is_match"]:
                     matched_posts.append((payload, signal))
 
@@ -714,7 +742,7 @@ def _corroborate_tiktok(title, author=None):
                     f"{post.get('description') or ''} "
                     f"{post.get('author', {}).get('nickname') or ''}"
                 )
-                signal = _shared_match_signal(title, author, text)
+                signal = _social_match_signal(title, author, text)
                 if signal["is_match"]:
                     matched_posts.append(post)
                     match_signals.append(signal)
@@ -812,7 +840,7 @@ def corroborate_youtube(title, author=None):
                     f"{snippet.get('description') or ''} "
                     f"{snippet.get('channelTitle') or video.get('channel') or ''}"
                 )
-                signal = _shared_match_signal(title, author, text)
+                signal = _social_match_signal(title, author, text)
                 if signal["is_match"]:
                     matched_videos.append(video)
                     signals.append(signal)
