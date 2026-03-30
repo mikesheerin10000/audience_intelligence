@@ -359,7 +359,8 @@ describe("Home agent findings", () => {
 
     expect(screen.getByRole("heading", { name: "Agent Findings" })).toBeTruthy();
     expect(screen.getByText("Hot Book -- Famous Author")).toBeTruthy();
-    expect(screen.getByText("Score 82")).toBeTruthy();
+    expect(screen.getByText("High confidence")).toBeTruthy();
+    expect(screen.getByText("Internal score 82/100")).toBeTruthy();
     expect(screen.getByText("Strong surge across platforms.")).toBeTruthy();
   });
 
