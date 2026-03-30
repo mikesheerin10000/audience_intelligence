@@ -2,7 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { getJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
-import { fmtNum, CORR_SOURCE_LABELS } from "../lib/format";
+import {
+  fmtNum,
+  CORR_SOURCE_LABELS,
+  triageConfidenceLabel,
+  triageScoreTitle,
+} from "../lib/format";
 import type { BsrTimelinePoint, InstagramTimelinePoint, TikTokTimelinePoint, UnifiedAlert } from "../lib/types";
 import { bookSearchUrls } from "../lib/bookLinks";
 import {
@@ -572,6 +577,11 @@ export default function UnifiedAlertCard({
   const displayTitle = alert.subject_author
     ? `${alert.subject_title} -- ${alert.subject_author}`
     : alert.subject_title;
+  const confidenceLabel = triageConfidenceLabel(alert.triage_status);
+  const scoreTitle = triageScoreTitle(
+    alert.corroboration_score,
+    alert.triage_reasons as string[] | null | undefined,
+  );
 
   const showBookLinks = ["kindle", "tiktok_book"].includes(alert.source);
   const asin = typeof alert.source_ref?.asin === "string" ? alert.source_ref.asin : null;
@@ -589,13 +599,7 @@ export default function UnifiedAlertCard({
             {alert.triage_status && alert.triage_status !== "pending" && (
               <span
                 className="chip"
-                title={
-                  alert.corroboration_score != null
-                    ? `Score: ${alert.corroboration_score}/100${
-                        alert.triage_reasons ? "\n" + (alert.triage_reasons as string[]).join("\n") : ""
-                      }`
-                    : undefined
-                }
+                title={scoreTitle}
                 style={{
                   fontSize: "0.65rem",
                   fontWeight: 600,
@@ -613,11 +617,7 @@ export default function UnifiedAlertCard({
                         : "var(--muted, #6b7280)",
                 }}
               >
-                {alert.triage_status === "high"
-                  ? `HIGH ${alert.corroboration_score ?? ""}`
-                  : alert.triage_status === "medium"
-                    ? `MED ${alert.corroboration_score ?? ""}`
-                    : `NOISE ${alert.corroboration_score ?? ""}`}
+                {confidenceLabel}
               </span>
             )}
             <h4 style={{ margin: 0 }}>{displayTitle}</h4>
