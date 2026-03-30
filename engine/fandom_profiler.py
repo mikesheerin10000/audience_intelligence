@@ -35,7 +35,6 @@ Return a JSON object with exactly this structure:
   "adaptable_ip": ["Specific books, podcasts, channels, or properties that could be adapted"],
   "platform_breakdown": {
     "google_trends": "Summary of search interest trends",
-    "youtube": "Summary of YouTube content landscape",
     "reddit": "Summary of Reddit community activity",
     "kindle": "Summary of book/publishing landscape"
   },
@@ -68,18 +67,6 @@ def _gather_topic_data(topic_id):
         WHERE topic_id = %s
         ORDER BY snapshot_date DESC
         LIMIT 100
-        """,
-        (topic_id,),
-    )
-
-    youtube_videos = execute_query(
-        """
-        SELECT video_title, channel_title, view_count, like_count,
-               comment_count, publish_date, tags
-        FROM youtube_discovery
-        WHERE topic_id = %s
-        ORDER BY view_count DESC NULLS LAST
-        LIMIT 20
         """,
         (topic_id,),
     )
@@ -129,7 +116,6 @@ def _gather_topic_data(topic_id):
         "topic": topic,
         "scores": [dict(r) for r in scores],
         "signals": [dict(r) for r in signals],
-        "youtube_videos": [dict(r) for r in youtube_videos],
         "reddit_communities": [dict(r) for r in reddit_communities],
         "kindle_data": [dict(r) for r in kindle_data],
         "adaptation_signals": [dict(r) for r in adaptation_signals],
@@ -175,16 +161,6 @@ def _build_prompt(data):
                     f"  {sig['metric_name']}: {sig['metric_value']} "
                     f"(date={sig['snapshot_date']})"
                 )
-
-    if data["youtube_videos"]:
-        sections.append("\n--- TOP YOUTUBE VIDEOS ---")
-        for v in data["youtube_videos"]:
-            sections.append(
-                f'  "{v["video_title"]}" by {v.get("channel_title", "Unknown")} '
-                f"- {v.get('view_count', 0):,} views, "
-                f"{v.get('like_count', 0):,} likes, "
-                f"{v.get('comment_count', 0):,} comments"
-            )
 
     if data["reddit_communities"]:
         sections.append("\n--- REDDIT COMMUNITIES ---")

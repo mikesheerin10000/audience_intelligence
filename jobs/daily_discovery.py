@@ -37,7 +37,6 @@ from sources.tiktok import TikTokSource
 from sources.tmdb import TMDBSource
 from sources.tumblr import TumblrSource
 from sources.wikipedia import WikipediaSource
-from sources.youtube import YouTubeSource
 
 logger = logging.getLogger(__name__)
 
@@ -279,7 +278,6 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
     ]
     fast_sources = [
         KindleSource(),
-        YouTubeSource(),
         WikipediaSource(),
         BlueskySource(),
         TumblrSource(),
@@ -556,31 +554,6 @@ def store_discoveries(discoveries: list[DiscoveryResult]):
                     disc.growth_indicator,
                     disc.metadata.get("interest_value"),
                     disc.metadata.get("related_queries", []),
-                    date.today(),
-                ),
-            )
-        elif disc.source == "youtube":
-            execute_write(
-                """
-                INSERT INTO youtube_discovery
-                    (search_query, video_id, channel_id, channel_title,
-                     video_title, publish_date, view_count, like_count,
-                     comment_count, category_id, description, tags, discovery_date)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    disc.metadata.get("search_query", ""),
-                    disc.metadata.get("video_id", ""),
-                    disc.metadata.get("channel_id"),
-                    disc.metadata.get("channel_title"),
-                    disc.raw_title,
-                    disc.metadata.get("publish_date"),
-                    disc.metadata.get("view_count"),
-                    disc.metadata.get("like_count"),
-                    disc.metadata.get("comment_count"),
-                    disc.metadata.get("category_id"),
-                    disc.metadata.get("description"),
-                    disc.metadata.get("tags", []),
                     date.today(),
                 ),
             )

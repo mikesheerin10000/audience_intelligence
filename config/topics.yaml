@@ -25,9 +25,6 @@ heated-rivalry:
       - heated rivalry book
       - game changers rachel reid
       start_year: 2019
-    youtube:
-      q: heated rivalry rachel reid
-      start_year: 2019
     keepa:
       asins:
         B07DCTFR2K: 'Game Changer (Kindle, Game Changers #1)'
@@ -65,9 +62,6 @@ fourth-wing:
       - fourth wing book
       - the empyrean
       start_year: 2023
-    youtube:
-      q: fourth wing rebecca yarros
-      start_year: 2023
     keepa:
       asins:
         B0BGDM197Q: Fourth Wing (Kindle)
@@ -96,9 +90,6 @@ a-court-of-thorns-and-roses:
       - acotar
       - a court of thorns and roses
       start_year: 2015
-    youtube:
-      q: acotar court of thorns and roses
-      start_year: 2015
     keepa:
       asins:
         B00OZP5VRS: A Court of Thorns and Roses (Kindle)
@@ -123,9 +114,6 @@ the-last-of-us:
       tags:
       - the last of us
       - tlou
-      start_year: 2013
-    youtube:
-      q: the last of us
       start_year: 2013
   reddit_communities:
   - thelastofus
@@ -152,9 +140,6 @@ daisy-jones-and-the-six:
       - daisy jones and the six
       - daisy jones
       start_year: 2019
-    youtube:
-      q: daisy jones and the six
-      start_year: 2018
     keepa:
       asins:
         B07DMZ5YR9: Daisy Jones & The Six (Kindle)
@@ -186,9 +171,6 @@ queens-gambit:
       - the queens gambit
       - queens gambit
       start_year: 2020
-    youtube:
-      q: queens gambit chess
-      start_year: 2016
     keepa:
       asins:
         B07H185G5T: The Queen's Gambit (Kindle)
@@ -222,9 +204,6 @@ the-witcher:
       - the witcher
       - witcher
       start_year: 2015
-    youtube:
-      q: the witcher
-      start_year: 2013
     keepa:
       asins:
         B0043M6712: The Last Wish (Kindle)
@@ -247,9 +226,6 @@ salt-fat-acid-heat:
       tags:
       - salt fat acid heat
       start_year: 2017
-    youtube:
-      q: salt fat acid heat samin nosrat
-      start_year: 2017
     keepa:
       asins:
         B01HMXV0UQ: Salt Fat Acid Heat (Kindle)
@@ -265,9 +241,6 @@ the-home-edit:
     goodreads:
       title: The Home Edit
       book_id: '40712502'
-    youtube:
-      q: the home edit organizing
-      start_year: 2019
     keepa:
       asins:
         B07DZLJF1C: The Home Edit (Kindle)
@@ -290,9 +263,6 @@ virgin-river:
     tumblr:
       tags:
       - virgin river
-      start_year: 2019
-    youtube:
-      q: virgin river robyn carr
       start_year: 2019
     keepa:
       asins:
@@ -319,9 +289,6 @@ it-ends-with-us:
       - it ends with us
       - colleen hoover
       start_year: 2016
-    youtube:
-      q: it ends with us colleen hoover
-      start_year: 2016
     keepa:
       asins:
         B0176M3U10: It Ends With Us (Kindle)
@@ -347,9 +314,6 @@ bridgerton:
       tags:
       - bridgerton
       - bridgerton netflix
-      start_year: 2020
-    youtube:
-      q: bridgerton julia quinn
       start_year: 2020
     keepa:
       asins:

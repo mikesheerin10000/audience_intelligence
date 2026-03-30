@@ -460,44 +460,6 @@ def test_web_intel_includes_query_candidates_in_prompt_and_payload(monkeypatch):
     assert "Fourth Wing" in user_prompt
 
 
-def test_youtube_corroboration_includes_match_metadata(monkeypatch):
-    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
-
-    class _FakeYoutube:
-        @staticmethod
-        def keyword_search(keyword, depth=1, period="month"):
-            del depth, period
-            if keyword == "Fourth Wing Rebecca Yarros":
-                return type("Result", (), {"data": []})()
-            return type(
-                "Result",
-                (),
-                {
-                    "data": [
-                        {
-                            "snippet": {
-                                "title": "Fourth Wing book review",
-                                "channelTitle": "Booktube",
-                            },
-                            "statistics": {"viewCount": "1234"},
-                        }
-                    ]
-                },
-            )()
-
-    class _FakeClient:
-        def __init__(self, _token):
-            self.youtube = _FakeYoutube()
-
-    monkeypatch.setattr("ensembledata.api.EDClient", _FakeClient)
-
-    payload = corroboration.corroborate_youtube("Fourth Wing", "Rebecca Yarros")
-
-    assert payload is not None
-    assert payload["video_count"] == 1
-    assert payload["matched_query"] == "Fourth Wing"
-
-
 def test_summarize_match_signals_uses_best_signal_not_any_ambiguous_flag():
     summary = corroboration._summarize_match_signals(
         [

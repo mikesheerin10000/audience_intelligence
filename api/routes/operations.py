@@ -71,7 +71,7 @@ class BackfillRequest(BaseModel):
 @router.post("/api/operations/backfill/{source}")
 def operations_backfill(source: str, payload: BackfillRequest, request: Request):
     require_admin_user(request)
-    allowed = {"wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"}
+    allowed = {"wikipedia", "ao3", "goodreads", "tumblr", "keepa"}
     if source not in allowed:
         raise HTTPException(status_code=400, detail="Unknown backfill source")
     base = [PYTHON, "-m", f"scripts.backfill_{source}"]
@@ -86,7 +86,7 @@ def operations_backfill(source: str, payload: BackfillRequest, request: Request)
 @router.post("/api/operations/backfill/standard/all")
 def operations_backfill_all(payload: BackfillRequest, request: Request):
     require_admin_user(request)
-    sources = ["wikipedia", "ao3", "goodreads", "tumblr", "youtube", "keepa"]
+    sources = ["wikipedia", "ao3", "goodreads", "tumblr", "keepa"]
     commands = []
     for source in sources:
         cmd = [PYTHON, "-m", f"scripts.backfill_{source}"]

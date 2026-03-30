@@ -216,10 +216,6 @@ keepa-backfill topic_id="":
 tumblr-backfill topic_id="":
     uv run python -m scripts.backfill_tumblr {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
 
-# Backfill YouTube video counts
-youtube-backfill:
-    uv run python -m scripts.backfill_youtube --all
-
 # Backfill Bluesky post activity
 bluesky-backfill topic_id="":
     uv run python -m scripts.backfill_bluesky {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}

@@ -12,7 +12,7 @@ def test_kindle_router_keeps_core_endpoint_paths():
     assert "/api/kindle/book/{asin}/summary" in paths
     assert "/api/kindle/book/{asin}/full" in paths
     assert "/api/discoveries/google-trends/track" in paths
-    assert "/api/discoveries/youtube/track" in paths
+    assert "/api/discoveries/youtube/track" not in paths
 
 
 def test_kindle_scan_defaults_share_same_bestseller_limit():

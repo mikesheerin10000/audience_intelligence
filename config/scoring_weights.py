@@ -1,6 +1,5 @@
 SOURCE_WEIGHTS = {
     "google_trends": 1.0,
-    "youtube": 1.0,
     "reddit": 0.9,
     "kindle": 0.7,
     "tiktok": 0.6,
@@ -23,7 +22,6 @@ CORROBORATION_WEIGHTS = {
     "reddit": 15,
     "tiktok": 12,
     "instagram": 10,
-    "youtube": 12,
     "web_intel": 12,
 }
 
@@ -44,12 +42,6 @@ ABSOLUTE_THRESHOLDS = {
     "interest_7d_avg": 50,
     "related_rising_count": 5,
     "breakout_flag": 1,
-    "video_count_7d": 20,
-    "total_views_7d": 100000,
-    "avg_views_per_video": 5000,
-    "creator_count": 10,
-    "comment_volume_7d": 500,
-    "top_video_views": 50000,
     "subscriber_count": 10000,
     "subscriber_growth_7d": 500,
     "active_users": 200,

@@ -70,7 +70,6 @@ const SOURCE_LABELS: Record<string, string> = {
   google_trends: "Trends",
   reddit: "Reddit",
   wikipedia: "Wikipedia",
-  youtube: "YouTube",
   threads: "Threads",
 };
 

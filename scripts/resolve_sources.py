@@ -22,6 +22,7 @@ TUMBLR_TAGGED_URL = "https://api.tumblr.com/v2/tagged"
 
 COUNT_PATTERN = re.compile(r"([\d,]+)\s+Found")
 GR_BOOK_ID_PATTERN = re.compile(r"/book/show/(\d+)")
+REMOVED_SOURCES = {"youtube"}
 
 RESOLVE_MODEL = "perplexity/sonar-pro"
 
@@ -44,14 +45,13 @@ For each source, follow these rules:
 - ao3: Search Archive of Our Own for this fandom. Tags use AO3's canonical format: "Series Name - Author Name" for books. Only include tags that exist on AO3. List 1-3 tags.
 - goodreads: Search Goodreads for this book. Include the numeric book_id from the URL (e.g. goodreads.com/book/show/12345 -> "12345"), title, and author. Only include if you find the actual Goodreads page.
 - tumblr: Lowercase tags people actually use on Tumblr. List 1-4 tags.
-- youtube: A search query string that finds relevant YouTube videos.
 - keepa: Only include if you find specific Kindle ASINs. Usually omit.
 - bluesky: Search keywords for this topic on Bluesky. List 2-4 keywords.
 - threads: Search keywords for this topic on Threads. List 2-4 keywords.
 - tiktok: Keywords people search for on TikTok. The FIRST keyword must be highly specific to this work (e.g. "title + author last name" or a unique hashtag). Generic phrases should NOT be included. List 1-4 keywords.
 - openlibrary: Search Open Library for this book. Include work_key if you find it (e.g. "/works/OL...").
 
-For ao3, tumblr, youtube, bluesky, threads, and tiktok, include start_year (year the source material was first published/released).
+For ao3, tumblr, bluesky, threads, and tiktok, include start_year (year the source material was first published/released).
 
 Return format:
 {
@@ -60,7 +60,6 @@ Return format:
   "ao3": {"tags": ["..."], "start_year": YYYY},
   "goodreads": {"book_id": "...", "title": "...", "author": "..."},
   "tumblr": {"tags": ["..."], "start_year": YYYY},
-  "youtube": {"q": "...", "start_year": YYYY},
   "bluesky": {"keywords": ["..."], "start_year": YYYY},
   "threads": {"keywords": ["..."], "start_year": YYYY},
   "tiktok": {"keywords": ["..."], "start_year": YYYY},
@@ -587,10 +586,6 @@ def resolve(topic_id, skip_validation=False):
             if result:
                 final["tumblr"] = result
 
-        if "youtube" in proposed:
-            final["youtube"] = proposed["youtube"]
-            logger.info("  YouTube: accepted (no validation needed)")
-
         if "bluesky" in proposed:
             result = validate_bluesky(proposed["bluesky"])
             if result:
@@ -616,7 +611,11 @@ def resolve(topic_id, skip_validation=False):
             logger.info("  Keepa: accepted (manual verification recommended)")
 
     # Merge with existing config (deep-merge tiktok to preserve group_ids)
-    merged = dict(existing) if existing else {}
+    merged = {
+        key: value
+        for key, value in (dict(existing) if existing else {}).items()
+        if key not in REMOVED_SOURCES
+    }
     for key, val in final.items():
         if key == "tiktok" and key in merged and isinstance(merged[key], dict):
             merged_tiktok = dict(merged[key])
@@ -639,7 +638,6 @@ def resolve(topic_id, skip_validation=False):
         "ao3",
         "goodreads",
         "tumblr",
-        "youtube",
         "bluesky",
         "threads",
         "tiktok",

@@ -14,16 +14,6 @@ METRIC_SOURCE_MAP = {
         "related_rising_count",
         "breakout_flag",
     ],
-    "youtube": [
-        "video_count_7d",
-        "total_views_7d",
-        "avg_views_per_video",
-        "creator_count",
-        "comment_volume_7d",
-        "top_video_views",
-        "subscriber_count",
-        "subscriber_growth_7d",
-    ],
     "kindle": [
         "top10_churn_rate",
         "top_bsr_improvement",

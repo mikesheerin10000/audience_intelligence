@@ -33,12 +33,12 @@ class TestScoreSource(unittest.TestCase):
         pts, _ = _score_source("tiktok", {"recent_posts": 0, "total_views": 100000})
         assert pts == 0.0
 
-    def test_youtube_scoring(self):
+    def test_unknown_removed_source_returns_zero(self):
         pts, reason = _score_source(
             "youtube", {"video_count": 20, "total_views": 100000}
         )
-        assert pts == 12.0
-        assert "YouTube" in reason
+        assert pts == 0.0
+        assert reason is None
 
     def test_web_intel_parse_failed_returns_zero(self):
         pts, reason = _score_source(

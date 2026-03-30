@@ -18,7 +18,6 @@ def source_health():
     yesterday = today - timedelta(days=1)
     sources = [
         "google_trends",
-        "youtube",
         "reddit",
         "kindle",
         "tiktok",
@@ -91,10 +90,6 @@ def source_health():
         "SELECT COUNT(*) as cnt FROM google_trends_discovery WHERE discovery_date = %s",
         [today],
     )
-    yt = _safe_query(
-        "SELECT COUNT(*) as cnt FROM youtube_discovery WHERE discovery_date = %s",
-        [today],
-    )
     topic_counts = _safe_query(
         "SELECT status, COUNT(*) as cnt FROM topic GROUP BY status"
     )
@@ -106,9 +101,6 @@ def source_health():
     coverage = {
         "gt_categories": _count(
             "SELECT COUNT(DISTINCT query_category) as cnt FROM google_trends_discovery"
-        ),
-        "yt_queries": _count(
-            "SELECT COUNT(DISTINCT search_query) as cnt FROM youtube_discovery"
         ),
         "reddit_subs": _count(
             "SELECT COUNT(*) as cnt FROM reddit_community WHERE tracked = TRUE"
@@ -122,10 +114,7 @@ def source_health():
     }
     return {
         "source_stats": stats,
-        "discovery_counts": {
-            "google_trends": gt[0]["cnt"] if gt else 0,
-            "youtube": yt[0]["cnt"] if yt else 0,
-        },
+        "discovery_counts": {"google_trends": gt[0]["cnt"] if gt else 0},
         "topic_counts": {r["status"]: r["cnt"] for r in topic_counts}
         if topic_counts
         else {},
@@ -153,7 +142,6 @@ def system_api_keys():
     keys = {
         "KEEPA_API_KEY": os.getenv("KEEPA_API_KEY"),
         "TUMBLR_API_KEY": os.getenv("TUMBLR_API_KEY"),
-        "YOUTUBE_API_KEY": os.getenv("YOUTUBE_API_KEY"),
         "SERPAPI_KEY": os.getenv("SERPAPI_KEY"),
         "OPENROUTER_API_KEY": os.getenv("OPENROUTER_API_KEY"),
         "TMDB_API_KEY": os.getenv("TMDB_API_KEY"),
@@ -190,7 +178,6 @@ def source_config_coverage():
         "ao3",
         "goodreads",
         "tumblr",
-        "youtube",
         "keepa",
         "kindle",
         "reddit",
@@ -207,7 +194,6 @@ def source_config_coverage():
         "ao3": "AO3",
         "goodreads": "GR",
         "tumblr": "Tumblr",
-        "youtube": "YT",
         "keepa": "Keepa",
         "kindle": "Kindle",
         "reddit": "Reddit",

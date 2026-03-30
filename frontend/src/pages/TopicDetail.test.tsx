@@ -866,9 +866,6 @@ describe("TopicDetail source visibility", () => {
               broader: ["Fantasy"],
               keywords: ["Fourth Wing"],
             },
-            youtube: {
-              q: "\"Fourth Wing\" review",
-            },
             goodreads: {
               book_id: "123",
               title: "Fourth Wing",
@@ -885,9 +882,9 @@ describe("TopicDetail source visibility", () => {
     expect(screen.getAllByText("TikTok").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Google Trends").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Reddit").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("YouTube").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Goodreads").length).toBeGreaterThan(0);
 
+    expect(screen.queryByText("YouTube")).toBeNull();
     expect(screen.queryByText("Wikipedia")).toBeNull();
     expect(screen.queryByText("AO3")).toBeNull();
     expect(screen.queryByText("Tumblr")).toBeNull();
@@ -899,5 +896,71 @@ describe("TopicDetail source visibility", () => {
     expect(screen.queryByText("Arctic Shift")).toBeNull();
     expect(screen.queryByText("Instagram")).toBeNull();
     expect(screen.queryByText("Threads")).toBeNull();
+  });
+
+  it("uses Goodreads fallback metrics when sampled review velocity is unavailable", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({
+          items: [
+            buildMetricPoint({
+              source: "goodreads",
+              metric_name: "total_reviews",
+              snapshot_date: "2026-03-09",
+              metric_value: 88,
+              metadata: { book_id: "123", title: "Fourth Wing" },
+            }),
+            buildMetricPoint({
+              source: "goodreads",
+              metric_name: "total_reviews",
+              snapshot_date: "2026-03-10",
+              metric_value: 91,
+              metadata: { book_id: "123", title: "Fourth Wing" },
+            }),
+          ],
+        });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({
+          items: [
+            buildMetricPoint({
+              source: "goodreads",
+              metric_name: "total_reviews",
+              metric_value: 91,
+              snapshot_date: "2026-03-10",
+              metadata: { book_id: "123", title: "Fourth Wing" },
+            }),
+          ],
+        });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          source_config: {
+            goodreads: {
+              book_id: "123",
+              title: "Fourth Wing",
+            },
+          },
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect((await screen.findAllByText("Goodreads")).length).toBeGreaterThan(0);
+    expect(screen.getByText("total reviews")).toBeTruthy();
+    expect(screen.getByText("91")).toBeTruthy();
+    expect(screen.queryByText("No trend data yet.")).toBeNull();
   });
 });

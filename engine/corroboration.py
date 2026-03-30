@@ -808,69 +808,6 @@ def _corroborate_tiktok(title, author=None):
     return None
 
 
-def corroborate_youtube(title, author=None):
-    if not ENSEMBLEDATA_API_TOKEN:
-        return None
-    try:
-        from ensembledata.api import EDClient
-
-        client = EDClient(ENSEMBLEDATA_API_TOKEN)
-        for query in build_book_query_candidates(title, author):
-            result = client.youtube.keyword_search(
-                keyword=query, depth=1, period="month"
-            )
-            data = result.data
-            if not data:
-                continue
-
-            videos = (
-                data
-                if isinstance(data, list)
-                else data.get("items") or data.get("data") or []
-            )
-            if not videos:
-                continue
-
-            matched_videos = []
-            signals = []
-            for video in videos:
-                snippet = video.get("snippet") or {}
-                text = (
-                    f"{snippet.get('title') or ''} "
-                    f"{snippet.get('description') or ''} "
-                    f"{snippet.get('channelTitle') or video.get('channel') or ''}"
-                )
-                signal = _social_match_signal(title, author, text)
-                if signal["is_match"]:
-                    matched_videos.append(video)
-                    signals.append(signal)
-            if not matched_videos:
-                continue
-
-            total_views = 0
-            creators = set()
-            for v in matched_videos:
-                stats = v.get("statistics") or v.get("stats") or {}
-                total_views += int(
-                    stats.get("viewCount") or stats.get("view_count") or 0
-                )
-                snippet = v.get("snippet") or {}
-                channel = snippet.get("channelTitle") or v.get("channel") or ""
-                if channel:
-                    creators.add(channel)
-
-            return {
-                "video_count": len(matched_videos),
-                "total_views": total_views,
-                "unique_creators": len(creators),
-                "matched_query": query,
-                **_summarize_match_signals(signals),
-            }
-    except Exception as e:
-        logger.warning("YouTube corroboration failed for %s: %s", title, e)
-    return None
-
-
 _WEB_INTEL_PROMPT = """\
 You are an entertainment industry research assistant. Given a book/IP title, \
 search the web for signs of growing cultural momentum -- viral moments, \
@@ -996,12 +933,6 @@ def _generate_ai_digest(title, author, corroboration):
                 f"Instagram: {summary.get('sample_post_count', 0)} posts, "
                 f"{summary.get('total_likes', 0):,} likes"
             )
-        if "youtube" in corroboration:
-            yt = corroboration["youtube"]
-            data_summary.append(
-                f"YouTube: {yt.get('video_count', 0)} videos, "
-                f"{yt.get('total_views', 0):,} views"
-            )
         if "web_intel" in corroboration:
             wi = corroboration["web_intel"]
             if not wi.get("parse_failed"):
@@ -1041,7 +972,6 @@ def _build_spike_corroboration_tasks(asin, title, author, include_instagram):
         "wikipedia": lambda: corroborate_wikipedia(title, author),
         "reddit": lambda: corroborate_reddit(title, author),
         "tiktok": lambda: _corroborate_tiktok(title, author),
-        "youtube": lambda: corroborate_youtube(title, author),
         "web_intel": lambda: corroborate_web_intel(title, author),
     }
     if include_instagram:
