@@ -13,7 +13,9 @@ def test_corroborate_tiktok_returns_rate_limited_payload(monkeypatch):
     import sources.tiktok as tiktok_mod
 
     monkeypatch.setattr(corr_mod, "ENSEMBLEDATA_API_TOKEN", "token")
-    monkeypatch.setattr(corr_mod, "build_book_query_candidates", lambda title, author: [title])
+    monkeypatch.setattr(
+        corr_mod, "build_book_query_candidates", lambda title, author: [title]
+    )
     monkeypatch.setattr(
         tiktok_mod,
         "fetch_keyword_posts",

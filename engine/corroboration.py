@@ -535,7 +535,9 @@ def _corroborate_instagram(title, author):
         return payload
     except Exception as e:
         status = classify_ensembledata_failure(e)
-        logger.warning("Instagram corroboration failed for %s (%s): %s", title, status, e)
+        logger.warning(
+            "Instagram corroboration failed for %s (%s): %s", title, status, e
+        )
         payload = _build_instagram_corroboration_payload([], [], refreshed_at)
         payload["status"] = status
         payload["error"] = (
