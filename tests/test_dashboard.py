@@ -389,3 +389,12 @@ def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypa
         },
     ]
     assert len(captured["writes"]) == 1
+
+
+def test_refresh_dashboard_finding_web_intel_rejects_oversized_requests():
+    response = client.post(
+        "/api/dashboard/findings/web-intel",
+        json={"alert_ids": list(range(1, 27))},
+    )
+
+    assert response.status_code == 422

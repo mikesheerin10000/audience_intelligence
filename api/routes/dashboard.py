@@ -17,10 +17,11 @@ _cache_lock = threading.Lock()
 _CACHE_TTL = 30
 DASHBOARD_ALERT_WINDOW_DAYS = 30
 _WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
+_WEB_INTEL_MAX_ALERT_IDS = 25
 
 
 class DashboardWebIntelRefreshRequest(BaseModel):
-    alert_ids: list[int] = Field(default_factory=list)
+    alert_ids: list[int] = Field(default_factory=list, max_length=_WEB_INTEL_MAX_ALERT_IDS)
 
 
 def _cached(key: str, ttl: int, fn):

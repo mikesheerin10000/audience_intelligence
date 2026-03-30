@@ -112,6 +112,26 @@ class TestBuildPromoteWrites:
         config = json.loads(source_config_params[-1][0])
         assert config["reddit"]["broader"] == ["ok_subreddit"]
 
+    @patch("engine.promoter.load_topic_config", return_value={})
+    def test_malformed_corroboration_json_does_not_crash_promotion(self, _mock_cfg):
+        alert = {
+            "subject_title": "Fourth Wing",
+            "corroboration": "{not-json",
+        }
+        ref = {"asin": "B0BG96KPF5"}
+
+        writes = build_promote_writes(
+            topic_id=1, alert_id=10, source="kindle", ref=ref, alert=alert
+        )
+
+        source_config_params = [
+            params for sql, params in writes if "UPDATE topic SET source_config" in sql
+        ]
+        assert source_config_params, "expected keepa source_config update"
+        config = json.loads(source_config_params[-1][0])
+        assert config["keepa"]["asins"] == {"B0BG96KPF5": "Fourth Wing"}
+        assert "reddit" not in config
+
 
 class TestAutoPromoteAlert:
     @patch("engine.promoter.subprocess")

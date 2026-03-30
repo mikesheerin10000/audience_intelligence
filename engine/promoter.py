@@ -29,7 +29,11 @@ def _normalize_alert_dict(value) -> dict:
     if isinstance(value, dict):
         return value
     if isinstance(value, str):
-        return json.loads(value)
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
     return {}
 
 
