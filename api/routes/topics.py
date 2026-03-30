@@ -81,6 +81,31 @@ def _topic_book_note(primary_asin: str | None) -> dict[str, object | None]:
     }
 
 
+def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
+    rows = _safe_query(
+        """
+        SELECT id AS web_intel_alert_id,
+               corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary
+        FROM discovery_alert
+        WHERE topic_id = %s
+          AND source IN ('kindle', 'tiktok_book')
+        ORDER BY CASE
+                   WHEN corroboration->'web_intel'->>'buzz_summary' IS NOT NULL THEN 0
+                   ELSE 1
+                 END,
+                 detected_date DESC,
+                 id DESC
+        LIMIT 1
+        """,
+        [topic_id],
+    )
+    row = rows[0] if rows else {}
+    return {
+        "web_intel_alert_id": row.get("web_intel_alert_id"),
+        "web_intel_summary": row.get("web_intel_summary"),
+    }
+
+
 @router.get("/api/topics")
 def list_topics(
     status: Optional[str] = Query("active"),
@@ -168,6 +193,7 @@ def get_topic(topic_id: int):
         raise HTTPException(status_code=404, detail="Topic not found")
     topic = rows[0]
     topic.update(_topic_book_note(_topic_primary_asin(topic.get("source_config"))))
+    topic.update(_topic_web_intel(topic_id))
     return topic
 
 

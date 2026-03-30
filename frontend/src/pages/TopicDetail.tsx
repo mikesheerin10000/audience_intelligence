@@ -704,6 +704,14 @@ type Interpretation = {
   ratio_vs_30d: number | null;
 };
 
+type DashboardWebIntelRefreshResponse = {
+  items: Array<{
+    alert_id: number;
+    status: string;
+    web_intel_summary: string | null;
+  }>;
+};
+
 export default function TopicDetailPage() {
   const { topicId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -718,6 +726,7 @@ export default function TopicDetailPage() {
   const [settingUp, setSettingUp] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [metricDays, setMetricDays] = useState(90);
+  const [webIntelLoading, setWebIntelLoading] = useState(false);
 
   const topicLinks = useMemo(() => {
     if (!topic?.display_name) return null;
@@ -762,6 +771,38 @@ export default function TopicDetailPage() {
       postJson("/api/watchlist/mark-seen", { topic_ids: [Number(topicId)] }).catch(() => null);
     }
   }, [topicId]);
+
+  useEffect(() => {
+    if (!topic?.web_intel_alert_id || topic.web_intel_summary) {
+      setWebIntelLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setWebIntelLoading(true);
+    postJson<DashboardWebIntelRefreshResponse>("/api/dashboard/findings/web-intel", {
+      alert_ids: [topic.web_intel_alert_id],
+    })
+      .then((resp) => {
+        if (cancelled) return;
+        const item = resp.items.find((candidate) => candidate.alert_id === topic.web_intel_alert_id);
+        if (!item?.web_intel_summary) return;
+        setTopic((prev) => (
+          prev && prev.web_intel_alert_id === item.alert_id
+            ? { ...prev, web_intel_summary: item.web_intel_summary }
+            : prev
+        ));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (cancelled) return;
+        setWebIntelLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [topic?.web_intel_alert_id, topic?.web_intel_summary]);
 
   const metricsBySource = useMemo(() => {
     const grouped: Record<string, Record<string, MetricSeries>> = {};
@@ -995,6 +1036,22 @@ export default function TopicDetailPage() {
                 {JSON.stringify(topic.source_config, null, 2)}
               </pre>
             </details>
+          )}
+        </div>
+      )}
+
+      {(topic?.web_intel_summary || webIntelLoading) && (
+        <div className="card" style={{ marginBottom: "1rem" }}>
+          <strong>Web Intel</strong>
+          {topic?.web_intel_summary && (
+            <p className="muted" style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
+              {topic.web_intel_summary}
+            </p>
+          )}
+          {!topic?.web_intel_summary && webIntelLoading && (
+            <p className="muted" style={{ margin: "0.4rem 0 0" }}>
+              Web Intel loading...
+            </p>
           )}
         </div>
       )}

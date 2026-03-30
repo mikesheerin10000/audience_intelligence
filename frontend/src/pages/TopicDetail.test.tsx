@@ -37,6 +37,8 @@ function buildTopicResponse(overrides: Record<string, unknown> = {}) {
     primary_asin: "A000FIRST",
     book_note: "Lead with adaptation heat",
     book_note_updated_at: "2026-03-14T12:05:00+00:00",
+    web_intel_alert_id: null,
+    web_intel_summary: null,
     ...overrides,
   };
 }
@@ -99,6 +101,105 @@ afterEach(() => {
 });
 
 describe("TopicDetail book notes", () => {
+  it("renders persisted topic web intel when present", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          web_intel_alert_id: 24819,
+          web_intel_summary: "Trade coverage and reader chatter are both picking up.",
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText(/Web Intel/)).toBeTruthy();
+    expect(
+      screen.getByText("Trade coverage and reader chatter are both picking up."),
+    ).toBeTruthy();
+  });
+
+  it("hydrates topic web intel in the background when the topic links to an alert", async () => {
+    let resolveRefresh: ((value: Response) => void) | null = null;
+
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/dashboard/findings/web-intel") && method === "POST") {
+        return new Promise((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          web_intel_alert_id: 24819,
+          web_intel_summary: null,
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Web Intel loading...")).toBeTruthy();
+
+    resolveRefresh?.(
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              alert_id: 24819,
+              status: "ready",
+              web_intel_summary: "Trade coverage and reader chatter are both picking up.",
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Trade coverage and reader chatter are both picking up."),
+      ).toBeTruthy();
+    });
+  });
+
   it("shows the topic update time instead of a future latest-signal date", async () => {
     // relativeDate() extracts the YYYY-MM-DD prefix, then creates a local-time
     // Date from it and compares to new Date(). Use local dates so the day-diff
