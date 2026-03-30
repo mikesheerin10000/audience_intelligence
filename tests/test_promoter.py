@@ -49,6 +49,89 @@ class TestBuildPromoteWrites:
         )
         assert any("category" in w[0] for w in writes)
 
+    @patch("engine.promoter.load_topic_config", return_value={})
+    def test_kindle_source_seeds_reddit_broader_config_from_corroboration(
+        self, _mock_cfg
+    ):
+        alert = {
+            "subject_title": "Fourth Wing",
+            "subject_author": "Rebecca Yarros",
+            "corroboration": {
+                "reddit": {
+                    "recent_posts": 12,
+                    "subreddits": ["Fantasy", "suggestmeabook", "u_noiseprofile"],
+                }
+            },
+        }
+        ref = {"asin": "B0BG96KPF5"}
+
+        writes = build_promote_writes(
+            topic_id=1, alert_id=10, source="kindle", ref=ref, alert=alert
+        )
+
+        source_config_params = [
+            params for sql, params in writes if "UPDATE topic SET source_config" in sql
+        ]
+        assert source_config_params, "expected source_config update"
+        config = json.loads(source_config_params[-1][0])
+        assert config["reddit"]["broader"] == ["Fantasy", "suggestmeabook"]
+        assert config["reddit"]["keywords"] == [
+            "Fourth Wing Rebecca Yarros",
+            "Fourth Wing",
+        ]
+
+    @patch("engine.promoter.load_topic_config", return_value={})
+    def test_reddit_seed_ignores_invalid_and_user_profile_names(self, _mock_cfg):
+        alert = {
+            "subject_title": "Rare Blend",
+            "subject_author": "Michelle Naomi Mosley",
+            "corroboration": {
+                "reddit": {
+                    "recent_posts": 8,
+                    "subreddits": [
+                        "u_Fluid-Image890",
+                        "bad-name",
+                        "ok_subreddit",
+                        "",
+                    ],
+                }
+            },
+        }
+
+        writes = build_promote_writes(
+            topic_id=1,
+            alert_id=10,
+            source="tiktok_book",
+            ref={"book_title": "Rare Blend", "group_ids": [8]},
+            alert=alert,
+        )
+
+        source_config_params = [
+            params for sql, params in writes if "UPDATE topic SET source_config" in sql
+        ]
+        config = json.loads(source_config_params[-1][0])
+        assert config["reddit"]["broader"] == ["ok_subreddit"]
+
+    @patch("engine.promoter.load_topic_config", return_value={})
+    def test_malformed_corroboration_json_does_not_crash_promotion(self, _mock_cfg):
+        alert = {
+            "subject_title": "Fourth Wing",
+            "corroboration": "{not-json",
+        }
+        ref = {"asin": "B0BG96KPF5"}
+
+        writes = build_promote_writes(
+            topic_id=1, alert_id=10, source="kindle", ref=ref, alert=alert
+        )
+
+        source_config_params = [
+            params for sql, params in writes if "UPDATE topic SET source_config" in sql
+        ]
+        assert source_config_params, "expected keepa source_config update"
+        config = json.loads(source_config_params[-1][0])
+        assert config["keepa"]["asins"] == {"B0BG96KPF5": "Fourth Wing"}
+        assert "reddit" not in config
+
 
 class TestAutoPromoteAlert:
     @patch("engine.promoter.subprocess")

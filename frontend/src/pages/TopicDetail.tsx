@@ -77,6 +77,27 @@ const METRIC_SHORT_LABELS: Record<string, string> = {
   subscriber_count: "subscribers",
 };
 
+const SOURCE_CONFIG_VISIBILITY_MAP: Record<string, string[]> = {
+  keepa: ["kindle"],
+  kindle: ["kindle"],
+  reddit: ["reddit"],
+  google_trends: ["google_trends"],
+  youtube: ["youtube"],
+  wikipedia: ["wikipedia"],
+  ao3: ["ao3"],
+  goodreads: ["goodreads"],
+  tumblr: ["tumblr"],
+  amazon_reviews: ["amazon_reviews"],
+  bluesky: ["bluesky"],
+  openlibrary: ["openlibrary"],
+  tmdb: ["tmdb"],
+  google_books: ["google_books"],
+  arctic_shift: ["arctic_shift"],
+  instagram: ["instagram"],
+  threads: ["threads"],
+  tiktok: ["tiktok"],
+};
+
 
 function RedditPanel({
   title,
@@ -771,6 +792,18 @@ export default function TopicDetailPage() {
     return grouped;
   }, [latestSignals]);
 
+  const configuredSourceIds = useMemo(() => {
+    const configured = new Set<string>();
+    const sourceConfig = topic?.source_config;
+    if (!sourceConfig || typeof sourceConfig !== "object") return configured;
+
+    for (const key of Object.keys(sourceConfig)) {
+      const mappedSources = SOURCE_CONFIG_VISIBILITY_MAP[key] ?? [key];
+      mappedSources.forEach((sourceId) => configured.add(sourceId));
+    }
+    return configured;
+  }, [topic?.source_config]);
+
   const lastRefreshDate = topic?.updated_at ?? null;
 
   const pickSeries = (source: string, prefs: readonly string[]) => {
@@ -802,6 +835,27 @@ export default function TopicDetailPage() {
     }
     return rows[0] ?? null;
   };
+
+  const sourceHasData = useCallback((source: string) => {
+    const actualSource = source === "amazon_reviews" ? "kindle" : source;
+    const metricNames = Object.keys(metricsBySource[actualSource] ?? {});
+    const latestRows = latestBySource[actualSource] ?? [];
+
+    if (source === "amazon_reviews") {
+      return (
+        metricNames.some((name) => name.startsWith("review_count_"))
+        || latestRows.some((row) => row.metric_name.startsWith("review_count_"))
+      );
+    }
+
+    return metricNames.length > 0 || latestRows.length > 0;
+  }, [latestBySource, metricsBySource]);
+
+  const visibleSources = useMemo(() => (
+    SOURCES.filter((source) => (
+      configuredSourceIds.has(source.id) || sourceHasData(source.id)
+    ))
+  ), [configuredSourceIds, sourceHasData]);
 
   const handleWatchToggle = async () => {
     if (!topicId) return;
@@ -919,7 +973,7 @@ export default function TopicDetailPage() {
       <JobConsole jobId={jobId} onDone={handleJobDone} />
       {!jobId && (
         <p className="muted" style={{ marginBottom: "1rem" }}>
-          Uses AI to find this book on Wikipedia, AO3, Goodreads, Tumblr, YouTube, then backfills historical data from all sources.
+          Showing configured sources and any sources that already have collected data for this topic.
         </p>
       )}
 
@@ -955,7 +1009,7 @@ export default function TopicDetailPage() {
       )}
 
       <div className="grid grid-4">
-        {SOURCES.map((source) => {
+        {visibleSources.map((source) => {
           const latest = pickLatest(source.id, source.prefs);
           const meta = latest?.metadata as Record<string, unknown> | null | undefined;
           const subs = (meta?.communities ?? meta?.subreddits) as string[] | undefined;
@@ -1014,7 +1068,7 @@ export default function TopicDetailPage() {
           </select>
         </div>
         <div className="grid grid-2">
-          {SOURCES.map((source) => {
+          {visibleSources.map((source) => {
             if (source.id === "kindle") {
               return <KindleCharts key="kindle" metricsBySource={metricsBySource} primaryAsin={topic?.primary_asin} />;
             }

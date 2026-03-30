@@ -49,6 +49,30 @@ type DashboardData = {
   summary_line: string;
 };
 
+function normalizeDashboardData(
+  payload: Partial<DashboardData> | null | undefined,
+): DashboardData {
+  return {
+    topics: payload?.topics ?? [],
+    portfolio_signals: payload?.portfolio_signals ?? [],
+    new_discoveries: payload?.new_discoveries ?? [],
+    new_alert_count: payload?.new_alert_count ?? 0,
+    agent_findings: payload?.agent_findings ?? [],
+    review_queue: payload?.review_queue ?? [],
+    high_alert_count: payload?.high_alert_count ?? 0,
+    review_alert_count: payload?.review_alert_count ?? 0,
+    summary_line: payload?.summary_line ?? "",
+  };
+}
+
+type DashboardWebIntelRefreshResponse = {
+  items: Array<{
+    alert_id: number;
+    status: string;
+    web_intel_summary: string | null;
+  }>;
+};
+
 type TopicSortKey = "score" | "momentum" | "updated" | "sources" | "alphabetical";
 type ArchivedTopicSortKey = "default" | "az" | "za";
 type ArchivedTopic = {
@@ -208,6 +232,10 @@ function archivedCountLabel(visibleCount: number, totalCount: number, filtered: 
   return `${visibleCount} of ${totalCount} ${suffix}`;
 }
 
+function supportsDashboardWebIntel(finding: AgentFinding): boolean {
+  return finding.source === "kindle" || finding.source === "tiktok_book";
+}
+
 const TOPIC_COLUMNS = [
   {
     key: "name",
@@ -300,14 +328,18 @@ export default function Home() {
   const [archivedSearchQuery, setArchivedSearchQuery] = useState("");
   const [archivedCategory, setArchivedCategory] = useState("all");
   const [archivedSortKey, setArchivedSortKey] = useState<ArchivedTopicSortKey>("default");
+  const [pendingWebIntelIds, setPendingWebIntelIds] = useState<number[]>([]);
+  const requestedWebIntelIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
     setSummaryReady(false);
+    requestedWebIntelIdsRef.current = new Set();
+    setPendingWebIntelIds([]);
     getJson<DashboardData>("/api/dashboard/summary")
       .then((d) => {
         if (cancelled) return;
-        setData(d);
+        setData(normalizeDashboardData(d));
         setError(null);
       })
       .catch((e) => {
@@ -346,6 +378,60 @@ export default function Home() {
       window.clearTimeout(timerId);
     };
   }, [data, error, refreshKey, summaryReady]);
+
+  useEffect(() => {
+    if (!summaryReady || error != null || data == null) return;
+
+    const candidates = [...(data.agent_findings ?? []), ...(data.review_queue ?? [])].filter(
+      (finding) =>
+        supportsDashboardWebIntel(finding)
+        && !finding.web_intel_summary
+        && !requestedWebIntelIdsRef.current.has(finding.id),
+    );
+    if (candidates.length === 0) return;
+
+    const alertIds = candidates.map((finding) => finding.id);
+    for (const alertId of alertIds) {
+      requestedWebIntelIdsRef.current.add(alertId);
+    }
+    setPendingWebIntelIds((prev) => Array.from(new Set([...prev, ...alertIds])));
+
+    let cancelled = false;
+    postJson<DashboardWebIntelRefreshResponse>("/api/dashboard/findings/web-intel", {
+      alert_ids: alertIds,
+    })
+      .then((resp) => {
+        if (cancelled) return;
+        const summaryById = new Map(
+          resp.items.map((item) => [item.alert_id, item.web_intel_summary]),
+        );
+        setData((prev) => {
+          if (!prev) return prev;
+          const mergeFinding = (finding: AgentFinding): AgentFinding => {
+            if (!summaryById.has(finding.id)) return finding;
+            const summary = summaryById.get(finding.id);
+            return {
+              ...finding,
+              web_intel_summary: summary,
+            };
+          };
+          return {
+            ...prev,
+            agent_findings: prev.agent_findings.map(mergeFinding),
+            review_queue: prev.review_queue.map(mergeFinding),
+          };
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (cancelled) return;
+        setPendingWebIntelIds((prev) => prev.filter((id) => !alertIds.includes(id)));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [data, error, summaryReady]);
 
   const [rewatching, setRewatching] = useState<number | null>(null);
   const rewatchingRef = useRef<number | null>(null);
@@ -462,7 +548,11 @@ export default function Home() {
           {(data?.agent_findings ?? []).length > 0 ? (
             <div className="alert-list" style={{ gap: "0.5rem" }}>
               {(data?.agent_findings ?? []).map((finding) => (
-                <AgentFindingsCard key={finding.id} finding={finding} />
+                <AgentFindingsCard
+                  key={finding.id}
+                  finding={finding}
+                  webIntelLoading={pendingWebIntelIds.includes(finding.id)}
+                />
               ))}
             </div>
           ) : (
@@ -487,7 +577,11 @@ export default function Home() {
           </p>
           <div className="alert-list" style={{ gap: "0.5rem" }}>
             {reviewQueue.map((finding) => (
-              <AgentFindingsCard key={finding.id} finding={finding} />
+              <AgentFindingsCard
+                key={finding.id}
+                finding={finding}
+                webIntelLoading={pendingWebIntelIds.includes(finding.id)}
+              />
             ))}
           </div>
           {hasKindleReviewQueue && (

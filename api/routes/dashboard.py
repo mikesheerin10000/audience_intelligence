@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
 from datetime import date, timedelta
 
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
 
-from api.helpers import _safe_query
+from api.helpers import _safe_query, _safe_write
 
 router = APIRouter()
 
@@ -14,6 +16,14 @@ _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
 DASHBOARD_ALERT_WINDOW_DAYS = 30
+_WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
+_WEB_INTEL_MAX_ALERT_IDS = 25
+
+
+class DashboardWebIntelRefreshRequest(BaseModel):
+    alert_ids: list[int] = Field(
+        default_factory=list, max_length=_WEB_INTEL_MAX_ALERT_IDS
+    )
 
 
 def _cached(key: str, ttl: int, fn):
@@ -26,6 +36,42 @@ def _cached(key: str, ttl: int, fn):
     with _cache_lock:
         _cache[key] = (now, result)
     return result
+
+
+def _invalidate_dashboard_cache():
+    with _cache_lock:
+        _cache.pop("dashboard_summary", None)
+
+
+def _normalize_dict(value) -> dict[str, object]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _fetch_web_intel(title: str, author: str | None) -> dict[str, object] | None:
+    from engine.corroboration import corroborate_web_intel
+
+    payload = corroborate_web_intel(title, author)
+    return payload if isinstance(payload, dict) else None
+
+
+def _persist_alert_web_intel(alert_id: int, web_intel: dict[str, object]) -> None:
+    _safe_write(
+        """
+        UPDATE discovery_alert
+        SET corroboration = COALESCE(corroboration, '{}'::jsonb) || %s::jsonb,
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        [json.dumps({"web_intel": web_intel}), alert_id],
+    )
 
 
 def _momentum_label(change_pct: float | None) -> str:
@@ -319,6 +365,7 @@ def _build_summary():
                    corroboration_score, triage_status, triage_reasons,
                    improvement, detected_date, topic_id,
                    corroboration->'ai_digest'->>'summary' AS ai_digest,
+                   corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary,
                    source_ref->>'asin' AS asin,
                    source_ref->'group_ids' AS group_ids,
                    source_ref->>'book_title' AS book_title
@@ -415,3 +462,87 @@ def _build_summary():
 @router.get("/api/dashboard/summary")
 def dashboard_summary():
     return _cached("dashboard_summary", _CACHE_TTL, _build_summary)
+
+
+@router.post("/api/dashboard/findings/web-intel")
+def refresh_dashboard_findings_web_intel(payload: DashboardWebIntelRefreshRequest):
+    alert_ids = list(dict.fromkeys(payload.alert_ids))
+    if not alert_ids:
+        return {"items": []}
+
+    rows = _safe_query(
+        """
+        SELECT id, source, subject_title, subject_author, corroboration
+        FROM discovery_alert
+        WHERE id = ANY(%s)
+        ORDER BY id ASC
+        """,
+        [alert_ids],
+    )
+
+    items = []
+    cache_changed = False
+    for row in rows:
+        alert_id = int(row["id"])
+        source = str(row.get("source") or "")
+        corroboration = _normalize_dict(row.get("corroboration"))
+        existing_web_intel = _normalize_dict(corroboration.get("web_intel"))
+        existing_summary = existing_web_intel.get("buzz_summary")
+
+        if isinstance(existing_summary, str) and existing_summary.strip():
+            items.append(
+                {
+                    "alert_id": alert_id,
+                    "status": "cached",
+                    "web_intel_summary": existing_summary.strip(),
+                }
+            )
+            continue
+
+        if source not in _WEB_INTEL_ELIGIBLE_SOURCES:
+            items.append(
+                {
+                    "alert_id": alert_id,
+                    "status": "skipped",
+                    "web_intel_summary": None,
+                }
+            )
+            continue
+
+        title = str(row.get("subject_title") or "").strip()
+        author = str(row.get("subject_author") or "").strip() or None
+        if not title:
+            items.append(
+                {
+                    "alert_id": alert_id,
+                    "status": "skipped",
+                    "web_intel_summary": None,
+                }
+            )
+            continue
+
+        web_intel = _fetch_web_intel(title, author) or {}
+        summary = web_intel.get("buzz_summary")
+        if isinstance(summary, str) and summary.strip():
+            _persist_alert_web_intel(alert_id, web_intel)
+            cache_changed = True
+            items.append(
+                {
+                    "alert_id": alert_id,
+                    "status": "ready",
+                    "web_intel_summary": summary.strip(),
+                }
+            )
+        else:
+            items.append(
+                {
+                    "alert_id": alert_id,
+                    "status": "empty",
+                    "web_intel_summary": None,
+                }
+            )
+
+    if cache_changed:
+        _invalidate_dashboard_cache()
+
+    return {"items": items}

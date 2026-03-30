@@ -323,6 +323,42 @@ describe("Home archived IP controls", () => {
 });
 
 describe("Home agent findings", () => {
+  it("handles dashboard payloads that omit findings arrays", async () => {
+    const partialPayload = {
+      topics: [],
+      portfolio_signals: [],
+      new_discoveries: [
+        {
+          topic_id: null,
+          display_name: "New Book",
+          headline: "New Book (+80%)",
+          source: "kindle",
+          signal_level: "Early but rising",
+          asin: "B000TEST",
+        },
+      ],
+      new_alert_count: 1,
+      summary_line: "Tracking 0 IPs / 1 new alert this week",
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(partialPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const link = await screen.findByRole("link", { name: /New Book/i });
+    expect(link.getAttribute("href")).toBe("/book/B000TEST");
+    expect(screen.getByRole("heading", { name: "Agent Findings" })).toBeTruthy();
+  });
+
   it("shows Agent Findings section when findings exist", async () => {
     const findingsPayload = {
       ...dashboardPayload,
@@ -339,6 +375,7 @@ describe("Home agent findings", () => {
           detected_date: "2026-03-20",
           topic_id: null,
           ai_digest: "Strong surge across platforms.",
+          web_intel_summary: "Trade coverage and fan buzz are both climbing.",
         },
       ],
       high_alert_count: 1,
@@ -362,6 +399,8 @@ describe("Home agent findings", () => {
     expect(screen.getByText("High confidence")).toBeTruthy();
     expect(screen.getByText("Internal score 82/100")).toBeTruthy();
     expect(screen.getByText("Strong surge across platforms.")).toBeTruthy();
+    expect(screen.getByText(/Web Intel:/)).toBeTruthy();
+    expect(screen.getByText("Trade coverage and fan buzz are both climbing.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "View all in Kindle alerts" })).toBeNull();
   });
 
@@ -459,5 +498,102 @@ describe("Home agent findings", () => {
 
     const link = screen.getByRole("link", { name: "View all in Kindle alerts" });
     expect(link.getAttribute("href")).toBe("/kindle?triage_status=medium");
+  });
+
+  it("hydrates missing web intel summaries in the background after the dashboard renders", async () => {
+    let resolveRefresh: ((value: Response) => void) | null = null;
+    const findingsPayload = {
+      ...dashboardPayload,
+      agent_findings: [
+        {
+          id: 99,
+          source: "kindle",
+          subject_title: "Hot Book",
+          subject_author: "Famous Author",
+          corroboration_score: 82,
+          triage_status: "high",
+          triage_reasons: ["Google Trends avg=70", "Reddit 20 posts"],
+          improvement: 1.2,
+          detected_date: "2026-03-20",
+          topic_id: null,
+          ai_digest: null,
+          web_intel_summary: null,
+        },
+      ],
+      review_queue: [
+        {
+          id: 44,
+          source: "tiktok_book",
+          subject_title: "Skybound",
+          subject_author: "N. Ray",
+          corroboration_score: 38,
+          triage_status: "medium",
+          triage_reasons: ["origin TikTok spike", "Google Trends avg=45"],
+          improvement: 1.1,
+          detected_date: "2026-03-21",
+          topic_id: null,
+          ai_digest: null,
+          web_intel_summary: null,
+          asin: null,
+          group_ids: [11, 12],
+          book_title: "Skybound",
+        },
+      ],
+      high_alert_count: 1,
+      review_alert_count: 1,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(findingsPayload);
+      if (url.includes("/api/dashboard/findings/web-intel") && method === "POST") {
+        return new Promise((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getAllByText("Web Intel loading...")).toHaveLength(2);
+
+    resolveRefresh?.(
+      new Response(
+        JSON.stringify({
+          items: [
+            {
+              alert_id: 99,
+              status: "ready",
+              web_intel_summary: "Hot Book is breaking into broader online conversation.",
+            },
+            {
+              alert_id: 44,
+              status: "ready",
+              web_intel_summary: "Skybound is starting to show crossover buzz beyond TikTok.",
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Hot Book is breaking into broader online conversation."),
+      ).toBeTruthy();
+      expect(
+        screen.getByText("Skybound is starting to show crossover buzz beyond TikTok."),
+      ).toBeTruthy();
+    });
   });
 });

@@ -695,3 +695,108 @@ describe("TopicDetail Kindle BSR grouping", () => {
     expect(screen.queryByText("Iron Flame Deluxe Edition (D000FOURTH)")).toBeNull();
   });
 });
+
+describe("TopicDetail source visibility", () => {
+  it("shows only sources that are configured or already have data", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({
+          items: [
+            buildMetricPoint({
+              source: "kindle",
+              metric_name: "bsr_A000FIRST",
+            }),
+            buildMetricPoint({
+              source: "tiktok",
+              metric_name: "posts_per_day",
+              metric_value: 7,
+              metadata: null,
+            }),
+            buildMetricPoint({
+              source: "google_trends",
+              metric_name: "interest_over_time",
+              metric_value: 12,
+              metadata: null,
+            }),
+          ],
+        });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({
+          items: [
+            buildMetricPoint({
+              source: "kindle",
+              metric_name: "bsr_A000FIRST",
+            }),
+            buildMetricPoint({
+              source: "tiktok",
+              metric_name: "posts_per_day",
+              metric_value: 7,
+              metadata: null,
+            }),
+            buildMetricPoint({
+              source: "google_trends",
+              metric_name: "interest_over_time",
+              metric_value: 12,
+              metadata: null,
+            }),
+          ],
+        });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          source_config: {
+            keepa: {
+              asins: {
+                A000FIRST: "Fourth Wing",
+              },
+            },
+            reddit: {
+              broader: ["Fantasy"],
+              keywords: ["Fourth Wing"],
+            },
+            youtube: {
+              q: "\"Fourth Wing\" review",
+            },
+            goodreads: {
+              book_id: "123",
+              title: "Fourth Wing",
+            },
+          },
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect((await screen.findAllByText("Kindle")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("TikTok").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Google Trends").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Reddit").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("YouTube").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Goodreads").length).toBeGreaterThan(0);
+
+    expect(screen.queryByText("Wikipedia")).toBeNull();
+    expect(screen.queryByText("AO3")).toBeNull();
+    expect(screen.queryByText("Tumblr")).toBeNull();
+    expect(screen.queryByText("Amazon Reviews")).toBeNull();
+    expect(screen.queryByText("Bluesky")).toBeNull();
+    expect(screen.queryByText("Open Library")).toBeNull();
+    expect(screen.queryByText("TMDB")).toBeNull();
+    expect(screen.queryByText("Google Books")).toBeNull();
+    expect(screen.queryByText("Arctic Shift")).toBeNull();
+    expect(screen.queryByText("Instagram")).toBeNull();
+    expect(screen.queryByText("Threads")).toBeNull();
+  });
+});

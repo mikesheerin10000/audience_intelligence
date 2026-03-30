@@ -78,6 +78,54 @@ def test_promote_kindle_alert_uses_single_transaction(monkeypatch):
     assert any("status = 'promoted'" in s for s in sqls)
 
 
+def test_promote_kindle_alert_seeds_reddit_config_inside_transaction(monkeypatch):
+    captured_transactions: list[list[tuple[str, list | None]]] = []
+
+    alert_row = {
+        "id": 10,
+        "source": "kindle",
+        "source_ref": {"asin": "B000TEST"},
+        "subject_title": "Fourth Wing",
+        "subject_author": "Rebecca Yarros",
+        "subject_type": "book",
+        "corroboration": {
+            "reddit": {
+                "recent_posts": 12,
+                "subreddits": ["Fantasy", "suggestmeabook", "u_noiseprofile"],
+            }
+        },
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_transaction(writes):
+        captured_transactions.append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    _patch_promote_deps(
+        monkeypatch,
+        fake_query,
+        fake_transaction,
+        lambda title, category=None: 42,
+    )
+
+    alerts.promote_alert(10, alerts.PromoteRequest(auto_setup=False))
+
+    writes = captured_transactions[0]
+    source_config_updates = [
+        params for sql, params in writes if "UPDATE topic SET source_config" in sql
+    ]
+    assert source_config_updates, "expected source_config update in transaction"
+    assert '"reddit"' in source_config_updates[-1][0]
+
+
 def test_promote_kindle_alert_uses_tracking_category_and_persists_it(monkeypatch):
     captured_transactions: list[list[tuple[str, list | None]]] = []
     captured_create_category: list[str | None] = []

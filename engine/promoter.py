@@ -1,15 +1,18 @@
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 
 from db.connection import execute_query, execute_write, get_cursor
+from engine.book_match import build_book_query_candidates
 
 logger = logging.getLogger(__name__)
 
 AUTO_PROMOTE_HIGH = os.getenv("AUTO_PROMOTE_HIGH", "1") != "0"
 PYTHON = sys.executable
+_REDDIT_SUBREDDIT_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
 
 
 def load_topic_config(topic_id: int) -> dict:
@@ -22,6 +25,86 @@ def load_topic_config(topic_id: int) -> dict:
     return {}
 
 
+def _normalize_alert_dict(value) -> dict:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _append_unique_strings(existing: list[str], additions: list[str]) -> list[str]:
+    merged = list(existing)
+    seen = {item for item in merged if isinstance(item, str) and item.strip()}
+    for item in additions:
+        if isinstance(item, str) and item.strip() and item not in seen:
+            merged.append(item)
+            seen.add(item)
+    return merged
+
+
+def _sanitize_reddit_subreddit(value) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned or cleaned.lower().startswith("u_"):
+        return None
+    if not _REDDIT_SUBREDDIT_RE.fullmatch(cleaned):
+        return None
+    return cleaned
+
+
+def _seed_reddit_config(config: dict, alert: dict) -> bool:
+    corroboration = _normalize_alert_dict(alert.get("corroboration"))
+    reddit = corroboration.get("reddit")
+    if not isinstance(reddit, dict):
+        return False
+
+    raw_subreddits = reddit.get("subreddits")
+    if not isinstance(raw_subreddits, list):
+        return False
+
+    broader = []
+    for value in raw_subreddits:
+        cleaned = _sanitize_reddit_subreddit(value)
+        if cleaned and cleaned not in broader:
+            broader.append(cleaned)
+    if not broader:
+        return False
+
+    keywords = build_book_query_candidates(
+        alert.get("subject_title"),
+        alert.get("subject_author"),
+    )
+    if not keywords:
+        return False
+
+    reddit_cfg = config.get("reddit", {})
+    if not isinstance(reddit_cfg, dict):
+        reddit_cfg = {}
+
+    existing_broader = reddit_cfg.get("broader", [])
+    if not isinstance(existing_broader, list):
+        existing_broader = []
+    existing_keywords = reddit_cfg.get("keywords", [])
+    if not isinstance(existing_keywords, list):
+        existing_keywords = []
+
+    merged_broader = _append_unique_strings(existing_broader, broader)
+    merged_keywords = _append_unique_strings(existing_keywords, keywords)
+    if merged_broader == existing_broader and merged_keywords == existing_keywords:
+        return False
+
+    reddit_cfg["broader"] = merged_broader
+    reddit_cfg["keywords"] = merged_keywords
+    config["reddit"] = reddit_cfg
+    return True
+
+
 def build_promote_writes(
     topic_id: int,
     alert_id: int,
@@ -31,6 +114,14 @@ def build_promote_writes(
     category: str | None = None,
 ) -> list[tuple[str, list | None]]:
     writes: list[tuple[str, list | None]] = []
+    config: dict | None = None
+    config_changed = False
+
+    def ensure_config() -> dict:
+        nonlocal config
+        if config is None:
+            config = load_topic_config(topic_id)
+        return config
 
     if category:
         writes.append(
@@ -43,7 +134,7 @@ def build_promote_writes(
     if source == "kindle":
         asin = ref.get("asin")
         if asin:
-            config = load_topic_config(topic_id)
+            config = ensure_config()
             keepa_cfg = config.get("keepa", {})
             existing_asins = keepa_cfg.get("asins", {})
             if isinstance(existing_asins, list):
@@ -53,12 +144,7 @@ def build_promote_writes(
             existing_asins[asin] = alert["subject_title"]
             keepa_cfg["asins"] = existing_asins
             config["keepa"] = keepa_cfg
-            writes.append(
-                (
-                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                    [json.dumps(config), topic_id],
-                )
-            )
+            config_changed = True
 
     elif source == "tiktok_group":
         group_id = ref.get("group_id")
@@ -69,19 +155,14 @@ def build_promote_writes(
                     [topic_id, group_id],
                 )
             )
-            config = load_topic_config(topic_id)
+            config = ensure_config()
             tiktok_cfg = config.get("tiktok", {})
             group_ids = tiktok_cfg.get("group_ids", [])
             if group_id not in group_ids:
                 group_ids.append(group_id)
             tiktok_cfg["group_ids"] = group_ids
             config["tiktok"] = tiktok_cfg
-            writes.append(
-                (
-                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                    [json.dumps(config), topic_id],
-                )
-            )
+            config_changed = True
 
     elif source == "tiktok_book":
         group_ids = ref.get("group_ids", [])
@@ -100,7 +181,7 @@ def build_promote_writes(
                         [topic_id, gid],
                     )
                 )
-            config = load_topic_config(topic_id)
+            config = ensure_config()
             tiktok_cfg = config.get("tiktok", {})
             current_ids = tiktok_cfg.get("group_ids", [])
             for gid in group_ids:
@@ -108,12 +189,7 @@ def build_promote_writes(
                     current_ids.append(gid)
             tiktok_cfg["group_ids"] = current_ids
             config["tiktok"] = tiktok_cfg
-            writes.append(
-                (
-                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                    [json.dumps(config), topic_id],
-                )
-            )
+            config_changed = True
 
     elif source == "instagram_group":
         group_id = ref.get("group_id")
@@ -124,19 +200,30 @@ def build_promote_writes(
                     [topic_id, group_id],
                 )
             )
-            config = load_topic_config(topic_id)
+            config = ensure_config()
             ig_cfg = config.get("instagram", {})
             ig_group_ids = ig_cfg.get("group_ids", [])
             if group_id not in ig_group_ids:
                 ig_group_ids.append(group_id)
             ig_cfg["group_ids"] = ig_group_ids
             config["instagram"] = ig_cfg
-            writes.append(
-                (
-                    "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
-                    [json.dumps(config), topic_id],
-                )
+            config_changed = True
+
+    alert_corroboration = _normalize_alert_dict(alert.get("corroboration"))
+    if (
+        source in {"kindle", "tiktok_book"}
+        and isinstance(alert_corroboration.get("reddit"), dict)
+        and _seed_reddit_config(ensure_config(), alert)
+    ):
+        config_changed = True
+
+    if config_changed and config is not None:
+        writes.append(
+            (
+                "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+                [json.dumps(config), topic_id],
             )
+        )
 
     writes.append(
         (
