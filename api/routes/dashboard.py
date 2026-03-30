@@ -62,17 +62,15 @@ def _fetch_web_intel(title: str, author: str | None) -> dict[str, object] | None
     return payload if isinstance(payload, dict) else None
 
 
-def _persist_alert_corroboration(
-    alert_id: int, corroboration: dict[str, object]
-) -> None:
+def _persist_alert_web_intel(alert_id: int, web_intel: dict[str, object]) -> None:
     _safe_write(
         """
         UPDATE discovery_alert
-        SET corroboration = %s::jsonb,
+        SET corroboration = COALESCE(corroboration, '{}'::jsonb) || %s::jsonb,
             updated_at = NOW()
         WHERE id = %s
         """,
-        [json.dumps(corroboration), alert_id],
+        [json.dumps({"web_intel": web_intel}), alert_id],
     )
 
 
@@ -526,8 +524,7 @@ def refresh_dashboard_findings_web_intel(payload: DashboardWebIntelRefreshReques
         web_intel = _fetch_web_intel(title, author) or {}
         summary = web_intel.get("buzz_summary")
         if isinstance(summary, str) and summary.strip():
-            corroboration["web_intel"] = web_intel
-            _persist_alert_corroboration(alert_id, corroboration)
+            _persist_alert_web_intel(alert_id, web_intel)
             cache_changed = True
             items.append(
                 {

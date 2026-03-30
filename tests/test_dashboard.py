@@ -389,6 +389,12 @@ def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypa
         },
     ]
     assert len(captured["writes"]) == 1
+    sql, params = captured["writes"][0]
+    assert "COALESCE(corroboration, '{}'::jsonb) || %s::jsonb" in _normalize_sql(sql)
+    assert params == [
+        '{"web_intel": {"buzz_summary": "Fourth Wing is breaking out.", "signal_strength": "strong"}}',
+        42,
+    ]
 
 
 def test_refresh_dashboard_finding_web_intel_rejects_oversized_requests():
