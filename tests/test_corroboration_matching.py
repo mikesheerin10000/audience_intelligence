@@ -467,9 +467,7 @@ def test_serpapi_news_corroboration_keeps_author_supported_articles(monkeypatch)
 
     monkeypatch.setattr(corroboration.requests, "get", fake_get)
 
-    payload = corroboration.corroborate_serpapi_news(
-        "Fourth Wing", "Rebecca Yarros"
-    )
+    payload = corroboration.corroborate_serpapi_news("Fourth Wing", "Rebecca Yarros")
 
     assert payload is not None
     assert payload["matched_query"] == "Fourth Wing Rebecca Yarros"
@@ -509,9 +507,7 @@ def test_serpapi_organic_corroboration_rejects_generic_title_without_author_supp
 
     monkeypatch.setattr(corroboration.requests, "get", fake_get)
 
-    payload = corroboration.corroborate_serpapi_organic(
-        "The Tenant", "Freida McFadden"
-    )
+    payload = corroboration.corroborate_serpapi_organic("The Tenant", "Freida McFadden")
 
     assert payload is None
 

@@ -11,7 +11,7 @@ from rapidfuzz import process as fuzz_process
 from api.helpers import _safe_query, escape_like
 from api.services.keepa_search import search_keepa_books
 from api.utils.cache import TTLCache
-from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, SERPAPI_KEY
 from engine.book_match import normalize_match_text
 
 _EXACT_TITLE_CANDIDATE_LIMIT = 25

@@ -51,45 +51,16 @@ class TestScoreSource(unittest.TestCase):
         assert pts == 0.0
         assert reason is None
 
-    def test_web_intel_parse_failed_returns_zero(self):
+    def test_removed_web_intel_source_returns_zero(self):
         pts, reason = _score_source(
             "web_intel",
             {
-                "parse_failed": True,
-                "signal_strength": "moderate",
+                "signal_strength": "strong",
                 "web_mentions": [{"title": "x"}],
             },
         )
         assert pts == 0.0
         assert reason is None
-
-    def test_web_intel_unknown_strength_no_mentions_returns_zero(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {"signal_strength": "unknown", "web_mentions": []},
-        )
-        assert pts == 0.0
-
-    def test_web_intel_strong_signal(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {"signal_strength": "strong", "web_mentions": [{"title": "x"}]},
-        )
-        assert pts == 12.0
-        assert "strong" in reason
-
-    def test_web_intel_adaptation_announced_does_not_boost(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {
-                "signal_strength": "weak",
-                "web_mentions": [],
-                "adaptation_status": "announced",
-            },
-        )
-        # adaptation_status is informational only, not a score booster
-        assert pts == 12.0 * 0.3  # weak = 0.3 ratio
-        assert "adaptation=announced" in reason
 
     def test_unknown_source_returns_zero(self):
         pts, _ = _score_source("nonexistent", {"foo": 1})
@@ -196,6 +167,14 @@ class TestScoreCorroboration(unittest.TestCase):
         )
         assert multi.score > single.score
         assert any("breadth" in r for r in multi.reasons)
+
+    def test_single_secondary_source_does_not_get_breadth_bonus(self):
+        reddit = {"recent_posts": 10, "unique_subreddits": 3}
+        source_pts, _ = _score_source("reddit", reddit)
+        result = score_corroboration({"reddit": reddit}, "kindle")
+
+        assert result.score == source_pts
+        assert not any("breadth" in reason for reason in result.reasons)
 
     def test_spike_source_not_counted_as_confirming(self):
         result = score_corroboration(

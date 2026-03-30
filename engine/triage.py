@@ -49,7 +49,6 @@ STRONG_THRESHOLDS = {
         d.get("recent_posts", 0) >= 20 and d.get("total_views", 0) >= 50000
     ),
     "instagram": lambda d: (d.get("summary") or {}).get("sample_post_count", 0) >= 5,
-    "web_intel": lambda d: d.get("signal_strength") in ("strong", "moderate"),
 }
 PRIMARY_CONFIRMING_SOURCES = {
     "google_trends",
@@ -143,10 +142,7 @@ def _score_source(source_key, data):
     if not _passes_match_quality_gate(data):
         return 0.0, None
 
-    max_points = CORROBORATION_WEIGHTS.get(
-        source_key,
-        12 if source_key == "web_intel" else 10,
-    )
+    max_points = CORROBORATION_WEIGHTS.get(source_key, 10)
 
     if source_key == "google_trends":
         avg = data.get("recent_avg", 0)
@@ -196,6 +192,7 @@ def _score_source(source_key, data):
         best_position = data.get("best_position")
         if isinstance(best_position, int) and best_position > 0:
             ratio += 0.2 if best_position <= 3 else 0.1 if best_position <= 10 else 0.0
+        # The weighted components intentionally sum to 1.0 at the maximum score.
         pts = min(ratio, 1.0) * max_points
         return (
             pts,
@@ -257,24 +254,6 @@ def _score_source(source_key, data):
         ratio = (post_ratio + like_ratio) / 2
         pts = ratio * max_points
         return pts, f"Instagram {posts} posts, {likes:,} likes"
-
-    if source_key == "web_intel":
-        if data.get("parse_failed"):
-            return 0.0, None
-        strength = data.get("signal_strength", "none")
-        mentions = data.get("web_mentions") or []
-        adaptation = data.get("adaptation_status", "none")
-        if strength in ("none", "unknown") and not mentions:
-            return 0.0, None
-        strength_map = {"weak": 0.3, "moderate": 0.6, "strong": 1.0}
-        ratio = strength_map.get(strength, 0.0)
-        # adaptation_status is informational context, not a score booster --
-        # a book with an announced deal is already too late for discovery
-        pts = ratio * max_points
-        detail = f"Web intel: {len(mentions)} mentions, signal={strength}"
-        if adaptation != "none":
-            detail += f", adaptation={adaptation}"
-        return pts, detail
 
     return 0.0, None
 
@@ -402,8 +381,11 @@ def score_corroboration(corroboration, spike_source, origin=None):
     breadth_bonus = 0
     confirming_sources = primary_confirming_sources + secondary_confirming_sources
     if confirming_sources > 0:
-        breadth_bonus = max(0, primary_confirming_sources - 1) * BREADTH_BONUS_PER_SOURCE
-        breadth_bonus += secondary_confirming_sources * 2
+        breadth_bonus = (
+            max(0, primary_confirming_sources - 1) * BREADTH_BONUS_PER_SOURCE
+        )
+        if primary_confirming_sources > 0:
+            breadth_bonus += secondary_confirming_sources * 2
         if breadth_bonus > 0:
             reasons.append(
                 "breadth: "

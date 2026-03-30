@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from rapidfuzz import fuzz
 from rapidfuzz import process as fuzz_process
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, SERPAPI_KEY
 from db.connection import execute_query
 from engine.base_detector import DetectedAlert, store_unified_alert
 from engine.book_match import normalize_match_text
@@ -49,7 +49,9 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def _author_match_score(query_author: str | None, candidate_author: str | None) -> float:
+def _author_match_score(
+    query_author: str | None, candidate_author: str | None
+) -> float:
     if not query_author or not candidate_author:
         return 0.0
     return float(
@@ -83,7 +85,7 @@ def _rank_kindle_book_match(
 
 
 def _dedupe_ranked_book_matches(
-    ranked_matches: list[tuple[tuple[float, int, int, float, int], dict]]
+    ranked_matches: list[tuple[tuple[float, int, int, float, int], dict]],
 ) -> list[dict]:
     best_by_asin: dict[str, tuple[tuple[float, int, int, float, int], dict]] = {}
     for ranked in ranked_matches:
@@ -129,12 +131,18 @@ def _best_kindle_book_match(title: str, author: str | None = None) -> dict | Non
         not exact_candidates or len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT
     )
     if needs_global_fallback:
-        books = execute_query("SELECT id, asin, title, author FROM kindle_book ORDER BY id")
+        books = execute_query(
+            "SELECT id, asin, title, author FROM kindle_book ORDER BY id"
+        )
         if books:
-            choices = {i: normalize_match_text(book["title"]) for i, book in enumerate(books)}
-            fallback_limit = max(_FUZZY_FALLBACK_LIMIT_MULTIPLIER, 5)
-            if exact_candidates and len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT:
-                fallback_limit = len(books)
+            choices = {
+                i: normalize_match_text(book["title"]) for i, book in enumerate(books)
+            }
+            fallback_limit = max(
+                len(exact_candidates) * _FUZZY_FALLBACK_LIMIT_MULTIPLIER,
+                5,
+            )
+            fallback_limit = min(fallback_limit, len(books))
             results = fuzz_process.extract(
                 normalized_title,
                 choices,

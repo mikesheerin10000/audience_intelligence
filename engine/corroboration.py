@@ -136,6 +136,18 @@ def _is_generic_title(title):
     return bool(tokens) and all(token in _GENERIC_TITLE_TOKENS for token in tokens)
 
 
+def _query_includes_author_tokens(query, author):
+    author_tokens = _tokenize_normalized(author)
+    if not author_tokens:
+        return False
+    query_tokens = set(_tokenize_normalized(query))
+    return all(token in query_tokens for token in author_tokens)
+
+
+def _should_skip_generic_title_query(title, author, query):
+    return _is_generic_title(title) and not _query_includes_author_tokens(query, author)
+
+
 def _shared_match_signal(title, author, text):
     normalized_text = normalize_match_text(text)
     base_title = strip_title_suffixes(title)
@@ -255,16 +267,12 @@ def _summarize_match_signals(matches):
 def _google_trends_query_metadata(title, author, query):
     # Trends gives us a timeline for the query string, not textual search results.
     # This metadata is therefore query-level specificity, not content validation.
-    author_tokens = _tokenize_normalized(author)
-    query_tokens = _tokenize_normalized(query)
     title_tokens = [
         token
         for token in _tokenize_normalized(strip_title_suffixes(title) or title)
         if token not in _TITLE_STOPWORDS
     ]
-    includes_author = bool(author_tokens) and all(
-        token in query_tokens for token in author_tokens
-    )
+    includes_author = _query_includes_author_tokens(query, author)
     if includes_author:
         return {"match_confidence": 1.0, "ambiguous_match": False}
 
@@ -565,14 +573,8 @@ def corroborate_google_trends(title, author=None):
         return None
     try:
         for query in build_book_query_candidates(title, author):
-            if _is_generic_title(title):
-                author_tokens = _tokenize_normalized(author)
-                query_tokens = _tokenize_normalized(query)
-                includes_author = bool(author_tokens) and all(
-                    token in query_tokens for token in author_tokens
-                )
-                if not includes_author:
-                    continue
+            if _should_skip_generic_title_query(title, author, query):
+                continue
             query_metadata = _google_trends_query_metadata(title, author, query)
             resp = requests.get(
                 "https://serpapi.com/search.json",
@@ -621,7 +623,7 @@ def _normalize_serpapi_domain(value):
     if "://" not in text:
         text = f"https://{text.lstrip('/')}"
     parsed = urlparse(text)
-    return parsed.netloc.casefold() or parsed.path.casefold()
+    return parsed.netloc.casefold()
 
 
 def _build_serpapi_items_payload(
@@ -719,14 +721,8 @@ def corroborate_serpapi_news(title, author=None):
         return None
     try:
         for query in build_book_query_candidates(title, author):
-            if _is_generic_title(title):
-                author_tokens = _tokenize_normalized(author)
-                query_tokens = _tokenize_normalized(query)
-                includes_author = bool(author_tokens) and all(
-                    token in query_tokens for token in author_tokens
-                )
-                if not includes_author:
-                    continue
+            if _should_skip_generic_title_query(title, author, query):
+                continue
             resp = requests.get(
                 "https://serpapi.com/search.json",
                 params={
@@ -757,14 +753,8 @@ def corroborate_serpapi_organic(title, author=None):
         return None
     try:
         for query in build_book_query_candidates(title, author):
-            if _is_generic_title(title):
-                author_tokens = _tokenize_normalized(author)
-                query_tokens = _tokenize_normalized(query)
-                includes_author = bool(author_tokens) and all(
-                    token in query_tokens for token in author_tokens
-                )
-                if not includes_author:
-                    continue
+            if _should_skip_generic_title_query(title, author, query):
+                continue
             resp = requests.get(
                 "https://serpapi.com/search.json",
                 params={
