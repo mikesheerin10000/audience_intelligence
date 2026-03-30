@@ -284,17 +284,16 @@ describe("TikTokDiscovery", () => {
             kindle_signals: [],
             kindle_matches: [],
             corroboration: {
-              reddit: { recent_posts: 3, unique_subreddits: 2 },
+              serpapi_news: { matched_results: 2, unique_sources: 2 },
             },
             corroboration_state: "pending",
             corroboration_updated_at: "2026-03-28T12:00:00Z",
             corroboration_source_statuses: {
               google_trends: { status: "pending" },
+              serpapi_news: { status: "matched" },
               wikipedia: { status: "empty" },
-              reddit: { status: "matched" },
               kindle: { status: "empty" },
               instagram: { status: "empty" },
-              web_intel: { status: "unavailable" },
             },
             adaptation_buzz_score: null,
             adaptation_sample_comments: [],
@@ -1003,11 +1002,12 @@ describe("TikTokDiscovery", () => {
     expect(await screen.findByRole("heading", { name: "Corroboration" })).toBeTruthy();
     expect(screen.getByText("Google Trends")).toBeTruthy();
     expect(screen.getByText("Pending")).toBeTruthy();
-    expect(screen.getByText("Reddit")).toBeTruthy();
+    expect(screen.getByText("Google News")).toBeTruthy();
     expect(screen.getByText("Matched")).toBeTruthy();
-    expect(screen.getByText("3 posts across 2 subreddits")).toBeTruthy();
-    expect(screen.getByText("Web Intel")).toBeTruthy();
-    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.getByText("2 matched articles across 2 outlets")).toBeTruthy();
+    expect(screen.queryByText("Web Intel")).toBeNull();
+    expect(screen.queryByText("Reddit")).toBeNull();
+    expect(screen.queryByText("3 posts across 2 subreddits")).toBeNull();
   });
 
   it("polls book detail again while corroboration is pending", async () => {

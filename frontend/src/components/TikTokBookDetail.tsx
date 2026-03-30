@@ -23,22 +23,23 @@ type Props = {
 
 const CORROBORATION_SOURCE_ORDER = [
   "google_trends",
+  "serpapi_news",
+  "serpapi_organic",
   "wikipedia",
-  "reddit",
   "kindle",
   "instagram",
-  "web_intel",
 ] as const;
 const CORROBORATION_POLL_INTERVAL_MS = 1000;
 const CORROBORATION_MAX_PENDING_POLLS = 60;
 
 const CORROBORATION_SOURCE_LABELS: Record<string, string> = {
   google_trends: "Google Trends",
+  serpapi_news: "Google News",
+  serpapi_organic: "Google Search",
   wikipedia: "Wikipedia",
   reddit: "Reddit",
   kindle: "Kindle",
   instagram: "Instagram",
-  web_intel: "Web Intel",
 };
 
 function corroborationStatusLabel(status: string | null | undefined): string {
@@ -108,6 +109,22 @@ function corroborationSummary(
   }
 
   if (
+    source === "serpapi_news" &&
+    typeof payload.matched_results === "number" &&
+    typeof payload.unique_sources === "number"
+  ) {
+    return `${payload.matched_results} matched articles across ${payload.unique_sources} outlets`;
+  }
+
+  if (
+    source === "serpapi_organic" &&
+    typeof payload.matched_results === "number" &&
+    typeof payload.unique_domains === "number"
+  ) {
+    return `${payload.matched_results} matched pages across ${payload.unique_domains} domains`;
+  }
+
+  if (
     source === "reddit" &&
     typeof payload.recent_posts === "number" &&
     typeof payload.unique_subreddits === "number"
@@ -127,10 +144,6 @@ function corroborationSummary(
     ) {
       return `${summary.sample_post_count} posts, ${summary.total_likes.toLocaleString()} likes`;
     }
-  }
-
-  if (source === "web_intel" && typeof payload.signal_strength === "string") {
-    return `Signal ${payload.signal_strength}`;
   }
 
   return null;

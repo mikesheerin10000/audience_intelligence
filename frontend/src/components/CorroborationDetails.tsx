@@ -215,3 +215,84 @@ export function WebIntelDetails({ data }: { data: Record<string, unknown> }) {
     </>
   );
 }
+
+type SearchResultItem = {
+  title?: string;
+  source?: string;
+  domain?: string;
+  snippet?: string;
+  link?: string;
+  date?: string;
+  position?: number;
+};
+
+function SearchResultList({
+  items,
+  sourceLabel,
+}: {
+  items: SearchResultItem[];
+  sourceLabel: "source" | "domain";
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div style={{ width: "100%", marginTop: "0.3rem" }}>
+      {items.slice(0, 5).map((item, index) => {
+        const label = sourceLabel === "source" ? item.source : item.domain;
+        const href = typeof item.link === "string" && item.link.startsWith("http") ? item.link : null;
+        return (
+          <div
+            key={`${item.title ?? "result"}-${index}`}
+            style={{ padding: "0.2rem 0", borderBottom: "1px solid var(--border, #eee)", fontSize: "0.78rem" }}
+          >
+            {label && <strong>{label}</strong>}
+            {item.date && <span className="muted" style={{ marginLeft: "0.3rem" }}>{item.date}</span>}
+            {typeof item.position === "number" && item.position > 0 && (
+              <span className="muted" style={{ marginLeft: "0.3rem" }}>#{item.position}</span>
+            )}
+            {href ? (
+              <a href={href} target="_blank" rel="noopener noreferrer" style={{ marginLeft: "0.3rem" }}>
+                {item.title || "Link"}
+              </a>
+            ) : (
+              item.title && <span style={{ marginLeft: "0.3rem" }}>{item.title}</span>
+            )}
+            {item.snippet && <p style={{ margin: "0.1rem 0 0", opacity: 0.8 }}>{item.snippet}</p>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function SerpapiNewsDetails({ data }: { data: Record<string, unknown> }) {
+  const items = Array.isArray(data.items) ? (data.items as SearchResultItem[]) : [];
+  return (
+    <>
+      {data.matched_results != null && (
+        <span>Matched articles: <strong>{String(data.matched_results)}</strong></span>
+      )}
+      {data.unique_sources != null && (
+        <span>Outlets: <strong>{String(data.unique_sources)}</strong></span>
+      )}
+      <SearchResultList items={items} sourceLabel="source" />
+    </>
+  );
+}
+
+export function SerpapiOrganicDetails({ data }: { data: Record<string, unknown> }) {
+  const items = Array.isArray(data.items) ? (data.items as SearchResultItem[]) : [];
+  return (
+    <>
+      {data.matched_results != null && (
+        <span>Matched pages: <strong>{String(data.matched_results)}</strong></span>
+      )}
+      {data.unique_domains != null && (
+        <span>Domains: <strong>{String(data.unique_domains)}</strong></span>
+      )}
+      {data.best_position != null && (
+        <span>Best rank: <strong>#{String(data.best_position)}</strong></span>
+      )}
+      <SearchResultList items={items} sourceLabel="domain" />
+    </>
+  );
+}

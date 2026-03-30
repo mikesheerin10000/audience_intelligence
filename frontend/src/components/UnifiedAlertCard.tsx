@@ -12,6 +12,8 @@ import type { BsrTimelinePoint, InstagramTimelinePoint, TikTokTimelinePoint, Uni
 import { bookSearchUrls } from "../lib/bookLinks";
 import {
   InstagramCorroborationDetails,
+  SerpapiNewsDetails,
+  SerpapiOrganicDetails,
   TikTokCorroborationDetails,
   WebIntelDetails,
 } from "./CorroborationDetails";
@@ -505,6 +507,12 @@ function CorroborationSection({
                     {data.total_views != null && <span>Total (30d): <strong>{Number(data.total_views).toLocaleString()}</strong></span>}
                   </>
                 )}
+                {key === "serpapi_news" && (
+                  <SerpapiNewsDetails data={data} />
+                )}
+                {key === "serpapi_organic" && (
+                  <SerpapiOrganicDetails data={data} />
+                )}
                 {key === "reddit" && (
                   <>
                     {data.recent_posts != null && <span>Recent posts: <strong>{String(data.recent_posts)}</strong></span>}
@@ -536,7 +544,7 @@ function CorroborationSection({
                 {key === "ai_digest" && typeof data.summary === "string" && (
                   <p style={{ margin: 0, fontSize: "0.8rem", lineHeight: 1.4 }}>{data.summary}</p>
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "web_intel", "ai_digest"].includes(key) && (
+                {!["google_trends", "serpapi_news", "serpapi_organic", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "web_intel", "ai_digest"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(data, null, 2)}
                   </pre>

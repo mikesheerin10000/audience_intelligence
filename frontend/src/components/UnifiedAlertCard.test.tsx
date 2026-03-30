@@ -209,4 +209,56 @@ describe("UnifiedAlertCard Instagram corroboration", () => {
       expect(screen.getByText("Failed to load other categories.")).toBeTruthy();
     });
   });
+
+  it("renders structured Google News corroboration details", () => {
+    render(
+      <MemoryRouter>
+        <UnifiedAlertCard
+          alert={{
+            id: 21,
+            source: "kindle",
+            alert_type: "bsr_spike",
+            subject_type: "book",
+            subject_title: "Fourth Wing",
+            subject_author: "Rebecca Yarros",
+            source_ref: { asin: "B000TEST", book_id: 1, category_id: 1 },
+            spike_metric: "bsr",
+            current_value: 100,
+            avg_7d: 150,
+            avg_30d: 300,
+            improvement: 0.66,
+            details: {},
+            corroboration: {
+              serpapi_news: {
+                matched_results: 2,
+                unique_sources: 2,
+                items: [
+                  {
+                    title: "Fourth Wing keeps climbing",
+                    source: "Book Riot",
+                    date: "2026-03-29",
+                    snippet: "Momentum is still building for the novel.",
+                  },
+                ],
+              },
+            },
+            topic_id: null,
+            detected_date: "2026-03-14",
+            status: "new",
+            corroboration_score: null,
+            triage_status: null,
+            triage_reasons: null,
+            triage_source_scores: null,
+          }}
+          actions={<></>}
+        />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByText(/Corroboration/));
+
+    expect(screen.getByText("Google News")).toBeTruthy();
+    expect(screen.getByText("Matched articles:")).toBeTruthy();
+    expect(screen.getByText("Book Riot")).toBeTruthy();
+  });
 });

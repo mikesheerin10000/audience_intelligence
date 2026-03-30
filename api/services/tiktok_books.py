@@ -11,7 +11,7 @@ from rapidfuzz import process as fuzz_process
 from api.helpers import _safe_query, escape_like
 from api.services.keepa_search import search_keepa_books
 from api.utils.cache import TTLCache
-from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
+from config.settings import ENSEMBLEDATA_API_TOKEN, SERPAPI_KEY
 from engine.book_match import normalize_match_text
 
 _EXACT_TITLE_CANDIDATE_LIMIT = 25
@@ -22,11 +22,12 @@ _tiktok_book_corroboration_lock = threading.Lock()
 _tiktok_book_corroboration_inflight: set[str] = set()
 _TIKTOK_BOOK_CORROBORATION_SOURCES = (
     "google_trends",
+    "serpapi_news",
+    "serpapi_organic",
     "wikipedia",
     "reddit",
     "kindle",
     "instagram",
-    "web_intel",
 )
 
 logger = logging.getLogger(__name__)
@@ -51,12 +52,10 @@ def _tiktok_book_corroboration_key(
 
 
 def _source_available(source: str) -> bool:
-    if source == "google_trends":
+    if source in {"google_trends", "serpapi_news", "serpapi_organic"}:
         return bool(SERPAPI_KEY)
     if source == "instagram":
         return bool(ENSEMBLEDATA_API_TOKEN)
-    if source == "web_intel":
-        return bool(OPENROUTER_API_KEY)
     return True
 
 

@@ -18,11 +18,13 @@ SIGNAL_THRESHOLD = 25
 
 CORROBORATION_WEIGHTS = {
     "google_trends": 15,
-    "wikipedia": 12,
-    "reddit": 15,
+    "serpapi_news": 16,
+    "serpapi_organic": 10,
+    "kindle": 14,
     "tiktok": 12,
+    "reddit": 6,
+    "wikipedia": 4,
     "instagram": 10,
-    "web_intel": 12,
 }
 
 # TODO: Revisit these demo-aggressive thresholds after the client demo once the

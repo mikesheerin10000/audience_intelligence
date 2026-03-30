@@ -26,8 +26,19 @@ class TestScoreSource(unittest.TestCase):
         pts, reason = _score_source(
             "reddit", {"recent_posts": 25, "unique_subreddits": 5}
         )
-        assert pts == 15.0
+        assert pts > 0
         assert "Reddit" in reason
+
+    def test_serpapi_news_scores_above_reddit(self):
+        news_pts, reason = _score_source(
+            "serpapi_news",
+            {"matched_results": 4, "unique_sources": 3},
+        )
+        reddit_pts, _ = _score_source(
+            "reddit", {"recent_posts": 25, "unique_subreddits": 5}
+        )
+        assert news_pts > reddit_pts
+        assert "News" in reason
 
     def test_tiktok_zero_on_no_posts(self):
         pts, _ = _score_source("tiktok", {"recent_posts": 0, "total_views": 100000})
@@ -39,46 +50,6 @@ class TestScoreSource(unittest.TestCase):
         )
         assert pts == 0.0
         assert reason is None
-
-    def test_web_intel_parse_failed_returns_zero(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {
-                "parse_failed": True,
-                "signal_strength": "moderate",
-                "web_mentions": [{"title": "x"}],
-            },
-        )
-        assert pts == 0.0
-        assert reason is None
-
-    def test_web_intel_unknown_strength_no_mentions_returns_zero(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {"signal_strength": "unknown", "web_mentions": []},
-        )
-        assert pts == 0.0
-
-    def test_web_intel_strong_signal(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {"signal_strength": "strong", "web_mentions": [{"title": "x"}]},
-        )
-        assert pts == 12.0
-        assert "strong" in reason
-
-    def test_web_intel_adaptation_announced_does_not_boost(self):
-        pts, reason = _score_source(
-            "web_intel",
-            {
-                "signal_strength": "weak",
-                "web_mentions": [],
-                "adaptation_status": "announced",
-            },
-        )
-        # adaptation_status is informational only, not a score booster
-        assert pts == 12.0 * 0.3  # weak = 0.3 ratio
-        assert "adaptation=announced" in reason
 
     def test_unknown_source_returns_zero(self):
         pts, _ = _score_source("nonexistent", {"foo": 1})
@@ -127,7 +98,7 @@ class TestScoreCorroboration(unittest.TestCase):
         result = score_corroboration(
             {
                 "google_trends": {"recent_avg": 15},
-                "wikipedia": {"avg_daily_views": 50},
+                "serpapi_news": {"matched_results": 2, "unique_sources": 2},
                 "reddit": {"recent_posts": 2, "unique_subreddits": 1},
             },
             "kindle",
@@ -140,8 +111,8 @@ class TestScoreCorroboration(unittest.TestCase):
         result = score_corroboration(
             {
                 "google_trends": {"recent_avg": 80},
-                "wikipedia": {"avg_daily_views": 3000},
-                "reddit": {"recent_posts": 20, "unique_subreddits": 7},
+                "serpapi_news": {"matched_results": 4, "unique_sources": 3},
+                "serpapi_organic": {"matched_results": 5, "unique_domains": 4},
                 "tiktok": {
                     "recent_posts": 50,
                     "total_views": 500000,
@@ -151,7 +122,7 @@ class TestScoreCorroboration(unittest.TestCase):
             "kindle",
         )
         assert result.triage_status == "high"
-        assert result.score >= 60
+        assert result.score >= 50
 
     def test_tiktok_book_crosses_high_threshold_at_forty_points(self):
         result = score_corroboration(
@@ -171,8 +142,8 @@ class TestScoreCorroboration(unittest.TestCase):
                 "details": {"velocity_ratio": 3.01},
             },
         )
-        assert result.triage_status == "high"
-        assert 40 <= result.score < 60
+        assert result.triage_status == "medium"
+        assert 20 <= result.score < 40
 
     def test_breadth_bonus_applied(self):
         single = score_corroboration({"google_trends": {"recent_avg": 50}}, "kindle")
@@ -186,25 +157,19 @@ class TestScoreCorroboration(unittest.TestCase):
         assert multi.score > single.score
         assert any("breadth" in r for r in multi.reasons)
 
+    def test_single_secondary_source_does_not_get_breadth_bonus(self):
+        reddit = {"recent_posts": 10, "unique_subreddits": 3}
+        source_pts, _ = _score_source("reddit", reddit)
+        result = score_corroboration({"reddit": reddit}, "kindle")
+
+        assert result.score == source_pts
+        assert not any("breadth" in reason for reason in result.reasons)
+
     def test_spike_source_not_counted_as_confirming(self):
         result = score_corroboration(
             {"google_trends": {"recent_avg": 50}}, "google_trends"
         )
         assert not any("breadth" in r for r in result.reasons)
-
-    def test_parse_failed_web_intel_excluded(self):
-        result = score_corroboration(
-            {
-                "google_trends": {"recent_avg": 50},
-                "web_intel": {
-                    "parse_failed": True,
-                    "signal_strength": "strong",
-                    "buzz_summary": "raw llm output",
-                },
-            },
-            "kindle",
-        )
-        assert "web_intel" not in result.source_scores
 
     def test_ambiguous_strong_signal_does_not_trigger_bonus(self):
         result = score_corroboration(

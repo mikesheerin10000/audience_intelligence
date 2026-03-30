@@ -1,9 +1,13 @@
 import logging
 from datetime import date, timedelta
 
-from config.settings import ENSEMBLEDATA_API_TOKEN, OPENROUTER_API_KEY, SERPAPI_KEY
+from rapidfuzz import fuzz
+from rapidfuzz import process as fuzz_process
+
+from config.settings import ENSEMBLEDATA_API_TOKEN, SERPAPI_KEY
 from db.connection import execute_query
 from engine.base_detector import DetectedAlert, store_unified_alert
+from engine.book_match import normalize_match_text
 from engine.bsr_detector import (
     corroborate_google_trends,
     corroborate_reddit,
@@ -11,7 +15,8 @@ from engine.bsr_detector import (
 )
 from engine.corroboration import (
     corroborate_instagram_for_book,
-    corroborate_web_intel,
+    corroborate_serpapi_news,
+    corroborate_serpapi_organic,
 )
 
 logger = logging.getLogger(__name__)
@@ -22,12 +27,16 @@ MIN_POSTS_7D = 2
 MATCH_CONFIDENCE_CUTOFF = 0.6
 TIKTOK_BOOK_CORROBORATION_SOURCES = (
     "google_trends",
+    "serpapi_news",
+    "serpapi_organic",
     "wikipedia",
     "reddit",
     "kindle",
     "instagram",
-    "web_intel",
 )
+_EXACT_TITLE_CANDIDATE_LIMIT = 25
+_FUZZY_FALLBACK_LIMIT_MULTIPLIER = 5
+_FUZZY_TITLE_SCORE_CUTOFF = 85
 
 
 def _mean(values):
@@ -40,32 +49,133 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _author_match_score(
+    query_author: str | None, candidate_author: str | None
+) -> float:
+    if not query_author or not candidate_author:
+        return 0.0
+    return float(
+        fuzz.token_set_ratio(
+            normalize_match_text(query_author),
+            normalize_match_text(candidate_author),
+        )
+    )
+
+
+def _rank_kindle_book_match(
+    book: dict,
+    normalized_title: str,
+    author: str | None,
+    title_score: float,
+    *,
+    contains_title: bool = False,
+) -> tuple[tuple[float, int, int, float, int], dict]:
+    candidate_title = normalize_match_text(book["title"])
+    author_score = _author_match_score(author, book.get("author"))
+    return (
+        (
+            author_score,
+            int(candidate_title == normalized_title),
+            int(contains_title),
+            title_score,
+            -abs(len(candidate_title) - len(normalized_title)),
+        ),
+        book,
+    )
+
+
+def _dedupe_ranked_book_matches(
+    ranked_matches: list[tuple[tuple[float, int, int, float, int], dict]],
+) -> list[dict]:
+    best_by_asin: dict[str, tuple[tuple[float, int, int, float, int], dict]] = {}
+    for ranked in ranked_matches:
+        asin = ranked[1]["asin"]
+        current = best_by_asin.get(asin)
+        if current is None or ranked[0] > current[0]:
+            best_by_asin[asin] = ranked
+    ordered = sorted(best_by_asin.values(), key=lambda item: item[0], reverse=True)
+    return [payload for _, payload in ordered]
+
+
+def _best_kindle_book_match(title: str, author: str | None = None) -> dict | None:
+    normalized_title = normalize_match_text(title)
+    if not normalized_title:
+        return None
+
+    ranked_matches: list[tuple[tuple[float, int, int, float, int], dict]] = []
+
+    exact_candidates = execute_query(
+        """
+        SELECT id, asin, title, author
+        FROM kindle_book
+        WHERE title ILIKE %s ESCAPE '\\'
+        ORDER BY id
+        LIMIT %s
+        """,
+        [f"%{_escape_like(title)}%", _EXACT_TITLE_CANDIDATE_LIMIT],
+    )
+    if exact_candidates:
+        for book in exact_candidates:
+            candidate_title = normalize_match_text(book["title"])
+            ranked_matches.append(
+                _rank_kindle_book_match(
+                    book,
+                    normalized_title,
+                    author,
+                    float(fuzz.token_sort_ratio(normalized_title, candidate_title)),
+                    contains_title=normalized_title in candidate_title,
+                )
+            )
+
+    needs_global_fallback = (
+        not exact_candidates or len(exact_candidates) >= _EXACT_TITLE_CANDIDATE_LIMIT
+    )
+    if needs_global_fallback:
+        books = execute_query(
+            "SELECT id, asin, title, author FROM kindle_book ORDER BY id"
+        )
+        if books:
+            choices = {
+                i: normalize_match_text(book["title"]) for i, book in enumerate(books)
+            }
+            fallback_limit = max(
+                len(exact_candidates) * _FUZZY_FALLBACK_LIMIT_MULTIPLIER,
+                5,
+            )
+            fallback_limit = min(fallback_limit, len(books))
+            results = fuzz_process.extract(
+                normalized_title,
+                choices,
+                scorer=fuzz.token_set_ratio,
+                limit=fallback_limit,
+                score_cutoff=_FUZZY_TITLE_SCORE_CUTOFF,
+            )
+            for _match_title, score, idx in results:
+                ranked_matches.append(
+                    _rank_kindle_book_match(
+                        books[idx],
+                        normalized_title,
+                        author,
+                        float(score),
+                        contains_title=normalized_title in choices[idx],
+                    )
+                )
+
+    matches = _dedupe_ranked_book_matches(ranked_matches)
+    return matches[0] if matches else None
+
+
 def _corroborate_kindle(title, author=None, as_of_date=None):
     if as_of_date is None:
         as_of_date = date.today()
     try:
-        if author:
-            books = execute_query(
-                """SELECT id, asin, title FROM kindle_book
-                   WHERE title ILIKE %s ESCAPE '\\' AND author ILIKE %s ESCAPE '\\'
-                   ORDER BY id LIMIT 1""",
-                [f"%{_escape_like(title)}%", f"%{_escape_like(author)}%"],
-            )
-        else:
-            books = None
-
-        if not books:
-            books = execute_query(
-                """SELECT id, asin, title FROM kindle_book
-                   WHERE title ILIKE %s ESCAPE '\\' ORDER BY id LIMIT 1""",
-                [f"%{_escape_like(title)}%"],
-            )
-        if not books:
+        book_match = _best_kindle_book_match(title, author)
+        if not book_match:
             return None
 
-        book_id = books[0]["id"]
-        matched_asin = books[0]["asin"]
-        matched_title = books[0]["title"]
+        book_id = book_match["id"]
+        matched_asin = book_match["asin"]
+        matched_title = book_match["title"]
 
         start_date = as_of_date - timedelta(days=30)
         rows = execute_query(
@@ -117,12 +227,10 @@ def _corroborate_kindle(title, author=None, as_of_date=None):
 
 
 def _tiktok_book_source_available(source):
-    if source == "google_trends":
+    if source in {"google_trends", "serpapi_news", "serpapi_organic"}:
         return bool(SERPAPI_KEY)
     if source == "instagram":
         return bool(ENSEMBLEDATA_API_TOKEN)
-    if source == "web_intel":
-        return bool(OPENROUTER_API_KEY)
     return True
 
 
@@ -176,10 +284,11 @@ def _build_tiktok_book_corroboration_tasks(
 ):
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
+        "serpapi_news": lambda: corroborate_serpapi_news(title, author),
+        "serpapi_organic": lambda: corroborate_serpapi_organic(title, author),
         "wikipedia": lambda: corroborate_wikipedia(title, author),
         "reddit": lambda: corroborate_reddit(title, author),
         "kindle": lambda: _corroborate_kindle(title, author, as_of_date),
-        "web_intel": lambda: corroborate_web_intel(title, author),
     }
     if include_instagram:
         tasks["instagram"] = lambda: corroborate_instagram_for_book(None, title, author)

@@ -32,16 +32,32 @@ _ERROR_STATUSES = {
 
 STRONG_THRESHOLDS = {
     "google_trends": lambda d: d.get("recent_avg", 0) >= 40,
-    "wikipedia": lambda d: d.get("avg_daily_views", 0) >= 1000,
+    "serpapi_news": lambda d: (
+        d.get("matched_results", 0) >= 3 and d.get("unique_sources", 0) >= 2
+    ),
+    "serpapi_organic": lambda d: (
+        d.get("matched_results", 0) >= 4 and d.get("unique_domains", 0) >= 3
+    ),
+    "kindle": lambda d: (
+        d.get("bsr_current", 0) > 0 and d.get("bsr_current", 0) <= 10000
+    ),
     "reddit": lambda d: (
         d.get("recent_posts", 0) >= 10 and d.get("unique_subreddits", 0) >= 3
     ),
+    "wikipedia": lambda d: d.get("avg_daily_views", 0) >= 1000,
     "tiktok": lambda d: (
         d.get("recent_posts", 0) >= 20 and d.get("total_views", 0) >= 50000
     ),
     "instagram": lambda d: (d.get("summary") or {}).get("sample_post_count", 0) >= 5,
-    "web_intel": lambda d: d.get("signal_strength") in ("strong", "moderate"),
 }
+PRIMARY_CONFIRMING_SOURCES = {
+    "google_trends",
+    "serpapi_news",
+    "serpapi_organic",
+    "tiktok",
+    "kindle",
+}
+SECONDARY_CONFIRMING_SOURCES = {"reddit", "wikipedia"}
 
 
 @dataclass
@@ -151,6 +167,38 @@ def _score_source(source_key, data):
         pts = ratio * max_points
         return pts, f"Wikipedia {views:.0f} views/day"
 
+    if source_key == "serpapi_news":
+        matched_results = data.get("matched_results", 0)
+        unique_sources = data.get("unique_sources", 0)
+        if matched_results <= 0:
+            return 0.0, None
+        result_ratio = min(matched_results / 5.0, 1.0)
+        source_ratio = min(unique_sources / 4.0, 1.0)
+        ratio = (result_ratio * 0.6) + (source_ratio * 0.4)
+        pts = ratio * max_points
+        return (
+            pts,
+            f"News {matched_results} matched articles across {unique_sources} outlets",
+        )
+
+    if source_key == "serpapi_organic":
+        matched_results = data.get("matched_results", 0)
+        unique_domains = data.get("unique_domains", 0)
+        if matched_results <= 0:
+            return 0.0, None
+        result_ratio = min(matched_results / 5.0, 1.0)
+        domain_ratio = min(unique_domains / 4.0, 1.0)
+        ratio = (result_ratio * 0.5) + (domain_ratio * 0.3)
+        best_position = data.get("best_position")
+        if isinstance(best_position, int) and best_position > 0:
+            ratio += 0.2 if best_position <= 3 else 0.1 if best_position <= 10 else 0.0
+        # The weighted components intentionally sum to 1.0 at the maximum score.
+        pts = min(ratio, 1.0) * max_points
+        return (
+            pts,
+            f"Web search {matched_results} matched pages across {unique_domains} domains",
+        )
+
     if source_key == "reddit":
         posts = data.get("recent_posts", 0)
         subs = data.get("unique_subreddits", 0)
@@ -161,6 +209,25 @@ def _score_source(source_key, data):
         ratio = (post_ratio + sub_ratio) / 2
         pts = ratio * max_points
         return pts, f"Reddit {posts} posts across {subs} subreddits"
+
+    if source_key == "kindle":
+        current_bsr = data.get("bsr_current", 0)
+        if current_bsr <= 0:
+            return 0.0, None
+        if current_bsr <= 1000:
+            rank_ratio = 1.0
+        elif current_bsr <= 5000:
+            rank_ratio = 0.8
+        elif current_bsr <= 20000:
+            rank_ratio = 0.6
+        elif current_bsr <= 100000:
+            rank_ratio = 0.3
+        else:
+            rank_ratio = 0.1
+        trend = str(data.get("trend") or "")
+        trend_bonus = 0.15 if trend == "improving" else 0.0
+        pts = min(rank_ratio + trend_bonus, 1.0) * max_points
+        return pts, f"Kindle BSR #{current_bsr:,} ({trend or 'stable'})"
 
     if source_key == "tiktok":
         post_count = data.get("recent_posts", 0)
@@ -187,24 +254,6 @@ def _score_source(source_key, data):
         ratio = (post_ratio + like_ratio) / 2
         pts = ratio * max_points
         return pts, f"Instagram {posts} posts, {likes:,} likes"
-
-    if source_key == "web_intel":
-        if data.get("parse_failed"):
-            return 0.0, None
-        strength = data.get("signal_strength", "none")
-        mentions = data.get("web_mentions") or []
-        adaptation = data.get("adaptation_status", "none")
-        if strength in ("none", "unknown") and not mentions:
-            return 0.0, None
-        strength_map = {"weak": 0.3, "moderate": 0.6, "strong": 1.0}
-        ratio = strength_map.get(strength, 0.0)
-        # adaptation_status is informational context, not a score booster --
-        # a book with an announced deal is already too late for discovery
-        pts = ratio * max_points
-        detail = f"Web intel: {len(mentions)} mentions, signal={strength}"
-        if adaptation != "none":
-            detail += f", adaptation={adaptation}"
-        return pts, detail
 
     return 0.0, None
 
@@ -305,7 +354,8 @@ def score_corroboration(corroboration, spike_source, origin=None):
 
     source_scores = {}
     reasons = []
-    confirming_sources = 0
+    primary_confirming_sources = 0
+    secondary_confirming_sources = 0
 
     for source_key in CORROBORATION_WEIGHTS:
         data = corroboration.get(source_key)
@@ -314,7 +364,10 @@ def score_corroboration(corroboration, spike_source, origin=None):
             source_scores[source_key] = round(pts, 1)
             reasons.append(reason)
             if source_key != spike_source:
-                confirming_sources += 1
+                if source_key in PRIMARY_CONFIRMING_SOURCES:
+                    primary_confirming_sources += 1
+                elif source_key in SECONDARY_CONFIRMING_SOURCES:
+                    secondary_confirming_sources += 1
 
     base_score = sum(source_scores.values())
     origin_score = 0.0
@@ -326,11 +379,19 @@ def score_corroboration(corroboration, spike_source, origin=None):
             reasons.append(origin_reason)
 
     breadth_bonus = 0
+    confirming_sources = primary_confirming_sources + secondary_confirming_sources
     if confirming_sources > 0:
-        breadth_bonus = (confirming_sources - 1) * BREADTH_BONUS_PER_SOURCE
+        breadth_bonus = (
+            max(0, primary_confirming_sources - 1) * BREADTH_BONUS_PER_SOURCE
+        )
+        if primary_confirming_sources > 0:
+            breadth_bonus += secondary_confirming_sources * 2
         if breadth_bonus > 0:
             reasons.append(
-                f"breadth: {confirming_sources} confirming sources (+{breadth_bonus})"
+                "breadth: "
+                f"{primary_confirming_sources} primary + "
+                f"{secondary_confirming_sources} secondary confirming sources "
+                f"(+{breadth_bonus})"
             )
 
     strong_bonus = 0
@@ -338,6 +399,7 @@ def score_corroboration(corroboration, spike_source, origin=None):
         data = corroboration.get(source_key)
         if (
             source_key != spike_source
+            and source_key in PRIMARY_CONFIRMING_SOURCES
             and _passes_match_quality_gate(data)
             and check_fn(data)
         ):

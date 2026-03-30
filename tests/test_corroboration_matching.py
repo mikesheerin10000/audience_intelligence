@@ -433,6 +433,85 @@ def test_tiktok_corroboration_rejects_generic_title_without_author_support(
     assert payload is None
 
 
+def test_serpapi_news_corroboration_keeps_author_supported_articles(monkeypatch):
+    monkeypatch.setattr(corroboration, "SERPAPI_KEY", "test-key")
+
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://serpapi.com/search.json"
+        assert (params or {}).get("engine") == "google_news"
+        query = (params or {}).get("q", "")
+        if query == "Fourth Wing Rebecca Yarros":
+            return _FakeResponse(
+                200,
+                {
+                    "news_results": [
+                        {
+                            "title": "Fourth Wing by Rebecca Yarros keeps dominating bestseller chatter",
+                            "snippet": "Readers and retailers are still talking about the fantasy novel.",
+                            "source": {"name": "Book Riot"},
+                            "date": "2 days ago",
+                            "link": "https://example.com/fourth-wing-news-1",
+                        },
+                        {
+                            "title": "How Rebecca Yarros turned Fourth Wing into a crossover phenomenon",
+                            "snippet": "The book continues to gain readers outside core romantasy circles.",
+                            "source": {"name": "Publishers Weekly"},
+                            "date": "1 day ago",
+                            "link": "https://example.com/fourth-wing-news-2",
+                        },
+                    ]
+                },
+            )
+        return _FakeResponse(200, {"news_results": []})
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_serpapi_news("Fourth Wing", "Rebecca Yarros")
+
+    assert payload is not None
+    assert payload["matched_query"] == "Fourth Wing Rebecca Yarros"
+    assert payload["matched_results"] == 2
+    assert payload["unique_sources"] == 2
+    assert payload["items"][0]["source"] == "Book Riot"
+
+
+def test_serpapi_organic_corroboration_rejects_generic_title_without_author_support(
+    monkeypatch,
+):
+    monkeypatch.setattr(corroboration, "SERPAPI_KEY", "test-key")
+
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://serpapi.com/search.json"
+        assert (params or {}).get("engine") == "google"
+        query = (params or {}).get("q", "")
+        if query == "The Tenant Freida McFadden":
+            return _FakeResponse(200, {"organic_results": []})
+        if query == "The Tenant":
+            return _FakeResponse(
+                200,
+                {
+                    "organic_results": [
+                        {
+                            "title": "Tenant rights in Illinois",
+                            "snippet": "What every renter should know before signing a lease.",
+                            "displayed_link": "www.legalhelp.org",
+                            "link": "https://www.legalhelp.org/tenant-rights",
+                            "position": 1,
+                        }
+                    ]
+                },
+            )
+        return _FakeResponse(200, {"organic_results": []})
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_serpapi_organic("The Tenant", "Freida McFadden")
+
+    assert payload is None
+
+
 def test_web_intel_includes_query_candidates_in_prompt_and_payload(monkeypatch):
     monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", "test-openrouter")
     captured = {}

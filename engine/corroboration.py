@@ -3,7 +3,7 @@ import logging
 import re
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import requests
 
@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 MAX_INSTAGRAM_HASHTAGS = 6
 MAX_INSTAGRAM_TOP_POSTS = 3
 INSTAGRAM_REFRESH_COOLDOWN = timedelta(minutes=15)
+MAX_SERPAPI_RESULT_ITEMS = 5
 _GENERIC_INSTAGRAM_HASHTAGS = {
     "bookstagram",
     "books",
@@ -133,6 +134,18 @@ def _meaningful_title_tokens(title):
 def _is_generic_title(title):
     tokens = _meaningful_title_tokens(strip_title_suffixes(title) or title)
     return bool(tokens) and all(token in _GENERIC_TITLE_TOKENS for token in tokens)
+
+
+def _query_includes_author_tokens(query, author):
+    author_tokens = _tokenize_normalized(author)
+    if not author_tokens:
+        return False
+    query_tokens = set(_tokenize_normalized(query))
+    return all(token in query_tokens for token in author_tokens)
+
+
+def _should_skip_generic_title_query(title, author, query):
+    return _is_generic_title(title) and not _query_includes_author_tokens(query, author)
 
 
 def _shared_match_signal(title, author, text):
@@ -254,16 +267,12 @@ def _summarize_match_signals(matches):
 def _google_trends_query_metadata(title, author, query):
     # Trends gives us a timeline for the query string, not textual search results.
     # This metadata is therefore query-level specificity, not content validation.
-    author_tokens = _tokenize_normalized(author)
-    query_tokens = _tokenize_normalized(query)
     title_tokens = [
         token
         for token in _tokenize_normalized(strip_title_suffixes(title) or title)
         if token not in _TITLE_STOPWORDS
     ]
-    includes_author = bool(author_tokens) and all(
-        token in query_tokens for token in author_tokens
-    )
+    includes_author = _query_includes_author_tokens(query, author)
     if includes_author:
         return {"match_confidence": 1.0, "ambiguous_match": False}
 
@@ -564,14 +573,8 @@ def corroborate_google_trends(title, author=None):
         return None
     try:
         for query in build_book_query_candidates(title, author):
-            if _is_generic_title(title):
-                author_tokens = _tokenize_normalized(author)
-                query_tokens = _tokenize_normalized(query)
-                includes_author = bool(author_tokens) and all(
-                    token in query_tokens for token in author_tokens
-                )
-                if not includes_author:
-                    continue
+            if _should_skip_generic_title_query(title, author, query):
+                continue
             query_metadata = _google_trends_query_metadata(title, author, query)
             resp = requests.get(
                 "https://serpapi.com/search.json",
@@ -604,6 +607,176 @@ def corroborate_google_trends(title, author=None):
                 }
     except Exception as e:
         logger.warning("Google Trends corroboration failed for %s: %s", title, e)
+    return None
+
+
+def _normalize_serpapi_source_name(value):
+    if isinstance(value, dict):
+        value = value.get("name") or value.get("source")
+    return str(value or "").strip()
+
+
+def _normalize_serpapi_domain(value):
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if "://" not in text:
+        text = f"https://{text.lstrip('/')}"
+    parsed = urlparse(text)
+    return parsed.netloc.casefold()
+
+
+def _build_serpapi_items_payload(
+    title,
+    author,
+    query,
+    raw_items,
+    *,
+    item_type,
+):
+    items = []
+    match_signals = []
+    unique_sources = set()
+
+    for raw in raw_items or []:
+        if not isinstance(raw, dict):
+            continue
+
+        item_title = str(raw.get("title") or "").strip()
+        snippet = str(raw.get("snippet") or "").strip()
+        link = str(raw.get("link") or "").strip()
+
+        if item_type == "news":
+            source_name = _normalize_serpapi_source_name(raw.get("source"))
+            result_text = " ".join(
+                part for part in (item_title, snippet, source_name) if part
+            )
+            signal = _shared_match_signal(title, author, result_text)
+            if not signal["is_match"]:
+                continue
+
+            if source_name:
+                unique_sources.add(source_name.casefold())
+            items.append(
+                {
+                    "title": item_title,
+                    "source": source_name,
+                    "date": str(raw.get("date") or "").strip() or None,
+                    "snippet": snippet or None,
+                    "link": link or None,
+                }
+            )
+        else:
+            displayed_link = str(raw.get("displayed_link") or "").strip()
+            domain = _normalize_serpapi_domain(displayed_link or link)
+            result_text = " ".join(
+                part for part in (item_title, snippet, displayed_link, domain) if part
+            )
+            signal = _shared_match_signal(title, author, result_text)
+            if not signal["is_match"]:
+                continue
+
+            if domain:
+                unique_sources.add(domain)
+            items.append(
+                {
+                    "title": item_title,
+                    "domain": domain or None,
+                    "snippet": snippet or None,
+                    "link": link or None,
+                    "position": int(raw.get("position") or 0) or None,
+                }
+            )
+
+        match_signals.append(signal)
+
+    if not items:
+        return None
+
+    summary = _summarize_match_signals(match_signals)
+    payload = {
+        "matched_query": query,
+        "matched_results": len(items),
+        "items": items[:MAX_SERPAPI_RESULT_ITEMS],
+        "match_confidence": summary["match_confidence"],
+        "ambiguous_match": summary["ambiguous_match"],
+    }
+    if item_type == "news":
+        payload["unique_sources"] = len(unique_sources)
+        payload["source_api"] = "serpapi_google_news"
+    else:
+        payload["unique_domains"] = len(unique_sources)
+        positions = [
+            item["position"]
+            for item in items
+            if isinstance(item.get("position"), int) and item["position"] > 0
+        ]
+        payload["best_position"] = min(positions) if positions else None
+        payload["source_api"] = "serpapi_google_search"
+    return payload
+
+
+def corroborate_serpapi_news(title, author=None):
+    if not SERPAPI_KEY:
+        return None
+    try:
+        for query in build_book_query_candidates(title, author):
+            if _should_skip_generic_title_query(title, author, query):
+                continue
+            resp = requests.get(
+                "https://serpapi.com/search.json",
+                params={
+                    "engine": "google_news",
+                    "q": query,
+                    "api_key": SERPAPI_KEY,
+                },
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                continue
+            payload = _build_serpapi_items_payload(
+                title,
+                author,
+                query,
+                resp.json().get("news_results", []),
+                item_type="news",
+            )
+            if payload:
+                return payload
+    except Exception as e:
+        logger.warning("SerpAPI news corroboration failed for %s: %s", title, e)
+    return None
+
+
+def corroborate_serpapi_organic(title, author=None):
+    if not SERPAPI_KEY:
+        return None
+    try:
+        for query in build_book_query_candidates(title, author):
+            if _should_skip_generic_title_query(title, author, query):
+                continue
+            resp = requests.get(
+                "https://serpapi.com/search.json",
+                params={
+                    "engine": "google",
+                    "q": query,
+                    "api_key": SERPAPI_KEY,
+                },
+                timeout=15,
+            )
+            if resp.status_code != 200:
+                continue
+            payload = _build_serpapi_items_payload(
+                title,
+                author,
+                query,
+                resp.json().get("organic_results", []),
+                item_type="organic",
+            )
+            if payload:
+                return payload
+    except Exception as e:
+        logger.warning("SerpAPI organic corroboration failed for %s: %s", title, e)
     return None
 
 
@@ -947,6 +1120,20 @@ def _generate_ai_digest(title, author, corroboration):
                     f"Reddit: {r.get('recent_posts', 0)} posts across "
                     f"{r.get('unique_subreddits', 0)} subreddits"
                 )
+        if "serpapi_news" in corroboration:
+            news = corroboration["serpapi_news"]
+            if not _is_nonpositive_corroboration_payload(news):
+                data_summary.append(
+                    f"Google News: {news.get('matched_results', 0)} matched articles across "
+                    f"{news.get('unique_sources', 0)} outlets"
+                )
+        if "serpapi_organic" in corroboration:
+            organic = corroboration["serpapi_organic"]
+            if not _is_nonpositive_corroboration_payload(organic):
+                data_summary.append(
+                    f"Google Search: {organic.get('matched_results', 0)} matched pages across "
+                    f"{organic.get('unique_domains', 0)} domains"
+                )
         if "tiktok" in corroboration:
             t = corroboration["tiktok"]
             if not _is_nonpositive_corroboration_payload(t):
@@ -999,10 +1186,11 @@ def _generate_ai_digest(title, author, corroboration):
 def _build_spike_corroboration_tasks(asin, title, author, include_instagram):
     tasks = {
         "google_trends": lambda: corroborate_google_trends(title, author),
+        "serpapi_news": lambda: corroborate_serpapi_news(title, author),
+        "serpapi_organic": lambda: corroborate_serpapi_organic(title, author),
         "wikipedia": lambda: corroborate_wikipedia(title, author),
         "reddit": lambda: corroborate_reddit(title, author),
         "tiktok": lambda: _corroborate_tiktok(title, author),
-        "web_intel": lambda: corroborate_web_intel(title, author),
     }
     if include_instagram:
         tasks["instagram"] = lambda: corroborate_instagram_for_book(asin, title, author)
