@@ -413,7 +413,9 @@ def test_tiktok_corroboration_rejects_generic_title_without_author_support(
     monkeypatch.setattr("sources.tiktok.fetch_keyword_posts", fake_fetch_keyword_posts)
     monkeypatch.setattr("sources.tiktok.aggregate_posts_by_date", lambda posts: {})
     monkeypatch.setattr("sources.tiktok.bucket_posts_by_date", lambda posts: {})
-    monkeypatch.setattr("sources.tiktok.get_top_posts", lambda posts, n=3: list(posts)[:n])
+    monkeypatch.setattr(
+        "sources.tiktok.get_top_posts", lambda posts, n=3: list(posts)[:n]
+    )
 
     payload = corroboration._corroborate_tiktok("The Tenant", "Freida McFadden")
 
