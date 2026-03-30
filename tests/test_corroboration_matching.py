@@ -195,6 +195,30 @@ def test_google_trends_marks_single_token_bare_title_queries_ambiguous(monkeypat
     assert payload["ambiguous_match"] is True
 
 
+def test_google_trends_does_not_fallback_to_bare_generic_title_query(monkeypatch):
+    monkeypatch.setattr(corroboration, "SERPAPI_KEY", "test-key")
+    seen_queries = []
+
+    def fake_get(url, params=None, headers=None, timeout=0):
+        del headers, timeout
+        assert url == "https://serpapi.com/search.json"
+        query = (params or {}).get("q", "")
+        seen_queries.append(query)
+        if query == "The Tenant Freida McFadden":
+            return _FakeResponse(
+                200,
+                {"interest_over_time": {"timeline_data": []}},
+            )
+        raise AssertionError(f"unexpected fallback query: {query}")
+
+    monkeypatch.setattr(corroboration.requests, "get", fake_get)
+
+    payload = corroboration.corroborate_google_trends("The Tenant", "Freida McFadden")
+
+    assert payload is None
+    assert seen_queries == ["The Tenant Freida McFadden"]
+
+
 def test_reddit_corroboration_keeps_short_title_book_context_without_author_mention(
     monkeypatch,
 ):
@@ -364,6 +388,36 @@ def test_tiktok_corroboration_keeps_only_validated_posts_and_records_query(monke
     assert payload is not None
     assert payload["recent_posts"] == 1
     assert payload["matched_query"] == "Fourth Wing"
+
+
+def test_tiktok_corroboration_rejects_generic_title_without_author_support(
+    monkeypatch,
+):
+    monkeypatch.setattr(corroboration, "ENSEMBLEDATA_API_TOKEN", "test-ensemble")
+
+    def fake_fetch_keyword_posts(keyword, period="7"):
+        del period
+        if keyword == "The Tenant Freida McFadden":
+            return []
+        if keyword == "The Tenant":
+            return [
+                {
+                    "id": "tenant-1",
+                    "desc": "The Tenant novel ending broke me #booktok",
+                    "stats": {"playCount": 1200, "diggCount": 140},
+                    "author": {"uniqueId": "reader1"},
+                }
+            ]
+        return []
+
+    monkeypatch.setattr("sources.tiktok.fetch_keyword_posts", fake_fetch_keyword_posts)
+    monkeypatch.setattr("sources.tiktok.aggregate_posts_by_date", lambda posts: {})
+    monkeypatch.setattr("sources.tiktok.bucket_posts_by_date", lambda posts: {})
+    monkeypatch.setattr("sources.tiktok.get_top_posts", lambda posts, n=3: list(posts)[:n])
+
+    payload = corroboration._corroborate_tiktok("The Tenant", "Freida McFadden")
+
+    assert payload is None
 
 
 def test_web_intel_includes_query_candidates_in_prompt_and_payload(monkeypatch):
