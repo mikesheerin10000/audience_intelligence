@@ -323,6 +323,42 @@ describe("Home archived IP controls", () => {
 });
 
 describe("Home agent findings", () => {
+  it("handles dashboard payloads that omit findings arrays", async () => {
+    const partialPayload = {
+      topics: [],
+      portfolio_signals: [],
+      new_discoveries: [
+        {
+          topic_id: null,
+          display_name: "New Book",
+          headline: "New Book (+80%)",
+          source: "kindle",
+          signal_level: "Early but rising",
+          asin: "B000TEST",
+        },
+      ],
+      new_alert_count: 1,
+      summary_line: "Tracking 0 IPs / 1 new alert this week",
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(partialPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const link = await screen.findByRole("link", { name: /New Book/i });
+    expect(link.getAttribute("href")).toBe("/book/B000TEST");
+    expect(screen.getByRole("heading", { name: "Agent Findings" })).toBeTruthy();
+  });
+
   it("shows Agent Findings section when findings exist", async () => {
     const findingsPayload = {
       ...dashboardPayload,

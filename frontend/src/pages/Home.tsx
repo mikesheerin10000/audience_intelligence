@@ -49,6 +49,22 @@ type DashboardData = {
   summary_line: string;
 };
 
+function normalizeDashboardData(
+  payload: Partial<DashboardData> | null | undefined,
+): DashboardData {
+  return {
+    topics: payload?.topics ?? [],
+    portfolio_signals: payload?.portfolio_signals ?? [],
+    new_discoveries: payload?.new_discoveries ?? [],
+    new_alert_count: payload?.new_alert_count ?? 0,
+    agent_findings: payload?.agent_findings ?? [],
+    review_queue: payload?.review_queue ?? [],
+    high_alert_count: payload?.high_alert_count ?? 0,
+    review_alert_count: payload?.review_alert_count ?? 0,
+    summary_line: payload?.summary_line ?? "",
+  };
+}
+
 type DashboardWebIntelRefreshResponse = {
   items: Array<{
     alert_id: number;
@@ -323,7 +339,7 @@ export default function Home() {
     getJson<DashboardData>("/api/dashboard/summary")
       .then((d) => {
         if (cancelled) return;
-        setData(d);
+        setData(normalizeDashboardData(d));
         setError(null);
       })
       .catch((e) => {
@@ -366,7 +382,7 @@ export default function Home() {
   useEffect(() => {
     if (!summaryReady || error != null || data == null) return;
 
-    const candidates = [...data.agent_findings, ...data.review_queue].filter(
+    const candidates = [...(data.agent_findings ?? []), ...(data.review_queue ?? [])].filter(
       (finding) =>
         supportsDashboardWebIntel(finding)
         && !finding.web_intel_summary
