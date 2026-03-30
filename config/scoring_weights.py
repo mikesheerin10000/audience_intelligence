@@ -27,14 +27,16 @@ CORROBORATION_WEIGHTS = {
     "web_intel": 12,
 }
 
+# TODO: Revisit these demo-aggressive thresholds after the client demo once the
+# queue has more real corroborated examples.
 TRIAGE_THRESHOLDS = {
-    "high": 40,
-    "medium": 30,
+    "high": 30,
+    "medium": 20,
 }
 
 BREADTH_BONUS_PER_SOURCE = 10
 STRONG_SIGNAL_BONUS = 10
-KINDLE_AUTO_SURFACE_SCORE_THRESHOLD = 35
+KINDLE_AUTO_SURFACE_SCORE_THRESHOLD = 28
 KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE = 6
 
 ABSOLUTE_THRESHOLDS = {

@@ -190,20 +190,21 @@ engine/triage.py:score_corroboration(corr_dict, source)
      `tiktok_book` alerts only reach `high` when corroboration is strong AND
      the originating TikTok spike is itself strong enough
   -> Final score determines triage_status:
-     >= 40: "high"   (surfaces as Agent Finding on home page)
-     >= 30: "medium" (surfaces in the manual review queue)
-     <  30: "noise"
+     >= 30: "high"   (surfaces as Agent Finding on home page)
+     >= 20: "medium" (surfaces in the manual review queue)
+     <  20: "noise"
 ```
 
-In practice this means the agent now auto-triages more plausible discoveries
-into `high` without waiting for the older `>= 60` bar. The generic-title gate
-above is what keeps that lower threshold usable in production.
+In practice this means the agent now auto-triages a broader slice of plausible
+discoveries into `high` without waiting for the older `>= 60` bar. The
+generic-title gate above is what keeps that lower threshold usable in
+production.
 
 The Kindle-specific auto-surface gate still exists in code as a secondary
 promotion path for strong `medium` alerts when the originating BSR spike is
 solid and at least one other source confirms the signal. With the current
-`high >= 40` threshold, the Kindle-only gate now covers the top end of the
-`medium` band (`>= 35` plus a strong origin spike and at least one confirming
+`high >= 30` threshold, the Kindle-only gate now covers the top end of the
+`medium` band (`>= 28` plus a strong origin spike and at least one confirming
 source). Most surfaced Kindle alerts will still reach `high` directly, but the
 medium-only path remains reachable for narrower early signals.
 

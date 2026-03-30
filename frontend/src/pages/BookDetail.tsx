@@ -7,6 +7,11 @@ import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
 import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
+import {
+  InstagramCorroborationDetails,
+  TikTokCorroborationDetails,
+  WebIntelDetails,
+} from "../components/CorroborationDetails";
 
 export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
@@ -331,13 +336,15 @@ function CorroborationSection({ corroboration }: { corroboration: Record<string,
                   </>
                 )}
                 {key === "tiktok" && (
-                  <>
-                    {d.recent_posts != null && <span>Recent posts: <strong>{String(d.recent_posts)}</strong></span>}
-                    {d.total_views != null && <span>Total views: <strong>{Number(d.total_views).toLocaleString()}</strong></span>}
-                    {d.unique_creators != null && <span>Creators: <strong>{String(d.unique_creators)}</strong></span>}
-                  </>
+                  <TikTokCorroborationDetails data={d} />
                 )}
-                {!["google_trends", "wikipedia", "reddit", "tiktok", "kindle"].includes(key) && (
+                {key === "instagram" && (
+                  <InstagramCorroborationDetails data={d} />
+                )}
+                {key === "web_intel" && (
+                  <WebIntelDetails data={d} />
+                )}
+                {!["google_trends", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "web_intel"].includes(key) && (
                   <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
                     {JSON.stringify(d, null, 2)}
                   </pre>

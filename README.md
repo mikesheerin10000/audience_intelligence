@@ -61,7 +61,7 @@ TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot tab
 
 **Spike detection**: Both Kindle and TikTok detectors compare 7-day vs 30-day rolling averages. A spike fires when improvement >= 50% and velocity ratio >= 1.5x.
 
-Kindle `high` alerts now require a score of at least 40. A separate Kindle-only auto-surface gate can still promote strong medium alerts (typically scoring 35+) when the origin spike is solid and at least one other source confirms the signal, letting operators see promising Kindle stories before they reach the global `high` band.
+Kindle `high` alerts now require a score of at least 30. A separate Kindle-only auto-surface gate can still promote strong medium alerts (typically scoring 28+) when the origin spike is solid and at least one other source confirms the signal, letting operators see promising Kindle stories before they reach the global `high` band.
 
 ## Data Sources
 
