@@ -339,4 +339,74 @@ describe("TikTokBookDetail polling", () => {
 
     expect(screen.getByText("48/100 interest")).toBeTruthy();
   });
+
+  it("surfaces a subtle warning when a background corroboration refresh fails", async () => {
+    let detailRequests = 0;
+
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/tiktok/books/detail?")) {
+        detailRequests += 1;
+        if (detailRequests === 1) {
+          return jsonResponse({
+            mention: {
+              book_title: "Skybound",
+              book_author: "N. Ray",
+              post_count: 8,
+              total_views: 350,
+              first_seen: "2026-02-01",
+              last_seen: "2026-03-15",
+              topic_id: null,
+            },
+            posts: [],
+            kindle_signals: [],
+            kindle_matches: [],
+            corroboration: null,
+            corroboration_state: "pending",
+            corroboration_updated_at: "2026-03-28T12:00:00Z",
+            corroboration_source_statuses: {
+              google_trends: { status: "pending" },
+            },
+            adaptation_buzz_score: null,
+            adaptation_sample_comments: [],
+          });
+        }
+
+        return Promise.reject(new Error("network down"));
+      }
+
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokBookDetail
+          bookTitle="Skybound"
+          groupIds={[11]}
+          onClose={() => undefined}
+        />
+      </MemoryRouter>,
+    );
+
+    await flushDetailLoad();
+    expect(screen.getByText("Pending")).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    await flushDetailLoad();
+
+    expect(detailRequests).toBe(2);
+    expect(screen.getByText("Pending")).toBeTruthy();
+    expect(
+      screen.getByText("Latest background refresh failed. Showing the last successful corroboration snapshot."),
+    ).toBeTruthy();
+  });
 });

@@ -1319,13 +1319,11 @@ export default function TikTokDiscovery() {
                                 openBookDetail(
                                   b.book_title,
                                   b.group_ids,
-                                  b.group_ids.map((id, index) => ({
+                                  b.group_ids.map((id) => ({
                                     id,
                                     name:
-                                      b.group_names[index] ??
                                       groups.find((group) => group.id === id)
-                                        ?.name ??
-                                      `Group ${id}`,
+                                        ?.name ?? `Group ${id}`,
                                   })),
                                 );
                               }}
