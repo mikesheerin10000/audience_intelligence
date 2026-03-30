@@ -20,6 +20,7 @@ from api.jobs import start_job
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+_TIKTOK_KEYWORD_METRICS = ("posts_per_day", "avg_views", "unique_creators")
 
 
 class CreateTopicRequest(BaseModel):
@@ -104,6 +105,88 @@ def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
         "web_intel_alert_id": row.get("web_intel_alert_id"),
         "web_intel_summary": row.get("web_intel_summary"),
     }
+
+
+def _tiktok_keyword_metric_rows(
+    topic_id: int,
+    start_date: date | None = None,
+    latest_only: bool = False,
+) -> list[dict]:
+    clauses = ["topic_id = %s"]
+    params: list[object] = [topic_id]
+    if start_date is not None:
+        clauses.append("snapshot_date >= %s")
+        params.append(start_date)
+
+    rows = _safe_query(
+        f"""
+        SELECT snapshot_date,
+               ARRAY_AGG(DISTINCT keyword ORDER BY keyword) AS keywords,
+               SUM(post_count)::real AS post_count,
+               CASE WHEN SUM(post_count) > 0
+                    THEN SUM(total_views)::real / SUM(post_count)
+                    ELSE 0 END AS avg_views,
+               SUM(unique_creators)::real AS unique_creators
+        FROM tiktok_keyword_daily
+        WHERE {' AND '.join(clauses)}
+        GROUP BY snapshot_date
+        ORDER BY snapshot_date {"DESC" if latest_only else "ASC"}
+        """,
+        params,
+    )
+    if latest_only:
+        rows = (
+            [max(rows, key=lambda row: row.get("snapshot_date"))] if rows else []
+        )
+
+    results: list[dict] = []
+    for row in rows:
+        metadata = {
+            "keywords": list(row.get("keywords") or []),
+            "source_api": "ensembledata_keyword_search",
+        }
+        for metric_name, column in [
+            ("posts_per_day", "post_count"),
+            ("avg_views", "avg_views"),
+            ("unique_creators", "unique_creators"),
+        ]:
+            value = row.get(column)
+            if value is None:
+                continue
+            results.append(
+                {
+                    "source": "tiktok",
+                    "metric_name": metric_name,
+                    "snapshot_date": row["snapshot_date"],
+                    "metric_value": float(value),
+                    "metadata": metadata,
+                }
+            )
+    return results
+
+
+def _overlay_tiktok_keyword_metrics(
+    rows: list[dict],
+    topic_id: int,
+    start_date: date | None = None,
+    latest_only: bool = False,
+) -> list[dict]:
+    keyword_rows = _tiktok_keyword_metric_rows(
+        topic_id,
+        start_date=start_date,
+        latest_only=latest_only,
+    )
+    if not keyword_rows:
+        return rows
+
+    filtered = [
+        row
+        for row in rows
+        if row.get("source") != "tiktok"
+        or row.get("metric_name") not in _TIKTOK_KEYWORD_METRICS
+    ]
+    filtered.extend(keyword_rows)
+    return filtered
 
 
 @router.get("/api/topics")
@@ -237,7 +320,7 @@ def topic_metrics(topic_id: int, days: int = Query(30, ge=7, le=3650)):
         """,
         [topic_id, start_date],
     )
-    return {"items": rows}
+    return {"items": _overlay_tiktok_keyword_metrics(rows, topic_id, start_date)}
 
 
 @router.get("/api/topics/{topic_id:int}/latest-signals")
@@ -252,7 +335,7 @@ def topic_latest_signals(topic_id: int):
         """,
         [topic_id],
     )
-    return {"items": rows}
+    return {"items": _overlay_tiktok_keyword_metrics(rows, topic_id, latest_only=True)}
 
 
 @router.get("/api/topics/{topic_id:int}/data-range")

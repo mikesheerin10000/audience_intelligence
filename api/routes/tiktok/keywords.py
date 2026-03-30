@@ -7,6 +7,24 @@ from api.helpers import _safe_query
 from .router import router
 
 
+def _topic_keyword_match_context(topic_id: int) -> tuple[str, str | None]:
+    rows = _safe_query(
+        """
+        SELECT t.display_name,
+               MAX(bm.book_author) AS book_author
+        FROM topic t
+        LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id
+        WHERE t.id = %s
+        GROUP BY t.id, t.display_name
+        """,
+        [topic_id],
+    )
+    row = rows[0] if rows else {}
+    title = str(row.get("display_name") or "").strip()
+    author = str(row.get("book_author") or "").strip() or None
+    return title, author
+
+
 @router.get("/api/tiktok/keyword-timeline")
 def tiktok_keyword_timeline(
     topic_id: int = Query(...),
@@ -42,6 +60,7 @@ def tiktok_keyword_timeline(
         """,
         [topic_id],
     )
+    title, author = _topic_keyword_match_context(topic_id)
     posts_by_date: dict = {}
     for pr in post_rows:
         dt = pr["snapshot_date"]
@@ -55,9 +74,12 @@ def tiktok_keyword_timeline(
 
     for row in rows:
         day_posts = posts_by_date.get(row["snapshot_date"], {})
-        deduped = sorted(
-            day_posts.values(), key=lambda p: p.get("views", 0), reverse=True
-        )
+        deduped = list(day_posts.values())
+        if title:
+            from sources.tiktok import filter_relevant_posts
+
+            deduped = filter_relevant_posts(deduped, title, author)
+        deduped = sorted(deduped, key=lambda p: p.get("views", 0), reverse=True)
         row["top_posts"] = deduped[:3]
 
     return {"items": rows}

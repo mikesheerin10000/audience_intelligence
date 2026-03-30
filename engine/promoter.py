@@ -285,6 +285,65 @@ def backfill_tiktok_signals(topic_id: int, group_ids: list):
         )
 
 
+def backfill_tiktok_book_signals(topic_id: int, book_title: str, group_ids: list):
+    if not group_ids or not book_title:
+        return
+    try:
+        placeholders = ", ".join(["%s"] * len(group_ids))
+        rows = execute_query(
+            f"""
+            SELECT post_date AS snapshot_date,
+                   COUNT(*) AS post_count,
+                   AVG(play_count)::real AS avg_views,
+                   COUNT(
+                       DISTINCT COALESCE(NULLIF(author_id, ''), NULLIF(author_name, ''))
+                   ) AS unique_creators
+            FROM tiktok_post
+            WHERE book_title = %s
+              AND group_id IN ({placeholders})
+            GROUP BY post_date
+            ORDER BY post_date ASC
+            """,
+            [book_title, *group_ids],
+        )
+        metadata = json.dumps(
+            {
+                "book_title": book_title,
+                "group_ids": group_ids,
+                "source_api": "tiktok_book_mentions",
+            }
+        )
+        for row in rows:
+            for metric, col in [
+                ("posts_per_day", "post_count"),
+                ("avg_views", "avg_views"),
+                ("unique_creators", "unique_creators"),
+            ]:
+                val = row.get(col)
+                if val is None:
+                    continue
+                execute_write(
+                    """
+                    INSERT INTO signal_snapshot (
+                        topic_id, source, metric_name, metric_value, metadata, snapshot_date
+                    )
+                    VALUES (%s, 'tiktok', %s, %s, %s::jsonb, %s)
+                    ON CONFLICT (topic_id, source, metric_name, snapshot_date)
+                    DO UPDATE SET
+                        metric_value = EXCLUDED.metric_value,
+                        metadata = EXCLUDED.metadata,
+                        captured_at = NOW()
+                    """,
+                    [topic_id, metric, float(val), metadata, row["snapshot_date"]],
+                )
+    except Exception:
+        logger.warning(
+            "Failed to backfill TikTok book signals for topic %s",
+            topic_id,
+            exc_info=True,
+        )
+
+
 def auto_promote_alert(alert_id: int) -> int | None:
     if not AUTO_PROMOTE_HIGH:
         logger.info("Auto-promote disabled, skipping alert %s", alert_id)
@@ -360,7 +419,11 @@ def auto_promote_alert(alert_id: int) -> int | None:
     if source == "tiktok_group" and ref.get("group_id"):
         backfill_tiktok_signals(topic_id, [ref["group_id"]])
     elif source == "tiktok_book" and ref.get("group_ids"):
-        backfill_tiktok_signals(topic_id, ref["group_ids"])
+        backfill_tiktok_book_signals(
+            topic_id,
+            ref.get("book_title") or alert.get("subject_title") or "",
+            ref["group_ids"],
+        )
 
     resolve_log = None
     investigate_log = None
