@@ -13,7 +13,7 @@
 # ===========================================================================
 
 set dotenv-load := true
-KINDLE_DEFAULT := {{ if env.KINDLE_BESTSELLER_LIMIT != "" { env.KINDLE_BESTSELLER_LIMIT } else { "100" } }}
+KINDLE_DEFAULT := env("KINDLE_BESTSELLER_LIMIT", "100")
 
 # First-time setup: install deps, start Docker Postgres, load schema, seed data
 setup:
