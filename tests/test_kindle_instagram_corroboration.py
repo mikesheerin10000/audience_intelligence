@@ -365,6 +365,103 @@ def test_build_book_summary_includes_normalized_and_raw_categories(monkeypatch):
     assert summary["latest_snapshot"] == "2026-03-14"
 
 
+def test_build_book_summary_prefers_alert_corroboration_over_stale_cache(monkeypatch):
+    alert_corroboration = {
+        "tiktok": {
+            "recent_posts": 19,
+            "total_views": 1_375_403,
+            "unique_creators": 19,
+            "top_posts": [
+                {
+                    "id": "7615051413470727444",
+                    "author": "archivedbyemmy",
+                    "desc": "Example post",
+                    "views": 672772,
+                    "likes": 195739,
+                }
+            ],
+            "daily_breakdown": [
+                {
+                    "date": "2026-03-09",
+                    "post_count": 6,
+                    "total_views": 918964,
+                    "top_posts": [
+                        {
+                            "id": "7615051413470727444",
+                            "author": "archivedbyemmy",
+                            "desc": "Example post",
+                            "views": 672772,
+                            "likes": 195739,
+                        }
+                    ],
+                }
+            ],
+        }
+    }
+    stale_cached = {
+        "tiktok": {
+            "recent_posts": 19,
+            "total_views": 1_375_403,
+            "unique_creators": 19,
+        }
+    }
+
+    def fake_query(sql, params=None):
+        if "FROM kindle_book" in sql:
+            return [
+                {
+                    "id": 1,
+                    "asin": "B000TEST",
+                    "title": "Fourth Wing",
+                    "author": "Rebecca Yarros",
+                    "price": 4.99,
+                    "kindle_unlimited": True,
+                    "star_rating": 4.7,
+                    "review_count": 1200,
+                }
+            ]
+        if "MAX(snapshot_date)" in sql:
+            return [{"latest_snapshot": datetime(2026, 3, 14).date()}]
+        if "FROM discovery_alert" in sql:
+            return [
+                {
+                    "id": 42,
+                    "status": "new",
+                    "topic_id": None,
+                    "corroboration": alert_corroboration,
+                }
+            ]
+        raise AssertionError(f"unexpected query: {sql}")
+
+    monkeypatch.setattr(kindle_books, "_safe_query", fake_query)
+    monkeypatch.setattr(kindle_books, "_book_categories_with_timeline", lambda book_id: [])
+    monkeypatch.setattr(
+        kindle_books,
+        "_normalize_book_categories",
+        lambda categories: {
+            "categories": [],
+            "raw_categories": [],
+            "category_note": None,
+        },
+    )
+    monkeypatch.setattr(kindle_books, "_get_cached_corroboration", lambda asin: stale_cached)
+
+    written = {}
+
+    def record_cached(asin, payload):
+        written["asin"] = asin
+        written["payload"] = payload
+
+    monkeypatch.setattr(kindle_books, "_set_cached_corroboration", record_cached)
+
+    summary = kindle_books._build_book_summary("B000TEST")
+
+    assert summary is not None
+    assert summary["corroboration"] == alert_corroboration
+    assert summary["corroboration"]["tiktok"]["top_posts"][0]["author"] == "archivedbyemmy"
+    assert written == {"asin": "B000TEST", "payload": alert_corroboration}
+
+
 def test_sanitize_instagram_hashtags_drops_generic_and_dedupes():
     raw = [
         "#FourthWing",
