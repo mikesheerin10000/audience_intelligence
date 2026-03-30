@@ -219,6 +219,17 @@ def test_google_trends_does_not_fallback_to_bare_generic_title_query(monkeypatch
     assert seen_queries == ["The Tenant Freida McFadden"]
 
 
+def test_shared_match_signal_exposes_author_ratio_for_follow_up_guards():
+    signal = corroboration._shared_match_signal(
+        "The Tenant",
+        "Freida McFadden",
+        "Finished The Tenant by Freida McFadden last night.",
+    )
+
+    assert signal["is_match"] is True
+    assert signal["author_ratio"] == 1.0
+
+
 def test_reddit_corroboration_keeps_short_title_book_context_without_author_mention(
     monkeypatch,
 ):

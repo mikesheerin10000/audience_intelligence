@@ -201,6 +201,7 @@ def _shared_match_signal(title, author, text):
         "is_match": is_match,
         "match_confidence": confidence,
         "ambiguous_match": ambiguous_match,
+        "author_ratio": round(author_ratio, 3),
     }
 
 
@@ -209,22 +210,17 @@ def _social_match_signal(title, author, text):
     if not signal["is_match"]:
         return signal
 
-    if not _is_generic_title(strip_title_suffixes(title) or title):
+    if not _is_generic_title(title):
         return signal
 
-    author_tokens = _tokenize_normalized(author)
-    normalized_text = normalize_match_text(text)
-    matched_author_tokens = sum(
-        1 for token in author_tokens if _keyword_in_text(token, normalized_text)
-    )
-    author_ratio = matched_author_tokens / len(author_tokens) if author_tokens else 0.0
-    if author_ratio >= 0.5:
+    if float(signal.get("author_ratio") or 0.0) >= 0.5:
         return signal
 
     return {
         "is_match": False,
         "match_confidence": min(signal["match_confidence"], 0.59),
         "ambiguous_match": True,
+        "author_ratio": signal.get("author_ratio", 0.0),
     }
 
 
