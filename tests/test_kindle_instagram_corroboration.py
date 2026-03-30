@@ -1019,7 +1019,10 @@ def test_refresh_alert_corroboration_rejects_non_kindle_alert(monkeypatch):
     response = client.post("/api/alerts/42/refresh-corroboration")
 
     assert response.status_code == 400
-    assert response.json()["detail"] == "Corroboration refresh is only supported for Kindle alerts"
+    assert (
+        response.json()["detail"]
+        == "Corroboration refresh is only supported for Kindle alerts"
+    )
 
 
 def test_refresh_alert_corroboration_refreshes_kindle_sources_and_retriages(
@@ -1313,7 +1316,10 @@ def test_refresh_alert_instagram_normalizes_string_corroboration_in_response(
     monkeypatch.setattr(
         alerts_route,
         "_refresh_kindle_alert_instagram",
-        lambda *_args, **_kwargs: {"status": "ready", "generated_hashtags": ["fourthwing"]},
+        lambda *_args, **_kwargs: {
+            "status": "ready",
+            "generated_hashtags": ["fourthwing"],
+        },
         raising=False,
     )
     monkeypatch.setattr(
@@ -1416,7 +1422,9 @@ def test_kindle_book_full_refresh_excludes_instagram(monkeypatch):
         lambda raw: {"categories": [], "raw_categories": [], "category_note": None},
     )
     monkeypatch.setattr(
-        kindle_books_route, "_tracking_category_from_normalized", lambda normalized: None
+        kindle_books_route,
+        "_tracking_category_from_normalized",
+        lambda normalized: None,
     )
     monkeypatch.setattr(
         kindle_books_route,
