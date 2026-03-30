@@ -301,6 +301,29 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.score < 60
 
 
+def test_kindle_auto_surface_end_to_end_for_strong_medium_alert():
+    from engine.triage import should_auto_surface
+
+    origin = {
+        "spike_metric": "bsr",
+        "current_value": 1800,
+        "avg_7d": 1800,
+        "avg_30d": 4000,
+        "improvement": 0.55,
+        "details": {"velocity_ratio": 2.2},
+    }
+    corroboration = {
+        "wikipedia": {"avg_daily_views": 200},
+        "reddit": {"recent_posts": 24, "unique_subreddits": 2},
+    }
+
+    result = score_corroboration(corroboration, "kindle", origin=origin)
+
+    assert result.triage_status == "medium"
+    assert 35 <= result.score < 40
+    assert should_auto_surface(result, "kindle", origin, {"is_likely_promo": False}) is True
+
+
 def test_kindle_auto_surface_for_strong_medium_alert():
     from engine.triage import TriageResult, should_auto_surface
 
@@ -313,10 +336,10 @@ def test_kindle_auto_surface_for_strong_medium_alert():
         "details": {"velocity_ratio": 2.2},
     }
     result = TriageResult(
-        score=47,
+        score=36.2,
         triage_status="medium",
         reasons=[],
-        source_scores={"google_trends": 9.0, "origin_signal": 8.8},
+        source_scores={"wikipedia": 7.2, "reddit": 10.2, "origin_signal": 8.8},
     )
     assert (
         should_auto_surface(result, "kindle", origin, {"is_likely_promo": False})
@@ -336,10 +359,10 @@ def test_kindle_auto_surface_rejects_promo_spike():
         "details": {"velocity_ratio": 2.2},
     }
     result = TriageResult(
-        score=47,
+        score=36.2,
         triage_status="medium",
         reasons=[],
-        source_scores={"google_trends": 9.0, "origin_signal": 8.8},
+        source_scores={"wikipedia": 7.2, "reddit": 10.2, "origin_signal": 8.8},
     )
 
     base = json.dumps({"is_likely_promo": False})
@@ -362,7 +385,7 @@ def test_kindle_auto_surface_requires_confirming_non_origin_source():
     }
     details = {"is_likely_promo": False}
     result = TriageResult(
-        score=47,
+        score=36.2,
         triage_status="medium",
         reasons=[],
         source_scores={"origin_signal": 9.0},

@@ -175,8 +175,11 @@ def _shared_match_signal(title, author, text):
     )
     short_title = len(title_tokens) <= 2
     generic_title = _is_generic_title(base_title or title)
+    generic_title_without_disambiguation = (
+        generic_title and author_ratio == 0.0 and not has_strong_disambiguator
+    )
     ambiguous_match = short_title and not has_book_context and author_ratio == 0.0
-    if generic_title and author_ratio == 0.0 and not has_strong_disambiguator:
+    if generic_title_without_disambiguation:
         ambiguous_match = True
 
     confidence = 0.0
@@ -185,7 +188,7 @@ def _shared_match_signal(title, author, text):
     if author_tokens:
         confidence += min(0.2, author_ratio * 0.2)
     confidence += 0.1 if has_book_context else 0.0
-    if generic_title and author_ratio == 0.0 and not has_strong_disambiguator:
+    if generic_title_without_disambiguation:
         confidence = min(confidence, 0.59)
     confidence = round(min(1.0, confidence), 3)
 

@@ -202,8 +202,10 @@ above is what keeps that lower threshold usable in production.
 The Kindle-specific auto-surface gate still exists in code as a secondary
 promotion path for strong `medium` alerts when the originating BSR spike is
 solid and at least one other source confirms the signal. With the current
-`high >= 40` threshold, most surfaced Kindle alerts will reach `high` directly
-rather than relying on that separate medium-only gate.
+`high >= 40` threshold, the Kindle-only gate now covers the top end of the
+`medium` band (`>= 35` plus a strong origin spike and at least one confirming
+source). Most surfaced Kindle alerts will still reach `high` directly, but the
+medium-only path remains reachable for narrower early signals.
 
 The daily pipeline also runs `triage_pending_alerts()` (Step 7) which re-scores
 any alerts that are still `pending` or `NULL` triage status from the last 30
