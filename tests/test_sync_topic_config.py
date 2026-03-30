@@ -26,7 +26,9 @@ def test_export_from_db_filters_removed_youtube_source(monkeypatch):
     captured = {}
 
     monkeypatch.setattr(sync_topic_config, "execute_query", fake_execute_query)
-    monkeypatch.setattr(sync_topic_config, "save_yaml", lambda data: captured.update(data))
+    monkeypatch.setattr(
+        sync_topic_config, "save_yaml", lambda data: captured.update(data)
+    )
 
     data = sync_topic_config.export_from_db()
 

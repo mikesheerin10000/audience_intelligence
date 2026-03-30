@@ -44,4 +44,3 @@ def track_google_trends(payload: DiscoveryTrackRequest):
         [topic_id, payload.title],
     )
     return {"topic_id": topic_id}
-

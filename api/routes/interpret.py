@@ -266,7 +266,12 @@ METRIC_PRIORITY = {
     "google_trends": ["interest_over_time"],
     "wikipedia": ["page_views"],
     "ao3": ["new_works"],
-    "goodreads": ["new_reviews_sampled", "total_reviews", "total_ratings", "avg_rating"],
+    "goodreads": [
+        "new_reviews_sampled",
+        "total_reviews",
+        "total_ratings",
+        "avg_rating",
+    ],
     "tumblr": ["posts_per_day"],
     "amazon_reviews": ["review_count"],
     "bluesky": ["posts_per_day", "total_likes", "total_reposts"],
