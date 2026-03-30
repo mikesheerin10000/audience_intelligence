@@ -49,7 +49,7 @@ def test_repair_topic_keyword_rows_uses_relevant_posts_and_zeros_stale_days(
 
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
-        if "SELECT MAX(book_author) AS book_author" in normalized:
+        if "SELECT DISTINCT book_author" in normalized:
             return [{"book_author": "Katherina Maura"}]
         if "SELECT snapshot_date FROM tiktok_keyword_daily" in normalized:
             return [
@@ -126,3 +126,16 @@ def test_repair_topic_keyword_rows_uses_relevant_posts_and_zeros_stale_days(
             ),
         ),
     ]
+
+
+def test_load_author_from_db_returns_none_when_topic_has_multiple_authors(monkeypatch):
+    monkeypatch.setattr(
+        repair_mod,
+        "execute_query",
+        lambda sql, params=None: [
+            {"book_author": "Author One"},
+            {"book_author": "Author Two"},
+        ],
+    )
+
+    assert repair_mod._load_author_from_db(3705) is None

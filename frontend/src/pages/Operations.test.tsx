@@ -218,4 +218,12 @@ describe("Operations alert rescue", () => {
       expect(screen.getByTestId("job-console")).toBeTruthy();
     });
   });
+
+  it("renders the TikTok keyword table name as code in the repair help text", async () => {
+    renderPage(adminUser);
+
+    await waitFor(() => {
+      expect(screen.getByText("tiktok_keyword_daily", { selector: "code" })).toBeTruthy();
+    });
+  });
 });

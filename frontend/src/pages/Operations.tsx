@@ -300,8 +300,8 @@ export default function Operations({ authUser = null }: OperationsProps) {
             </label>
 
             <p className="muted" style={{ margin: 0 }}>
-              Re-fetches TikTok keyword search results and rewrites recent `tiktok_keyword_daily` rows so topic-detail
-              chart counts and clickthrough posts come from the same relevance-filtered set.
+              Re-fetches TikTok keyword search results and rewrites recent <code>tiktok_keyword_daily</code> rows so
+              topic-detail chart counts and clickthrough posts come from the same relevance-filtered set.
             </p>
             <p className="muted" style={{ margin: 0 }}>
               Repairs are limited to the last 30 days because that is the available TikTok keyword-search lookback.

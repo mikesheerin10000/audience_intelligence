@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from api.auth.dependencies import require_admin_user
 from api.helpers import PYTHON, _safe_query
 from api.jobs import get_job, job_to_response, start_job
+from scripts.backfill_tiktok_keywords import MAX_REPAIR_DAYS_BACK
 
 router = APIRouter()
 
@@ -407,10 +408,10 @@ def operations_tiktok_keyword_repair(
     require_admin_user(request)
     scope = _validated_tiktok_keyword_repair_scope(payload.scope)
     topic_ids = _validated_positive_topic_ids(payload.topic_ids)
-    if payload.days_back < 1 or payload.days_back > 30:
+    if payload.days_back < 1 or payload.days_back > MAX_REPAIR_DAYS_BACK:
         raise HTTPException(
             status_code=422,
-            detail="days_back must be between 1 and 30",
+            detail=f"days_back must be between 1 and {MAX_REPAIR_DAYS_BACK}",
         )
 
     cmd = [

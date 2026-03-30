@@ -79,7 +79,7 @@ def _load_config_from_db(topic_id):
 def _load_author_from_db(topic_id: int) -> str | None:
     rows = execute_query(
         """
-        SELECT MAX(book_author) AS book_author
+        SELECT DISTINCT book_author
         FROM tiktok_book_mention
         WHERE topic_id = %s
           AND book_author IS NOT NULL
@@ -87,8 +87,19 @@ def _load_author_from_db(topic_id: int) -> str | None:
         """,
         [topic_id],
     )
-    author = rows[0].get("book_author") if rows else None
-    return str(author).strip() or None if author else None
+    authors = [
+        str(row.get("book_author") or "").strip()
+        for row in rows
+        if str(row.get("book_author") or "").strip()
+    ]
+    unique_authors = []
+    seen: set[str] = set()
+    for author in authors:
+        if author in seen:
+            continue
+        seen.add(author)
+        unique_authors.append(author)
+    return unique_authors[0] if len(unique_authors) == 1 else None
 
 
 def _existing_keyword_dates(
