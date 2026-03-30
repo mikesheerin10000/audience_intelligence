@@ -362,6 +362,7 @@ describe("Home agent findings", () => {
     expect(screen.getByText("High confidence")).toBeTruthy();
     expect(screen.getByText("Internal score 82/100")).toBeTruthy();
     expect(screen.getByText("Strong surge across platforms.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "View all in Kindle alerts" })).toBeNull();
   });
 
   it("shows empty state message when no findings", async () => {
@@ -417,5 +418,46 @@ describe("Home agent findings", () => {
     expect(link.getAttribute("href")).toContain("group_id=11");
     expect(link.getAttribute("href")).toContain("group_id=12");
     expect(link.getAttribute("href")).toContain("triage_status=medium");
+  });
+
+  it("shows the Kindle alerts footer link under Review Queue when Kindle candidates exist", async () => {
+    const reviewPayload = {
+      ...dashboardPayload,
+      review_queue: [
+        {
+          id: 77,
+          source: "kindle",
+          subject_title: "Queued Kindle Book",
+          subject_author: "A. Author",
+          corroboration_score: 24,
+          triage_status: "medium",
+          triage_reasons: ["origin Kindle spike", "TikTok 19 posts"],
+          improvement: 0.9,
+          detected_date: "2026-03-21",
+          topic_id: null,
+          ai_digest: null,
+          asin: "B000TEST",
+          group_ids: null,
+          book_title: null,
+        },
+      ],
+      review_alert_count: 1,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(reviewPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const link = screen.getByRole("link", { name: "View all in Kindle alerts" });
+    expect(link.getAttribute("href")).toBe("/kindle?triage_status=medium");
   });
 });
