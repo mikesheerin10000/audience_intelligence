@@ -15,6 +15,7 @@ from api.services.kindle_books import (
 )
 from db.app_config import get_kindle_keepa_last_success_date
 from engine.promoter import (
+    backfill_tiktok_book_signals,
     backfill_tiktok_signals,
     build_promote_writes,
 )
@@ -502,7 +503,11 @@ def promote_alert(alert_id: int, payload: PromoteRequest):
     if source == "tiktok_group" and ref.get("group_id"):
         backfill_tiktok_signals(topic_id, [ref["group_id"]])
     elif source == "tiktok_book" and ref.get("group_ids"):
-        backfill_tiktok_signals(topic_id, ref["group_ids"])
+        backfill_tiktok_book_signals(
+            topic_id,
+            ref.get("book_title") or alert.get("subject_title") or "",
+            ref["group_ids"],
+        )
 
     job_id = None
     if payload.auto_setup:

@@ -216,6 +216,65 @@ def test_promote_tiktok_group_backfills_outside_transaction(monkeypatch):
     assert backfill_calls[0] == (99, [5])
 
 
+def test_promote_tiktok_book_uses_book_specific_backfill_outside_transaction(
+    monkeypatch,
+):
+    captured_transactions: list[list] = []
+    group_backfill_calls: list = []
+    book_backfill_calls: list = []
+
+    alert_row = {
+        "id": 21,
+        "source": "tiktok_book",
+        "source_ref": {"group_ids": [8], "book_title": "Rare Blend"},
+        "subject_title": "Rare Blend",
+        "subject_type": "book",
+    }
+
+    def fake_query(sql, params=None):
+        norm = _normalize_sql(sql)
+        if "discovery_alert WHERE id" in norm:
+            return [alert_row]
+        if "source_config FROM topic" in norm:
+            return [{"source_config": None}]
+        return []
+
+    def fake_transaction(writes):
+        captured_transactions.append(writes)
+
+    def fake_group_backfill(topic_id, group_ids):
+        group_backfill_calls.append((topic_id, group_ids))
+
+    def fake_book_backfill(topic_id, book_title, group_ids):
+        book_backfill_calls.append((topic_id, book_title, group_ids))
+
+    _patch_promote_deps(
+        monkeypatch,
+        fake_query,
+        fake_transaction,
+        lambda title, category=None: 77,
+        fake_backfill=fake_group_backfill,
+    )
+    monkeypatch.setattr(
+        promoter_mod,
+        "backfill_tiktok_book_signals",
+        fake_book_backfill,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        alerts,
+        "backfill_tiktok_book_signals",
+        fake_book_backfill,
+        raising=False,
+    )
+
+    alerts.promote_alert(21, alerts.PromoteRequest(auto_setup=False))
+
+    assert len(captured_transactions) == 1
+    assert group_backfill_calls == []
+    assert book_backfill_calls == [(77, "Rare Blend", [8])]
+
+
 def test_promote_instagram_group_uses_transaction(monkeypatch):
     captured_transactions: list[list] = []
 

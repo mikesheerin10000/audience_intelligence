@@ -502,7 +502,49 @@ def _tokenize(text):
     ]
 
 
+def _post_match_text(post):
+    desc = (post.get("desc") or post.get("description") or "").strip()
+    author = post.get("author")
+    if isinstance(author, dict):
+        author_text = (
+            author.get("nickname")
+            or author.get("uniqueId")
+            or author.get("unique_id")
+            or ""
+        )
+    elif isinstance(author, str):
+        author_text = author
+    else:
+        author_text = post.get("author_id") or post.get("author_name") or ""
+    return f"{desc} {author_text}".strip() if author_text else desc
+
+
 def filter_relevant_posts(posts, title, author=None):
+    if not posts:
+        return []
+
+    strict_matches = []
+    is_generic_title = False
+    try:
+        from engine.corroboration import _is_generic_title, _social_match_signal
+
+        is_generic_title = bool(_is_generic_title(title))
+        for post in posts:
+            signal = _social_match_signal(title, author, _post_match_text(post))
+            if signal["is_match"]:
+                strict_matches.append(post)
+    except Exception:
+        logger.warning(
+            "Strict TikTok relevance matching failed for title=%r author=%r",
+            title,
+            author,
+            exc_info=True,
+        )
+        strict_matches = []
+
+    if strict_matches or is_generic_title:
+        return strict_matches
+
     title_words = _tokenize(title)
     author_words = _tokenize(author) if author else []
     all_words = title_words + author_words
@@ -514,11 +556,11 @@ def filter_relevant_posts(posts, title, author=None):
 
     relevant = []
     for p in posts:
-        desc = (p.get("desc") or p.get("description") or "").lower()
+        desc = _post_match_text(p).lower()
         matches = sum(1 for pat in patterns if pat.search(desc))
         if matches >= threshold:
             relevant.append(p)
-    return relevant if relevant else posts
+    return relevant
 
 
 _POST_UPSERT_SQL = """
@@ -760,14 +802,29 @@ class TikTokSource(BaseSource):
                 )
                 if topic_rows:
                     keyword = topic_rows[0]["display_name"]
+                    author_rows = execute_query(
+                        """
+                        SELECT MAX(book_author) AS book_author
+                        FROM tiktok_book_mention
+                        WHERE topic_id = %s
+                          AND book_author IS NOT NULL
+                          AND book_author != ''
+                        """,
+                        [topic_id],
+                    )
+                    keyword_author = (
+                        author_rows[0].get("book_author") if author_rows else None
+                    )
                     logger.info(
                         "Keyword search '%s' for topic_id=%d", keyword, topic_id
                     )
                     try:
                         kw_posts = fetch_keyword_posts(keyword, period="7")
-                        relevant = filter_relevant_posts(kw_posts, keyword)
+                        relevant = filter_relevant_posts(
+                            kw_posts, keyword, keyword_author
+                        )
                         kw_by_date = bucket_posts_by_date(relevant)
-                        kw_daily = aggregate_posts_by_date(kw_posts)
+                        kw_daily = aggregate_posts_by_date(relevant)
                         for dt, stats in kw_daily.items():
                             day_top = get_top_posts(kw_by_date.get(dt, []), n=3)
                             _upsert_keyword_daily(
@@ -776,7 +833,7 @@ class TikTokSource(BaseSource):
                         logger.info(
                             "  keyword '%s': %d posts, %d daily buckets",
                             keyword,
-                            len(kw_posts),
+                            len(relevant),
                             len(kw_daily),
                         )
                     except Exception as e:
