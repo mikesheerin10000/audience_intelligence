@@ -116,6 +116,16 @@ function catLabel(cat: KindleCategory): string {
   return cat.category_name;
 }
 
+export function claimExclusiveAlertRefresh(
+  activeSet: Set<number>,
+  conflictingSet: Set<number>,
+  alertId: number,
+): boolean {
+  if (activeSet.has(alertId) || conflictingSet.has(alertId)) return false;
+  activeSet.add(alertId);
+  return true;
+}
+
 export default function KindleSignals() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -182,11 +192,15 @@ export default function KindleSignals() {
   const [selectedAlertIds, setSelectedAlertIds] = useState<Set<number>>(new Set());
   const [bulkUpdating, setBulkUpdating] = useState(false);
   const [bulkTracking, setBulkTracking] = useState(false);
+  const [refreshingAlertIds, setRefreshingAlertIds] = useState<Set<number>>(new Set());
+  const [refreshingInstagramAlertIds, setRefreshingInstagramAlertIds] = useState<Set<number>>(new Set());
   const [focusedAlertId, setFocusedAlertId] = useState<number | null>(null);
   const pageResetReadyRef = useRef(false);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const addCategoryRef = useRef<HTMLSelectElement>(null);
   const alertRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const refreshingAlertIdsRef = useRef<Set<number>>(new Set());
+  const refreshingInstagramAlertIdsRef = useRef<Set<number>>(new Set());
   const alertsRef = useRef<UnifiedAlert[]>([]);
   const focusedAlertIdRef = useRef<number | null>(null);
   const undoStateRef = useRef<{
@@ -555,6 +569,74 @@ export default function KindleSignals() {
       setError(err instanceof Error ? err.message : "Failed to track category");
     }
   };
+
+  const handleRefreshCorroboration = useCallback(async (alertId: number) => {
+    if (
+      !claimExclusiveAlertRefresh(
+        refreshingAlertIdsRef.current,
+        refreshingInstagramAlertIdsRef.current,
+        alertId,
+      )
+    ) {
+      return;
+    }
+    setRefreshingAlertIds((prev) => {
+      const next = new Set(prev);
+      next.add(alertId);
+      return next;
+    });
+
+    try {
+      await postJson(`/api/alerts/${alertId}/refresh-corroboration`);
+      refreshAlerts();
+      showToast("Corroboration refreshed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to refresh corroboration");
+      showToast("Corroboration refresh failed. Please retry.");
+    } finally {
+      refreshingAlertIdsRef.current.delete(alertId);
+      setRefreshingAlertIds((prev) => {
+        if (!prev.has(alertId)) return prev;
+        const next = new Set(prev);
+        next.delete(alertId);
+        return next;
+      });
+    }
+  }, [refreshAlerts, showToast]);
+
+  const handleRefreshInstagram = useCallback(async (alertId: number) => {
+    if (
+      !claimExclusiveAlertRefresh(
+        refreshingInstagramAlertIdsRef.current,
+        refreshingAlertIdsRef.current,
+        alertId,
+      )
+    ) {
+      return;
+    }
+    setRefreshingInstagramAlertIds((prev) => {
+      const next = new Set(prev);
+      next.add(alertId);
+      return next;
+    });
+
+    try {
+      await postJson(`/api/alerts/${alertId}/refresh-instagram`);
+      refreshAlerts();
+      showToast("Instagram refreshed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to refresh Instagram");
+      showToast("Instagram refresh failed. Please retry.");
+    } finally {
+      refreshingInstagramAlertIdsRef.current.delete(alertId);
+      setRefreshingInstagramAlertIds((prev) => {
+        if (!prev.has(alertId)) return prev;
+        const next = new Set(prev);
+        next.delete(alertId);
+        return next;
+      });
+    }
+  }, [refreshAlerts, showToast]);
 
   const handleUndoStatus = useCallback(async () => {
     const pendingUndo = undoStateRef.current;
@@ -1202,7 +1284,7 @@ export default function KindleSignals() {
               >
                 <UnifiedAlertCard
                   alert={alert}
-                  hiddenCorroborationSources={["instagram"]}
+                  hiddenCorroborationSources={[]}
                   headerControl={(
                     <label
                       style={{
@@ -1224,6 +1306,25 @@ export default function KindleSignals() {
                   )}
                   actions={
                     <>
+                      {activeTab === "new" && (
+                        <>
+                          <button
+                            className="button ghost"
+                            onClick={() => handleRefreshCorroboration(alert.id)}
+                            disabled={refreshingAlertIds.has(alert.id) || refreshingInstagramAlertIds.has(alert.id)}
+                          >
+                            {refreshingAlertIds.has(alert.id) ? "Refreshing..." : "Refresh corroboration"}
+                          </button>
+                          <button
+                            className="button ghost"
+                            onClick={() => handleRefreshInstagram(alert.id)}
+                            disabled={refreshingAlertIds.has(alert.id) || refreshingInstagramAlertIds.has(alert.id)}
+                            title="Instagram corroboration uses extra LLM/API tokens, so it only runs when you request it."
+                          >
+                            {refreshingInstagramAlertIds.has(alert.id) ? "Refreshing Instagram..." : "Refresh Instagram"}
+                          </button>
+                        </>
+                      )}
                       {alert.topic_id ? (
                         <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
                           Open topic
