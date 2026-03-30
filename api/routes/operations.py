@@ -4,7 +4,7 @@ from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from api.auth.dependencies import require_admin_user
 from api.helpers import PYTHON, _safe_query
@@ -27,6 +27,7 @@ class AlertRescueRequest(BaseModel):
 
 
 _ALERT_RESCUE_ALLOWED_STATUSES = {"pending", "medium", "noise", "high"}
+_TIKTOK_KEYWORD_REPAIR_SCOPES = {"tracked_topics", "existing_rows"}
 
 
 def _validated_alert_rescue_statuses(statuses: list[str]) -> list[str]:
@@ -46,6 +47,33 @@ def _validated_alert_rescue_statuses(statuses: list[str]) -> list[str]:
             detail=f"Invalid statuses: {invalid_text}. Allowed statuses: {allowed}",
         )
     return parsed
+
+
+def _validated_tiktok_keyword_repair_scope(scope: str) -> str:
+    parsed = scope.strip().lower()
+    if parsed not in _TIKTOK_KEYWORD_REPAIR_SCOPES:
+        allowed = ", ".join(sorted(_TIKTOK_KEYWORD_REPAIR_SCOPES))
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid scope: {scope}. Allowed scopes: {allowed}",
+        )
+    return parsed
+
+
+def _validated_positive_topic_ids(topic_ids: list[int]) -> list[int]:
+    ordered: list[int] = []
+    seen: set[int] = set()
+    for topic_id in topic_ids:
+        if topic_id <= 0:
+            raise HTTPException(
+                status_code=422,
+                detail="Topic IDs must be positive integers",
+            )
+        if topic_id in seen:
+            continue
+        seen.add(topic_id)
+        ordered.append(topic_id)
+    return ordered
 
 
 @router.post("/api/operations/pipeline")
@@ -361,6 +389,50 @@ def operations_tiktok_warmup(payload: TikTokWarmupRequest, request: Request):
         "200",
     ]
     job = start_job([cmd], label=f"TikTok Warmup group {payload.group_id}")
+    return {"job_id": job.id}
+
+
+class TikTokKeywordRepairRequest(BaseModel):
+    scope: str = "tracked_topics"
+    days_back: int = 30
+    dry_run: bool = True
+    topic_ids: list[int] = Field(default_factory=list)
+
+
+@router.post("/api/operations/tiktok/keyword-repair")
+def operations_tiktok_keyword_repair(
+    payload: TikTokKeywordRepairRequest,
+    request: Request,
+):
+    require_admin_user(request)
+    scope = _validated_tiktok_keyword_repair_scope(payload.scope)
+    topic_ids = _validated_positive_topic_ids(payload.topic_ids)
+    if payload.days_back < 1 or payload.days_back > 30:
+        raise HTTPException(
+            status_code=422,
+            detail="days_back must be between 1 and 30",
+        )
+
+    cmd = [
+        PYTHON,
+        "-m",
+        "scripts.backfill_tiktok_keywords",
+        "--repair-batch",
+        "--scope",
+        scope,
+        "--days-back",
+        str(payload.days_back),
+    ]
+    if topic_ids:
+        cmd.extend(["--topic-ids", *[str(topic_id) for topic_id in topic_ids]])
+    if payload.dry_run:
+        cmd.append("--dry-run")
+
+    job = start_job(
+        [cmd],
+        label="TikTok Keyword Repair",
+        stage_labels=["Repairing TikTok keyword topic signals"],
+    )
     return {"job_id": job.id}
 
 

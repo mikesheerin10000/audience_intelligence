@@ -149,6 +149,49 @@ def test_alert_rescue_requires_admin(monkeypatch):
     assert response.json() == {"detail": "Forbidden"}
 
 
+def test_tiktok_keyword_repair_starts_job_with_expected_flags(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_start_job(commands, label, stage_labels=None):
+        captured["commands"] = commands
+        captured["label"] = label
+        captured["stage_labels"] = stage_labels
+        return SimpleNamespace(id="job-tiktok-keyword-repair")
+
+    monkeypatch.setattr(operations, "start_job", fake_start_job)
+
+    response = client.post(
+        "/api/operations/tiktok/keyword-repair",
+        json={
+            "scope": "existing_rows",
+            "days_back": 21,
+            "dry_run": True,
+            "topic_ids": [3705, 3701],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"job_id": "job-tiktok-keyword-repair"}
+    assert captured["commands"] == [
+        [
+            operations.PYTHON,
+            "-m",
+            "scripts.backfill_tiktok_keywords",
+            "--repair-batch",
+            "--scope",
+            "existing_rows",
+            "--days-back",
+            "21",
+            "--topic-ids",
+            "3705",
+            "3701",
+            "--dry-run",
+        ]
+    ]
+    assert captured["label"] == "TikTok Keyword Repair"
+    assert captured["stage_labels"] == ["Repairing TikTok keyword topic signals"]
+
+
 def test_backfill_rejects_unknown_source():
     response = client.post("/api/operations/backfill/not-real", json={})
 

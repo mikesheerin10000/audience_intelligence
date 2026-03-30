@@ -9,9 +9,37 @@ import JobConsole from "../components/JobConsole";
 
 const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "keepa"] as const;
 const ALERT_RESCUE_STATUSES = ["pending", "medium", "noise"] as const;
+const TIKTOK_KEYWORD_REPAIR_SCOPES = [
+  { value: "tracked_topics", label: "Tracked topics" },
+  { value: "existing_rows", label: "Topics with TikTok keyword rows" },
+] as const;
 const VALID_TABS = ["pipeline", "backfills"] as const;
 type Tab = (typeof VALID_TABS)[number];
 type AlertRescueStatus = (typeof ALERT_RESCUE_STATUSES)[number];
+type TikTokKeywordRepairScope = (typeof TIKTOK_KEYWORD_REPAIR_SCOPES)[number]["value"];
+
+function parseTopicIds(raw: string): { ids: number[]; invalid: string[] } {
+  const tokens = raw
+    .split(/[\s,]+/)
+    .map((token) => token.trim())
+    .filter(Boolean);
+  const ids: number[] = [];
+  const invalid: string[] = [];
+  const seen = new Set<number>();
+
+  for (const token of tokens) {
+    const parsed = Number(token);
+    if (!Number.isInteger(parsed) || parsed <= 0) {
+      invalid.push(token);
+      continue;
+    }
+    if (seen.has(parsed)) continue;
+    seen.add(parsed);
+    ids.push(parsed);
+  }
+
+  return { ids, invalid };
+}
 
 type OperationsProps = {
   authUser?: AuthUser | null;
@@ -56,6 +84,10 @@ export default function Operations({ authUser = null }: OperationsProps) {
   const [rescueDryRun, setRescueDryRun] = useState(true);
   const [rescueSendNotifications, setRescueSendNotifications] = useState(false);
   const [rescueRefreshCorroboration, setRescueRefreshCorroboration] = useState(false);
+  const [tiktokRepairScope, setTikTokRepairScope] = useState<TikTokKeywordRepairScope>("tracked_topics");
+  const [tiktokRepairDaysBack, setTikTokRepairDaysBack] = useState(30);
+  const [tiktokRepairDryRun, setTikTokRepairDryRun] = useState(true);
+  const [tiktokRepairTopicIds, setTikTokRepairTopicIds] = useState("");
 
   useEffect(() => {
     getJson<{ items: Topic[] }>("/api/topics/active-list?kindle_only=false").then((resp) => setTopics(resp.items)).catch((e) => setError(e instanceof Error ? e.message : "Failed to load topics"));
@@ -113,6 +145,21 @@ export default function Operations({ authUser = null }: OperationsProps) {
       dry_run: rescueDryRun,
       send_notifications: rescueDryRun ? false : rescueSendNotifications,
       refresh_corroboration: rescueRefreshCorroboration,
+    });
+  };
+
+  const runTikTokKeywordRepair = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const { ids, invalid } = parseTopicIds(tiktokRepairTopicIds);
+    if (invalid.length > 0) {
+      setError(`Invalid topic IDs: ${invalid.join(", ")}`);
+      return;
+    }
+    await runJob("/api/operations/tiktok/keyword-repair", {
+      scope: tiktokRepairScope,
+      days_back: tiktokRepairDaysBack,
+      dry_run: tiktokRepairDryRun,
+      topic_ids: ids,
     });
   };
 
@@ -198,6 +245,72 @@ export default function Operations({ authUser = null }: OperationsProps) {
             <div className="button-row">
               <button className="button" type="submit">
                 Run Alert Rescue
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className="card inner" style={{ marginBottom: "1rem" }}>
+          <h4>TikTok Keyword Repair</h4>
+          <form className="form-grid" onSubmit={runTikTokKeywordRepair}>
+            <label>
+              Repair scope
+              <select
+                value={tiktokRepairScope}
+                onChange={(e) => setTikTokRepairScope(e.target.value as TikTokKeywordRepairScope)}
+              >
+                {TIKTOK_KEYWORD_REPAIR_SCOPES.map((scope) => (
+                  <option key={scope.value} value={scope.value}>
+                    {scope.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label>
+              Repair last N days
+              <input
+                type="number"
+                min={1}
+                max={30}
+                value={tiktokRepairDaysBack}
+                onChange={(e) => setTikTokRepairDaysBack(Math.min(30, Math.max(1, Number(e.target.value) || 1)))}
+              />
+            </label>
+
+            <label>
+              Specific topic IDs
+              <textarea
+                rows={3}
+                placeholder="3705, 3701"
+                value={tiktokRepairTopicIds}
+                onChange={(e) => setTikTokRepairTopicIds(e.target.value)}
+              />
+            </label>
+
+            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <input
+                type="checkbox"
+                checked={tiktokRepairDryRun}
+                onChange={(e) => setTikTokRepairDryRun(e.target.checked)}
+              />
+              Dry run repair
+            </label>
+
+            <p className="muted" style={{ margin: 0 }}>
+              Re-fetches TikTok keyword search results and rewrites recent `tiktok_keyword_daily` rows so topic-detail
+              chart counts and clickthrough posts come from the same relevance-filtered set.
+            </p>
+            <p className="muted" style={{ margin: 0 }}>
+              Repairs are limited to the last 30 days because that is the available TikTok keyword-search lookback.
+              Entering specific topic IDs overrides the selected scope.
+            </p>
+
+            <div className="button-row">
+              <button className="button" type="submit">
+                Run TikTok Keyword Repair
               </button>
             </div>
           </form>

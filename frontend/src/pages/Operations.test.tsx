@@ -80,6 +80,9 @@ describe("Operations alert rescue", () => {
       if (url.includes("/api/operations/alerts/rescue") && method === "POST") {
         return emptyJson({ job_id: "job-rescue-123" });
       }
+      if (url.includes("/api/operations/tiktok/keyword-repair") && method === "POST") {
+        return emptyJson({ job_id: "job-tiktok-repair-123" });
+      }
 
       return emptyJson({});
     });
@@ -175,6 +178,43 @@ describe("Operations alert rescue", () => {
 
     await waitFor(() => {
       expect(latestJobId).toBe("job-rescue-123");
+      expect(screen.getByTestId("job-console")).toBeTruthy();
+    });
+  });
+
+  it("posts TikTok keyword repair options and opens the job console", async () => {
+    renderPage(adminUser);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "TikTok Keyword Repair" })).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText("Repair scope"), { target: { value: "existing_rows" } });
+    fireEvent.change(screen.getByLabelText("Repair last N days"), { target: { value: "21" } });
+    fireEvent.change(screen.getByLabelText("Specific topic IDs"), {
+      target: { value: "3705, 3701" },
+    });
+    fireEvent.click(screen.getByLabelText("Dry run repair"));
+    fireEvent.click(screen.getByRole("button", { name: "Run TikTok Keyword Repair" }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "http://localhost:8000/api/operations/tiktok/keyword-repair",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "include",
+          body: JSON.stringify({
+            scope: "existing_rows",
+            days_back: 21,
+            dry_run: false,
+            topic_ids: [3705, 3701],
+          }),
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(latestJobId).toBe("job-tiktok-repair-123");
       expect(screen.getByTestId("job-console")).toBeTruthy();
     });
   });
