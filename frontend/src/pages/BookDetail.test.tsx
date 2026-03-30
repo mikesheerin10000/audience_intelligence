@@ -86,7 +86,7 @@ afterEach(() => {
 });
 
 describe("BookDetail Instagram corroboration", () => {
-  it("shows a load button when Instagram corroboration is missing", async () => {
+  it("does not show Instagram-specific UI when corroboration is missing", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       if (url.includes("/api/kindle/book/B000TEST/summary")) {
@@ -98,154 +98,47 @@ describe("BookDetail Instagram corroboration", () => {
     await renderBookDetail();
 
     expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
+    expect(screen.queryByText("Instagram corroboration")).toBeNull();
     expect(
-      await screen.findByRole("button", { name: "Load Instagram corroboration" }),
-    ).toBeTruthy();
+      screen.queryByRole("button", { name: "Load Instagram corroboration" }),
+    ).toBeNull();
   });
 
-  it("shows loading copy and disables the button during refresh", async () => {
-    const refresh = deferredResponse();
-    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+  it("does not render Instagram as a Kindle corroboration source when present in the payload", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       if (url.includes("/api/kindle/book/B000TEST/summary")) {
-        return jsonResponse(buildBookResponse({ reddit: { recent_posts: 2 } }));
-      }
-      if (url.includes("/api/kindle/book/B000TEST/instagram/refresh") && init?.method === "POST") {
-        return refresh.promise;
-      }
-      return jsonResponse({});
-    });
-
-    await renderBookDetail();
-
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Load Instagram corroboration" }),
-    );
-
-    expect(screen.getByText("Generating hashtags and searching Instagram...")).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Loading Instagram..." }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-
-    refresh.resolve(
-      new Response(
-        JSON.stringify({
-          instagram: {
-            status: "ready",
-            generated_hashtags: ["fourthwing"],
-            matched_hashtags: [],
-            summary: {
-              sample_post_count: 0,
-              total_likes: 0,
-              total_comments: 0,
-              unique_creators: 0,
-            },
-            top_posts: [],
-            refreshed_at: "2026-03-14T12:00:00+00:00",
-            source_api: "ensembledata_instagram_search",
-          },
-          corroboration: {
-            reddit: { recent_posts: 2 },
-            instagram: {
-              status: "ready",
-              generated_hashtags: ["fourthwing"],
-              matched_hashtags: [],
-              summary: {
-                sample_post_count: 0,
-                total_likes: 0,
-                total_comments: 0,
-                unique_creators: 0,
-              },
-              top_posts: [],
-              refreshed_at: "2026-03-14T12:00:00+00:00",
-              source_api: "ensembledata_instagram_search",
-            },
-          },
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      ),
-    );
-
-    await waitFor(() => {
-      expect(screen.queryByText("Generating hashtags and searching Instagram...")).toBeNull();
-    });
-  });
-
-  it("renders Instagram details after a successful refresh", async () => {
-    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
-      if (url.includes("/api/kindle/book/B000TEST/summary")) {
-        return jsonResponse(buildBookResponse({ reddit: { recent_posts: 2 } }));
-      }
-      if (url.includes("/api/kindle/book/B000TEST/instagram/refresh") && init?.method === "POST") {
-        return jsonResponse({
-          instagram: {
-            status: "ready",
-            generated_hashtags: ["fourthwing", "rebeccayarros"],
-            matched_hashtags: [
-              { hashtag: "fourthwing", media_count: 120000, sample_post_count: 2 },
-            ],
-            summary: {
-              sample_post_count: 2,
-              total_likes: 3400,
-              total_comments: 120,
-              unique_creators: 2,
-            },
-            top_posts: [
-              {
-                id: "ig-1",
-                author: "readername",
-                caption: "Fourth Wing shelf post",
-                likes: 2200,
-                comments: 60,
-              },
-            ],
-            refreshed_at: "2026-03-14T12:00:00+00:00",
-            source_api: "ensembledata_instagram_search",
-          },
-          corroboration: {
-            reddit: { recent_posts: 2 },
+        return jsonResponse(
+          buildBookResponse({
+            reddit: { recent_posts: 2, unique_subreddits: 1 },
             instagram: {
               status: "ready",
               generated_hashtags: ["fourthwing", "rebeccayarros"],
-              matched_hashtags: [
-                { hashtag: "fourthwing", media_count: 120000, sample_post_count: 2 },
-              ],
               summary: {
                 sample_post_count: 2,
                 total_likes: 3400,
                 total_comments: 120,
                 unique_creators: 2,
               },
-              top_posts: [
-                {
-                  id: "ig-1",
-                  author: "readername",
-                  caption: "Fourth Wing shelf post",
-                  likes: 2200,
-                  comments: 60,
-                },
-              ],
-              refreshed_at: "2026-03-14T12:00:00+00:00",
-              source_api: "ensembledata_instagram_search",
             },
-          },
-        });
+          }),
+        );
       }
       return jsonResponse({});
     });
 
     await renderBookDetail();
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Load Instagram corroboration" }),
-    );
+    expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
+    expect(screen.queryByText("Instagram corroboration")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Load Instagram corroboration" }),
+    ).toBeNull();
 
-    expect(await screen.findByText("Generated hashtags")).toBeTruthy();
-    expect(screen.getAllByText("#fourthwing").length).toBeGreaterThan(0);
-    expect(screen.getByText("#rebeccayarros")).toBeTruthy();
-    expect(screen.getByText("Sample posts")).toBeTruthy();
-    expect(screen.getByText("readername")).toBeTruthy();
+    fireEvent.click(screen.getByText(/Corroboration \(1 source\)/));
+
+    expect(screen.getByText("Reddit")).toBeTruthy();
+    expect(screen.queryByText("Instagram")).toBeNull();
   });
 
   it("renders cleaned categories without exposing raw Amazon nodes", async () => {

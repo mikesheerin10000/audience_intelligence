@@ -172,8 +172,11 @@ export default function TikTokBookDetail({
   }, [activeGroupId, bookTitle, groupIdsKey]);
 
   useEffect(() => {
-    setLoading(true);
-    setLoadError(null);
+    const isBackgroundPoll = detailReload > 0;
+    if (!isBackgroundPoll) {
+      setLoading(true);
+      setLoadError(null);
+    }
     const params = new URLSearchParams({ book_title: bookTitle });
     const requestGroupIds = activeGroupId != null ? [activeGroupId] : groupIds;
     requestGroupIds.forEach((id) => params.append("group_id", String(id)));
@@ -182,10 +185,16 @@ export default function TikTokBookDetail({
     })
       .then(setData)
       .catch((err) => {
-        setData(null);
-        setLoadError(err instanceof Error ? err.message : "Could not load book details.");
+        if (!isBackgroundPoll) {
+          setData(null);
+          setLoadError(err instanceof Error ? err.message : "Could not load book details.");
+        }
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!isBackgroundPoll) {
+          setLoading(false);
+        }
+      });
   }, [activeGroupId, bookTitle, detailReload, groupIdsKey]);
 
   const corroborationPollingTimedOut =

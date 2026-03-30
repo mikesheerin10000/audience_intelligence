@@ -20,6 +20,23 @@ const jsonResponse = (body: unknown, status = 200) =>
     }),
   );
 
+function deferredJsonResponse() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return {
+    promise,
+    resolve: (body: unknown, status = 200) =>
+      resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+  };
+}
+
 async function flushDetailLoad() {
   await act(async () => {
     await Promise.resolve();
@@ -216,5 +233,110 @@ describe("TikTokBookDetail polling", () => {
     await flushDetailLoad();
 
     expect(detailRequests).toBe(61);
+  });
+
+  it("keeps the loaded drawer content visible during background corroboration polling", async () => {
+    let detailRequests = 0;
+    const secondResponse = deferredJsonResponse();
+
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/tiktok/books/detail?")) {
+        detailRequests += 1;
+        if (detailRequests === 1) {
+          return jsonResponse({
+            mention: {
+              book_title: "Skybound",
+              book_author: "N. Ray",
+              post_count: 8,
+              total_views: 350,
+              first_seen: "2026-02-01",
+              last_seen: "2026-03-15",
+              topic_id: null,
+            },
+            posts: [],
+            kindle_signals: [],
+            kindle_matches: [],
+            corroboration: null,
+            corroboration_state: "pending",
+            corroboration_updated_at: "2026-03-28T12:00:00Z",
+            corroboration_source_statuses: {
+              google_trends: { status: "pending" },
+            },
+            adaptation_buzz_score: null,
+            adaptation_sample_comments: [],
+          });
+        }
+
+        return secondResponse.promise;
+      }
+
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    render(
+      <MemoryRouter>
+        <TikTokBookDetail
+          bookTitle="Skybound"
+          groupIds={[11, 12]}
+          groupOptions={[
+            { id: 11, name: "Romantasy" },
+            { id: 12, name: "BookTok General" },
+          ]}
+          onClose={() => undefined}
+        />
+      </MemoryRouter>,
+    );
+
+    await flushDetailLoad();
+
+    expect(screen.getByText("Aggregate activity across 2 contributing groups.")).toBeTruthy();
+    expect(screen.getByText("Pending")).toBeTruthy();
+
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    await flushDetailLoad();
+
+    expect(detailRequests).toBe(2);
+    expect(screen.queryByText("Loading...")).toBeNull();
+    expect(screen.getByText("Aggregate activity across 2 contributing groups.")).toBeTruthy();
+    expect(screen.getByText("Pending")).toBeTruthy();
+
+    secondResponse.resolve({
+      mention: {
+        book_title: "Skybound",
+        book_author: "N. Ray",
+        post_count: 8,
+        total_views: 350,
+        first_seen: "2026-02-01",
+        last_seen: "2026-03-15",
+        topic_id: null,
+      },
+      posts: [],
+      kindle_signals: [],
+      kindle_matches: [],
+      corroboration: {
+        google_trends: { recent_avg: 48 },
+      },
+      corroboration_state: "ready",
+      corroboration_updated_at: "2026-03-28T12:00:03Z",
+      corroboration_source_statuses: {
+        google_trends: { status: "matched" },
+      },
+      adaptation_buzz_score: null,
+      adaptation_sample_comments: [],
+    });
+
+    await flushDetailLoad();
+
+    expect(screen.getByText("48/100 interest")).toBeTruthy();
   });
 });

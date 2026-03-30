@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -174,6 +174,7 @@ describe("TikTokDiscovery", () => {
                 last_seen: "2026-03-15",
                 group_count: 2,
                 group_names: ["Romantasy", "BookTok General"],
+                group_ids: [11, 12],
                 topic_id: null,
                 first_group_id: 11,
                 velocity: 18,
@@ -763,6 +764,44 @@ describe("TikTokDiscovery", () => {
     ).toBeTruthy();
   });
 
+  it("opens an aggregate book drawer from a trending row", async () => {
+    render(
+      <MemoryRouter>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    const trendingHeading = await screen.findByRole("heading", {
+      name: "Trending Books (All Groups)",
+    });
+    const trendingCard = trendingHeading.closest(".card");
+    expect(trendingCard).toBeTruthy();
+
+    fireEvent.click(
+      within(trendingCard as HTMLElement).getByRole("button", {
+        name: "Skybound",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(
+        requestedUrls.some(
+          (url) =>
+            url.includes("/api/tiktok/books/detail?") &&
+            url.includes("book_title=Skybound") &&
+            url.includes("group_id=11") &&
+            url.includes("group_id=12"),
+        ),
+      ).toBe(true);
+    });
+
+    expect(screen.getByRole("button", { name: "All Groups" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Romantasy" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "BookTok General" }),
+    ).toBeTruthy();
+  });
+
   it("shows grouped TikTok videos with expandable snapshot history", async () => {
     render(
       <MemoryRouter>
@@ -894,6 +933,7 @@ describe("TikTokDiscovery", () => {
               last_seen: "2026-03-15",
               group_count: 2,
               group_names: ["Romantasy", "BookTok General"],
+              group_ids: [11, 12],
               topic_id: null,
               first_group_id: 11,
               velocity: 18,
