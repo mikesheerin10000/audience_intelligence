@@ -18,6 +18,7 @@ let fetchSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   invalidateCache();
+  sessionStorage.clear();
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
 
@@ -56,6 +57,7 @@ beforeEach(() => {
 
 afterEach(() => {
   invalidateCache();
+  sessionStorage.clear();
   fetchSpy.mockRestore();
 });
 

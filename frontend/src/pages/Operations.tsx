@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
 import type { AuthUser } from "../lib/auth";
+import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type { DiscoveryConfig, JobStartResponse, KindleCategory, Topic } from "../lib/types";
 import PageHeader from "../components/PageHeader";
 import JobConsole from "../components/JobConsole";
@@ -61,7 +62,7 @@ export default function Operations({ authUser = null }: OperationsProps) {
   const [categories, setCategories] = useState<KindleCategory[]>([]);
   const [config, setConfig] = useState<DiscoveryConfig | null>(null);
   const [missingKeys, setMissingKeys] = useState<string[]>([]);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = usePersistedJobId("operations");
   const [refreshKey, setRefreshKey] = useState(0);
   const [runDate, setRunDate] = useState(() => {
     const d = new Date();
@@ -161,6 +162,11 @@ export default function Operations({ authUser = null }: OperationsProps) {
       dry_run: tiktokRepairDryRun,
       topic_ids: ids,
     });
+  };
+
+  const handleJobDone = () => {
+    setJobId(null);
+    setRefreshKey((key) => key + 1);
   };
 
   return (
@@ -326,7 +332,7 @@ export default function Operations({ authUser = null }: OperationsProps) {
         </button>
       </div>
 
-      {jobId && <JobConsole jobId={jobId} />}
+      {jobId && <JobConsole jobId={jobId} onDone={handleJobDone} />}
 
       {tab === "pipeline" && (
         <div className="card">

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { getJson, postJson } from "../lib/api";
+import { ApiError, getJson, postJson } from "../lib/api";
 import type { JobStatus } from "../lib/types";
 
 type JobConsoleProps = {
@@ -55,8 +55,33 @@ export default function JobConsole({ jobId, onDone, onUpdate }: JobConsoleProps)
           onDoneRef.current?.(resp);
           return;
         }
-      } catch {
+      } catch (err) {
         if (!active) return;
+        if (err instanceof ApiError && err.status === 404) {
+          const missingMessage = "Job no longer exists on the server.";
+          const missingStatus: JobStatus = {
+            id: jobId,
+            label: status?.label ?? "Running job",
+            status: "error",
+            returncode: null,
+            started_at: status?.started_at ?? Date.now() / 1000,
+            ended_at: Date.now() / 1000,
+            lines: [...lines, missingMessage],
+            line_count: cursorRef.current + 1,
+            command_index: status?.command_index ?? 0,
+            command_total: status?.command_total ?? 0,
+            stage: "Missing job",
+            progress_current: null,
+            progress_total: null,
+            progress_message: missingMessage,
+            eta_seconds: null,
+          };
+          setLines((prev) => (prev.includes(missingMessage) ? prev : [...prev, missingMessage]));
+          setStatus(missingStatus);
+          onUpdateRef.current?.(missingStatus);
+          onDoneRef.current?.(missingStatus);
+          return;
+        }
       }
       delay = Math.min(delay * 1.5, 10000);
       setTimeout(poll, delay);

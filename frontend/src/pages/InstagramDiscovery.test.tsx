@@ -75,6 +75,7 @@ describe("InstagramDiscovery scan deduplication", () => {
 
   beforeEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     scanBodies.length = 0;
     requestedUrls.length = 0;
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -129,6 +130,7 @@ describe("InstagramDiscovery scan deduplication", () => {
 
   afterEach(() => {
     invalidateCache();
+    sessionStorage.clear();
     fetchSpy.mockRestore();
   });
 

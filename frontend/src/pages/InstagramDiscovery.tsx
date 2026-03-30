@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
+import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type {
   IGHeatmapGroup,
   IGSpikeAlert,
@@ -72,7 +73,7 @@ export default function InstagramDiscovery() {
   const [crossPlatform, setCrossPlatform] = useState<IGCrossPlatformSignal[]>([]);
   const [expandedGroupId, setExpandedGroupId] = useState<number | null>(null);
   const [timeline, setTimeline] = useState<InstagramTimelinePoint[]>([]);
-  const [jobId, setJobId] = useState<string | null>(null);
+  const [jobId, setJobId] = usePersistedJobId("instagram-discovery");
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [triageAlerts, setTriageAlerts] = useState<UnifiedAlert[]>([]);
