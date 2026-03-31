@@ -8,7 +8,11 @@ from typing import Any, Callable
 import requests
 
 from config.settings import KEEPA_API_KEY, KINDLE_BESTSELLER_LIMIT
-from db.app_config import count_tracked_kindle_rows, record_kindle_keepa_success
+from db.app_config import (
+    count_tracked_kindle_rows,
+    record_kindle_keepa_resume_state,
+    record_kindle_keepa_success,
+)
 from db.connection import execute_batch, execute_query, execute_write
 from scripts.backfill_keepa import (
     CSV_AMAZON_PRICE,
@@ -21,7 +25,7 @@ from scripts.backfill_keepa import (
     parse_interleaved,
 )
 from scripts.progress import emit_job_progress
-from sources.keepa_client import KeepaClient
+from sources.keepa_client import KeepaClient, KeepaQuotaExhausted
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +33,52 @@ _category_name_cache: dict[str, str] = {}
 
 KEEPA_CLIENT = KeepaClient(api_key=KEEPA_API_KEY, raise_on_error=True)
 DEFAULT_TOP_N = KINDLE_BESTSELLER_LIMIT
+MAX_REFILL_WAIT_MINUTES = 45
+REFILL_WAIT_BUFFER_SECONDS = 15
+
+
+def _quota_details(exc: Exception) -> dict[str, int | str | None] | None:
+    if isinstance(exc, KeepaQuotaExhausted):
+        return {
+            "reason": "keepa_tokens_exhausted",
+            "refill_in_minutes": exc.refill_in_minutes,
+            "tokens_left": exc.tokens_left,
+            "message": str(exc).strip() or "Keepa tokens exhausted",
+        }
+    refill_in = getattr(exc, "refill_in_minutes", None)
+    tokens_left = getattr(exc, "tokens_left", None)
+    if refill_in is not None or tokens_left is not None:
+        return {
+            "reason": "keepa_tokens_exhausted",
+            "refill_in_minutes": refill_in,
+            "tokens_left": tokens_left,
+            "message": str(exc).strip() or "Keepa tokens exhausted",
+        }
+    if not isinstance(exc, requests.RequestException):
+        return None
+    message = str(exc).strip()
+    lowered = message.lower()
+    looks_like_quota = (
+        "keepa" in lowered
+        and "token" in lowered
+        and ("exhaust" in lowered or "refill" in lowered)
+    )
+    if not looks_like_quota:
+        return None
+    return {
+        "reason": "keepa_tokens_exhausted",
+        "refill_in_minutes": refill_in,
+        "tokens_left": tokens_left,
+        "message": message or "Keepa tokens exhausted",
+    }
+
+
+def _refill_wait_seconds(refill_in_minutes: int | None) -> int | None:
+    if refill_in_minutes is None:
+        return None
+    if refill_in_minutes > MAX_REFILL_WAIT_MINUTES:
+        return None
+    return max(0, int(refill_in_minutes) * 60 + REFILL_WAIT_BUFFER_SECONDS)
 
 
 def run_shared_kindle_scan(
@@ -42,9 +92,10 @@ def run_shared_kindle_scan(
 ) -> dict[str, Any]:
     if not categories:
         return {
+            "status": "ok",
             "categories_requested": 0,
             "categories_scanned": 0,
-            "unique_asins": 0,
+            "categories_remaining": 0,
             "rows_written": 0,
             "category_rows": {},
         }
@@ -61,144 +112,111 @@ def run_shared_kindle_scan(
         )
 
     today = date.today()
-    category_asins: dict[int, list[str]] = {}
-    category_meta: dict[int, dict] = {}
-    all_unique_asins: set[str] = set()
-    total_slots = 0
-
-    for idx, cat in enumerate(categories, start=1):
-        cat_id = cat["id"]
-        node_id = cat["amazon_node_id"]
-        cat_name = cat["category_name"]
-
-        if progress_sender:
-            progress_sender(
-                stage="Collecting bestseller lists",
-                progress_current=idx - 1,
-                progress_total=total_categories,
-                message=f"Fetching bestsellers for {cat_name}",
-            )
-
-        if not force:
-            existing = execute_query(
-                "SELECT COUNT(*) as cnt FROM kindle_ranking WHERE category_id = %s AND snapshot_date = %s",
-                (cat_id, today),
-            )
-            threshold = _completion_threshold(top_n)
-            if existing and existing[0]["cnt"] >= threshold:
-                logger.info(
-                    "  Category '%s' already has %d rankings (>= %d), skipping",
-                    cat_name,
-                    existing[0]["cnt"],
-                    threshold,
-                )
-                continue
-
-        asins = fetch_best_sellers(node_id)
-        if not asins:
-            logger.warning("  No best sellers returned for %s", cat_name)
-            continue
-        asins = asins[:top_n]
-        category_asins[cat_id] = asins
-        category_meta[cat_id] = cat
-        total_slots += len(asins)
-        all_unique_asins.update(asins)
-        time.sleep(1)
-
-    unique_count = len(all_unique_asins)
-    saved_pct = round((1 - unique_count / max(total_slots, 1)) * 100, 1)
-    logger.info(
-        "Dedup: %d unique ASINs from %d category slots (%.1f%% saved)",
-        unique_count,
-        total_slots,
-        saved_pct,
-    )
-
-    if progress_sender and unique_count:
-        progress_sender(
-            stage="Fetching product data",
-            progress_current=0,
-            progress_total=unique_count,
-            message=f"Fetching {unique_count} unique products from Keepa",
-        )
-
-    products_by_asin: dict[str, dict] = {}
-    asin_list = sorted(all_unique_asins)
-    batch_size = 20
-    for i in range(0, len(asin_list), batch_size):
-        batch = asin_list[i : i + batch_size]
-        logger.info(
-            "  Fetching product batch %d-%d of %d",
-            i + 1,
-            i + len(batch),
-            len(asin_list),
-        )
-
-        try:
-            products = fetch_products_batch(batch)
-            for p in products:
-                asin = p.get("asin", "")
-                if asin:
-                    products_by_asin[asin] = p
-        except Exception as e:
-            logger.error("  Failed to fetch batch: %s", e)
-
-        if progress_sender:
-            progress_sender(
-                stage="Fetching product data",
-                progress_current=min(i + len(batch), unique_count),
-                progress_total=unique_count,
-                message=f"Fetched {min(i + len(batch), unique_count)}/{unique_count} products",
-            )
-        time.sleep(1)
-
     grand_total = 0
     category_rows: dict[str, int] = {}
-    for idx, (cat_id, asins) in enumerate(category_asins.items(), start=1):
-        cat = category_meta[cat_id]
-        cat_name = cat["category_name"]
+    categories_scanned = 0
+    categories_requested = len(categories)
 
-        if progress_sender:
-            progress_sender(
-                stage="Storing rankings",
-                progress_current=idx - 1,
-                progress_total=len(category_asins),
-                message=f"Storing {cat_name}",
-            )
+    for idx, cat in enumerate(categories):
+        while True:
+            if progress_sender:
+                progress_sender(
+                    stage="Pulling Kindle rankings",
+                    progress_current=categories_scanned,
+                    progress_total=total_categories,
+                    message=f"Scanning {cat['category_name']}",
+                )
+            try:
+                cat_total = scan_category(
+                    cat["id"],
+                    cat["amazon_node_id"],
+                    cat["category_name"],
+                    top_n=top_n,
+                    today_only=today_only,
+                    force=force,
+                )
+                category_rows[cat["category_name"]] = cat_total
+                grand_total += cat_total
+                categories_scanned += 1
+                if print_summary:
+                    print(f"  {cat['category_name']}: {cat_total} rows")
+                if progress_sender:
+                    progress_sender(
+                        stage="Pulling Kindle rankings",
+                        progress_current=categories_scanned,
+                        progress_total=total_categories,
+                        message=f"Finished {cat['category_name']}",
+                    )
+                break
+            except Exception as exc:
+                quota = _quota_details(exc)
+                if quota is None:
+                    raise
+                wait_seconds = _refill_wait_seconds(
+                    quota.get("refill_in_minutes")  # type: ignore[arg-type]
+                )
+                if wait_seconds is not None:
+                    logger.warning(
+                        "Keepa tokens exhausted while scanning %s; waiting %ss to resume",
+                        cat["category_name"],
+                        wait_seconds,
+                    )
+                    if progress_sender:
+                        progress_sender(
+                            stage="Waiting for Keepa refill",
+                            progress_current=categories_scanned,
+                            progress_total=total_categories,
+                            message=(
+                                f"Keepa tokens exhausted; waiting {wait_seconds}s before resuming "
+                                f"{cat['category_name']}"
+                            ),
+                            eta_seconds=wait_seconds,
+                        )
+                    time.sleep(wait_seconds)
+                    continue
 
-        cat_total = 0
-        for rank_pos, asin in enumerate(asins, start=1):
-            product = products_by_asin.get(asin)
-            if not product:
-                continue
-            price = extract_current_price(product)
-            csv_data = product.get("csv", [])
-            bsr = None
-            if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
-                pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
-                if pairs:
-                    _, bsr = pairs[-1]
-
-            book_id = upsert_book(product, price)
-            if book_id is None:
-                continue
-            insert_ranking(book_id, cat_id, rank_pos, bsr, price, today)
-            history_rows = store_bsr_history(
-                product, book_id, cat_id, today_only=today_only
-            )
-            cat_total += history_rows + 1
-
-        category_rows[cat_name] = cat_total
-        grand_total += cat_total
-        if print_summary:
-            print(f"  {cat_name}: {cat_total} rows")
-        if progress_sender:
-            progress_sender(
-                stage="Storing rankings",
-                progress_current=idx,
-                progress_total=len(category_asins),
-                message=f"Finished {cat_name}",
-            )
+                remaining_categories = categories[idx:]
+                record_kindle_keepa_resume_state(
+                    scan_date=today,
+                    remaining_categories=remaining_categories,
+                    top_n=top_n,
+                    today_only=today_only,
+                    force=force,
+                    reason=str(quota["reason"]),
+                    rows_written=grand_total,
+                    categories_scanned=categories_scanned,
+                    tokens_left=(
+                        int(quota["tokens_left"])
+                        if quota.get("tokens_left") is not None
+                        else None
+                    ),
+                    refill_in_minutes=(
+                        int(quota["refill_in_minutes"])
+                        if quota.get("refill_in_minutes") is not None
+                        else None
+                    ),
+                )
+                if progress_sender:
+                    progress_sender(
+                        stage="Kindle scan deferred",
+                        progress_current=categories_scanned,
+                        progress_total=total_categories,
+                        message=(
+                            f"Keepa tokens exhausted; deferred {len(remaining_categories)} "
+                            "categories to the next scheduled run"
+                        ),
+                    )
+                return {
+                    "status": "partial",
+                    "reason": quota["reason"],
+                    "categories_requested": categories_requested,
+                    "categories_scanned": categories_scanned,
+                    "categories_remaining": len(remaining_categories),
+                    "rows_written": grand_total,
+                    "category_rows": category_rows,
+                    "tokens_left": quota.get("tokens_left"),
+                    "refill_in_minutes": quota.get("refill_in_minutes"),
+                }
 
     if progress_sender:
         progress_sender(
@@ -211,9 +229,10 @@ def run_shared_kindle_scan(
         print(f"\nDone. {grand_total} total rows across {len(categories)} categories.")
 
     return {
+        "status": "ok",
         "categories_requested": total_categories,
-        "categories_scanned": len(category_asins),
-        "unique_asins": unique_count,
+        "categories_scanned": categories_scanned,
+        "categories_remaining": 0,
         "rows_written": grand_total,
         "category_rows": category_rows,
     }
@@ -547,7 +566,11 @@ def scan_category(
 
         try:
             products = fetch_products_batch(batch)
+        except KeepaQuotaExhausted:
+            raise
         except Exception as e:
+            if _quota_details(e) is not None:
+                raise
             logger.error("  Failed to fetch batch: %s", e)
             time.sleep(2)
             continue
@@ -650,11 +673,18 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             force=args.force,
             print_summary=True,
         )
-        mark_keepa_success_if_present(
-            source="scripts.scan_kindle_categories",
-            category_details=summary.get("category_rows"),
-            grand_total=summary.get("rows_written"),
-        )
+        if summary.get("status") == "ok":
+            mark_keepa_success_if_present(
+                source="scripts.scan_kindle_categories",
+                category_details=summary.get("category_rows"),
+                grand_total=summary.get("rows_written"),
+            )
+        else:
+            print(
+                "\nPartial scan complete. "
+                f"Deferred {summary.get('categories_remaining', 0)} categories "
+                "until the next scheduled run."
+            )
     elif args.category_id:
         cats = execute_query(
             "SELECT id, amazon_node_id, category_name FROM kindle_category WHERE id = %s",
@@ -670,22 +700,24 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             progress_total=1,
             message=f"Scanning {cat['category_name']}",
         )
-        rows_stored = scan_category(
-            cat["id"],
-            cat["amazon_node_id"],
-            cat["category_name"],
-            args.top_n,
+        summary = run_shared_kindle_scan(
+            [cat],
+            top_n=args.top_n,
             today_only=args.today_only,
             force=args.force,
+            progress_sender=emit_job_progress,
         )
-        mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
+        if summary.get("status") == "ok":
+            mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
         emit_job_progress(
             stage="Pulling Kindle rankings",
             progress_current=1,
             progress_total=1,
             message=f"Finished {cat['category_name']}",
         )
-        print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
+        print(
+            f"\nDone. {summary.get('rows_written', 0)} rows stored for {cat['category_name']}."
+        )
     elif args.node_id:
         cats = execute_query(
             "SELECT id, amazon_node_id, category_name FROM kindle_category WHERE amazon_node_id = %s",
@@ -701,19 +733,21 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             progress_total=1,
             message=f"Scanning {cat['category_name']}",
         )
-        rows_stored = scan_category(
-            cat["id"],
-            cat["amazon_node_id"],
-            cat["category_name"],
-            args.top_n,
+        summary = run_shared_kindle_scan(
+            [cat],
+            top_n=args.top_n,
             today_only=args.today_only,
             force=args.force,
+            progress_sender=emit_job_progress,
         )
-        mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
+        if summary.get("status") == "ok":
+            mark_keepa_success_if_present(source="scripts.scan_kindle_categories")
         emit_job_progress(
             stage="Pulling Kindle rankings",
             progress_current=1,
             progress_total=1,
             message=f"Finished {cat['category_name']}",
         )
-        print(f"\nDone. {rows_stored} rows stored for {cat['category_name']}.")
+        print(
+            f"\nDone. {summary.get('rows_written', 0)} rows stored for {cat['category_name']}."
+        )

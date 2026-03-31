@@ -11,6 +11,7 @@ from db.connection import execute_query, execute_write
 logger = logging.getLogger(__name__)
 
 KINDLE_KEEPA_LAST_SUCCESS_KEY = "kindle_keepa_last_success"
+KINDLE_KEEPA_RESUME_KEY = "kindle_keepa_resume"
 _table_ensured = False
 _table_ensure_lock = threading.Lock()
 
@@ -131,3 +132,63 @@ def count_tracked_kindle_rows(scan_date: date) -> int:
     if not rows:
         return 0
     return int(rows[0].get("cnt") or 0)
+
+
+def record_kindle_keepa_resume_state(
+    *,
+    scan_date: date,
+    remaining_categories: list[dict[str, Any]],
+    top_n: int,
+    today_only: bool,
+    force: bool,
+    reason: str,
+    rows_written: int,
+    categories_scanned: int,
+    tokens_left: int | None = None,
+    refill_in_minutes: int | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "scan_date": scan_date.isoformat(),
+        "remaining_categories": remaining_categories,
+        "top_n": top_n,
+        "today_only": today_only,
+        "force": force,
+        "reason": reason,
+        "rows_written": rows_written,
+        "categories_scanned": categories_scanned,
+        "updated_at": datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z"),
+    }
+    if tokens_left is not None:
+        payload["tokens_left"] = tokens_left
+    if refill_in_minutes is not None:
+        payload["refill_in_minutes"] = refill_in_minutes
+    set_json_config(KINDLE_KEEPA_RESUME_KEY, payload)
+
+
+def get_kindle_keepa_resume_state(
+    scan_date: date | None = None,
+) -> dict[str, Any] | None:
+    payload = get_json_config(KINDLE_KEEPA_RESUME_KEY)
+    if not payload:
+        return None
+    if scan_date is not None:
+        expected_date = scan_date.isoformat()
+        stored_date = payload.get("scan_date")
+        if stored_date != expected_date:
+            return None
+    return payload
+
+
+def clear_kindle_keepa_resume_state(scan_date: date | None = None) -> None:
+    if scan_date is not None:
+        payload = get_json_config(KINDLE_KEEPA_RESUME_KEY)
+        if not payload or payload.get("scan_date") != scan_date.isoformat():
+            return
+    ensure_app_config_table()
+    execute_write(
+        "DELETE FROM app_config WHERE config_key = %s",
+        [KINDLE_KEEPA_RESUME_KEY],
+    )
