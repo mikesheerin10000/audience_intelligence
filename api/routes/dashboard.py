@@ -140,6 +140,9 @@ def _finding_source_scores(finding: dict[str, object]) -> dict[str, float]:
 
 
 def _has_dashboard_broader_signal(source_scores: dict[str, float]) -> bool:
+    # Some older rows and test fixtures do not persist triage_source_scores.
+    # Treat missing scores as eligible rather than hiding potentially real
+    # findings behind incomplete historical metadata.
     if not source_scores:
         return True
     return (
@@ -172,7 +175,6 @@ def _finding_detected_date(finding: dict[str, object]) -> date | None:
 def _dashboard_priority(finding: dict[str, object], today: date) -> float:
     score = float(finding.get("corroboration_score") or 0.0)
     improvement = max(float(finding.get("improvement") or 0.0), 0.0)
-    source_scores = _finding_source_scores(finding)
     days_old = 30
     detected_date = _finding_detected_date(finding)
     if detected_date is not None:
@@ -181,12 +183,6 @@ def _dashboard_priority(finding: dict[str, object], today: date) -> float:
     priority = score
     priority += min(improvement, 2.0) * 5.0
     priority += max(0, 14 - days_old) * 0.5
-    if _has_dashboard_broader_signal(source_scores):
-        priority += 5.0
-    else:
-        priority -= 20.0
-    if _ai_brief_marks_low_signal(finding.get("ai_digest")):
-        priority -= 30.0
     return round(priority, 1)
 
 
@@ -196,6 +192,9 @@ def _curate_dashboard_findings(
     ranked = []
     for finding in findings:
         source_scores = _finding_source_scores(finding)
+        # Triage already demotes weak-breadth findings, but keep a defensive
+        # dashboard gate so older alerts triaged before recalibration and rows
+        # with partial persisted data cannot flood the shortlist.
         if not _has_dashboard_broader_signal(source_scores):
             continue
         if _ai_brief_marks_low_signal(finding.get("ai_digest")):
@@ -539,7 +538,8 @@ def _build_summary():
     alert_counts = {
         str(row["triage_status"]): int(row["cnt"]) for row in alert_count_rows
     }
-    high_alert_count = len(agent_findings)
+    visible_high_alert_count = len(agent_findings)
+    high_alert_count = alert_counts.get("high", 0)
     review_alert_count = alert_counts.get("medium", 0)
 
     surging = sum(
@@ -557,9 +557,9 @@ def _build_summary():
         parts.append(f"{surging} heating up")
     if cooling:
         parts.append(f"{cooling} cooling off")
-    if high_alert_count:
-        noun = "finding" if high_alert_count == 1 else "findings"
-        parts.append(f"{high_alert_count} high-signal {noun}")
+    if visible_high_alert_count:
+        noun = "finding" if visible_high_alert_count == 1 else "findings"
+        parts.append(f"{visible_high_alert_count} high-signal {noun}")
     elif review_alert_count:
         noun = "candidate" if review_alert_count == 1 else "candidates"
         parts.append(f"{review_alert_count} review {noun}")
@@ -579,6 +579,7 @@ def _build_summary():
         "agent_findings": agent_findings,
         "review_queue": review_queue,
         "high_alert_count": high_alert_count,
+        "visible_high_alert_count": visible_high_alert_count,
         "review_alert_count": review_alert_count,
         "summary_line": summary_line,
     }

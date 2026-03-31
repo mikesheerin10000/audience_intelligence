@@ -450,10 +450,36 @@ def test_build_summary_dedupes_filters_and_caps_agent_findings(monkeypatch):
 
     titles = [item["subject_title"] for item in summary["agent_findings"]]
     assert len(summary["agent_findings"]) == 15
+    assert summary["visible_high_alert_count"] == 15
+    assert summary["high_alert_count"] == 23
     assert titles.count("Duplicate Title") == 1
     assert "Press Driven" not in titles
     assert len(captured["finding_params"]) == 3
     assert "15 high-signal findings" in summary["summary_line"]
+
+
+def test_dashboard_priority_only_uses_ranking_inputs_once_filtered():
+    today = date(2026, 3, 31)
+    base = {
+        "corroboration_score": 81,
+        "improvement": 1.1,
+        "detected_date": date(2026, 3, 29),
+    }
+
+    low_signal_variant = {
+        **base,
+        "ai_digest": "This is background noise, not a cultural moment.",
+        "triage_source_scores": {},
+    }
+    retained_variant = {
+        **base,
+        "ai_digest": "Strong surge across platforms.",
+        "triage_source_scores": {"google_trends": 9.0},
+    }
+
+    assert dashboard._dashboard_priority(low_signal_variant, today) == dashboard._dashboard_priority(
+        retained_variant, today
+    )
 
 
 def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypatch):
