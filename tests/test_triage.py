@@ -103,8 +103,8 @@ class TestScoreCorroboration(unittest.TestCase):
             },
             "kindle",
         )
-        assert result.triage_status == "medium"
-        assert 20 <= result.score < 30
+        assert result.triage_status == "noise"
+        assert result.score < 32
         assert len(result.source_scores) == 3
 
     def test_strong_multi_source_high(self):
@@ -142,8 +142,8 @@ class TestScoreCorroboration(unittest.TestCase):
                 "details": {"velocity_ratio": 3.01},
             },
         )
-        assert result.triage_status == "medium"
-        assert 20 <= result.score < 40
+        assert result.triage_status == "noise"
+        assert result.score < 32
 
     def test_breadth_bonus_applied(self):
         single = score_corroboration({"google_trends": {"recent_avg": 50}}, "kindle")
@@ -204,9 +204,27 @@ class TestScoreCorroboration(unittest.TestCase):
         )
 
         assert without_origin.triage_status == "noise"
-        assert with_origin.triage_status == "medium"
+        assert with_origin.triage_status == "noise"
         assert with_origin.score > without_origin.score
         assert "origin_signal" in with_origin.source_scores
+
+    def test_kindle_single_confirming_source_cannot_reach_high(self):
+        result = score_corroboration(
+            {"google_trends": {"recent_avg": 100}},
+            "kindle",
+            origin={
+                "spike_metric": "bsr",
+                "current_value": 39,
+                "avg_7d": 39,
+                "avg_30d": 78,
+                "improvement": 1.0,
+                "details": {"velocity_ratio": 2.0},
+            },
+        )
+
+        assert result.score >= 35
+        assert result.triage_status == "medium"
+        assert any("Kindle high withheld" in reason for reason in result.reasons)
 
     def test_tiktok_high_requires_strong_origin_gate(self):
         corroboration = {
@@ -305,20 +323,24 @@ def test_kindle_auto_surface_end_to_end_for_strong_medium_alert():
 
     origin = {
         "spike_metric": "bsr",
-        "current_value": 1800,
-        "avg_7d": 1800,
-        "avg_30d": 4000,
-        "improvement": 0.55,
+        "current_value": 500,
+        "avg_7d": 500,
+        "avg_30d": 1500,
+        "improvement": 1.0,
         "details": {"velocity_ratio": 2.2},
     }
     corroboration = {
-        "google_trends": {"recent_avg": 70},
+        "tiktok": {
+            "recent_posts": 50,
+            "total_views": 500000,
+            "unique_creators": 25,
+        },
     }
 
     result = score_corroboration(corroboration, "kindle", origin=origin)
 
     assert result.triage_status == "medium"
-    assert 28 <= result.score < 30
+    assert 34 <= result.score < 35
     assert (
         should_auto_surface(result, "kindle", origin, {"is_likely_promo": False})
         is True
@@ -330,17 +352,17 @@ def test_kindle_auto_surface_for_strong_medium_alert():
 
     origin = {
         "spike_metric": "bsr",
-        "current_value": 1800,
-        "avg_7d": 1800,
-        "avg_30d": 4000,
-        "improvement": 0.55,
+        "current_value": 500,
+        "avg_7d": 500,
+        "avg_30d": 1500,
+        "improvement": 1.0,
         "details": {"velocity_ratio": 2.2},
     }
     result = TriageResult(
-        score=28.8,
+        score=34.0,
         triage_status="medium",
         reasons=[],
-        source_scores={"google_trends": 10.5, "origin_signal": 8.8},
+        source_scores={"tiktok": 12.0, "origin_signal": 12.0},
     )
     assert (
         should_auto_surface(result, "kindle", origin, {"is_likely_promo": False})
@@ -353,17 +375,17 @@ def test_kindle_auto_surface_rejects_promo_spike():
 
     origin = {
         "spike_metric": "bsr",
-        "current_value": 1800,
-        "avg_7d": 1800,
-        "avg_30d": 4000,
-        "improvement": 0.55,
+        "current_value": 500,
+        "avg_7d": 500,
+        "avg_30d": 1500,
+        "improvement": 1.0,
         "details": {"velocity_ratio": 2.2},
     }
     result = TriageResult(
-        score=28.8,
+        score=34.0,
         triage_status="medium",
         reasons=[],
-        source_scores={"google_trends": 10.5, "origin_signal": 8.8},
+        source_scores={"tiktok": 12.0, "origin_signal": 12.0},
     )
 
     base = json.dumps({"is_likely_promo": False})
@@ -378,18 +400,18 @@ def test_kindle_auto_surface_requires_confirming_non_origin_source():
 
     origin = {
         "spike_metric": "bsr",
-        "current_value": 1800,
-        "avg_7d": 1800,
-        "avg_30d": 4000,
-        "improvement": 0.55,
+        "current_value": 500,
+        "avg_7d": 500,
+        "avg_30d": 1500,
+        "improvement": 1.0,
         "details": {"velocity_ratio": 2.2},
     }
     details = {"is_likely_promo": False}
     result = TriageResult(
-        score=28.8,
+        score=34.0,
         triage_status="medium",
         reasons=[],
-        source_scores={"origin_signal": 9.0},
+        source_scores={"origin_signal": 12.0},
     )
 
     assert should_auto_surface(result, "kindle", origin, details) is False

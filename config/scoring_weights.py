@@ -27,17 +27,21 @@ CORROBORATION_WEIGHTS = {
     "instagram": 10,
 }
 
-# TODO: Revisit these demo-aggressive thresholds after the client demo once the
-# queue has more real corroborated examples.
+# Tuned to keep the agent findings queue intentionally selective: most
+# single-source or borderline alerts should stay in review or noise instead of
+# surfacing as high-confidence findings.
 TRIAGE_THRESHOLDS = {
-    "high": 30,
-    "medium": 20,
+    "high": 35,
+    "medium": 32,
 }
 
 BREADTH_BONUS_PER_SOURCE = 10
 STRONG_SIGNAL_BONUS = 10
-KINDLE_AUTO_SURFACE_SCORE_THRESHOLD = 28
-KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE = 6
+# Kindle auto-surface is now a narrow escape hatch for strong medium alerts,
+# not a second broad path into the findings queue.
+KINDLE_AUTO_SURFACE_SCORE_THRESHOLD = 34
+KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE = 8
+KINDLE_HIGH_MIN_CONFIRMING_SOURCES = 2
 
 ABSOLUTE_THRESHOLDS = {
     "interest_over_time": 50,
