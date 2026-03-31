@@ -317,7 +317,7 @@ def test_build_summary_includes_persisted_web_intel_summary(monkeypatch):
     )
 
 
-def test_build_summary_dedupes_filters_and_caps_agent_findings(monkeypatch):
+def test_build_summary_dedupes_agent_findings_without_hiding_high_alerts(monkeypatch):
     captured = {"finding_sql": None, "finding_params": None}
 
     def fake_query(sql, params=None):
@@ -449,13 +449,13 @@ def test_build_summary_dedupes_filters_and_caps_agent_findings(monkeypatch):
     summary = dashboard._build_summary()
 
     titles = [item["subject_title"] for item in summary["agent_findings"]]
-    assert len(summary["agent_findings"]) == 15
-    assert summary["visible_high_alert_count"] == 15
+    assert len(summary["agent_findings"]) == 22
+    assert summary["visible_high_alert_count"] == 22
     assert summary["high_alert_count"] == 23
     assert titles.count("Duplicate Title") == 1
-    assert "Press Driven" not in titles
+    assert "Press Driven" in titles
     assert len(captured["finding_params"]) == 3
-    assert "15 high-signal findings" in summary["summary_line"]
+    assert "22 high-signal findings" in summary["summary_line"]
 
 
 def test_dashboard_priority_only_uses_ranking_inputs_once_filtered():

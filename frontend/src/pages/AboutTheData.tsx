@@ -244,7 +244,7 @@ const sections: FaqSection[] = [
         id: "agent-findings-curation",
         question: "Why can Agent Findings show fewer items than the total high-signal alerts?",
         answer:
-          "The homepage Agent Findings section in Inbox is a curated shortlist, not a raw dump of every alert with triage_status=high. The system ranks recent high alerts, deduplicates repeated sightings of the same book, caps the list length, and filters out items that still look too narrow for the homepage \u2014 for example alerts with limited broader-signal support or AI Brief language that explicitly describes them as low-signal or not a real breakout. Those filtered-out high alerts do not move into Review Queue, because Review Queue is only for medium-confidence alerts. They remain available in the source-specific alert views and alert APIs; they just do not make the homepage shortlist.",
+          "Agent Findings now shows the full deduped set of recent high-confidence alerts in Inbox, and the list is paginated on the page. The count can still be slightly lower than the raw number of high alerts when the same book was detected multiple times, because repeated sightings are collapsed into one finding. Review Queue is separate: it only contains medium-confidence alerts.",
       },
       {
         id: "signal-colors",
@@ -256,7 +256,7 @@ const sections: FaqSection[] = [
         id: "portfolio-vs-discovery",
         question: "What's the difference between Portfolio Signals and New Discoveries?",
         answer:
-          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first, then Inbox shows only a curated shortlist of the strongest recent high-confidence alerts. Medium-confidence discoveries remain in Review Queue, and lower-confidence ones remain noise.",
+          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first, then Inbox shows the deduped, paginated set of recent high-confidence alerts in Agent Findings. Medium-confidence discoveries remain in Review Queue, and lower-confidence ones remain noise.",
       },
       {
         id: "agent-findings-briefs",

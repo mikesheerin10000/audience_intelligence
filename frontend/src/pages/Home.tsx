@@ -275,8 +275,8 @@ export default function Home() {
         <div>
           <strong style={{ display: "block", marginBottom: "0.25rem" }}>Full source queues</strong>
           <p className="muted" style={{ margin: 0, fontSize: "0.85rem", lineHeight: 1.6 }}>
-            Agent Findings is a curated shortlist of the strongest recent alerts. Use the source queues
-            below to inspect the full Kindle and TikTok backlogs directly.
+            Agent Findings is the Inbox view of recent high-signal alerts. Use the source queues
+            below when you want to inspect the full Kindle and TikTok feeds directly.
           </p>
         </div>
         <div className="button-row" style={{ flexWrap: "wrap" }}>
@@ -292,7 +292,7 @@ export default function Home() {
         <section>
           <h2 className="section-title">Agent Findings</h2>
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
-            Curated top high-signal alerts selected from recent Kindle and TikTok discovery runs.
+            Deduped list of recent high-signal alerts from Kindle and TikTok discovery runs.
           </p>
           {agentFindings.length > 0 && (
             <div
@@ -306,7 +306,7 @@ export default function Home() {
               }}
             >
               <span className="muted" style={{ fontSize: "0.8rem" }}>
-                Showing {agentFindings.length} of {data?.high_alert_count ?? agentFindings.length} high-signal alerts
+                {agentFindings.length} {agentFindings.length === 1 ? "finding" : "findings"}
               </span>
               <label
                 style={{
