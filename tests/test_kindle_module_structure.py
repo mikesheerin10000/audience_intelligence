@@ -101,6 +101,15 @@ def test_run_shared_kindle_scan_empty():
     summary = run_shared_kindle_scan([])
     assert summary["categories_requested"] == 0
     assert summary["rows_written"] == 0
+    assert "unique_asins" not in summary
+
+
+def test_quota_details_does_not_treat_arbitrary_keepa_token_messages_as_quota():
+    import scripts.scan_kindle_categories as scan_script
+
+    exc = RuntimeError("Keepa token refill parser crashed")
+
+    assert scan_script._quota_details(exc) is None
 
 
 def test_run_shared_kindle_scan_waits_and_resumes_after_short_keepa_refill(
@@ -250,10 +259,11 @@ def test_run_kindle_discovery_phase_resumes_from_saved_checkpoint(monkeypatch):
         daily_discovery,
         "get_kindle_keepa_resume_state",
         lambda scan_date=None: {
-            "scan_date": date.today().isoformat(),
+            "scan_date": "2026-03-30",
             "remaining_categories": resumed_categories,
             "top_n": 25,
             "today_only": True,
+            "force": True,
         },
         raising=False,
     )
@@ -266,10 +276,11 @@ def test_run_kindle_discovery_phase_resumes_from_saved_checkpoint(monkeypatch):
         ],
     )
 
-    def fake_scan(categories, *, top_n, today_only=False, **kwargs):
+    def fake_scan(categories, *, top_n, today_only=False, force=False, **kwargs):
         captured["categories"] = categories
         captured["top_n"] = top_n
         captured["today_only"] = today_only
+        captured["force"] = force
         return {"status": "partial", "categories_scanned": 1, "rows_written": 10}
 
     monkeypatch.setattr(daily_discovery, "run_shared_kindle_scan", fake_scan)
@@ -280,6 +291,52 @@ def test_run_kindle_discovery_phase_resumes_from_saved_checkpoint(monkeypatch):
     assert captured["categories"] == resumed_categories
     assert captured["top_n"] == 25
     assert captured["today_only"] is True
+    assert captured["force"] is True
+
+
+def test_run_kindle_discovery_phase_clears_resume_state_for_original_scan_date(
+    monkeypatch,
+):
+    from jobs import daily_discovery
+
+    cleared = []
+    monkeypatch.setattr(
+        daily_discovery,
+        "get_kindle_keepa_resume_state",
+        lambda scan_date=None: {
+            "scan_date": "2026-03-30",
+            "remaining_categories": [],
+            "top_n": 25,
+            "today_only": True,
+            "force": False,
+        },
+        raising=False,
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_shared_kindle_scan",
+        lambda *args, **kwargs: {"status": "ok", "categories_scanned": 0, "rows_written": 0},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "clear_kindle_keepa_resume_state",
+        lambda scan_date=None: cleared.append(scan_date),
+    )
+
+    daily_discovery.run_kindle_discovery_phase()
+
+    assert cleared == [date(2026, 3, 30)]
+
+
+def test_get_kindle_keepa_resume_state_returns_saved_resume_without_date_filter(
+    monkeypatch,
+):
+    from db import app_config
+
+    payload = {"scan_date": "2026-03-30", "remaining_categories": [{"id": 1}]}
+    monkeypatch.setattr(app_config, "get_json_config", lambda key: payload)
+
+    assert app_config.get_kindle_keepa_resume_state() == payload
 
 
 def test_run_phase_preserves_partial_payload(monkeypatch):

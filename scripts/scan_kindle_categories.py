@@ -38,18 +38,33 @@ REFILL_WAIT_BUFFER_SECONDS = 15
 
 
 def _quota_details(exc: Exception) -> dict[str, int | str | None] | None:
+    if isinstance(exc, KeepaQuotaExhausted):
+        return {
+            "reason": "keepa_tokens_exhausted",
+            "refill_in_minutes": exc.refill_in_minutes,
+            "tokens_left": exc.tokens_left,
+            "message": str(exc).strip() or "Keepa tokens exhausted",
+        }
     refill_in = getattr(exc, "refill_in_minutes", None)
     tokens_left = getattr(exc, "tokens_left", None)
+    if refill_in is not None or tokens_left is not None:
+        return {
+            "reason": "keepa_tokens_exhausted",
+            "refill_in_minutes": refill_in,
+            "tokens_left": tokens_left,
+            "message": str(exc).strip() or "Keepa tokens exhausted",
+        }
+    if not isinstance(exc, requests.RequestException):
+        return None
     message = str(exc).strip()
     lowered = message.lower()
-    if refill_in is None and tokens_left is None:
-        looks_like_quota = (
-            "keepa" in lowered
-            and "token" in lowered
-            and ("exhaust" in lowered or "refill" in lowered)
-        )
-        if not looks_like_quota:
-            return None
+    looks_like_quota = (
+        "keepa" in lowered
+        and "token" in lowered
+        and ("exhaust" in lowered or "refill" in lowered)
+    )
+    if not looks_like_quota:
+        return None
     return {
         "reason": "keepa_tokens_exhausted",
         "refill_in_minutes": refill_in,
@@ -81,7 +96,6 @@ def run_shared_kindle_scan(
             "categories_requested": 0,
             "categories_scanned": 0,
             "categories_remaining": 0,
-            "unique_asins": 0,
             "rows_written": 0,
             "category_rows": {},
         }
@@ -198,7 +212,6 @@ def run_shared_kindle_scan(
                     "categories_requested": categories_requested,
                     "categories_scanned": categories_scanned,
                     "categories_remaining": len(remaining_categories),
-                    "unique_asins": 0,
                     "rows_written": grand_total,
                     "category_rows": category_rows,
                     "tokens_left": quota.get("tokens_left"),
@@ -220,7 +233,6 @@ def run_shared_kindle_scan(
         "categories_requested": total_categories,
         "categories_scanned": categories_scanned,
         "categories_remaining": 0,
-        "unique_asins": 0,
         "rows_written": grand_total,
         "category_rows": category_rows,
     }

@@ -324,6 +324,7 @@ def test_kindle_force_scan_bypasses_skip_check(monkeypatch):
             "--top-n",
             "50",
             "--today-only",
+            "--force",
         ],
         [
             operations.PYTHON,

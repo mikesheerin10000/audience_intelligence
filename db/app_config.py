@@ -174,10 +174,11 @@ def get_kindle_keepa_resume_state(
     payload = get_json_config(KINDLE_KEEPA_RESUME_KEY)
     if not payload:
         return None
-    expected_date = (scan_date or date.today()).isoformat()
-    stored_date = payload.get("scan_date")
-    if stored_date != expected_date:
-        return None
+    if scan_date is not None:
+        expected_date = scan_date.isoformat()
+        stored_date = payload.get("scan_date")
+        if stored_date != expected_date:
+            return None
     return payload
 
 

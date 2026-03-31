@@ -219,14 +219,18 @@ def run_kindle_discovery_phase() -> dict[str, Any]:
         else settings.KINDLE_BESTSELLER_LIMIT
     )
     today_only = bool(resume_state.get("today_only", False)) if resume_state else False
+    force = bool(resume_state.get("force", False)) if resume_state else False
     summary = run_shared_kindle_scan(
         categories,
         top_n=top_n,
         today_only=today_only,
+        force=force,
         progress_sender=None,
     )
     if summary.get("status") == "ok":
-        clear_kindle_keepa_resume_state()
+        clear_kindle_keepa_resume_state(
+            date.fromisoformat(resume_state["scan_date"]) if resume_state else None
+        )
     return summary
 
 
