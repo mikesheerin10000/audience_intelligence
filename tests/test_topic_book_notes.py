@@ -542,9 +542,13 @@ def test_topic_metrics_skips_tiktok_context_queries_when_no_keyword_rows(monkeyp
             "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
             in normalized
         ):
-            raise AssertionError("should not query top_posts when there are no keyword rows")
+            raise AssertionError(
+                "should not query top_posts when there are no keyword rows"
+            )
         if "LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id" in normalized:
-            raise AssertionError("should not query match context when there are no keyword rows")
+            raise AssertionError(
+                "should not query match context when there are no keyword rows"
+            )
         raise AssertionError(f"unexpected query: {sql}")
 
     monkeypatch.setattr(topics_route, "date", FixedDate)

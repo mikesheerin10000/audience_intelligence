@@ -178,9 +178,13 @@ def test_keyword_timeline_skips_context_queries_when_no_keyword_rows(monkeypatch
             "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
             in normalized
         ):
-            raise AssertionError("should not query top_posts when there are no keyword rows")
+            raise AssertionError(
+                "should not query top_posts when there are no keyword rows"
+            )
         if "LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id" in normalized:
-            raise AssertionError("should not query match context when there are no keyword rows")
+            raise AssertionError(
+                "should not query match context when there are no keyword rows"
+            )
         raise AssertionError(f"unexpected query: {sql}")
 
     monkeypatch.setattr(keyword_route, "_safe_query", fake_query)
