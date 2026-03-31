@@ -168,7 +168,9 @@ def record_kindle_keepa_resume_state(
     set_json_config(KINDLE_KEEPA_RESUME_KEY, payload)
 
 
-def get_kindle_keepa_resume_state(scan_date: date | None = None) -> dict[str, Any] | None:
+def get_kindle_keepa_resume_state(
+    scan_date: date | None = None,
+) -> dict[str, Any] | None:
     payload = get_json_config(KINDLE_KEEPA_RESUME_KEY)
     if not payload:
         return None

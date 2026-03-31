@@ -137,18 +137,24 @@ def test_run_shared_kindle_scan_waits_and_resumes_after_short_keepa_refill(
     monkeypatch.setattr(
         scan_script,
         "fetch_products_batch",
-        lambda asins: [{"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins],
+        lambda asins: [
+            {"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins
+        ],
     )
-    monkeypatch.setattr(scan_script, "upsert_book", lambda product, price: product["asin"])
+    monkeypatch.setattr(
+        scan_script, "upsert_book", lambda product, price: product["asin"]
+    )
     monkeypatch.setattr(
         scan_script,
         "insert_ranking",
-        lambda book_id, category_id, rank_position, bsr, price, snapshot_date: inserted.append(
-            (book_id, category_id, rank_position)
+        lambda book_id, category_id, rank_position, bsr, price, snapshot_date: (
+            inserted.append((book_id, category_id, rank_position))
         ),
     )
     monkeypatch.setattr(scan_script, "store_bsr_history", lambda *args, **kwargs: 0)
-    monkeypatch.setattr(scan_script.time, "sleep", lambda seconds: sleeps.append(seconds))
+    monkeypatch.setattr(
+        scan_script.time, "sleep", lambda seconds: sleeps.append(seconds)
+    )
 
     summary = scan_script.run_shared_kindle_scan(
         categories,
@@ -194,14 +200,18 @@ def test_run_shared_kindle_scan_persists_resume_checkpoint_for_long_refill(
     monkeypatch.setattr(
         scan_script,
         "fetch_products_batch",
-        lambda asins: [{"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins],
+        lambda asins: [
+            {"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins
+        ],
     )
-    monkeypatch.setattr(scan_script, "upsert_book", lambda product, price: product["asin"])
+    monkeypatch.setattr(
+        scan_script, "upsert_book", lambda product, price: product["asin"]
+    )
     monkeypatch.setattr(
         scan_script,
         "insert_ranking",
-        lambda book_id, category_id, rank_position, bsr, price, snapshot_date: inserted.append(
-            (book_id, category_id, rank_position)
+        lambda book_id, category_id, rank_position, bsr, price, snapshot_date: (
+            inserted.append((book_id, category_id, rank_position))
         ),
     )
     monkeypatch.setattr(scan_script, "store_bsr_history", lambda *args, **kwargs: 0)

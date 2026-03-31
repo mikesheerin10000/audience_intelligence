@@ -11,8 +11,8 @@ from db.app_config import (
     clear_kindle_keepa_resume_state,
     count_tracked_kindle_rows,
     ensure_app_config_table,
-    get_kindle_keepa_resume_state,
     get_json_config,
+    get_kindle_keepa_resume_state,
     record_kindle_keepa_success,
     set_json_config,
 )
@@ -213,7 +213,11 @@ def run_kindle_discovery_phase() -> dict[str, Any]:
         if resume_state
         else get_tracked_categories()
     )
-    top_n = int(resume_state.get("top_n", settings.KINDLE_BESTSELLER_LIMIT)) if resume_state else settings.KINDLE_BESTSELLER_LIMIT
+    top_n = (
+        int(resume_state.get("top_n", settings.KINDLE_BESTSELLER_LIMIT))
+        if resume_state
+        else settings.KINDLE_BESTSELLER_LIMIT
+    )
     today_only = bool(resume_state.get("today_only", False)) if resume_state else False
     summary = run_shared_kindle_scan(
         categories,
