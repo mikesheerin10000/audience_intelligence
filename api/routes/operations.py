@@ -247,6 +247,7 @@ def operations_kindle_scan(payload: KindleScanRequest, request: Request):
         scan_cmd.append("--all")
     scan_cmd += ["--top-n", str(payload.top_n)]
     scan_cmd.append("--today-only")
+    scan_cmd.append("--strict-today-only")
     if payload.force:
         scan_cmd.append("--force")
 

@@ -232,6 +232,7 @@ def test_kindle_scan_starts_two_stage_job_with_labels(monkeypatch):
             "--top-n",
             "75",
             "--today-only",
+            "--strict-today-only",
         ],
         [
             operations.PYTHON,
@@ -324,6 +325,7 @@ def test_kindle_force_scan_bypasses_skip_check(monkeypatch):
             "--top-n",
             "50",
             "--today-only",
+            "--strict-today-only",
             "--force",
         ],
         [

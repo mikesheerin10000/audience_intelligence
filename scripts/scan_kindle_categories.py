@@ -86,6 +86,7 @@ def run_shared_kindle_scan(
     *,
     top_n: int = DEFAULT_TOP_N,
     today_only: bool = False,
+    strict_today_only: bool = False,
     force: bool = False,
     progress_sender: Callable[..., None] | None = emit_job_progress,
     print_summary: bool = False,
@@ -101,13 +102,14 @@ def run_shared_kindle_scan(
         }
 
     total_categories = len(categories)
+    total_progress_units = max(1, total_categories * max(1, top_n))
     if print_summary:
         print(f"Scanning {total_categories} tracked categories...")
     if progress_sender:
         progress_sender(
             stage="Pulling Kindle rankings",
             progress_current=0,
-            progress_total=total_categories,
+            progress_total=total_progress_units,
             message=f"Starting Keepa scan for {total_categories} categories",
         )
 
@@ -133,7 +135,11 @@ def run_shared_kindle_scan(
                     cat["category_name"],
                     top_n=top_n,
                     today_only=today_only,
+                    strict_today_only=strict_today_only,
                     force=force,
+                    progress_sender=progress_sender,
+                    progress_current_base=idx * top_n,
+                    progress_total=total_progress_units,
                 )
                 category_rows[cat["category_name"]] = cat_total
                 grand_total += cat_total
@@ -143,8 +149,8 @@ def run_shared_kindle_scan(
                 if progress_sender:
                     progress_sender(
                         stage="Pulling Kindle rankings",
-                        progress_current=categories_scanned,
-                        progress_total=total_categories,
+                        progress_current=min((idx + 1) * top_n, total_progress_units),
+                        progress_total=total_progress_units,
                         message=f"Finished {cat['category_name']}",
                     )
                 break
@@ -164,8 +170,8 @@ def run_shared_kindle_scan(
                     if progress_sender:
                         progress_sender(
                             stage="Waiting for Keepa refill",
-                            progress_current=categories_scanned,
-                            progress_total=total_categories,
+                            progress_current=idx * top_n,
+                            progress_total=total_progress_units,
                             message=(
                                 f"Keepa tokens exhausted; waiting {wait_seconds}s before resuming "
                                 f"{cat['category_name']}"
@@ -199,8 +205,8 @@ def run_shared_kindle_scan(
                 if progress_sender:
                     progress_sender(
                         stage="Kindle scan deferred",
-                        progress_current=categories_scanned,
-                        progress_total=total_categories,
+                        progress_current=idx * top_n,
+                        progress_total=total_progress_units,
                         message=(
                             f"Keepa tokens exhausted; deferred {len(remaining_categories)} "
                             "categories to the next scheduled run"
@@ -221,8 +227,8 @@ def run_shared_kindle_scan(
     if progress_sender:
         progress_sender(
             stage="Pulling Kindle rankings",
-            progress_current=total_categories,
-            progress_total=total_categories,
+            progress_current=total_progress_units,
+            progress_total=total_progress_units,
             message="Keepa category scan complete",
         )
     if print_summary:
@@ -445,7 +451,13 @@ def _completion_threshold(top_n: int) -> int:
     return max(1, math.ceil(top_n * 0.8))
 
 
-def store_bsr_history(product, book_id, category_db_id, today_only=False):
+def store_bsr_history(
+    product,
+    book_id,
+    category_db_id,
+    today_only=False,
+    strict_today_only=False,
+):
     csv_data = product.get("csv", [])
     today = date.today()
 
@@ -477,7 +489,7 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
 
     # Single query: get history counts for all categories this book touches
     all_cat_ids = {category_db_id} | set(sub_categories.keys())
-    if today_only:
+    if today_only and not strict_today_only:
         history_counts = _get_history_counts(book_id, all_cat_ids)
     else:
         history_counts = {}
@@ -491,6 +503,8 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
             today_only and history_counts.get(category_db_id, 0) >= MIN_HISTORY_POINTS
         )
         for d in sorted(daily_bsr):
+            if strict_today_only and d != today:
+                continue
             if skip_cat and d != today:
                 continue
             batch_params.append(
@@ -502,6 +516,8 @@ def store_bsr_history(product, book_id, category_db_id, today_only=False):
             today_only and history_counts.get(sub_cat_db_id, 0) >= MIN_HISTORY_POINTS
         )
         for d in sorted(daily):
+            if strict_today_only and d != today:
+                continue
             if skip_sub and d != today:
                 continue
             batch_params.append(
@@ -520,7 +536,11 @@ def scan_category(
     category_name,
     top_n=DEFAULT_TOP_N,
     today_only=False,
+    strict_today_only=False,
     force=False,
+    progress_sender: Callable[..., None] | None = None,
+    progress_current_base: int = 0,
+    progress_total: int | None = None,
 ):
     logger.info(
         "Scanning category: %s (node %s, top %d, today_only=%s, force=%s)",
@@ -554,6 +574,13 @@ def scan_category(
 
     asins = asins[:top_n]
     logger.info("  Got %d ASINs from best sellers list", len(asins))
+    if progress_sender and progress_total is not None:
+        progress_sender(
+            stage="Pulling Kindle rankings",
+            progress_current=progress_current_base,
+            progress_total=progress_total,
+            message=f"{category_name} 0/{len(asins)} books",
+        )
 
     total_rows = 0
 
@@ -595,9 +622,21 @@ def scan_category(
             insert_ranking(book_id, category_db_id, rank_pos, bsr, price, today)
 
             history_rows = store_bsr_history(
-                product, book_id, category_db_id, today_only=today_only
+                product,
+                book_id,
+                category_db_id,
+                today_only=today_only,
+                strict_today_only=strict_today_only,
             )
             total_rows += history_rows + 1
+
+            if progress_sender and progress_total is not None:
+                progress_sender(
+                    stage="Pulling Kindle rankings",
+                    progress_current=min(progress_current_base + rank_pos, progress_total),
+                    progress_total=progress_total,
+                    message=f"{category_name} {rank_pos}/{len(asins)} books",
+                )
 
             logger.info(
                 "    #%d %s by %s | BSR=%s price=$%s | %d history rows",
@@ -651,6 +690,11 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
         help="Only store today's BSR snapshot (skip re-writing full history)",
     )
     parser.add_argument(
+        "--strict-today-only",
+        action="store_true",
+        help="For manual scans, write only the current-day snapshot without sparse-history catch-up",
+    )
+    parser.add_argument(
         "--force",
         action="store_true",
         help="Bypass skip check and re-scan even if category already has data for today",
@@ -670,6 +714,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             categories,
             top_n=args.top_n,
             today_only=args.today_only,
+            strict_today_only=args.strict_today_only,
             force=args.force,
             print_summary=True,
         )
@@ -704,6 +749,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             [cat],
             top_n=args.top_n,
             today_only=args.today_only,
+            strict_today_only=args.strict_today_only,
             force=args.force,
             progress_sender=emit_job_progress,
         )
@@ -737,6 +783,7 @@ if __name__ == "__main__":  # pylint: disable=invalid-name
             [cat],
             top_n=args.top_n,
             today_only=args.today_only,
+            strict_today_only=args.strict_today_only,
             force=args.force,
             progress_sender=emit_job_progress,
         )
