@@ -357,7 +357,7 @@ def _build_summary():
             }
         )
 
-    def _load_findings(triage_status: str, limit: int = 5):
+    def _load_findings(triage_status: str):
         statuses = ["new", "promoted"] if triage_status == "high" else ["new"]
         rows = _safe_query(
             """
@@ -374,9 +374,8 @@ def _build_summary():
               AND detected_date >= %s
               AND status = ANY(%s)
             ORDER BY corroboration_score DESC NULLS LAST
-            LIMIT %s
             """,
-            [triage_status, dashboard_cutoff, statuses, limit],
+            [triage_status, dashboard_cutoff, statuses],
         )
         findings = [dict(r) for r in rows]
         for finding in findings:

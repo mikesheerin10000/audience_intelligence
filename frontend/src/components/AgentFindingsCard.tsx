@@ -1,7 +1,12 @@
 import { Link } from "react-router-dom";
 
 import { relativeDate } from "../lib/dates";
-import { triageConfidenceLabel, triageScoreText, triageScoreTitle } from "../lib/format";
+import {
+  normalizeAiBriefText,
+  triageConfidenceLabel,
+  triageScoreText,
+  triageScoreTitle,
+} from "../lib/format";
 import type { AgentFinding } from "../lib/types";
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -34,6 +39,7 @@ export default function AgentFindingsCard({
   const confidenceLabel = triageConfidenceLabel(finding.triage_status);
   const scoreText = triageScoreText(finding.corroboration_score);
   const scoreTitle = triageScoreTitle(finding.corroboration_score, finding.triage_reasons);
+  const aiBrief = normalizeAiBriefText(finding.ai_digest);
   const scoreChipStyle =
     finding.triage_status === "medium"
       ? {
@@ -105,22 +111,22 @@ export default function AgentFindingsCard({
           {relativeDate(finding.detected_date)}
         </span>
       </div>
-      {finding.ai_digest && (
+      {aiBrief && (
         <p style={{ margin: "0.35rem 0 0", fontSize: "0.85rem", lineHeight: 1.5, opacity: 0.9 }}>
-          {finding.ai_digest}
+          <strong>AI Brief:</strong> {aiBrief}
         </p>
       )}
       {finding.web_intel_summary && (
         <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem", lineHeight: 1.45 }}>
-          <strong>Web Intel:</strong> {finding.web_intel_summary}
+          <strong>Web Intelligence:</strong> {finding.web_intel_summary}
         </p>
       )}
       {!finding.web_intel_summary && webIntelLoading && (
         <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
-          Web Intel loading...
+          Web Intelligence loading...
         </p>
       )}
-      {!finding.ai_digest && !finding.web_intel_summary && !webIntelLoading && finding.triage_reasons && finding.triage_reasons.length > 0 && (
+      {!aiBrief && !finding.web_intel_summary && !webIntelLoading && finding.triage_reasons && finding.triage_reasons.length > 0 && (
         <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
           {finding.triage_reasons.slice(0, 3).join(" / ")}
         </p>

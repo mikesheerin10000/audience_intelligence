@@ -50,3 +50,17 @@ export function triageScoreTitle(
   }
   return lines.join("\n");
 }
+
+export function normalizeAiBriefText(text: string | null | undefined): string | null {
+  if (!text) return null;
+
+  const normalized = text
+    .replace(/^\s*(?:\*\*)?\s*(?:executive (?:briefing|summary)|ai brief)\s*:\s*(?:\*\*)?\s*/i, "")
+    .replace(/\*\*/g, "")
+    .replace(/\*/g, "")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return normalized.length > 0 ? normalized : null;
+}

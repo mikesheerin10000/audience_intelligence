@@ -15,7 +15,7 @@ independent systems.
 tracked.
 
 - Stored in: `discovery_alert` table
-- Shown on: Home page "Agent Findings" section (`high`) and "Review Queue" (`medium`)
+- Shown on: Home page "Agent Findings" section (all qualifying `high` alerts) and "Review Queue" (all qualifying `medium` alerts)
 - Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
 - Corroboration: Runs immediately at detection time for spiking books
 - Auto-promote: When an alert triages as `high` or hits the Kindle-only auto-surface gate, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH`). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
@@ -130,6 +130,18 @@ auto-corroboration is disabled by default for this automatic path.
 
 Also generates an AI digest (2-3 sentence executive briefing via Claude) if any
 corroboration data is found.
+
+Important distinction:
+- `web_intel` / "Web Intelligence" is one corroboration source. It uses
+  Perplexity research to look for media coverage, fan buzz, viral moments, and
+  broader cultural conversation.
+- `ai_digest` / "AI Brief" is the synthesized cross-source takeaway. It uses
+  Claude to summarize the full corroboration picture across all available
+  sources, which can include `web_intel` plus Google Trends, Reddit,
+  Wikipedia, TikTok/Instagram, and search/news results.
+- These are not the same output and they do not use the same model. Web
+  Intelligence is the narrower web-research input; AI Brief is the combined
+  interpretation.
 
 #### TikTok book spike corroboration (`engine/tiktok_book_detector.py:corroborate_tiktok_book`)
 

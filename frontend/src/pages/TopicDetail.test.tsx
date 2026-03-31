@@ -132,7 +132,7 @@ describe("TopicDetail book notes", () => {
 
     await renderTopicDetail();
 
-    expect(await screen.findByText(/Web Intel/)).toBeTruthy();
+    expect(await screen.findByText(/Web Intelligence/)).toBeTruthy();
     expect(
       screen.getByText("Trade coverage and reader chatter are both picking up."),
     ).toBeTruthy();
@@ -175,9 +175,14 @@ describe("TopicDetail book notes", () => {
 
     await renderTopicDetail();
 
-    expect(await screen.findByText("Web Intel loading...")).toBeTruthy();
+    expect(await screen.findByText("Web Intelligence loading...")).toBeTruthy();
 
-    resolveRefresh?.(
+    const flushRefresh =
+      resolveRefresh ??
+      ((_response: Response) => {
+        throw new Error("Expected topic web intelligence refresh resolver");
+      });
+    flushRefresh(
       new Response(
         JSON.stringify({
           items: [

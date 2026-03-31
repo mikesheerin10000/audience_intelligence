@@ -102,6 +102,11 @@ def test_topic_detail_returns_null_book_note_fields_without_kindle_asin(monkeypa
 def test_topic_metrics_prefers_tiktok_keyword_daily_over_mixed_signal_snapshot_rows(
     monkeypatch,
 ):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 3, 30)
+
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
         if (
@@ -162,6 +167,7 @@ def test_topic_metrics_prefers_tiktok_keyword_daily_over_mixed_signal_snapshot_r
             ]
         raise AssertionError(f"unexpected query: {sql}")
 
+    monkeypatch.setattr(topics_route, "date", FixedDate)
     monkeypatch.setattr(topics_route, "_safe_query", fake_query)
 
     response = client.get("/api/topics/3701/metrics?days=90")

@@ -148,7 +148,7 @@ const sections: FaqSection[] = [
         id: "ai-overview",
         question: "Where does AI fit into this?",
         answer:
-          "We use two AI systems. Claude handles pattern-matching and discovery tasks \u2014 extracting book mentions from TikTok captions, mapping IPs to the right identifiers on each platform, and generating executive briefings when a spike is confirmed. Perplexity (via its Sonar API) acts as a web research agent, scanning for early signs of cultural momentum \u2014 viral moments, fan community activity, media coverage, and bestseller buzz. The goal is catching organic audience growth before any adaptation deal is public. Neither AI reads books or makes editorial judgments.",
+          "We use two AI systems. Claude handles pattern-matching and discovery tasks \u2014 extracting book mentions from TikTok captions, mapping IPs to the right identifiers on each platform, and generating AI Briefs when a spike is confirmed. Perplexity (via its Sonar API) acts as a web research agent, scanning for early signs of cultural momentum \u2014 viral moments, fan community activity, media coverage, and bestseller buzz. The goal is catching organic audience growth before any adaptation deal is public. Neither AI reads books or makes editorial judgments.",
       },
       {
         id: "ai-communities",
@@ -252,6 +252,12 @@ const sections: FaqSection[] = [
         answer:
           "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first; only the strongest ones are auto-promoted into the tracked portfolio, while the rest remain in review or noise.",
       },
+      {
+        id: "agent-findings-briefs",
+        question: "What do AI Brief and Web Intelligence mean on Agent Findings?",
+        answer:
+          "AI Brief is the agent's synthesized read across the full corroboration set \u2014 Kindle or TikTok spike strength plus whatever other sources confirmed it. Web Intelligence is narrower: it's only the web-research layer looking for media coverage, fan buzz, viral moments, and broader online conversation. So Web Intelligence is one input source; AI Brief is the combined takeaway.",
+      },
     ],
   },
   {
@@ -348,7 +354,7 @@ export default function AboutTheData() {
 
       <div style={{ maxWidth: 760 }}>
         {sections.map((section) => (
-          <section key={section.id} style={{ marginBottom: "2rem" }}>
+          <section key={section.id} id={section.id} style={{ marginBottom: "2rem", scrollMarginTop: "1rem" }}>
             <h2
               className="section-title"
               style={{ marginBottom: "0.25rem" }}
