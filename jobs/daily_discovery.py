@@ -8,8 +8,10 @@ from typing import Any, Callable
 
 from config import settings
 from db.app_config import (
+    clear_kindle_keepa_resume_state,
     count_tracked_kindle_rows,
     ensure_app_config_table,
+    get_kindle_keepa_resume_state,
     get_json_config,
     record_kindle_keepa_success,
     set_json_config,
@@ -205,12 +207,22 @@ def _mark_kindle_keepa_success_if_present(source: str) -> None:
 
 
 def run_kindle_discovery_phase() -> dict[str, Any]:
-    categories = get_tracked_categories()
+    resume_state = get_kindle_keepa_resume_state()
+    categories = (
+        resume_state.get("remaining_categories")
+        if resume_state
+        else get_tracked_categories()
+    )
+    top_n = int(resume_state.get("top_n", settings.KINDLE_BESTSELLER_LIMIT)) if resume_state else settings.KINDLE_BESTSELLER_LIMIT
+    today_only = bool(resume_state.get("today_only", False)) if resume_state else False
     summary = run_shared_kindle_scan(
         categories,
-        top_n=settings.KINDLE_BESTSELLER_LIMIT,
+        top_n=top_n,
+        today_only=today_only,
         progress_sender=None,
     )
+    if summary.get("status") == "ok":
+        clear_kindle_keepa_resume_state()
     return summary
 
 
@@ -378,7 +390,7 @@ def _run_phase(
         if isinstance(payload, dict):
             phase_result.update(payload)
         results[phase_key] = phase_result
-        if on_success:
+        if on_success and phase_result.get("status") == "ok":
             try:
                 on_success(phase_result)
             except Exception:
