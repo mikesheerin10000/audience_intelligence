@@ -75,6 +75,7 @@ type DashboardWebIntelRefreshResponse = {
 
 type TopicSortKey = "score" | "momentum" | "updated" | "sources" | "alphabetical";
 type ArchivedTopicSortKey = "default" | "az" | "za";
+type FindingSortKey = "score" | "newest" | "oldest";
 type ArchivedTopic = {
   id: number;
   display_name: string;
@@ -86,6 +87,15 @@ const RECENTLY_UPDATED_DAYS = 7;
 const ADVANCED_TRACKED_FILTERS_ID = "tracked-topics-advanced-filters";
 const ARCHIVED_FETCH_DELAY_MS = 250;
 const FINDINGS_PAGE_SIZE = 10;
+
+type FindingsPaginationProps = {
+  currentPage: number;
+  totalPages: number;
+  itemCount: number;
+  pageSize: number;
+  sectionLabel: string;
+  onPageChange: (page: number) => void;
+};
 
 function momentumColorVar(momentum: string): string {
   if (momentum.startsWith("Surging")) return "var(--momentum-surging)";
@@ -233,6 +243,168 @@ function archivedCountLabel(visibleCount: number, totalCount: number, filtered: 
   return `${visibleCount} of ${totalCount} ${suffix}`;
 }
 
+function compareFindings(a: AgentFinding, b: AgentFinding, sortKey: FindingSortKey): number {
+  if (sortKey === "newest") {
+    return (
+      compareNumbersDesc(toTimestamp(a.detected_date), toTimestamp(b.detected_date)) ||
+      compareNumbersDesc(a.corroboration_score, b.corroboration_score) ||
+      a.subject_title.localeCompare(b.subject_title)
+    );
+  }
+
+  if (sortKey === "oldest") {
+    return (
+      compareNumbersDesc(toTimestamp(b.detected_date), toTimestamp(a.detected_date)) ||
+      compareNumbersDesc(a.corroboration_score, b.corroboration_score) ||
+      a.subject_title.localeCompare(b.subject_title)
+    );
+  }
+
+  return (
+    compareNumbersDesc(a.corroboration_score, b.corroboration_score) ||
+    compareNumbersDesc(toTimestamp(a.detected_date), toTimestamp(b.detected_date)) ||
+    a.subject_title.localeCompare(b.subject_title)
+  );
+}
+
+function paginationPages(currentPage: number, totalPages: number): Array<number | "..."> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const pages: Array<number | "..."> = [1];
+  if (currentPage > 3) pages.push("...");
+  for (
+    let page = Math.max(2, currentPage - 1);
+    page <= Math.min(totalPages - 1, currentPage + 1);
+    page += 1
+  ) {
+    pages.push(page);
+  }
+  if (currentPage < totalPages - 2) pages.push("...");
+  pages.push(totalPages);
+  return pages;
+}
+
+function FindingsPagination({
+  currentPage,
+  totalPages,
+  itemCount,
+  pageSize,
+  sectionLabel,
+  onPageChange,
+}: FindingsPaginationProps) {
+  if (totalPages <= 1) return null;
+
+  const start = itemCount > 0 ? (currentPage - 1) * pageSize + 1 : 0;
+  const end = Math.min(currentPage * pageSize, itemCount);
+  const goToInputName = `${sectionLabel.toLowerCase().replace(/\s+/g, "-")}-page`;
+
+  return (
+    <div style={{ marginTop: "0.6rem", display: "grid", gap: "0.5rem" }}>
+      <span className="muted" style={{ fontSize: "0.8rem" }}>
+        Showing {start}-{end} of {itemCount}
+      </span>
+      <nav
+        aria-label={`${sectionLabel} pagination`}
+        style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}
+      >
+        <button
+          type="button"
+          className="button ghost"
+          disabled={currentPage <= 1}
+          onClick={() => onPageChange(1)}
+          title="First page"
+          aria-label={`First ${sectionLabel} page`}
+        >
+          &laquo;
+        </button>
+        <button
+          type="button"
+          className="button ghost"
+          disabled={currentPage <= 1}
+          onClick={() => onPageChange(currentPage - 1)}
+          aria-label={`Previous ${sectionLabel} page`}
+        >
+          Prev
+        </button>
+        {paginationPages(currentPage, totalPages).map((page, index) =>
+          page === "..." ? (
+            <span key={`ellipsis-${sectionLabel}-${index}`} className="muted" style={{ padding: "0 0.15rem" }}>
+              &hellip;
+            </span>
+          ) : (
+            <button
+              key={page}
+              type="button"
+              className={`button ghost${page === currentPage ? " active" : ""}`}
+              style={{
+                minWidth: "2rem",
+                fontWeight: page === currentPage ? 700 : 400,
+                textDecoration: page === currentPage ? "underline" : "none",
+              }}
+              aria-current={page === currentPage ? "page" : undefined}
+              aria-label={`Page ${page}`}
+              onClick={() => onPageChange(page)}
+            >
+              {page}
+            </button>
+          ),
+        )}
+        <button
+          type="button"
+          className="button ghost"
+          disabled={currentPage >= totalPages}
+          onClick={() => onPageChange(currentPage + 1)}
+          aria-label={`Next ${sectionLabel} page`}
+        >
+          Next
+        </button>
+        <button
+          type="button"
+          className="button ghost"
+          disabled={currentPage >= totalPages}
+          onClick={() => onPageChange(totalPages)}
+          title="Last page"
+          aria-label={`Last ${sectionLabel} page`}
+        >
+          &raquo;
+        </button>
+        <form
+          style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", marginLeft: "0.5rem" }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const input = event.currentTarget.elements.namedItem(goToInputName);
+            if (!(input instanceof HTMLInputElement)) return;
+            const nextPage = parseInt(input.value, 10);
+            if (Number.isNaN(nextPage) || nextPage < 1 || nextPage > totalPages) return;
+            onPageChange(nextPage);
+            input.value = "";
+          }}
+        >
+          <input
+            name={goToInputName}
+            type="number"
+            min={1}
+            max={totalPages}
+            placeholder={`${currentPage}`}
+            aria-label={`${sectionLabel} page number`}
+            style={{ width: "3.5rem", fontSize: "0.85rem", textAlign: "center" }}
+          />
+          <button
+            type="submit"
+            className="button ghost"
+            style={{ fontSize: "0.8rem" }}
+            aria-label={`Go to ${sectionLabel} page`}
+          >
+            Go
+          </button>
+        </form>
+      </nav>
+    </div>
+  );
+}
+
 function supportsDashboardWebIntel(finding: AgentFinding): boolean {
   return finding.source === "kindle" || finding.source === "tiktok_book";
 }
@@ -330,6 +502,8 @@ export default function Home() {
   const [archivedCategory, setArchivedCategory] = useState("all");
   const [archivedSortKey, setArchivedSortKey] = useState<ArchivedTopicSortKey>("default");
   const [pendingWebIntelIds, setPendingWebIntelIds] = useState<number[]>([]);
+  const [agentFindingsSortKey, setAgentFindingsSortKey] = useState<FindingSortKey>("score");
+  const [reviewQueueSortKey, setReviewQueueSortKey] = useState<FindingSortKey>("score");
   const [agentFindingsPage, setAgentFindingsPage] = useState(1);
   const [reviewQueuePage, setReviewQueuePage] = useState(1);
   const requestedWebIntelIdsRef = useRef<Set<number>>(new Set());
@@ -458,35 +632,27 @@ export default function Home() {
 
   const agentFindings = data?.agent_findings ?? [];
   const reviewQueue = data?.review_queue ?? [];
+  const sortedAgentFindings = [...agentFindings].sort((a, b) =>
+    compareFindings(a, b, agentFindingsSortKey),
+  );
+  const sortedReviewQueue = [...reviewQueue].sort((a, b) =>
+    compareFindings(a, b, reviewQueueSortKey),
+  );
   const agentFindingsTotalPages = Math.max(
     1,
-    Math.ceil(agentFindings.length / FINDINGS_PAGE_SIZE),
+    Math.ceil(sortedAgentFindings.length / FINDINGS_PAGE_SIZE),
   );
   const reviewQueueTotalPages = Math.max(
     1,
-    Math.ceil(reviewQueue.length / FINDINGS_PAGE_SIZE),
+    Math.ceil(sortedReviewQueue.length / FINDINGS_PAGE_SIZE),
   );
-  const visibleAgentFindings = agentFindings.slice(
+  const visibleAgentFindings = sortedAgentFindings.slice(
     (agentFindingsPage - 1) * FINDINGS_PAGE_SIZE,
     agentFindingsPage * FINDINGS_PAGE_SIZE,
   );
-  const visibleReviewQueue = reviewQueue.slice(
+  const visibleReviewQueue = sortedReviewQueue.slice(
     (reviewQueuePage - 1) * FINDINGS_PAGE_SIZE,
     reviewQueuePage * FINDINGS_PAGE_SIZE,
-  );
-  const agentFindingsStart = agentFindings.length
-    ? (agentFindingsPage - 1) * FINDINGS_PAGE_SIZE + 1
-    : 0;
-  const agentFindingsEnd = Math.min(
-    agentFindingsPage * FINDINGS_PAGE_SIZE,
-    agentFindings.length,
-  );
-  const reviewQueueStart = reviewQueue.length
-    ? (reviewQueuePage - 1) * FINDINGS_PAGE_SIZE + 1
-    : 0;
-  const reviewQueueEnd = Math.min(
-    reviewQueuePage * FINDINGS_PAGE_SIZE,
-    reviewQueue.length,
   );
 
   useEffect(() => {
@@ -611,6 +777,44 @@ export default function Home() {
       {summaryReady && (
         <section>
           <h2 className="section-title">Agent Findings</h2>
+          {agentFindings.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "0.75rem",
+                flexWrap: "wrap",
+                marginBottom: "0.65rem",
+              }}
+            >
+              <span className="muted" style={{ fontSize: "0.8rem" }}>
+                {agentFindings.length} findings
+              </span>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  fontSize: "0.85rem",
+                }}
+              >
+                Sort
+                <select
+                  aria-label="Sort Agent Findings by"
+                  value={agentFindingsSortKey}
+                  onChange={(event) => {
+                    setAgentFindingsSortKey(event.target.value as FindingSortKey);
+                    setAgentFindingsPage(1);
+                  }}
+                >
+                  <option value="score">Best score</option>
+                  <option value="newest">Newest</option>
+                  <option value="oldest">Oldest</option>
+                </select>
+              </label>
+            </div>
+          )}
           {agentFindings.length > 0 ? (
             <div className="alert-list" style={{ gap: "0.5rem" }}>
               {visibleAgentFindings.map((finding) => (
@@ -632,31 +836,14 @@ export default function Home() {
               </p>
             </div>
           )}
-          {agentFindingsTotalPages > 1 && (
-            <div style={{ marginTop: "0.6rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-              <span className="muted" style={{ fontSize: "0.8rem" }}>
-                Showing {agentFindingsStart}-{agentFindingsEnd} of {agentFindings.length}
-              </span>
-              <button
-                type="button"
-                className="button ghost"
-                onClick={() => setAgentFindingsPage((page) => Math.max(1, page - 1))}
-                disabled={agentFindingsPage === 1}
-                aria-label="Previous Agent Findings page"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="button ghost"
-                onClick={() => setAgentFindingsPage((page) => Math.min(agentFindingsTotalPages, page + 1))}
-                disabled={agentFindingsPage === agentFindingsTotalPages}
-                aria-label="Next Agent Findings page"
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <FindingsPagination
+            currentPage={agentFindingsPage}
+            totalPages={agentFindingsTotalPages}
+            itemCount={sortedAgentFindings.length}
+            pageSize={FINDINGS_PAGE_SIZE}
+            sectionLabel="Agent Findings"
+            onPageChange={setAgentFindingsPage}
+          />
         </section>
       )}
 
@@ -666,6 +853,42 @@ export default function Home() {
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
             Strong originating signals that have some corroboration, but still need manual review before promotion.
           </p>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+              marginBottom: "0.65rem",
+            }}
+          >
+            <span className="muted" style={{ fontSize: "0.8rem" }}>
+              {reviewQueue.length} findings
+            </span>
+            <label
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "0.45rem",
+                fontSize: "0.85rem",
+              }}
+            >
+              Sort
+              <select
+                aria-label="Sort Review Queue by"
+                value={reviewQueueSortKey}
+                onChange={(event) => {
+                  setReviewQueueSortKey(event.target.value as FindingSortKey);
+                  setReviewQueuePage(1);
+                }}
+              >
+                <option value="score">Best score</option>
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+              </select>
+            </label>
+          </div>
           <div className="alert-list" style={{ gap: "0.5rem" }}>
             {visibleReviewQueue.map((finding) => (
               <AgentFindingsCard
@@ -675,31 +898,14 @@ export default function Home() {
               />
             ))}
           </div>
-          {reviewQueueTotalPages > 1 && (
-            <div style={{ marginTop: "0.6rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-              <span className="muted" style={{ fontSize: "0.8rem" }}>
-                Showing {reviewQueueStart}-{reviewQueueEnd} of {reviewQueue.length}
-              </span>
-              <button
-                type="button"
-                className="button ghost"
-                onClick={() => setReviewQueuePage((page) => Math.max(1, page - 1))}
-                disabled={reviewQueuePage === 1}
-                aria-label="Previous Review Queue page"
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="button ghost"
-                onClick={() => setReviewQueuePage((page) => Math.min(reviewQueueTotalPages, page + 1))}
-                disabled={reviewQueuePage === reviewQueueTotalPages}
-                aria-label="Next Review Queue page"
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <FindingsPagination
+            currentPage={reviewQueuePage}
+            totalPages={reviewQueueTotalPages}
+            itemCount={sortedReviewQueue.length}
+            pageSize={FINDINGS_PAGE_SIZE}
+            sectionLabel="Review Queue"
+            onPageChange={setReviewQueuePage}
+          />
           {hasKindleReviewQueue && (
             <Link
               to="/kindle?triage_status=medium"
