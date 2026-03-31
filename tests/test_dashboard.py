@@ -477,9 +477,9 @@ def test_dashboard_priority_only_uses_ranking_inputs_once_filtered():
         "triage_source_scores": {"google_trends": 9.0},
     }
 
-    assert dashboard._dashboard_priority(low_signal_variant, today) == dashboard._dashboard_priority(
-        retained_variant, today
-    )
+    assert dashboard._dashboard_priority(
+        low_signal_variant, today
+    ) == dashboard._dashboard_priority(retained_variant, today)
 
 
 def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypatch):
