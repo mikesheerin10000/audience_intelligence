@@ -275,8 +275,9 @@ export default function Home() {
         <div>
           <strong style={{ display: "block", marginBottom: "0.25rem" }}>Full source queues</strong>
           <p className="muted" style={{ margin: 0, fontSize: "0.85rem", lineHeight: 1.6 }}>
-            Agent Findings is the Inbox view of recent high-signal alerts. Use the source queues
-            below when you want to inspect the full Kindle and TikTok feeds directly.
+            Agent Findings shows promoted findings already added to Watchlist / Portfolio. Use
+            the source queues below when you want to inspect the full Kindle and TikTok alert feeds
+            directly.
           </p>
         </div>
         <div className="button-row" style={{ flexWrap: "wrap" }}>
@@ -292,8 +293,9 @@ export default function Home() {
         <section>
           <h2 className="section-title">Agent Findings</h2>
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
-            Deduped list of recent high-signal alerts from Kindle and TikTok discovery runs.
-            {" "}Internal rank is a relative ordering signal based on corroboration quality, not a probability.
+            Deduped list of promoted findings already added to Watchlist / Portfolio. You can
+            unwatch tracked titles there. Internal rank is a relative ordering signal based on
+            corroboration quality, not a probability.
           </p>
           {agentFindings.length > 0 && (
             <div
@@ -342,8 +344,8 @@ export default function Home() {
           ) : (
             <div className="card" style={{ padding: "1rem 1.2rem", opacity: 0.85 }}>
               <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-                No high-confidence signals detected in the last 30 days. Check Kindle and TikTok alerts for
-                the full source queues and lower-confidence discoveries.
+                No promoted findings in the last 30 days. Check Review Queue for actionable alerts
+                awaiting promotion, or open Kindle and TikTok alerts for the full source queues.
               </p>
             </div>
           )}
@@ -362,7 +364,8 @@ export default function Home() {
         <section>
           <h2 className="section-title">Review Queue</h2>
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
-            Promising alerts that still need manual validation before promotion into the watchlist.
+            Actionable alerts that have not been promoted yet. This includes high-rank findings
+            still awaiting confirmation, alongside medium-rank discoveries that need manual review.
           </p>
           <div
             style={{

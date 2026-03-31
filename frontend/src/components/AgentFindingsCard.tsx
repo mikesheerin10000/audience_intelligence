@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { relativeDate } from "../lib/dates";
 import {
   normalizeAiBriefText,
-  triageConfidenceLabel,
   triageScoreText,
   triageScoreTitle,
 } from "../lib/format";
@@ -34,20 +33,20 @@ export default function AgentFindingsCard({
   const displayTitle = finding.subject_author
     ? `${finding.subject_title} -- ${finding.subject_author}`
     : finding.subject_title;
-  const confidenceLabel = triageConfidenceLabel(finding.triage_status);
   const scoreText = triageScoreText(finding.corroboration_score);
   const scoreTitle = triageScoreTitle(finding.corroboration_score, finding.triage_reasons);
   const aiBrief = normalizeAiBriefText(finding.ai_digest);
-  const scoreChipStyle =
-    finding.triage_status === "medium"
-      ? {
-          background: "var(--warning-bg, #fef3c7)",
-          color: "var(--warning, #b45309)",
-        }
-      : {
-          background: "var(--success-bg, #dcfce7)",
-          color: "var(--success, #16a34a)",
-        };
+  const isPromoted = finding.status === "promoted";
+  const stateLabel = isPromoted ? "Tracked" : "Needs review";
+  const scoreChipStyle = isPromoted
+    ? {
+        background: "var(--success-bg, #dcfce7)",
+        color: "var(--success, #16a34a)",
+      }
+    : {
+        background: "var(--warning-bg, #fef3c7)",
+        color: "var(--warning, #b45309)",
+      };
   let destination =
     (SOURCE_FALLBACK_PATHS[finding.source] ?? "/kindle") +
     `?triage_status=${finding.triage_status || "high"}`;
@@ -57,9 +56,8 @@ export default function AgentFindingsCard({
   } else if (finding.asin) {
     destination = `/book/${finding.asin}`;
   } else if (finding.source === "tiktok_book" && finding.book_title) {
-    // TikTok book discoveries can be reviewed directly from the discovery
-    // workflow, including medium-confidence candidates that should not default
-    // to the broader high-confidence Inbox shortlist.
+    // TikTok book discoveries in Review Queue can be opened directly in the
+    // discovery workflow when they have not been promoted into tracking yet.
     const params = new URLSearchParams();
     params.set("book_title", finding.book_title);
     params.set("source", "inbox");
@@ -77,7 +75,7 @@ export default function AgentFindingsCard({
         <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
           {sourceLabel.toUpperCase()}
         </span>
-        {finding.triage_status && finding.triage_status !== "pending" && (
+        {finding.status && (
           <span
             className="chip"
             style={{
@@ -86,7 +84,7 @@ export default function AgentFindingsCard({
               ...scoreChipStyle,
             }}
           >
-            {confidenceLabel}
+            {stateLabel}
           </span>
         )}
         {scoreText && (

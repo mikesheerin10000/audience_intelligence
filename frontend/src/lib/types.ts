@@ -504,6 +504,7 @@ export type AgentFinding = {
   subject_author: string | null;
   corroboration_score: number | null;
   triage_status: string;
+  status: string;
   triage_reasons: string[] | null;
   improvement: number | null;
   detected_date: string;
