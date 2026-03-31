@@ -1207,7 +1207,7 @@ describe("TikTokDiscovery", () => {
       requestedUrls.some((url) => url.includes("/api/tiktok/books/detail?")),
     ).toBe(false);
     expect(
-      screen.queryByText("Dashboard discovery not found in current TikTok results."),
+      screen.queryByText("Inbox discovery not found in current TikTok results."),
     ).toBeNull();
   });
 
@@ -1219,7 +1219,7 @@ describe("TikTokDiscovery", () => {
     );
 
     expect(
-      await screen.findByText("Dashboard discovery not found in current TikTok results."),
+      await screen.findByText("Inbox discovery not found in current TikTok results."),
     ).toBeTruthy();
     expect(
       document.querySelector('tr[data-discovery-highlight="true"]'),

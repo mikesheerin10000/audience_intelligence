@@ -184,7 +184,14 @@ describe("routing", () => {
   it("/ renders the Home page", async () => {
     await renderAt("/");
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
+    });
+  });
+
+  it("/watchlist renders the Watchlist / Portfolio page", async () => {
+    await renderAt("/watchlist");
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "Watchlist / Portfolio" })).toBeTruthy();
     });
   });
 
@@ -264,7 +271,7 @@ describe("routing", () => {
     });
   });
 
-  it("renders Portfolio Signals and New Discoveries sections", async () => {
+  it("renders New Discoveries on Inbox without portfolio monitoring sections", async () => {
     const original = fetchSpy.getMockImplementation()!;
     fetchSpy.mockImplementation((input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
@@ -287,12 +294,10 @@ describe("routing", () => {
     try {
       await renderAt("/");
       await waitFor(() => {
-        expect(screen.getByText("Portfolio Signals")).toBeTruthy();
+        expect(screen.queryByText("Portfolio Signals")).toBeNull();
         expect(screen.getByText("New Discoveries")).toBeTruthy();
-        expect(screen.getByText("Test IP")).toBeTruthy();
-        expect(screen.getByText(/Breakout signal/)).toBeTruthy();
         expect(screen.getByText("New Book")).toBeTruthy();
-      expect(screen.getByText(/New signal/)).toBeTruthy();
+        expect(screen.getByText(/New signal/)).toBeTruthy();
       });
     } finally {
       fetchSpy.mockImplementation(original);
@@ -370,7 +375,7 @@ describe("routing", () => {
     }
   });
 
-  it("labels and explains Composite Score on the dashboard", async () => {
+  it("labels and explains Composite Score on Watchlist / Portfolio", async () => {
     const original = fetchSpy.getMockImplementation()!;
     fetchSpy.mockImplementation((input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
@@ -402,7 +407,7 @@ describe("routing", () => {
       return emptyJson({});
     });
     try {
-      await renderAt("/");
+      await renderAt("/watchlist");
       await waitFor(() => {
         expect(screen.getByText("Composite Score")).toBeTruthy();
         expect(screen.getByText(/weighted 0-100 signal score across active sources/i)).toBeTruthy();
@@ -537,7 +542,7 @@ describe("auth routing", () => {
     try {
       await renderAt("/");
       await waitFor(() => {
-        expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
       });
       expect(screen.queryByText("Loading your account")).toBeNull();
     } finally {
@@ -563,7 +568,7 @@ describe("auth routing", () => {
     try {
       await renderAt("/");
       await waitFor(() => {
-        expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
       });
       await waitFor(() => {
         expect(warnSpy).toHaveBeenCalledWith(
@@ -625,7 +630,7 @@ describe("auth routing", () => {
     authState = "authenticated_non_admin";
     const loc = await renderAt("/operations");
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
     });
     expect(loc.path).toBe("/");
   });
@@ -644,7 +649,7 @@ describe("auth routing", () => {
     mqMatches = false;
     await renderAt("/");
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Dashboard" })).toBeTruthy();
+      expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
     });
     expect(screen.queryByText("Admin")).toBeNull();
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
@@ -728,6 +733,26 @@ describe("auth routing", () => {
     fireEvent.focus(kindleLink);
 
     expect(wasRoutePreloaded("/kindle")).toBe(true);
+  });
+
+  it("shows Inbox and Watchlist / Portfolio ahead of Kindle and TikTok in navigation", async () => {
+    mqMatches = false;
+    await renderAt("/");
+
+    const navLinks = screen
+      .getAllByRole("link")
+      .map((link) => link.textContent?.trim())
+      .filter(Boolean);
+
+    const inboxIndex = navLinks.indexOf("Inbox");
+    const watchlistIndex = navLinks.indexOf("Watchlist / Portfolio");
+    const kindleIndex = navLinks.indexOf("Kindle");
+    const tiktokIndex = navLinks.indexOf("TikTok");
+
+    expect(inboxIndex).toBeGreaterThanOrEqual(0);
+    expect(watchlistIndex).toBeGreaterThan(inboxIndex);
+    expect(kindleIndex).toBeGreaterThan(watchlistIndex);
+    expect(tiktokIndex).toBeGreaterThan(kindleIndex);
   });
 });
 

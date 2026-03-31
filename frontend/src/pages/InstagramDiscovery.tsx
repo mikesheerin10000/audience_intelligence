@@ -224,7 +224,7 @@ export default function InstagramDiscovery() {
         <div className="card" style={{ marginBottom: "0.75rem" }}>
           <h3 style={{ marginBottom: "0.35rem" }}>High-confidence alerts</h3>
           <p className="muted" style={{ marginBottom: "0.75rem" }}>
-            Dashboard-routed Instagram alerts filtered to `{triageParam}` confidence.
+            Inbox-routed Instagram alerts filtered to `{triageParam}` confidence.
           </p>
           {triageLoading ? (
             <p className="muted">Loading high-confidence alerts...</p>

@@ -17,6 +17,7 @@ import {
 } from "./lib/routePreload";
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
+const WatchlistPortfolio = lazy(() => import("./pages/WatchlistPortfolio"));
 const Backtests = lazy(() => import("./pages/Backtests"));
 const SourceHealth = lazy(() => import("./pages/SourceHealth"));
 const SourceConfig = lazy(() => import("./pages/SourceConfig"));
@@ -36,7 +37,8 @@ const baseNavSections = [
   {
     label: "Main",
     items: [
-      { path: "/", label: "Dashboard" },
+      { path: "/", label: "Inbox" },
+      { path: "/watchlist", label: "Watchlist / Portfolio" },
       { path: "/kindle", label: "Kindle" },
       { path: "/tiktok", label: "TikTok" },
     ],
@@ -400,6 +402,7 @@ export default function App() {
                 }
               />
               <Route path="/" element={<Home />} />
+              <Route path="/watchlist" element={<WatchlistPortfolio />} />
               <Route path="/kindle" element={<KindleSignals />} />
               <Route path="/topics" element={<Navigate to="/kindle" replace />} />
               <Route path="/topics/:topicId" element={<TopicDetail />} />
@@ -422,7 +425,7 @@ export default function App() {
                 <section className="page">
                   <h1>Page not found</h1>
                   <p className="muted">The page you are looking for does not exist.</p>
-                  <Link to="/" className="button">Back to Dashboard</Link>
+                  <Link to="/" className="button">Back to Inbox</Link>
                 </section>
               } />
             </Routes>

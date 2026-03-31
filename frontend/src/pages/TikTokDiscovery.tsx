@@ -478,7 +478,7 @@ export default function TikTokDiscovery() {
 
     processedDashboardQueryRef.current = signature;
     setHighlightedDiscovery(null);
-    setDashboardNotice("Dashboard discovery not found in current TikTok results.");
+    setDashboardNotice("Inbox discovery not found in current TikTok results.");
   }, [isDiscoveryLoading, searchParams, spikingBooks, trendingBooks]);
 
   useEffect(() => {
@@ -999,7 +999,7 @@ export default function TikTokDiscovery() {
         <div className="card" style={{ marginBottom: "1rem" }}>
           <h3 style={{ marginBottom: "0.35rem" }}>High-confidence alerts</h3>
           <p className="muted" style={{ marginBottom: "0.75rem" }}>
-            Dashboard-routed TikTok alerts filtered to `{triageParam}` confidence.
+            Inbox-routed TikTok alerts filtered to `{triageParam}` confidence.
           </p>
           {triageLoading ? (
             <p className="muted">Loading high-confidence alerts...</p>
