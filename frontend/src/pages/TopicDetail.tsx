@@ -1043,7 +1043,7 @@ export default function TopicDetailPage() {
 
       {(topic?.web_intel_summary || webIntelLoading) && (
         <div className="card" style={{ marginBottom: "1rem" }}>
-          <strong>Web Intel</strong>
+          <strong>Web Intelligence</strong>
           {topic?.web_intel_summary && (
             <p className="muted" style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
               {topic.web_intel_summary}
@@ -1051,7 +1051,7 @@ export default function TopicDetailPage() {
           )}
           {!topic?.web_intel_summary && webIntelLoading && (
             <p className="muted" style={{ margin: "0.4rem 0 0" }}>
-              Web Intel loading...
+              Web Intelligence loading...
             </p>
           )}
         </div>

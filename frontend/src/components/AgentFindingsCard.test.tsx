@@ -25,10 +25,15 @@ function makeFinding(overrides: Partial<AgentFinding> = {}): AgentFinding {
 }
 
 describe("AgentFindingsCard", () => {
-  it("renders title, author, confidence label, and AI digest", () => {
+  it("renders title, author, confidence label, and a normalized AI brief", () => {
     render(
       <MemoryRouter>
-        <AgentFindingsCard finding={makeFinding()} />
+        <AgentFindingsCard
+          finding={makeFinding({
+            ai_digest:
+              "**Executive Briefing:** Strong cross-platform surge driven by viral TikTok content.",
+          })}
+        />
       </MemoryRouter>,
     );
 
@@ -40,7 +45,9 @@ describe("AgentFindingsCard", () => {
     ).toContain("internal ranking signal");
     expect(screen.getByText("KINDLE")).toBeTruthy();
     expect(screen.getByText("+85%")).toBeTruthy();
+    expect(screen.getByText(/AI Brief:/)).toBeTruthy();
     expect(screen.getByText("Strong cross-platform surge driven by viral TikTok content.")).toBeTruthy();
+    expect(screen.queryByText(/Executive Briefing/i)).toBeNull();
   });
 
   it("falls back to triage reasons when ai_digest is null", () => {
@@ -53,7 +60,7 @@ describe("AgentFindingsCard", () => {
     expect(screen.getByText(/Google Trends avg=65/)).toBeTruthy();
   });
 
-  it("renders a short web intel summary when available", () => {
+  it("renders a short web intelligence summary when available", () => {
     render(
       <MemoryRouter>
         <AgentFindingsCard
@@ -65,7 +72,7 @@ describe("AgentFindingsCard", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/Web Intel:/)).toBeTruthy();
+    expect(screen.getByText(/Web Intelligence:/)).toBeTruthy();
     expect(
       screen.getByText("BookTok chatter is accelerating and trade press has started to notice."),
     ).toBeTruthy();
@@ -81,7 +88,7 @@ describe("AgentFindingsCard", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Web Intel loading...")).toBeTruthy();
+    expect(screen.getByText("Web Intelligence loading...")).toBeTruthy();
   });
 
   it("handles null corroboration_score", () => {

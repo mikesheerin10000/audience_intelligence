@@ -542,6 +542,27 @@ export default function Home() {
     <div className="page">
       <PageHeader title="Dashboard" subtitle={data?.summary_line} />
 
+      <div
+        className="card"
+        style={{
+          padding: "0.85rem 1rem",
+          marginBottom: "1rem",
+          background: "var(--bg-highlight, rgba(37, 99, 235, 0.04))",
+          borderLeft: "3px solid var(--accent, #2563eb)",
+        }}
+      >
+        <p className="muted" style={{ margin: 0, fontSize: "0.85rem", lineHeight: 1.6 }}>
+          Agent Findings are books or IP the agent detected from strong Kindle or TikTok signals
+          and corroborated across other sources. The strongest findings can be auto-promoted into
+          your tracked portfolio. <strong>AI Brief</strong> summarizes the full corroboration
+          picture. <strong>Web Intelligence</strong> is the web-research slice only.{" "}
+          <strong>Heating up</strong> and <strong>cooling off</strong> compare each tracked IP&apos;s
+          composite score with roughly a week ago; cooling off means a tracked IP&apos;s composite
+          score is down at least 20% vs roughly a week ago.{" "}
+          <Link to="/about-the-data#dashboard-signals">About the Data</Link>
+        </p>
+      </div>
+
       {summaryReady && (
         <section>
           <h2 className="section-title">Agent Findings</h2>

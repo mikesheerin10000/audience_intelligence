@@ -398,10 +398,59 @@ describe("Home agent findings", () => {
     expect(screen.getByText("Hot Book -- Famous Author")).toBeTruthy();
     expect(screen.getByText("High confidence")).toBeTruthy();
     expect(screen.getByText("Internal score 82/100")).toBeTruthy();
+    expect(screen.getByText(/AI Brief:/)).toBeTruthy();
     expect(screen.getByText("Strong surge across platforms.")).toBeTruthy();
-    expect(screen.getByText(/Web Intel:/)).toBeTruthy();
+    expect(screen.getByText(/Web Intelligence:/)).toBeTruthy();
     expect(screen.getByText("Trade coverage and fan buzz are both climbing.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "View all in Kindle alerts" })).toBeNull();
+  });
+
+  it("explains agent findings and summary terms with a direct about-the-data link", async () => {
+    const findingsPayload = {
+      ...dashboardPayload,
+      summary_line: "Tracking 3 IPs / 1 heating up / 1 cooling off / 1 high-confidence finding",
+      agent_findings: [
+        {
+          id: 99,
+          source: "kindle",
+          subject_title: "Hot Book",
+          subject_author: "Famous Author",
+          corroboration_score: 82,
+          triage_status: "high",
+          triage_reasons: ["Google Trends avg=70", "Reddit 20 posts"],
+          improvement: 1.2,
+          detected_date: "2026-03-20",
+          topic_id: null,
+          ai_digest: "Strong surge across platforms.",
+          web_intel_summary: "Trade coverage and fan buzz are both climbing.",
+        },
+      ],
+      high_alert_count: 1,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(findingsPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const link = screen.getByRole("link", { name: "About the Data" });
+    const explainer = link.closest("p");
+    expect(explainer?.textContent).toContain(
+      "Agent Findings are books or IP the agent detected from strong Kindle or TikTok signals",
+    );
+    expect(explainer?.textContent).toContain("AI Brief summarizes the full corroboration picture.");
+    expect(explainer?.textContent).toContain(
+      "cooling off means a tracked IP's composite score is down at least 20% vs roughly a week ago.",
+    );
+    expect(link.getAttribute("href")).toBe("/about-the-data#dashboard-signals");
   });
 
   it("shows empty state message when no findings", async () => {
@@ -562,9 +611,14 @@ describe("Home agent findings", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getAllByText("Web Intel loading...")).toHaveLength(2);
+    expect(screen.getAllByText("Web Intelligence loading...")).toHaveLength(2);
 
-    resolveRefresh?.(
+    const flushRefresh =
+      resolveRefresh ??
+      ((_response: Response) => {
+        throw new Error("Expected dashboard web intelligence refresh resolver");
+      });
+    flushRefresh(
       new Response(
         JSON.stringify({
           items: [

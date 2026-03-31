@@ -5,6 +5,7 @@ import { relativeDate } from "../lib/dates";
 import {
   fmtNum,
   CORR_SOURCE_LABELS,
+  normalizeAiBriefText,
   triageConfidenceLabel,
   triageScoreTitle,
 } from "../lib/format";
@@ -444,7 +445,8 @@ function TikTokBookDetails({ alert }: { alert: UnifiedAlert }) {
 function AiDigestSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
   if (!corroboration) return null;
   const digest = corroboration.ai_digest as Record<string, unknown> | undefined;
-  if (!digest?.summary) return null;
+  const summary = normalizeAiBriefText(typeof digest?.summary === "string" ? digest.summary : null);
+  if (!summary) return null;
 
   return (
     <div
@@ -458,7 +460,7 @@ function AiDigestSection({ corroboration }: { corroboration?: Record<string, unk
     >
       <strong style={{ fontSize: "0.8rem", color: "var(--accent, #2563eb)" }}>AI Brief</strong>
       <p style={{ margin: "0.25rem 0 0", fontSize: "0.85rem", lineHeight: 1.5 }}>
-        {String(digest.summary)}
+        {summary}
       </p>
     </div>
   );
