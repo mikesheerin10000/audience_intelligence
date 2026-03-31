@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from config.scoring_weights import (
     BREADTH_BONUS_PER_SOURCE,
     CORROBORATION_WEIGHTS,
+    KINDLE_HIGH_MIN_CONFIRMING_SOURCES,
     KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE,
     KINDLE_AUTO_SURFACE_SCORE_THRESHOLD,
     STRONG_SIGNAL_BONUS,
@@ -416,6 +417,17 @@ def score_corroboration(corroboration, spike_source, origin=None):
         status = "medium"
     else:
         status = "noise"
+
+    if (
+        spike_source == "kindle"
+        and status == "high"
+        and confirming_sources < KINDLE_HIGH_MIN_CONFIRMING_SOURCES
+    ):
+        status = "medium"
+        reasons.append(
+            "Kindle high withheld: requires at least "
+            f"{KINDLE_HIGH_MIN_CONFIRMING_SOURCES} confirming sources"
+        )
 
     if (
         spike_source == "tiktok_book"

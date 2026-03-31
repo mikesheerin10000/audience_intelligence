@@ -30,14 +30,15 @@ CORROBORATION_WEIGHTS = {
 # TODO: Revisit these demo-aggressive thresholds after the client demo once the
 # queue has more real corroborated examples.
 TRIAGE_THRESHOLDS = {
-    "high": 30,
-    "medium": 20,
+    "high": 35,
+    "medium": 32,
 }
 
 BREADTH_BONUS_PER_SOURCE = 10
 STRONG_SIGNAL_BONUS = 10
-KINDLE_AUTO_SURFACE_SCORE_THRESHOLD = 28
-KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE = 6
+KINDLE_AUTO_SURFACE_SCORE_THRESHOLD = 34
+KINDLE_AUTO_SURFACE_MIN_ORIGIN_SCORE = 8
+KINDLE_HIGH_MIN_CONFIRMING_SOURCES = 2
 
 ABSOLUTE_THRESHOLDS = {
     "interest_over_time": 50,
