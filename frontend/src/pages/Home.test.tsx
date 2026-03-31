@@ -117,7 +117,7 @@ describe("Home Inbox", () => {
 
     expect(screen.getByRole("link", { name: "Kindle alerts" }).getAttribute("href")).toBe("/kindle");
     expect(screen.getByRole("link", { name: "TikTok alerts" }).getAttribute("href")).toBe("/tiktok");
-    expect(screen.getByText("Showing 1 of 5 high-signal alerts")).toBeTruthy();
+    expect(screen.getByText("1 finding")).toBeTruthy();
 
     const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent?.trim());
     expect(headings).toEqual(["Agent Findings", "Review Queue", "New Discoveries"]);
@@ -134,7 +134,7 @@ describe("Home Inbox", () => {
     const reviewSection = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
 
     expect(
-      within(findingsSection).getByText(/curated top high-signal alerts selected from recent Kindle and TikTok discovery runs/i),
+      within(findingsSection).getByText(/deduped list of recent high-signal alerts from Kindle and TikTok discovery runs/i),
     ).toBeTruthy();
     expect(
       within(reviewSection).getByText(/promising alerts that still need manual validation before promotion into the watchlist/i),

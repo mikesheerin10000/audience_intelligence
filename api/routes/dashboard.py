@@ -16,15 +16,8 @@ _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
 DASHBOARD_ALERT_WINDOW_DAYS = 30
-_DASHBOARD_FINDINGS_LIMIT = 15
 _WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
 _WEB_INTEL_MAX_ALERT_IDS = 25
-_LOW_SIGNAL_AI_BRIEF_PHRASES = (
-    "not a cultural moment",
-    "industry noise",
-    "background noise",
-    "not a mainstream cultural breakout",
-)
 
 
 class DashboardWebIntelRefreshRequest(BaseModel):
@@ -128,38 +121,6 @@ def _finding_book_key(finding: dict[str, object]) -> tuple[str, str]:
     return title, author
 
 
-def _finding_source_scores(finding: dict[str, object]) -> dict[str, float]:
-    payload = _normalize_dict(finding.get("triage_source_scores"))
-    scores: dict[str, float] = {}
-    for key, value in payload.items():
-        try:
-            scores[key] = float(value)
-        except (TypeError, ValueError):
-            continue
-    return scores
-
-
-def _has_dashboard_broader_signal(source_scores: dict[str, float]) -> bool:
-    # Some older rows and test fixtures do not persist triage_source_scores.
-    # Treat missing scores as eligible rather than hiding potentially real
-    # findings behind incomplete historical metadata.
-    if not source_scores:
-        return True
-    return (
-        source_scores.get("google_trends", 0.0) >= 3.0
-        or source_scores.get("wikipedia", 0.0) >= 2.4
-        or source_scores.get("tiktok", 0.0) >= 3.0
-        or source_scores.get("instagram", 0.0) >= 3.0
-    )
-
-
-def _ai_brief_marks_low_signal(ai_digest: object) -> bool:
-    normalized = _normalized_finding_text(ai_digest)
-    if not normalized:
-        return False
-    return any(phrase in normalized for phrase in _LOW_SIGNAL_AI_BRIEF_PHRASES)
-
-
 def _finding_detected_date(finding: dict[str, object]) -> date | None:
     value = finding.get("detected_date")
     if isinstance(value, date):
@@ -189,22 +150,13 @@ def _dashboard_priority(finding: dict[str, object], today: date) -> float:
 def _curate_dashboard_findings(
     findings: list[dict[str, object]], *, today: date
 ) -> list[dict[str, object]]:
-    ranked = []
-    for finding in findings:
-        source_scores = _finding_source_scores(finding)
-        # Triage already demotes weak-breadth findings, but keep a defensive
-        # dashboard gate so older alerts triaged before recalibration and rows
-        # with partial persisted data cannot flood the shortlist.
-        if not _has_dashboard_broader_signal(source_scores):
-            continue
-        if _ai_brief_marks_low_signal(finding.get("ai_digest")):
-            continue
-        ranked.append(
-            (
-                _dashboard_priority(finding, today),
-                finding,
-            )
+    ranked = [
+        (
+            _dashboard_priority(finding, today),
+            finding,
         )
+        for finding in findings
+    ]
 
     ranked.sort(
         key=lambda item: (
@@ -223,8 +175,6 @@ def _curate_dashboard_findings(
             continue
         seen_keys.add(key)
         deduped.append(finding)
-        if len(deduped) >= _DASHBOARD_FINDINGS_LIMIT:
-            break
     return deduped
 
 
