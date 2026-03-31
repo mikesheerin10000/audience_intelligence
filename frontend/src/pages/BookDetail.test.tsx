@@ -86,7 +86,7 @@ afterEach(() => {
 });
 
 describe("BookDetail Instagram corroboration", () => {
-  it("shows a manual Refresh Instagram button with token-cost explanation when corroboration is missing", async () => {
+  it("does not show a manual Refresh Instagram action when corroboration is missing", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       if (url.includes("/api/kindle/book/B000TEST/summary")) {
@@ -99,10 +99,7 @@ describe("BookDetail Instagram corroboration", () => {
 
     expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
     expect(screen.queryByText("Instagram corroboration")).toBeNull();
-    expect(screen.getByRole("button", { name: "Refresh Instagram" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Refresh Instagram" }).getAttribute("title"),
-    ).toContain("extra LLM/API tokens");
+    expect(screen.queryByRole("button", { name: "Refresh Instagram" })).toBeNull();
   });
 
   it("renders Instagram as a Kindle corroboration source when it is present in the payload", async () => {
@@ -590,9 +587,8 @@ describe("BookDetail notes", () => {
     );
   });
 
-  it("keeps Keepa refresh separate from manual Instagram refresh", async () => {
+  it("uses Keepa refresh without issuing manual Instagram refresh requests", async () => {
     const keepaRefresh = deferredResponse();
-    const instagramRefresh = deferredResponse();
     const requests: Array<{ url: string; method: string }> = [];
 
     fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
@@ -604,9 +600,6 @@ describe("BookDetail notes", () => {
       }
       if (url.includes("/api/kindle/book/B000TEST/full?refresh=true")) {
         return keepaRefresh.promise;
-      }
-      if (url.includes("/api/alerts/42/refresh-instagram") && method === "POST") {
-        return instagramRefresh.promise;
       }
       return jsonResponse({});
     });
@@ -628,33 +621,6 @@ describe("BookDetail notes", () => {
       await Promise.resolve();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh Instagram" }));
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Refreshing Instagram..." })).toBeTruthy();
-    });
-
-    await act(async () => {
-      instagramRefresh.resolve(
-        new Response(
-          JSON.stringify({
-            corroboration: {
-              reddit: { recent_posts: 2 },
-              instagram: { status: "ready", generated_hashtags: ["fourthwing"] },
-            },
-          }),
-          {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          },
-        ),
-      );
-      await Promise.resolve();
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Refresh Instagram" })).toBeTruthy();
-    });
-
     expect(
       requests.some(
         (request) =>
@@ -668,6 +634,6 @@ describe("BookDetail notes", () => {
           request.url.includes("/api/alerts/42/refresh-instagram") &&
           request.method === "POST",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 });

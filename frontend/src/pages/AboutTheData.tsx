@@ -166,7 +166,7 @@ const sections: FaqSection[] = [
         id: "ai-tiktok-book-detection",
         question: "How are books detected from TikTok posts?",
         answer:
-          "The TikTok scan pulls captions from scanned TikTok posts to extract specific book titles and authors, then normalizes obvious abbreviations like ACOTAR to the canonical title. It ignores trope-style hashtags unless the caption points to a specific book. When a book spikes in TikTok mentions, it gets the same full cross-platform corroboration as a Kindle BSR spike \u2014 Google Trends, Wikipedia, Reddit, Instagram, and web news are checked. This is currently caption-based only: it does not read on-screen text, video frames, or audio, so books mentioned only in the video itself can be missed.",
+          "The TikTok scan pulls captions from scanned TikTok posts to extract specific book titles and authors, then normalizes obvious abbreviations like ACOTAR to the canonical title. It ignores trope-style hashtags unless the caption points to a specific book. When a book spikes in TikTok mentions, it gets cross-platform corroboration checks across Google Trends, Wikipedia, Reddit, Kindle, and web/news signals. Instagram corroboration is currently disabled by default in the automatic path and only run when explicitly requested. This is currently caption-based only: it does not read on-screen text, video frames, or audio, so books mentioned only in the video itself can be missed.",
       },
       {
         id: "ai-generic-titles",
@@ -196,7 +196,7 @@ const sections: FaqSection[] = [
         id: "freshness",
         question: "How fresh is the data?",
         answer:
-          "Most sources update daily via scheduled scans. AO3 is monthly. Google Trends has a 1-day lag. Kindle BSR, TikTok, Instagram, and Reddit are all scanned once per day.",
+          "Most sources update daily via scheduled scans. AO3 is monthly. Google Trends has a 1-day lag. Kindle BSR, TikTok, and Reddit are scanned once per day. Instagram scans are currently disabled by default unless explicitly enabled.",
       },
       {
         id: "spike-vs-trend",

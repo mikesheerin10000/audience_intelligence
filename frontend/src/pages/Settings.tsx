@@ -248,7 +248,7 @@ export default function Settings({ authUser = null }: SettingsProps) {
           )}
 
           <div className="divider" />
-          <h3>YouTube Search Queries</h3>
+          <h3>Discovery Search Queries</h3>
           <p className="muted">{queries.length} queries configured</p>
           <details>
             <summary>View all queries</summary>

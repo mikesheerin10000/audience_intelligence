@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateCache } from "../lib/api";
 import type { UnifiedAlert } from "../lib/types";
-import KindleSignals, { claimExclusiveAlertRefresh } from "./KindleSignals";
+import KindleSignals from "./KindleSignals";
 
 vi.mock("../components/PageHeader", () => ({
   default: ({ title, actions }: { title: string; actions?: unknown }) => (
@@ -485,7 +485,7 @@ describe("KindleSignals corroboration refresh", () => {
     fetchSpy.mockRestore();
   });
 
-  it("renders a refresh corroboration action on Kindle new alerts and leaves instagram visible", async () => {
+  it("renders a refresh corroboration action on Kindle new alerts and hides instagram corroboration details", async () => {
     render(
       <MemoryRouter initialEntries={["/kindle"]}>
         <KindleSignals />
@@ -497,11 +497,8 @@ describe("KindleSignals corroboration refresh", () => {
     });
 
     expect(screen.getByRole("button", { name: "Refresh corroboration" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Refresh Instagram" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Refresh Instagram" }).getAttribute("title"),
-    ).toContain("extra LLM/API tokens");
-    expect(screen.getByTestId("hidden-sources-1").textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Refresh Instagram" })).toBeNull();
+    expect(screen.getByTestId("hidden-sources-1").textContent).toBe("instagram");
   });
 
   it("posts a single-alert corroboration refresh and reloads the alert list without hitting instagram", async () => {
@@ -581,93 +578,4 @@ describe("KindleSignals corroboration refresh", () => {
     });
   });
 
-  it("posts a separate instagram refresh only when the user clicks the instagram button", async () => {
-    const instagramResponse = deferredJson();
-    fetchSpy.mockRestore();
-    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-      const url =
-        typeof input === "string"
-          ? input
-          : input instanceof Request
-            ? input.url
-            : String(input);
-      const method =
-        init?.method ??
-        (input instanceof Request ? input.method : "GET");
-      requests.push({ url, method });
-
-      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
-      if (url.includes("/api/alerts/counts")) {
-        return emptyJson({
-          new: 1,
-          dismissed: 0,
-          _last_scan_date: "2026-03-16",
-        });
-      }
-      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
-      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
-      if (url.includes("/api/alerts/1/refresh-corroboration") && method === "POST") {
-        throw new Error("Default corroboration refresh should not run for instagram-only refresh");
-      }
-      if (url.includes("/api/alerts/1/refresh-instagram") && method === "POST") {
-        return instagramResponse.promise;
-      }
-      if (url.includes("/api/alerts?")) {
-        alertListRequests += 1;
-        return emptyJson({
-          items: [makeAlert(1)],
-          total: 1,
-        });
-      }
-      return emptyJson({});
-    });
-
-    render(
-      <MemoryRouter initialEntries={["/kindle"]}>
-        <KindleSignals />
-      </MemoryRouter>,
-    );
-
-    const button = await screen.findByRole("button", { name: "Refresh Instagram" });
-    fireEvent.click(button);
-
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Refreshing Instagram..." })).toBeTruthy();
-    });
-
-    instagramResponse.resolve({
-      ...makeAlert(1),
-      corroboration: { instagram: { status: "ready" } },
-      triage_status: "high",
-    });
-
-    await waitFor(() => {
-      expect(
-        requests.some(
-          (request) =>
-            request.url.includes("/api/alerts/1/refresh-instagram") &&
-            request.method === "POST",
-        ),
-      ).toBe(true);
-    });
-    expect(
-      requests.some(
-        (request) =>
-          request.url.includes("/api/alerts/1/refresh-corroboration") &&
-          request.method === "POST",
-      ),
-    ).toBe(false);
-  });
-});
-
-describe("claimExclusiveAlertRefresh", () => {
-  it("rejects duplicate and cross-action in-flight refreshes for the same alert", () => {
-    const corroboration = new Set<number>();
-    const instagram = new Set<number>();
-
-    expect(claimExclusiveAlertRefresh(corroboration, instagram, 7)).toBe(true);
-    expect(corroboration.has(7)).toBe(true);
-    expect(claimExclusiveAlertRefresh(corroboration, instagram, 7)).toBe(false);
-    expect(claimExclusiveAlertRefresh(instagram, corroboration, 7)).toBe(false);
-  });
 });
