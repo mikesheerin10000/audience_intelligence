@@ -238,7 +238,13 @@ const sections: FaqSection[] = [
         id: "discovery-signals",
         question: "What about New Discoveries \u2014 how are those scored?",
         answer:
-          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. Separately, the agent auto-triages each discovery as high, medium, or noise based on corroboration quality. High-confidence discoveries are automatically promoted to tracked topics; medium-confidence ones remain in review; low-confidence ones stay as alerts only.",
+          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. Separately, the agent assigns each discovery an internal rank based on corroboration quality and triages it as high, medium, or noise. That rank is an internal ordering signal, not a probability or a literal measure of adaptation-readiness. High-confidence discoveries can be auto-promoted to tracked topics; medium-confidence ones remain in review; low-confidence ones stay as alerts only.",
+      },
+      {
+        id: "agent-findings-curation",
+        question: "Why can Agent Findings show fewer items than the total high-signal alerts?",
+        answer:
+          "The homepage Agent Findings section is a curated shortlist, not a raw dump of every alert with triage_status=high. The dashboard ranks recent high alerts, deduplicates repeated sightings of the same book, caps the list length, and filters out items that still look too narrow for the homepage \u2014 for example alerts with limited broader-signal support or AI Brief language that explicitly describes them as low-signal or not a real breakout. Those filtered-out high alerts do not move into Review Queue, because Review Queue is only for medium-confidence alerts. They remain available in the source-specific alert views and alert APIs; they just do not make the homepage shortlist.",
       },
       {
         id: "signal-colors",
@@ -250,7 +256,7 @@ const sections: FaqSection[] = [
         id: "portfolio-vs-discovery",
         question: "What's the difference between Portfolio Signals and New Discoveries?",
         answer:
-          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first; only the strongest ones are auto-promoted into the tracked portfolio, while the rest remain in review or noise.",
+          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first, then the homepage Agent Findings section shows only a curated shortlist of the strongest recent high-confidence alerts. Medium-confidence discoveries remain in Review Queue, and lower-confidence ones remain noise.",
       },
       {
         id: "agent-findings-briefs",
