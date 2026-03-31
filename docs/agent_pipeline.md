@@ -15,7 +15,7 @@ independent systems.
 tracked.
 
 - Stored in: `discovery_alert` table
-- Shown on: Home page "Agent Findings" section (`high`) and "Review Queue" (`medium`)
+- Shown on: Home page "Agent Findings" section (all qualifying `high` alerts) and "Review Queue" (all qualifying `medium` alerts)
 - Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
 - Corroboration: Runs immediately at detection time for spiking books
 - Auto-promote: When an alert triages as `high` or hits the Kindle-only auto-surface gate, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH`). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.

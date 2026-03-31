@@ -317,6 +317,66 @@ def test_build_summary_includes_persisted_web_intel_summary(monkeypatch):
     )
 
 
+def test_build_summary_does_not_cap_agent_findings(monkeypatch):
+    captured = {"finding_sql": None, "finding_params": None}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return []
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            captured["finding_sql"] = normalized
+            captured["finding_params"] = params
+            return [
+                {
+                    "id": 100 + index,
+                    "source": "kindle",
+                    "subject_title": f"Hot Book {index}",
+                    "subject_author": "A. Author",
+                    "corroboration_score": 90 - index,
+                    "triage_status": "high",
+                    "triage_reasons": ["Reddit 20 posts"],
+                    "improvement": 1.2,
+                    "detected_date": date(2026, 3, 20),
+                    "topic_id": 5 + index,
+                    "ai_digest": "Strong surge across platforms.",
+                    "web_intel_summary": None,
+                    "asin": f"B000TEST{index}",
+                    "group_ids": None,
+                    "book_title": None,
+                }
+                for index in range(6)
+            ]
+        if "SELECT triage_status, COUNT(*) AS cnt" in normalized:
+            return [{"triage_status": "high", "cnt": 6}]
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary()
+
+    assert len(summary["agent_findings"]) == 6
+    assert "LIMIT" not in captured["finding_sql"]
+    assert len(captured["finding_params"]) == 3
+
+
 def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypatch):
     captured = {"writes": []}
     rows = {
