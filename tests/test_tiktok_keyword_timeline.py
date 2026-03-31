@@ -164,3 +164,28 @@ def test_keyword_timeline_zeroes_day_count_when_all_top_posts_are_filtered_out(
             "top_posts": [],
         }
     ]
+
+
+def test_keyword_timeline_skips_context_queries_when_no_keyword_rows(monkeypatch):
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
+
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM tiktok_keyword_daily d" in normalized:
+            assert params == [3701]
+            return []
+        if (
+            "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
+            in normalized
+        ):
+            raise AssertionError("should not query top_posts when there are no keyword rows")
+        if "LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id" in normalized:
+            raise AssertionError("should not query match context when there are no keyword rows")
+        raise AssertionError(f"unexpected query: {sql}")
+
+    monkeypatch.setattr(keyword_route, "_safe_query", fake_query)
+
+    response = client.get("/api/tiktok/keyword-timeline?topic_id=3701")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []

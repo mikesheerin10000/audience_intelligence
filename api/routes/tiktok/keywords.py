@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import Query
 
 from api.helpers import _safe_query
+from sources.tiktok import filter_relevant_posts
 
 from .router import router
 
@@ -28,9 +29,9 @@ def _topic_keyword_match_context(
     return title, author
 
 
-def _filtered_topic_keyword_top_posts_by_date(
+def topic_keyword_top_posts_by_date(
     topic_id: int, *, query_fn=None
-) -> dict[object, list[dict]]:
+) -> dict[str, list[dict]]:
     query = query_fn or _safe_query
     post_rows = query(
         """
@@ -40,6 +41,9 @@ def _filtered_topic_keyword_top_posts_by_date(
         """,
         [topic_id],
     )
+    if not post_rows:
+        return {}
+
     title, author = _topic_keyword_match_context(topic_id, query_fn=query)
     posts_by_date: dict[object, dict[str, dict]] = {}
     for pr in post_rows:
@@ -52,12 +56,10 @@ def _filtered_topic_keyword_top_posts_by_date(
             if pid not in bucket or post.get("views", 0) > bucket[pid].get("views", 0):
                 bucket[pid] = post
 
-    filtered_by_date: dict[object, list[dict]] = {}
+    filtered_by_date: dict[str, list[dict]] = {}
     for dt, day_posts in posts_by_date.items():
         deduped = list(day_posts.values())
         if title:
-            from sources.tiktok import filter_relevant_posts
-
             deduped = filter_relevant_posts(deduped, title, author)
         filtered_by_date[str(dt)] = sorted(
             deduped, key=lambda p: p.get("views", 0), reverse=True
@@ -91,8 +93,10 @@ def tiktok_keyword_timeline(
         """,
         [topic_id],
     )
+    if not rows:
+        return {"items": []}
 
-    filtered_posts_by_date = _filtered_topic_keyword_top_posts_by_date(topic_id)
+    filtered_posts_by_date = topic_keyword_top_posts_by_date(topic_id)
     for row in rows:
         top_posts = filtered_posts_by_date.get(str(row["snapshot_date"]), [])
         if (row.get("post_count") or 0) > 0 and not top_posts:

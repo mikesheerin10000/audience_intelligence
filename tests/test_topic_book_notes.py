@@ -510,6 +510,60 @@ def test_topic_metrics_zeroes_tiktok_posts_per_day_when_no_relevant_posts_remain
     ]
 
 
+def test_topic_metrics_skips_tiktok_context_queries_when_no_keyword_rows(monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 3, 30)
+
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            "FROM signal_snapshot" in normalized
+            and "ORDER BY snapshot_date ASC" in normalized
+        ):
+            assert params == [3701, date(2025, 12, 30)]
+            return [
+                {
+                    "source": "kindle",
+                    "metric_name": "bsr_A000FIRST",
+                    "snapshot_date": "2026-03-26",
+                    "metric_value": 115,
+                    "metadata": {"asin": "A000FIRST"},
+                }
+            ]
+        if (
+            "FROM tiktok_keyword_daily" in normalized
+            and "GROUP BY snapshot_date" in normalized
+        ):
+            assert params == [3701, date(2025, 12, 30)]
+            return []
+        if (
+            "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
+            in normalized
+        ):
+            raise AssertionError("should not query top_posts when there are no keyword rows")
+        if "LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id" in normalized:
+            raise AssertionError("should not query match context when there are no keyword rows")
+        raise AssertionError(f"unexpected query: {sql}")
+
+    monkeypatch.setattr(topics_route, "date", FixedDate)
+    monkeypatch.setattr(topics_route, "_safe_query", fake_query)
+
+    response = client.get("/api/topics/3701/metrics?days=90")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == [
+        {
+            "source": "kindle",
+            "metric_name": "bsr_A000FIRST",
+            "snapshot_date": "2026-03-26",
+            "metric_value": 115,
+            "metadata": {"asin": "A000FIRST"},
+        }
+    ]
+
+
 def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
     note_updated_at = datetime(2026, 3, 14, 18, 0, tzinfo=timezone.utc)
 
