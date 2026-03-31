@@ -405,6 +405,51 @@ describe("Home agent findings", () => {
     expect(screen.queryByRole("link", { name: "View all in Kindle alerts" })).toBeNull();
   });
 
+  it("paginates Agent Findings when the list exceeds one page", async () => {
+    const findingsPayload = {
+      ...dashboardPayload,
+      agent_findings: Array.from({ length: 11 }, (_, index) => ({
+        id: 200 + index,
+        source: "kindle",
+        subject_title: `Paged Finding ${index + 1}`,
+        subject_author: "Author",
+        corroboration_score: 80 - index,
+        triage_status: "high",
+        triage_reasons: ["Google Trends avg=70"],
+        improvement: 1.0,
+        detected_date: "2026-03-20",
+        topic_id: null,
+        ai_digest: null,
+        web_intel_summary: null,
+      })),
+      high_alert_count: 11,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(findingsPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Paged Finding 1 -- Author")).toBeTruthy();
+    expect(screen.getByText("Paged Finding 10 -- Author")).toBeTruthy();
+    expect(screen.queryByText("Paged Finding 11 -- Author")).toBeNull();
+    expect(screen.getByText("Showing 1-10 of 11")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next Agent Findings page" }));
+
+    expect(screen.queryByText("Paged Finding 1 -- Author")).toBeNull();
+    expect(screen.getByText("Paged Finding 11 -- Author")).toBeTruthy();
+    expect(screen.getByText("Showing 11-11 of 11")).toBeTruthy();
+  });
+
   it("explains agent findings and summary terms with a direct about-the-data link", async () => {
     const findingsPayload = {
       ...dashboardPayload,
@@ -547,6 +592,54 @@ describe("Home agent findings", () => {
 
     const link = screen.getByRole("link", { name: "View all in Kindle alerts" });
     expect(link.getAttribute("href")).toBe("/kindle?triage_status=medium");
+  });
+
+  it("paginates Review Queue when medium candidates exceed one page", async () => {
+    const reviewPayload = {
+      ...dashboardPayload,
+      review_queue: Array.from({ length: 11 }, (_, index) => ({
+        id: 500 + index,
+        source: "tiktok_book",
+        subject_title: `Review Candidate ${index + 1}`,
+        subject_author: "Author",
+        corroboration_score: 40 - index,
+        triage_status: "medium",
+        triage_reasons: ["origin TikTok spike"],
+        improvement: 0.8,
+        detected_date: "2026-03-21",
+        topic_id: null,
+        ai_digest: null,
+        web_intel_summary: null,
+        asin: null,
+        group_ids: [11],
+        book_title: `Review Candidate ${index + 1}`,
+      })),
+      review_alert_count: 11,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(reviewPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Review Candidate 1 -- Author")).toBeTruthy();
+    expect(screen.getByText("Review Candidate 10 -- Author")).toBeTruthy();
+    expect(screen.queryByText("Review Candidate 11 -- Author")).toBeNull();
+    expect(screen.getByText("Showing 1-10 of 11")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next Review Queue page" }));
+
+    expect(screen.queryByText("Review Candidate 1 -- Author")).toBeNull();
+    expect(screen.getByText("Review Candidate 11 -- Author")).toBeTruthy();
+    expect(screen.getByText("Showing 11-11 of 11")).toBeTruthy();
   });
 
   it("hydrates missing web intel summaries in the background after the dashboard renders", async () => {

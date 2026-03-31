@@ -85,6 +85,7 @@ const DEFAULT_TOPIC_SORT: TopicSortKey = "score";
 const RECENTLY_UPDATED_DAYS = 7;
 const ADVANCED_TRACKED_FILTERS_ID = "tracked-topics-advanced-filters";
 const ARCHIVED_FETCH_DELAY_MS = 250;
+const FINDINGS_PAGE_SIZE = 10;
 
 function momentumColorVar(momentum: string): string {
   if (momentum.startsWith("Surging")) return "var(--momentum-surging)";
@@ -329,6 +330,8 @@ export default function Home() {
   const [archivedCategory, setArchivedCategory] = useState("all");
   const [archivedSortKey, setArchivedSortKey] = useState<ArchivedTopicSortKey>("default");
   const [pendingWebIntelIds, setPendingWebIntelIds] = useState<number[]>([]);
+  const [agentFindingsPage, setAgentFindingsPage] = useState(1);
+  const [reviewQueuePage, setReviewQueuePage] = useState(1);
   const requestedWebIntelIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
@@ -336,6 +339,8 @@ export default function Home() {
     setSummaryReady(false);
     requestedWebIntelIdsRef.current = new Set();
     setPendingWebIntelIds([]);
+    setAgentFindingsPage(1);
+    setReviewQueuePage(1);
     getJson<DashboardData>("/api/dashboard/summary")
       .then((d) => {
         if (cancelled) return;
@@ -451,6 +456,47 @@ export default function Home() {
     }
   }, []);
 
+  const agentFindings = data?.agent_findings ?? [];
+  const reviewQueue = data?.review_queue ?? [];
+  const agentFindingsTotalPages = Math.max(
+    1,
+    Math.ceil(agentFindings.length / FINDINGS_PAGE_SIZE),
+  );
+  const reviewQueueTotalPages = Math.max(
+    1,
+    Math.ceil(reviewQueue.length / FINDINGS_PAGE_SIZE),
+  );
+  const visibleAgentFindings = agentFindings.slice(
+    (agentFindingsPage - 1) * FINDINGS_PAGE_SIZE,
+    agentFindingsPage * FINDINGS_PAGE_SIZE,
+  );
+  const visibleReviewQueue = reviewQueue.slice(
+    (reviewQueuePage - 1) * FINDINGS_PAGE_SIZE,
+    reviewQueuePage * FINDINGS_PAGE_SIZE,
+  );
+  const agentFindingsStart = agentFindings.length
+    ? (agentFindingsPage - 1) * FINDINGS_PAGE_SIZE + 1
+    : 0;
+  const agentFindingsEnd = Math.min(
+    agentFindingsPage * FINDINGS_PAGE_SIZE,
+    agentFindings.length,
+  );
+  const reviewQueueStart = reviewQueue.length
+    ? (reviewQueuePage - 1) * FINDINGS_PAGE_SIZE + 1
+    : 0;
+  const reviewQueueEnd = Math.min(
+    reviewQueuePage * FINDINGS_PAGE_SIZE,
+    reviewQueue.length,
+  );
+
+  useEffect(() => {
+    setAgentFindingsPage((current) => Math.min(current, agentFindingsTotalPages));
+  }, [agentFindingsTotalPages]);
+
+  useEffect(() => {
+    setReviewQueuePage((current) => Math.min(current, reviewQueueTotalPages));
+  }, [reviewQueueTotalPages]);
+
   if (loading) {
     return (
       <div className="page">
@@ -477,7 +523,6 @@ export default function Home() {
   const topics = data?.topics ?? [];
   const portfolio = data?.portfolio_signals ?? [];
   const discoveries = data?.new_discoveries ?? [];
-  const reviewQueue = data?.review_queue ?? [];
   const bookLinkState = { returnTo: "/", returnLabel: "Dashboard" };
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
   const categoryOptions = Array.from(new Set(topics.map(categoryLabel))).sort((a, b) => a.localeCompare(b));
@@ -566,9 +611,9 @@ export default function Home() {
       {summaryReady && (
         <section>
           <h2 className="section-title">Agent Findings</h2>
-          {(data?.agent_findings ?? []).length > 0 ? (
+          {agentFindings.length > 0 ? (
             <div className="alert-list" style={{ gap: "0.5rem" }}>
-              {(data?.agent_findings ?? []).map((finding) => (
+              {visibleAgentFindings.map((finding) => (
                 <AgentFindingsCard
                   key={finding.id}
                   finding={finding}
@@ -587,6 +632,31 @@ export default function Home() {
               </p>
             </div>
           )}
+          {agentFindingsTotalPages > 1 && (
+            <div style={{ marginTop: "0.6rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+              <span className="muted" style={{ fontSize: "0.8rem" }}>
+                Showing {agentFindingsStart}-{agentFindingsEnd} of {agentFindings.length}
+              </span>
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => setAgentFindingsPage((page) => Math.max(1, page - 1))}
+                disabled={agentFindingsPage === 1}
+                aria-label="Previous Agent Findings page"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => setAgentFindingsPage((page) => Math.min(agentFindingsTotalPages, page + 1))}
+                disabled={agentFindingsPage === agentFindingsTotalPages}
+                aria-label="Next Agent Findings page"
+              >
+                Next
+              </button>
+            </div>
+          )}
         </section>
       )}
 
@@ -597,7 +667,7 @@ export default function Home() {
             Strong originating signals that have some corroboration, but still need manual review before promotion.
           </p>
           <div className="alert-list" style={{ gap: "0.5rem" }}>
-            {reviewQueue.map((finding) => (
+            {visibleReviewQueue.map((finding) => (
               <AgentFindingsCard
                 key={finding.id}
                 finding={finding}
@@ -605,6 +675,31 @@ export default function Home() {
               />
             ))}
           </div>
+          {reviewQueueTotalPages > 1 && (
+            <div style={{ marginTop: "0.6rem", display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+              <span className="muted" style={{ fontSize: "0.8rem" }}>
+                Showing {reviewQueueStart}-{reviewQueueEnd} of {reviewQueue.length}
+              </span>
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => setReviewQueuePage((page) => Math.max(1, page - 1))}
+                disabled={reviewQueuePage === 1}
+                aria-label="Previous Review Queue page"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="button ghost"
+                onClick={() => setReviewQueuePage((page) => Math.min(reviewQueueTotalPages, page + 1))}
+                disabled={reviewQueuePage === reviewQueueTotalPages}
+                aria-label="Next Review Queue page"
+              >
+                Next
+              </button>
+            </div>
+          )}
           {hasKindleReviewQueue && (
             <Link
               to="/kindle?triage_status=medium"
