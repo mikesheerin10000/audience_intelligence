@@ -472,6 +472,8 @@ def should_auto_surface(result, spike_source, origin, details_payload):
         return False
     if not result or result.triage_status != "medium":
         return False
+    # Keep this as a narrow medium-band fallback for unusually strong Kindle
+    # spikes that still missed the stricter multi-confirmation high gate.
     details = _normalize_json_dict(details_payload)
     if details.get("is_likely_promo"):
         return False
