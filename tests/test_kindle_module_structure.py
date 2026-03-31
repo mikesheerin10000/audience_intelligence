@@ -315,7 +315,11 @@ def test_run_kindle_discovery_phase_clears_resume_state_for_original_scan_date(
     monkeypatch.setattr(
         daily_discovery,
         "run_shared_kindle_scan",
-        lambda *args, **kwargs: {"status": "ok", "categories_scanned": 0, "rows_written": 0},
+        lambda *args, **kwargs: {
+            "status": "ok",
+            "categories_scanned": 0,
+            "rows_written": 0,
+        },
     )
     monkeypatch.setattr(
         daily_discovery,
