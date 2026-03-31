@@ -228,9 +228,18 @@ def run_kindle_discovery_phase() -> dict[str, Any]:
         progress_sender=None,
     )
     if summary.get("status") == "ok":
-        clear_kindle_keepa_resume_state(
-            date.fromisoformat(resume_state["scan_date"]) if resume_state else None
-        )
+        resume_scan_date = None
+        if resume_state:
+            raw_scan_date = resume_state.get("scan_date")
+            if isinstance(raw_scan_date, str):
+                try:
+                    resume_scan_date = date.fromisoformat(raw_scan_date)
+                except ValueError:
+                    logger.warning(
+                        "Ignoring invalid Kindle resume scan_date=%r during cleanup",
+                        raw_scan_date,
+                    )
+        clear_kindle_keepa_resume_state(resume_scan_date)
     return summary
 
 

@@ -332,6 +332,41 @@ def test_run_kindle_discovery_phase_clears_resume_state_for_original_scan_date(
     assert cleared == [date(2026, 3, 30)]
 
 
+def test_run_kindle_discovery_phase_does_not_crash_if_resume_scan_date_is_invalid(
+    monkeypatch,
+):
+    from jobs import daily_discovery
+
+    cleared = []
+    monkeypatch.setattr(
+        daily_discovery,
+        "get_kindle_keepa_resume_state",
+        lambda scan_date=None: {
+            "scan_date": "not-a-date",
+            "remaining_categories": [],
+            "top_n": 25,
+            "today_only": True,
+            "force": False,
+        },
+        raising=False,
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_shared_kindle_scan",
+        lambda *args, **kwargs: {"status": "ok", "categories_scanned": 0, "rows_written": 0},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "clear_kindle_keepa_resume_state",
+        lambda scan_date=None: cleared.append(scan_date),
+    )
+
+    result = daily_discovery.run_kindle_discovery_phase()
+
+    assert result["status"] == "ok"
+    assert cleared == [None]
+
+
 def test_get_kindle_keepa_resume_state_returns_saved_resume_without_date_filter(
     monkeypatch,
 ):
