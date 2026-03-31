@@ -131,6 +131,18 @@ auto-corroboration is disabled by default for this automatic path.
 Also generates an AI digest (2-3 sentence executive briefing via Claude) if any
 corroboration data is found.
 
+Important distinction:
+- `web_intel` / "Web Intelligence" is one corroboration source. It uses
+  Perplexity research to look for media coverage, fan buzz, viral moments, and
+  broader cultural conversation.
+- `ai_digest` / "AI Brief" is the synthesized cross-source takeaway. It uses
+  Claude to summarize the full corroboration picture across all available
+  sources, which can include `web_intel` plus Google Trends, Reddit,
+  Wikipedia, TikTok/Instagram, and search/news results.
+- These are not the same output and they do not use the same model. Web
+  Intelligence is the narrower web-research input; AI Brief is the combined
+  interpretation.
+
 #### TikTok book spike corroboration (`engine/tiktok_book_detector.py:corroborate_tiktok_book`)
 
 Automatic TikTok book corroboration checks 5 sources in parallel (parity with
