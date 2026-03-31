@@ -16,6 +16,7 @@ from api.helpers import (
     escape_like,
 )
 from api.jobs import start_job
+from api.routes.tiktok.keywords import topic_keyword_top_posts_by_date
 
 logger = logging.getLogger(__name__)
 
@@ -138,6 +139,12 @@ def _tiktok_keyword_metric_rows(
     )
     if latest_only:
         rows = sorted(rows, key=lambda row: row.get("snapshot_date"), reverse=True)[:1]
+    if not rows:
+        return []
+
+    filtered_posts_by_date = topic_keyword_top_posts_by_date(
+        topic_id, query_fn=_safe_query
+    )
 
     results: list[dict] = []
     for row in rows:
@@ -153,6 +160,12 @@ def _tiktok_keyword_metric_rows(
             value = row.get(column)
             if value is None:
                 continue
+            if (
+                metric_name == "posts_per_day"
+                and float(value) > 0
+                and not filtered_posts_by_date.get(str(row["snapshot_date"]))
+            ):
+                value = 0
             results.append(
                 {
                     "source": "tiktok",
