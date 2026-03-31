@@ -626,8 +626,8 @@ export default function Home() {
               <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
                 No high-confidence signals detected in the last 30 days.
                 The agent detects spiking books from Kindle BSR and TikTok,
-                then corroborates each across Google Trends, Reddit, Instagram,
-                Kindle, and web news. High-confidence alerts that remain in the
+                then corroborates each across Google Trends, Reddit, Kindle,
+                and web/news signals. High-confidence alerts that remain in the
                 discovery queue appear here automatically.
               </p>
             </div>

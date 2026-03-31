@@ -39,7 +39,7 @@ just kindle-scan         # scan tracked Kindle categories via Keepa
 just kindle-detect       # run spike detection on existing ranking data
 just tiktok-scan         # scan tracked TikTok hashtag groups + detect spikes
 just tiktok-warmup 1     # backfill 30 days of TikTok data for a hashtag group
-just instagram-scan      # scan tracked Instagram hashtag groups + detect spikes
+just instagram-scan      # optional Instagram scan (currently disabled by default in prod)
 just resolve 42          # AI-powered source identifier discovery for topic 42
 just investigate 42      # backfill all sources + score for topic 42
 just test                # run tests
@@ -57,7 +57,7 @@ TikTokDiscovery           --> /api/operations/tiktok/scan --> scan + detect spik
 TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot table
 ```
 
-**Data flow**: Source scanners (Kindle, TikTok, Instagram) write raw data to source-specific tables, then spike detectors write to a unified `discovery_alert` inbox. The Kindle scanner now uses the shared `KINDLE_BESTSELLER_LIMIT` to pull the configured depth across the daily pipeline and the `just kindle-scan` command, while `bootstrap-demo` still pins `top_n=50` for legacy seed runs. When a user promotes an alert to a topic, AI resolves source identifiers and backfills historical data from 15 sources into `signal_snapshot`. A composite velocity score is computed across all sources.
+**Data flow**: Source scanners (Kindle, TikTok, and optional Instagram flows) write raw data to source-specific tables, then spike detectors write to a unified `discovery_alert` inbox. The Kindle scanner now uses the shared `KINDLE_BESTSELLER_LIMIT` to pull the configured depth across the daily pipeline and the `just kindle-scan` command, while `bootstrap-demo` still pins `top_n=50` for legacy seed runs. When a user promotes an alert to a topic, AI resolves source identifiers and backfills historical data from the active source set into `signal_snapshot`. A composite velocity score is computed across all sources.
 
 **Spike detection**: Both Kindle and TikTok detectors compare 7-day vs 30-day rolling averages. A spike fires when improvement >= 50% and velocity ratio >= 1.5x.
 
@@ -69,11 +69,10 @@ Kindle `high` alerts now require a score of at least 30. A separate Kindle-only 
 |--------|-------------|------|
 | **Kindle** | Keepa API: bestseller ASINs + BSR history | ~$66/month |
 | **TikTok** | EnsembleData API: posts by hashtag, daily engagement metrics | ~$100/month |
-| **Instagram** | EnsembleData API: hashtag media counts + top posts | Shared with TikTok |
+| **Instagram** | EnsembleData API: hashtag media counts + top posts | Shared with TikTok; currently disabled by default |
 | **Google Trends** | pytrends: trending searches + rising queries | Free |
 | **Reddit** | Public JSON API for daily discovery; Arctic Shift dumps for historical | Free |
 | **Wikipedia** | Wikimedia REST API: daily page views (from Jul 2015) | Free |
-| **YouTube** | Data API v3: video counts | Free (10K units/day) |
 | **AO3** | Works search with fandom tag + date filter | Free |
 | **Goodreads** | Session-based scraping for review timelines | Free |
 | **Tumblr** | API v2: fandom tag post counts | Free |
@@ -92,7 +91,6 @@ Copy `.env.example` to `.env` and fill in what you have. Only `DATABASE_URL` is 
 |-----|--------|
 | `KEEPA_API_KEY` | Kindle bestseller + BSR history |
 | `ENSEMBLEDATA_API_TOKEN` | TikTok + Instagram hashtag discovery |
-| `YOUTUBE_API_KEY` | YouTube video discovery |
 | `OPENROUTER_API_KEY` | LLM for source resolution + book extraction |
 | `SERPAPI_KEY` | Google Trends via SerpApi (reliable fallback) |
 | `TUMBLR_API_KEY` | Tumblr fandom tag activity |
@@ -104,7 +102,7 @@ Copy `.env.example` to `.env` and fill in what you have. Only `DATABASE_URL` is 
 | **Kindle** | `/` | BSR spike alerts. Select categories, run scans, triage spikes. |
 | **TikTok** | `/tiktok` | Hashtag discovery. Spiking books, trending books, group management. |
 | **Time Machine** | `/time-machine` | Replay Kindle spike detection at any historical date. |
-| **Instagram** | `/instagram` | Genre engagement heatmap, spike alerts, cross-platform TikTok signals. |
+| **Instagram** | `/instagram` | Legacy Instagram discovery surfaces; currently disabled by default. |
 | **Topic Detail** | `/topics/:id` | Deep dive into a topic across all 15 sources with charts. |
 | **Backtests** | `/backtests` | Research view of 12 backtested topics with full signal history. |
 | **Operations** | `/operations` | Run pipelines and backfills from a single console. |

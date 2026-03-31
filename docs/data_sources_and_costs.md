@@ -17,7 +17,7 @@ Cost estimates and integration notes for each data source, aimed at a production
 
 ## Google Trends -- $0 to $75/month
 
-**Current approach:** `pytrends` (unofficial scraper). Free but unreliable -- Google rate-limits aggressively with IP-level 429 blocks that persist for hours/days.
+**Current approach:** `pytrends` (unofficial scraper) is still used for trend discovery/measurement, and SerpApi-backed Google endpoints are used in the discovery-alert corroboration layer (Google Trends + Google News + Google organic search). pytrends remains free but unreliable -- Google rate-limits aggressively with IP-level 429 blocks that persist for hours/days.
 
 **Production options:**
 
@@ -78,7 +78,6 @@ Cost estimates and integration notes for each data source, aimed at a production
 | Reddit (Arctic Shift + public API) | $0 |
 | Google Trends (SerpApi Production tier) | $150 |
 | Kindle / Keepa | $66 |
-| YouTube Data API | $0 |
 | Wikipedia, AO3, Goodreads, Tumblr | $0 |
 | NYT Books API | $0 |
 | Bookstat (if needed for publisher meetings) | $200 |
@@ -95,7 +94,7 @@ Cost estimates and integration notes for each data source, aimed at a production
 | Google Trends | Working (SerpApi + pytrends) | Yes | 12 topics |
 | Kindle / Keepa | Working | Yes | Historical BSR via Keepa |
 | Wikipedia | Working | Yes | 12 topics (from Jul 2015) |
-| YouTube | Working | Yes | 12 topics |
+| YouTube | Removed from active pipeline | Legacy only | Legacy only |
 | AO3 | Working | Yes | 12 topics (monthly) |
 | Goodreads | Working | Yes | 12 topics (monthly) |
 | Tumblr | Working | Yes | 12 topics |

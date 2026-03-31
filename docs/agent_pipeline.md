@@ -125,7 +125,8 @@ auto-corroboration is disabled by default for this automatic path.
 | Wikipedia | Search-resolved article selection + recent pageviews for the best validated page |
 | Reddit | Validated post matches for title/author context across query candidates |
 | TikTok | Validated caption matches across query candidates (not raw keyword hits) |
-| YouTube | Validated video matches with query-candidate fallback and match metadata |
+| Google News | Validated Google News matches with query-candidate fallback and match metadata |
+| Google Search | Validated Google organic matches with query-candidate fallback and match metadata |
 | Web Intel | Perplexity research prompt seeded with query candidates; payload includes candidates used |
 
 Also generates an AI digest (2-3 sentence executive briefing via Claude) if any
@@ -145,13 +146,15 @@ Important distinction:
 
 #### TikTok book spike corroboration (`engine/tiktok_book_detector.py:corroborate_tiktok_book`)
 
-Automatic TikTok book corroboration checks 5 sources in parallel (parity with
-Kindle, minus TikTok since that's the originating source, and without YouTube
-in this path). Instagram auto-corroboration is disabled by default here too.
+Automatic TikTok book corroboration checks 6 sources in parallel (parity with
+the current Kindle search/news corroboration set, minus TikTok since that's the
+originating source, and with Instagram disabled by default here too).
 
 | Source | What it checks |
 |--------|----------------|
 | Google Trends | Live search interest (requires SERPAPI_KEY) |
+| Google News | Matched news coverage via SerpApi |
+| Google Search | Matched web results via SerpApi |
 | Wikipedia | Recent pageview data |
 | Reddit | Posts mentioning the title |
 | Kindle | BSR data from our DB (date-scoped for backfill reproducibility) |
@@ -359,7 +362,7 @@ Users can still promote any alert via the UI:
 | `engine/tiktok_book_detector.py` | TikTok book mention spike detection + corroboration |
 | `engine/tiktok_detector.py` | TikTok hashtag-level spike detection (no corroboration) |
 | `engine/instagram_detector.py` | Instagram hashtag-level spike detection (no corroboration) |
-| `engine/corroboration.py` | All corroboration functions (Google Trends, Reddit, Wikipedia, TikTok, Instagram, YouTube, web intel) |
+| `engine/corroboration.py` | All corroboration functions (Google Trends, Google News/Search, Reddit, Wikipedia, TikTok, Instagram, web intel) |
 | `engine/triage.py` | Scoring algorithm, triage assignment, notification |
 | `engine/base_detector.py` | `store_unified_alert()` -- writes to `discovery_alert` and triggers immediate triage |
 | `engine/promoter.py` | Auto-promote logic, shared promote writes, TikTok signal backfill |
