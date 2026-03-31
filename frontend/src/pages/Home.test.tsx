@@ -442,12 +442,114 @@ describe("Home agent findings", () => {
     expect(screen.getByText("Paged Finding 10 -- Author")).toBeTruthy();
     expect(screen.queryByText("Paged Finding 11 -- Author")).toBeNull();
     expect(screen.getByText("Showing 1-10 of 11")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Page 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Page 2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Go to Agent Findings page" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Next Agent Findings page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
 
     expect(screen.queryByText("Paged Finding 1 -- Author")).toBeNull();
     expect(screen.getByText("Paged Finding 11 -- Author")).toBeTruthy();
     expect(screen.getByText("Showing 11-11 of 11")).toBeTruthy();
+  });
+
+  it("sorts Agent Findings independently from Review Queue", async () => {
+    const mixedPayload = {
+      ...dashboardPayload,
+      agent_findings: [
+        {
+          id: 1,
+          source: "kindle",
+          subject_title: "Low Score Newer",
+          subject_author: "Author",
+          corroboration_score: 20,
+          triage_status: "high",
+          triage_reasons: [],
+          improvement: 0.5,
+          detected_date: "2026-03-30",
+          topic_id: null,
+          ai_digest: null,
+          web_intel_summary: null,
+        },
+        {
+          id: 2,
+          source: "kindle",
+          subject_title: "High Score Older",
+          subject_author: "Author",
+          corroboration_score: 90,
+          triage_status: "high",
+          triage_reasons: [],
+          improvement: 1.5,
+          detected_date: "2026-03-01",
+          topic_id: null,
+          ai_digest: null,
+          web_intel_summary: null,
+        },
+      ],
+      review_queue: [
+        {
+          id: 3,
+          source: "tiktok_book",
+          subject_title: "Queue Older",
+          subject_author: "Author",
+          corroboration_score: 50,
+          triage_status: "medium",
+          triage_reasons: [],
+          improvement: 0.4,
+          detected_date: "2026-03-10",
+          topic_id: null,
+          ai_digest: null,
+          web_intel_summary: null,
+          asin: null,
+          group_ids: [1],
+          book_title: "Queue Older",
+        },
+        {
+          id: 4,
+          source: "tiktok_book",
+          subject_title: "Queue Newer",
+          subject_author: "Author",
+          corroboration_score: 30,
+          triage_status: "medium",
+          triage_reasons: [],
+          improvement: 0.8,
+          detected_date: "2026-03-29",
+          topic_id: null,
+          ai_digest: null,
+          web_intel_summary: null,
+          asin: null,
+          group_ids: [1],
+          book_title: "Queue Newer",
+        },
+      ],
+      high_alert_count: 2,
+      review_alert_count: 2,
+    };
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/dashboard/summary")) return jsonResponse(mixedPayload);
+      if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
+      return jsonResponse({});
+    });
+
+    await act(async () => {
+      render(<MemoryRouter initialEntries={["/"]}><Home /></MemoryRouter>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const findingsSort = screen.getByRole("combobox", { name: "Sort Agent Findings by" });
+    const reviewSort = screen.getByRole("combobox", { name: "Sort Review Queue by" });
+
+    expect(screen.getAllByText(/Author$/)[0]?.textContent).toContain("High Score Older -- Author");
+    expect(screen.getAllByText(/Author$/)[2]?.textContent).toContain("Queue Older -- Author");
+
+    fireEvent.change(findingsSort, { target: { value: "newest" } });
+
+    expect(screen.getAllByText(/Author$/)[0]?.textContent).toContain("Low Score Newer -- Author");
+    expect((reviewSort as HTMLSelectElement).value).toBe("score");
+    expect(screen.getAllByText(/Author$/)[2]?.textContent).toContain("Queue Older -- Author");
   });
 
   it("explains agent findings and summary terms with a direct about-the-data link", async () => {
@@ -634,8 +736,11 @@ describe("Home agent findings", () => {
     expect(screen.getByText("Review Candidate 10 -- Author")).toBeTruthy();
     expect(screen.queryByText("Review Candidate 11 -- Author")).toBeNull();
     expect(screen.getByText("Showing 1-10 of 11")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Page 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Page 2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Go to Review Queue page" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Next Review Queue page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
 
     expect(screen.queryByText("Review Candidate 1 -- Author")).toBeNull();
     expect(screen.getByText("Review Candidate 11 -- Author")).toBeTruthy();
