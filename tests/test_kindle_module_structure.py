@@ -56,9 +56,10 @@ def test_run_kindle_discovery_phase_uses_shared_scan_helper(monkeypatch):
 
     captured = {}
 
-    def fake_scan(categories, *, top_n, **kwargs):
+    def fake_scan(categories, *, top_n, strict_today_only=False, **kwargs):
         captured["categories"] = categories
         captured["top_n"] = top_n
+        captured["strict_today_only"] = strict_today_only
         return {"categories_scanned": 3, "rows_written": 300}
 
     monkeypatch.setattr(daily_discovery, "run_shared_kindle_scan", fake_scan)
@@ -72,6 +73,7 @@ def test_run_kindle_discovery_phase_uses_shared_scan_helper(monkeypatch):
     from config import settings
 
     assert captured["top_n"] == settings.KINDLE_BESTSELLER_LIMIT
+    assert captured["strict_today_only"] is False
 
 
 def test_run_kindle_discovery_phase_does_not_store_empty_discoveries(monkeypatch):
@@ -102,6 +104,174 @@ def test_run_shared_kindle_scan_empty():
     assert summary["categories_requested"] == 0
     assert summary["rows_written"] == 0
     assert "unique_asins" not in summary
+
+
+def test_store_bsr_history_strict_today_only_writes_only_today(monkeypatch):
+    import scripts.scan_kindle_categories as scan_script
+
+    today = date(2026, 3, 31)
+    yesterday = date(2026, 3, 30)
+    recorded = {}
+
+    monkeypatch.setattr(
+        scan_script,
+        "date",
+        type("FakeDate", (), {"today": staticmethod(lambda: today)}),
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "parse_interleaved",
+        lambda values: [(yesterday, 100), (today, 90)],
+    )
+    monkeypatch.setattr(scan_script, "aggregate_daily", lambda pairs: dict(pairs))
+    monkeypatch.setattr(scan_script, "_resolve_category_names", lambda _ids: {})
+
+    def fake_execute_batch(sql, params):
+        recorded["params"] = list(params)
+        return len(params)
+
+    monkeypatch.setattr(
+        scan_script,
+        "execute_batch",
+        fake_execute_batch,
+    )
+
+    product = {"csv": [None] * (scan_script.CSV_SALES_RANK + 1), "salesRanks": {}}
+    product["csv"][scan_script.CSV_SALES_RANK] = [1]
+    product["csv"][scan_script.CSV_AMAZON_PRICE] = [1]
+
+    row_count = scan_script.store_bsr_history(
+        product,
+        book_id="BOOK-1",
+        category_db_id=77,
+        today_only=True,
+        strict_today_only=True,
+    )
+
+    assert row_count == 1
+    assert recorded["params"] == [("BOOK-1", 77, 0, 90, 0.9, today)]
+
+
+def test_run_shared_kindle_scan_reports_book_progress_within_category(monkeypatch):
+    import scripts.scan_kindle_categories as scan_script
+
+    progress_payloads = []
+
+    monkeypatch.setattr(
+        scan_script,
+        "execute_query",
+        lambda *args, **kwargs: [{"cnt": 0}],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_best_sellers",
+        lambda node_id: ["ASIN-1", "ASIN-2"],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_products_batch",
+        lambda asins: [
+            {"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins
+        ],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "upsert_book",
+        lambda product, price: product["asin"],
+    )
+    monkeypatch.setattr(scan_script, "insert_ranking", lambda *args, **kwargs: None)
+    monkeypatch.setattr(scan_script, "store_bsr_history", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(scan_script.time, "sleep", lambda *_args: None)
+
+    summary = scan_script.run_shared_kindle_scan(
+        [{"id": 1, "amazon_node_id": "node-1", "category_name": "Cat One"}],
+        top_n=2,
+        progress_sender=lambda **payload: progress_payloads.append(payload),
+    )
+
+    assert summary["status"] == "ok"
+    assert any(
+        payload.get("progress_current") == 1
+        and payload.get("progress_total") == 2
+        and "Cat One" in str(payload.get("message"))
+        for payload in progress_payloads
+    )
+
+
+def test_run_shared_kindle_scan_keeps_progress_continuous_between_categories(
+    monkeypatch,
+):
+    import scripts.scan_kindle_categories as scan_script
+
+    progress_payloads = []
+
+    monkeypatch.setattr(
+        scan_script,
+        "execute_query",
+        lambda *args, **kwargs: [{"cnt": 0}],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_best_sellers",
+        lambda node_id: ["ASIN-1", "ASIN-2"] if node_id == "node-1" else ["ASIN-3"],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_products_batch",
+        lambda asins: [
+            {"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins
+        ],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "upsert_book",
+        lambda product, price: product["asin"],
+    )
+    monkeypatch.setattr(scan_script, "insert_ranking", lambda *args, **kwargs: None)
+    monkeypatch.setattr(scan_script, "store_bsr_history", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(scan_script.time, "sleep", lambda *_args: None)
+
+    summary = scan_script.run_shared_kindle_scan(
+        [
+            {"id": 1, "amazon_node_id": "node-1", "category_name": "Cat One"},
+            {"id": 2, "amazon_node_id": "node-2", "category_name": "Cat Two"},
+        ],
+        top_n=5,
+        progress_sender=lambda **payload: progress_payloads.append(payload),
+    )
+
+    assert summary["status"] == "ok"
+    finished_cat_one = next(
+        payload
+        for payload in progress_payloads
+        if payload.get("message") == "Finished Cat One"
+    )
+    scanning_cat_two = next(
+        payload
+        for payload in progress_payloads
+        if payload.get("message") == "Scanning Cat Two"
+    )
+    finished_scan = next(
+        payload
+        for payload in progress_payloads
+        if payload.get("message") == "Keepa category scan complete"
+    )
+
+    assert {
+        "progress_current": 2,
+        "progress_total": 10,
+        "message": "Finished Cat One",
+    }.items() <= finished_cat_one.items()
+    assert {
+        "progress_current": 2,
+        "progress_total": 10,
+        "message": "Scanning Cat Two",
+    }.items() <= scanning_cat_two.items()
+    assert {
+        "progress_current": 3,
+        "progress_total": 3,
+        "message": "Keepa category scan complete",
+    }.items() <= finished_scan.items()
 
 
 def test_quota_details_does_not_treat_arbitrary_keepa_token_messages_as_quota():
