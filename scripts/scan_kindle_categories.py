@@ -638,7 +638,9 @@ def scan_category(
             if progress_sender and progress_total is not None:
                 progress_sender(
                     stage="Pulling Kindle rankings",
-                    progress_current=min(progress_current_base + rank_pos, progress_total),
+                    progress_current=min(
+                        progress_current_base + rank_pos, progress_total
+                    ),
                     progress_total=progress_total,
                     message=f"{category_name} {rank_pos}/{len(asins)} books",
                 )

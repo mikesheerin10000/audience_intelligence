@@ -113,7 +113,11 @@ def test_store_bsr_history_strict_today_only_writes_only_today(monkeypatch):
     yesterday = date(2026, 3, 30)
     recorded = {}
 
-    monkeypatch.setattr(scan_script, "date", type("FakeDate", (), {"today": staticmethod(lambda: today)}))
+    monkeypatch.setattr(
+        scan_script,
+        "date",
+        type("FakeDate", (), {"today": staticmethod(lambda: today)}),
+    )
     monkeypatch.setattr(
         scan_script,
         "parse_interleaved",
@@ -209,9 +213,7 @@ def test_run_shared_kindle_scan_keeps_progress_continuous_between_categories(
     monkeypatch.setattr(
         scan_script,
         "fetch_best_sellers",
-        lambda node_id: (
-            ["ASIN-1", "ASIN-2"] if node_id == "node-1" else ["ASIN-3"]
-        ),
+        lambda node_id: ["ASIN-1", "ASIN-2"] if node_id == "node-1" else ["ASIN-3"],
     )
     monkeypatch.setattr(
         scan_script,
