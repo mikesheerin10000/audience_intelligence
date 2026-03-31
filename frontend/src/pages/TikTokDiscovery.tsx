@@ -304,7 +304,7 @@ export default function TikTokDiscovery() {
   const [isSetupLoading, setIsSetupLoading] = useState(true);
   const [isDiscoveryLoading, setIsDiscoveryLoading] = useState(true);
   const [isRefreshingCore, setIsRefreshingCore] = useState(false);
-  const [dashboardNotice, setDashboardNotice] = useState<string | null>(null);
+  const [inboxNotice, setInboxNotice] = useState<string | null>(null);
   const [highlightedDiscovery, setHighlightedDiscovery] = useState<{
     section: DiscoveryHighlightSection;
     title: string;
@@ -318,7 +318,7 @@ export default function TikTokDiscovery() {
 
   const [completedKey, setCompletedKey] = useState(0);
   const refreshKey = completedKey;
-  const processedDashboardQueryRef = useRef<string | null>(null);
+  const processedInboxQueryRef = useRef<string | null>(null);
   const spikingRowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
   const trendingRowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
 
@@ -434,23 +434,23 @@ export default function TikTokDiscovery() {
   useEffect(() => {
     const bookTitle = searchParams.get("book_title");
     if (!bookTitle) {
-      processedDashboardQueryRef.current = null;
-      setDashboardNotice(null);
+      processedInboxQueryRef.current = null;
+      setInboxNotice(null);
       setHighlightedDiscovery(null);
       return;
     }
     if (isDiscoveryLoading) return;
 
     const signature = searchParams.toString();
-    if (processedDashboardQueryRef.current === signature) return;
+    if (processedInboxQueryRef.current === signature) return;
 
     const normalizedTitle = normalizeDiscoveryTitle(bookTitle);
     const spikingMatch = spikingBooks.find(
       (book) => normalizeDiscoveryTitle(book.book_title) === normalizedTitle,
     );
     if (spikingMatch) {
-      processedDashboardQueryRef.current = signature;
-      setDashboardNotice(null);
+      processedInboxQueryRef.current = signature;
+      setInboxNotice(null);
       setHighlightedDiscovery({ section: "spiking", title: spikingMatch.book_title });
       spikingRowRefs.current[normalizedTitle]?.scrollIntoView({
         block: "center",
@@ -463,8 +463,8 @@ export default function TikTokDiscovery() {
       (book) => normalizeDiscoveryTitle(book.book_title) === normalizedTitle,
     );
     if (trendingMatch) {
-      processedDashboardQueryRef.current = signature;
-      setDashboardNotice(null);
+      processedInboxQueryRef.current = signature;
+      setInboxNotice(null);
       setHighlightedDiscovery({
         section: "trending",
         title: trendingMatch.book_title,
@@ -476,9 +476,9 @@ export default function TikTokDiscovery() {
       return;
     }
 
-    processedDashboardQueryRef.current = signature;
+    processedInboxQueryRef.current = signature;
     setHighlightedDiscovery(null);
-    setDashboardNotice("Inbox discovery not found in current TikTok results.");
+    setInboxNotice("Inbox discovery not found in current TikTok results.");
   }, [isDiscoveryLoading, searchParams, spikingBooks, trendingBooks]);
 
   useEffect(() => {
@@ -957,13 +957,13 @@ export default function TikTokDiscovery() {
         </p>
       )}
 
-      {dashboardNotice && (
+      {inboxNotice && (
         <p
           className="muted"
           role="status"
           style={{ marginTop: "-0.5rem", marginBottom: "1rem" }}
         >
-          {dashboardNotice}
+          {inboxNotice}
         </p>
       )}
 

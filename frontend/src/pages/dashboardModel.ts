@@ -81,7 +81,7 @@ export function discoveryHref(item: WhatsNewItem): string | null {
     if (!title) return null;
     const params = new URLSearchParams();
     params.set("book_title", title);
-    params.set("source", "dashboard");
+    params.set("source", "inbox");
     params.set("view", "discoveries");
     (item.group_ids ?? []).forEach((groupId) => {
       params.append("group_id", String(groupId));

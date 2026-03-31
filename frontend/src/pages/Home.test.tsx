@@ -146,7 +146,7 @@ describe("Home Inbox", () => {
 
     expect(screen.getByRole("link", { name: /Fresh Paperback/i }).getAttribute("href")).toBe("/book/B000TEST");
     expect(screen.getByRole("link", { name: "Tok Hit" }).getAttribute("href")).toBe(
-      "/tiktok?book_title=Tok+Hit&source=dashboard&view=discoveries&group_id=11&group_id=22",
+      "/tiktok?book_title=Tok+Hit&source=inbox&view=discoveries&group_id=11&group_id=22",
     );
   });
 });

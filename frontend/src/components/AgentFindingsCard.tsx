@@ -59,10 +59,10 @@ export default function AgentFindingsCard({
   } else if (finding.source === "tiktok_book" && finding.book_title) {
     // TikTok book discoveries can be reviewed directly from the discovery
     // workflow, including medium-confidence candidates that should not default
-    // to the broader high-confidence dashboard filter.
+    // to the broader high-confidence Inbox shortlist.
     const params = new URLSearchParams();
     params.set("book_title", finding.book_title);
-    params.set("source", "dashboard");
+    params.set("source", "inbox");
     params.set("view", "discoveries");
     params.set("triage_status", finding.triage_status || "medium");
     (finding.group_ids ?? []).forEach((groupId) => {

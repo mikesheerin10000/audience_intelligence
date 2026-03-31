@@ -366,7 +366,7 @@ describe("routing", () => {
         const url = new URL(String(href), "http://localhost");
         expect(url.pathname).toBe("/tiktok");
         expect(url.searchParams.get("book_title")).toBe("Skybound");
-        expect(url.searchParams.get("source")).toBe("dashboard");
+        expect(url.searchParams.get("source")).toBe("inbox");
         expect(url.searchParams.get("view")).toBe("discoveries");
         expect(url.searchParams.getAll("group_id")).toEqual(["11", "12"]);
       });

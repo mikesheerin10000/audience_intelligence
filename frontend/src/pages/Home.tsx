@@ -282,7 +282,7 @@ export default function Home() {
         <div className="button-row" style={{ flexWrap: "wrap" }}>
           <Link to="/kindle" className="button ghost">Kindle alerts</Link>
           <Link to="/tiktok" className="button ghost">TikTok alerts</Link>
-          <Link to="/about-the-data#dashboard-signals" className="muted" style={{ alignSelf: "center" }}>
+          <Link to="/about-the-data#inbox-watchlist-signals" className="muted" style={{ alignSelf: "center" }}>
             About the Data
           </Link>
         </div>

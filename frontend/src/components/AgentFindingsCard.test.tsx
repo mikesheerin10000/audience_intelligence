@@ -159,6 +159,28 @@ describe("AgentFindingsCard", () => {
     expect(link.getAttribute("href")).toBe("/book/B000TEST");
   });
 
+  it("links untracked tiktok book findings back into TikTok discovery from Inbox", () => {
+    render(
+      <MemoryRouter>
+        <AgentFindingsCard
+          finding={makeFinding({
+            source: "tiktok_book",
+            topic_id: null,
+            asin: null,
+            book_title: "Test Book",
+            group_ids: [11, 12],
+            triage_status: "medium",
+          })}
+        />
+      </MemoryRouter>,
+    );
+
+    const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
+    expect(link.getAttribute("href")).toBe(
+      "/tiktok?book_title=Test+Book&source=inbox&view=discoveries&triage_status=medium&group_id=11&group_id=12",
+    );
+  });
+
   it("links to kindle alerts when kindle source with no topic_id or asin", () => {
     render(
       <MemoryRouter>

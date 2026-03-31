@@ -225,7 +225,7 @@ const sections: FaqSection[] = [
     ],
   },
   {
-    id: "dashboard-signals",
+    id: "inbox-watchlist-signals",
     title: "Inbox & Watchlist Signals",
     items: [
       {
