@@ -9,7 +9,7 @@ import PageHeader from "../components/PageHeader";
 import JobConsole from "../components/JobConsole";
 
 const STANDARD_SOURCES = ["wikipedia", "ao3", "goodreads", "tumblr", "keepa"] as const;
-const ALERT_RESCUE_STATUSES = ["pending", "medium", "noise"] as const;
+const ALERT_RESCUE_STATUSES = ["high", "pending", "medium", "noise"] as const;
 const TIKTOK_KEYWORD_REPAIR_SCOPES = [
   { value: "tracked_topics", label: "Tracked topics" },
   { value: "existing_rows", label: "Topics with TikTok keyword rows" },
@@ -78,6 +78,7 @@ export default function Operations({ authUser = null }: OperationsProps) {
   const [scanTopN, setScanTopN] = useState(50);
   const [rescueDaysBack, setRescueDaysBack] = useState(90);
   const [rescueStatuses, setRescueStatuses] = useState<Record<AlertRescueStatus, boolean>>({
+    high: false,
     pending: true,
     medium: true,
     noise: true,
