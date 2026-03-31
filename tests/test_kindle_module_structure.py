@@ -353,7 +353,11 @@ def test_run_kindle_discovery_phase_does_not_crash_if_resume_scan_date_is_invali
     monkeypatch.setattr(
         daily_discovery,
         "run_shared_kindle_scan",
-        lambda *args, **kwargs: {"status": "ok", "categories_scanned": 0, "rows_written": 0},
+        lambda *args, **kwargs: {
+            "status": "ok",
+            "categories_scanned": 0,
+            "rows_written": 0,
+        },
     )
     monkeypatch.setattr(
         daily_discovery,
