@@ -15,10 +15,18 @@ independent systems.
 tracked.
 
 - Stored in: `discovery_alert` table
-- Shown on: Home page "Agent Findings" section (all qualifying `high` alerts) and "Review Queue" (all qualifying `medium` alerts)
+- Shown on:
+  - Home page "Agent Findings" section: curated shortlist of recent `high` alerts
+  - Home page "Review Queue" section: qualifying `medium` alerts
+  - Source-specific alert views / alert APIs: raw alert inventory, including `high` alerts that do not make the curated homepage shortlist
 - Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
 - Corroboration: Runs immediately at detection time for spiking books
 - Auto-promote: When an alert triages as `high` or hits the Kindle-only auto-surface gate, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH`). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
+
+Important distinction:
+- `triage_status='high'` means the alert cleared the corroboration threshold.
+- Appearing in the homepage "Agent Findings" section is a second step: dashboard curation.
+- Curated-out `high` alerts do **not** become Review Queue items. Review Queue is only for `medium` alerts.
 
 ### 2. Portfolio Signals (Tracked Topic Metrics)
 
@@ -214,6 +222,11 @@ discoveries into `high` without waiting for the older `>= 60` bar. The
 generic-title gate above is what keeps that lower threshold usable in
 production.
 
+The corroboration number shown in the dashboard UI is now labeled as an
+"internal rank" rather than "internal score." This is deliberate: it is an
+internal ordering signal used to compare alerts against one another, not a
+probability or literal measure of adaptation-readiness.
+
 The Kindle-specific auto-surface gate still exists in code as a secondary
 promotion path for strong `medium` alerts when the originating BSR spike is
 solid and at least one other source confirms the signal. With the current
@@ -222,12 +235,32 @@ solid and at least one other source confirms the signal. With the current
 source). Most surfaced Kindle alerts will still reach `high` directly, but the
 medium-only path remains reachable for narrower early signals.
 
+### Step 4b: Dashboard Curation (Homepage Agent Findings Shortlist)
+
+After triage, the dashboard applies an additional shortlist step before showing
+items in the homepage "Agent Findings" section:
+
+- Only recent `high` alerts are considered
+- Alerts must clear a defensive broader-signal gate on persisted source scores
+- Alerts are excluded if the stored AI Brief explicitly describes them as low
+  signal / not a real breakout
+- Remaining alerts are ranked by a dashboard priority function that blends
+  corroboration rank, recent improvement, and recency
+- Duplicate sightings of the same book are collapsed
+- The homepage list is capped (`_DASHBOARD_FINDINGS_LIMIT`)
+
+This means:
+- `high` alert != guaranteed homepage Agent Finding
+- Curated-out `high` alerts remain visible through source-specific alert views
+  and APIs
+- Only `medium` alerts appear in Review Queue
+
 The daily pipeline also runs `triage_pending_alerts()` (Step 7) which re-scores
 any alerts that are still `pending` or `NULL` triage status from the last 30
 days. This catches alerts where triage failed on first attempt. It does NOT
 re-run corroboration -- it re-scores using existing corroboration data.
 
-### Step 4b: Rescue For Stranded Alerts
+### Step 4c: Rescue For Stranded Alerts
 
 Recent book alerts can also be rescued outside the daily pipeline via
 `engine/triage.py:rescue_recent_alerts()`.

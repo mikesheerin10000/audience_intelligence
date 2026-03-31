@@ -124,6 +124,80 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.triage_status == "high"
         assert result.score >= 50
 
+    def test_web_search_presence_is_supporting_not_primary_breakout_evidence(self):
+        origin = {
+            "spike_metric": "bsr",
+            "current_value": 250,
+            "avg_7d": 250,
+            "avg_30d": 900,
+            "improvement": 0.95,
+            "details": {"velocity_ratio": 2.8},
+        }
+        without_organic = score_corroboration(
+            {
+                "google_trends": {"recent_avg": 39},
+                "serpapi_news": {"matched_results": 2, "unique_sources": 2},
+            },
+            "kindle",
+            origin=origin,
+        )
+        with_organic = score_corroboration(
+            {
+                "google_trends": {"recent_avg": 39},
+                "serpapi_news": {"matched_results": 2, "unique_sources": 2},
+                "serpapi_organic": {
+                    "matched_results": 8,
+                    "unique_domains": 8,
+                    "best_position": 1,
+                },
+            },
+            "kindle",
+            origin=origin,
+        )
+
+        assert with_organic.score - without_organic.score <= 6.5
+        assert not any(
+            "strong signal from serpapi_organic" in reason
+            for reason in with_organic.reasons
+        )
+
+    def test_release_heat_without_broader_pull_stays_out_of_top_tier(self):
+        result = score_corroboration(
+            {
+                "google_trends": {"recent_avg": 77.75, "match_confidence": 1.0},
+                "serpapi_news": {
+                    "matched_results": 2,
+                    "unique_sources": 2,
+                    "match_confidence": 1.0,
+                },
+                "serpapi_organic": {
+                    "matched_results": 8,
+                    "unique_domains": 8,
+                    "best_position": 1,
+                    "match_confidence": 1.0,
+                },
+                "tiktok": {
+                    "recent_posts": 20,
+                    "total_views": 18205,
+                    "unique_creators": 20,
+                    "match_confidence": 1.0,
+                },
+            },
+            "kindle",
+            origin={
+                "spike_metric": "bsr",
+                "current_value": 151,
+                "avg_7d": 151,
+                "avg_30d": 1765,
+                "improvement": 0.9152,
+                "details": {"velocity_ratio": 2.6},
+            },
+        )
+
+        assert result.triage_status == "medium"
+        assert result.score < 65
+        assert any("broader public pull" in reason for reason in result.reasons)
+
     def test_tiktok_book_crosses_high_threshold_at_forty_points(self):
         result = score_corroboration(
             {

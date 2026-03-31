@@ -32,7 +32,7 @@ export function triageConfidenceLabel(status: string | null | undefined): string
 
 export function triageScoreText(score: number | null | undefined): string | null {
   if (score == null) return null;
-  return `Internal score ${score}/100`;
+  return `Internal rank ${score}`;
 }
 
 export function triageScoreTitle(
@@ -41,8 +41,8 @@ export function triageScoreTitle(
 ): string | undefined {
   if (score == null) return undefined;
   const lines = [
-    `Internal ranking score: ${score}/100`,
-    "Higher scores reflect stronger corroboration across supporting sources.",
+    `Internal ranking index: ${score}`,
+    "Higher ranks reflect stronger corroboration across supporting sources.",
     "This is an internal ranking signal, not a probability.",
   ];
   if (reasons && reasons.length > 0) {

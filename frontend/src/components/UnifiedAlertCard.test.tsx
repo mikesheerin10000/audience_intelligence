@@ -43,7 +43,7 @@ describe("UnifiedAlertCard triage labels", () => {
 
     const chip = screen.getByText("High confidence");
     expect(chip).toBeTruthy();
-    expect(chip.getAttribute("title")).toContain("Internal ranking score: 34/100");
+    expect(chip.getAttribute("title")).toContain("Internal ranking index: 34");
     expect(chip.getAttribute("title")).toContain("not a probability");
     expect(screen.queryByText(/HIGH 34/)).toBeNull();
   });

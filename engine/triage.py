@@ -36,9 +36,6 @@ STRONG_THRESHOLDS = {
     "serpapi_news": lambda d: (
         d.get("matched_results", 0) >= 3 and d.get("unique_sources", 0) >= 2
     ),
-    "serpapi_organic": lambda d: (
-        d.get("matched_results", 0) >= 4 and d.get("unique_domains", 0) >= 3
-    ),
     "kindle": lambda d: (
         d.get("bsr_current", 0) > 0 and d.get("bsr_current", 0) <= 10000
     ),
@@ -54,7 +51,6 @@ STRONG_THRESHOLDS = {
 PRIMARY_CONFIRMING_SOURCES = {
     "google_trends",
     "serpapi_news",
-    "serpapi_organic",
     "tiktok",
     "kindle",
 }
@@ -284,26 +280,44 @@ def _as_float(value, default=0.0):
 
 def _has_broader_public_pull(corroboration):
     google_trends = _normalize_json_dict(corroboration.get("google_trends"))
-    if google_trends.get("recent_avg", 0) >= 20:
-        return True
-
     wikipedia = _normalize_json_dict(corroboration.get("wikipedia"))
-    if wikipedia.get("avg_daily_views", 0) >= 200:
+    wikipedia_views = wikipedia.get("avg_daily_views", 0)
+    if wikipedia_views >= 1000:
         return True
 
     tiktok = _normalize_json_dict(corroboration.get("tiktok"))
-    if (
+    has_tiktok_breakout = (
         tiktok.get("recent_posts", 0) >= 10
         and tiktok.get("unique_creators", 0) >= 5
-        and tiktok.get("total_views", 0) >= 50000
-    ):
+        and tiktok.get("total_views", 0) >= 100000
+    )
+    if has_tiktok_breakout:
         return True
 
     instagram = _normalize_json_dict(corroboration.get("instagram"))
     summary = _normalize_json_dict(instagram.get("summary"))
-    if (
+    has_instagram_breakout = (
         summary.get("sample_post_count", 0) >= 5
         and summary.get("unique_creators", 0) >= 3
+        and summary.get("total_likes", 0) >= 25000
+    )
+    if has_instagram_breakout:
+        return True
+
+    has_high_search_intent = google_trends.get("recent_avg", 0) >= 60
+    if has_high_search_intent and wikipedia_views >= 200:
+        return True
+
+    if has_high_search_intent and (
+        (
+            tiktok.get("recent_posts", 0) >= 10
+            and tiktok.get("unique_creators", 0) >= 5
+            and tiktok.get("total_views", 0) >= 25000
+        )
+        or (
+            summary.get("sample_post_count", 0) >= 5
+            and summary.get("unique_creators", 0) >= 3
+        )
     ):
         return True
 

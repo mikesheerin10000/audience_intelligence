@@ -739,7 +739,7 @@ export default function Home() {
                     setAgentFindingsPage(1);
                   }}
                 >
-                  <option value="score">Best score</option>
+                  <option value="score">Best rank</option>
                   <option value="newest">Newest</option>
                   <option value="oldest">Oldest</option>
                 </select>
@@ -810,7 +810,7 @@ export default function Home() {
                   setReviewQueuePage(1);
                 }}
               >
-                <option value="score">Best score</option>
+                <option value="score">Best rank</option>
                 <option value="newest">Newest</option>
                 <option value="oldest">Oldest</option>
               </select>

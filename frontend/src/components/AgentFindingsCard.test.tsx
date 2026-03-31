@@ -39,9 +39,9 @@ describe("AgentFindingsCard", () => {
 
     expect(screen.getByText("Test Book -- Test Author")).toBeTruthy();
     expect(screen.getByText("High confidence")).toBeTruthy();
-    expect(screen.getByText("Internal score 78/100")).toBeTruthy();
+    expect(screen.getByText("Internal rank 78")).toBeTruthy();
     expect(
-      screen.getByText("Internal score 78/100").getAttribute("title"),
+      screen.getByText("Internal rank 78").getAttribute("title"),
     ).toContain("internal ranking signal");
     expect(screen.getByText("KINDLE")).toBeTruthy();
     expect(screen.getByText("+85%")).toBeTruthy();
@@ -95,7 +95,7 @@ describe("AgentFindingsCard", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.queryByText(/Internal score/)).toBeNull();
+    expect(screen.queryByText(/Internal rank/)).toBeNull();
     expect(screen.getByText("Test Book -- Test Author")).toBeTruthy();
   });
 
