@@ -19,7 +19,7 @@ SIGNAL_THRESHOLD = 25
 CORROBORATION_WEIGHTS = {
     "google_trends": 15,
     "serpapi_news": 16,
-    "serpapi_organic": 10,
+    "serpapi_organic": 6,
     "kindle": 14,
     "tiktok": 12,
     "reddit": 6,
