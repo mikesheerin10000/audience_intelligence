@@ -1188,9 +1188,9 @@ describe("TikTokDiscovery", () => {
     expect(detailRequests).toBeGreaterThanOrEqual(2);
   });
 
-  it("highlights a dashboard deep-linked book in spiking results without opening detail", async () => {
+  it("highlights an inbox deep-linked book in spiking results without opening detail", async () => {
     render(
-      <MemoryRouter initialEntries={["/tiktok?book_title=Skybound&group_id=11&group_id=12&source=dashboard&view=discoveries"]}>
+      <MemoryRouter initialEntries={["/tiktok?book_title=Skybound&group_id=11&group_id=12&source=inbox&view=discoveries"]}>
         <TikTokDiscovery />
       </MemoryRouter>,
     );
@@ -1207,19 +1207,19 @@ describe("TikTokDiscovery", () => {
       requestedUrls.some((url) => url.includes("/api/tiktok/books/detail?")),
     ).toBe(false);
     expect(
-      screen.queryByText("Dashboard discovery not found in current TikTok results."),
+      screen.queryByText("Inbox discovery not found in current TikTok results."),
     ).toBeNull();
   });
 
-  it("shows a fallback notice when a dashboard deep link does not match current TikTok results", async () => {
+  it("shows a fallback notice when an inbox deep link does not match current TikTok results", async () => {
     render(
-      <MemoryRouter initialEntries={["/tiktok?book_title=Missing%20Book&group_id=11&source=dashboard&view=discoveries"]}>
+      <MemoryRouter initialEntries={["/tiktok?book_title=Missing%20Book&group_id=11&source=inbox&view=discoveries"]}>
         <TikTokDiscovery />
       </MemoryRouter>,
     );
 
     expect(
-      await screen.findByText("Dashboard discovery not found in current TikTok results."),
+      await screen.findByText("Inbox discovery not found in current TikTok results."),
     ).toBeTruthy();
     expect(
       document.querySelector('tr[data-discovery-highlight="true"]'),

@@ -225,14 +225,14 @@ const sections: FaqSection[] = [
     ],
   },
   {
-    id: "dashboard-signals",
-    title: "Dashboard Signals",
+    id: "inbox-watchlist-signals",
+    title: "Inbox & Watchlist Signals",
     items: [
       {
         id: "signal-levels",
         question: "What do the signal levels mean (Breakout, Early but rising, etc.)?",
         answer:
-          "Signal levels indicate how much a metric changed week-over-week. \"Breakout signal\" means the metric jumped 5x or more vs. the prior week \u2014 a dramatic spike. \"Early but rising\" is 2.5x to under 5x \u2014 notable acceleration. \"Worth watching\" is 2x to under 2.5x \u2014 the minimum threshold to surface on the dashboard. Anything below 2x doesn't appear. These only apply to Portfolio Signals (metrics on your tracked IPs).",
+          "Signal levels indicate how much a metric changed week-over-week. \"Breakout signal\" means the metric jumped 5x or more vs. the prior week \u2014 a dramatic spike. \"Early but rising\" is 2.5x to under 5x \u2014 notable acceleration. \"Worth watching\" is 2x to under 2.5x \u2014 the minimum threshold to surface in Watchlist / Portfolio. Anything below 2x doesn't appear. These only apply to Portfolio Signals (metrics on your tracked IPs).",
       },
       {
         id: "discovery-signals",
@@ -244,7 +244,7 @@ const sections: FaqSection[] = [
         id: "agent-findings-curation",
         question: "Why can Agent Findings show fewer items than the total high-signal alerts?",
         answer:
-          "The homepage Agent Findings section is a curated shortlist, not a raw dump of every alert with triage_status=high. The dashboard ranks recent high alerts, deduplicates repeated sightings of the same book, caps the list length, and filters out items that still look too narrow for the homepage \u2014 for example alerts with limited broader-signal support or AI Brief language that explicitly describes them as low-signal or not a real breakout. Those filtered-out high alerts do not move into Review Queue, because Review Queue is only for medium-confidence alerts. They remain available in the source-specific alert views and alert APIs; they just do not make the homepage shortlist.",
+          "The homepage Agent Findings section in Inbox is a curated shortlist, not a raw dump of every alert with triage_status=high. The system ranks recent high alerts, deduplicates repeated sightings of the same book, caps the list length, and filters out items that still look too narrow for the homepage \u2014 for example alerts with limited broader-signal support or AI Brief language that explicitly describes them as low-signal or not a real breakout. Those filtered-out high alerts do not move into Review Queue, because Review Queue is only for medium-confidence alerts. They remain available in the source-specific alert views and alert APIs; they just do not make the homepage shortlist.",
       },
       {
         id: "signal-colors",
@@ -256,7 +256,7 @@ const sections: FaqSection[] = [
         id: "portfolio-vs-discovery",
         question: "What's the difference between Portfolio Signals and New Discoveries?",
         answer:
-          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first, then the homepage Agent Findings section shows only a curated shortlist of the strongest recent high-confidence alerts. Medium-confidence discoveries remain in Review Queue, and lower-confidence ones remain noise.",
+          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first, then Inbox shows only a curated shortlist of the strongest recent high-confidence alerts. Medium-confidence discoveries remain in Review Queue, and lower-confidence ones remain noise.",
       },
       {
         id: "agent-findings-briefs",

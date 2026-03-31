@@ -958,7 +958,7 @@ export default function TopicDetailPage() {
   return (
     <section className="page">
       <Breadcrumb crumbs={[
-        { label: "Dashboard", to: "/" },
+        { label: "Inbox", to: "/" },
         { label: topic?.display_name ?? "Topic" },
       ]} />
       <header className="page-header">

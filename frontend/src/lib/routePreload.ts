@@ -3,8 +3,10 @@ const preloadedRoutes = new Set<string>();
 export const loadKindleSignals = () => import("../pages/KindleSignals");
 export const loadTikTokDiscovery = () => import("../pages/TikTokDiscovery");
 export const loadAboutTheData = () => import("../pages/AboutTheData");
+export const loadWatchlistPortfolio = () => import("../pages/WatchlistPortfolio");
 
 const ROUTE_PRELOADERS: Record<string, () => Promise<unknown>> = {
+  "/watchlist": loadWatchlistPortfolio,
   "/kindle": loadKindleSignals,
   "/tiktok": loadTikTokDiscovery,
   "/about-the-data": loadAboutTheData,
