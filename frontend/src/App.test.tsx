@@ -263,6 +263,19 @@ describe("routing", () => {
     });
   });
 
+  it("/about-the-data leads with product-reading sections before source reference", async () => {
+    await renderAt("/about-the-data");
+    await waitFor(() => {
+      const headings = screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent?.trim());
+      expect(headings.slice(0, 4)).toEqual([
+        "Inbox & Watchlist Signals",
+        "Role of AI in the Pipeline",
+        "Kindle / Amazon",
+        "TikTok",
+      ]);
+    });
+  });
+
   it("/topics redirects to /kindle", async () => {
     const loc = await renderAt("/topics");
     await waitFor(() => {
