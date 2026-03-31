@@ -123,6 +123,7 @@ describe("Operations alert rescue", () => {
 
     expect(screen.getByRole("heading", { name: "Alert Rescue" })).toBeTruthy();
     expect(screen.getByLabelText("Days back")).toBeTruthy();
+    expect(screen.getByLabelText("high")).toBeTruthy();
     expect(screen.getByLabelText("pending")).toBeTruthy();
     expect(screen.getByLabelText("medium")).toBeTruthy();
     expect(screen.getByLabelText("noise")).toBeTruthy();
@@ -150,6 +151,7 @@ describe("Operations alert rescue", () => {
     });
 
     const daysBackInput = screen.getByLabelText("Days back");
+    const high = screen.getByLabelText("high") as HTMLInputElement;
     const pending = screen.getByLabelText("pending") as HTMLInputElement;
     const medium = screen.getByLabelText("medium") as HTMLInputElement;
     const noise = screen.getByLabelText("noise") as HTMLInputElement;
@@ -157,6 +159,7 @@ describe("Operations alert rescue", () => {
     const sendNotifications = screen.getByLabelText("Send notifications") as HTMLInputElement;
     const refreshCorroboration = screen.getByLabelText("Refresh corroboration from live providers") as HTMLInputElement;
 
+    expect(high.checked).toBe(false);
     expect(pending.checked).toBe(true);
     expect(medium.checked).toBe(true);
     expect(noise.checked).toBe(true);
@@ -165,6 +168,7 @@ describe("Operations alert rescue", () => {
     expect(refreshCorroboration.checked).toBe(false);
 
     fireEvent.change(daysBackInput, { target: { value: "45" } });
+    fireEvent.click(high);
     fireEvent.click(medium);
     fireEvent.click(noise);
     fireEvent.click(dryRun);
@@ -180,7 +184,7 @@ describe("Operations alert rescue", () => {
           credentials: "include",
           body: JSON.stringify({
             days_back: 45,
-            statuses: ["pending"],
+            statuses: ["high", "pending"],
             dry_run: false,
             send_notifications: true,
             refresh_corroboration: true,
