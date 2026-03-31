@@ -137,6 +137,9 @@ describe("Home Inbox", () => {
       within(findingsSection).getByText(/deduped list of recent high-signal alerts from Kindle and TikTok discovery runs/i),
     ).toBeTruthy();
     expect(
+      within(findingsSection).getByText(/internal rank is a relative ordering signal based on corroboration quality, not a probability/i),
+    ).toBeTruthy();
+    expect(
       within(reviewSection).getByText(/promising alerts that still need manual validation before promotion into the watchlist/i),
     ).toBeTruthy();
   });

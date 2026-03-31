@@ -238,11 +238,11 @@ const sections: FaqSection[] = [
         id: "discovery-signals",
         question: "What about New Discoveries \u2014 how are those scored?",
         answer:
-          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. Separately, the agent assigns each discovery an internal rank based on corroboration quality and triages it as high, medium, or noise. That rank is an internal ordering signal, not a probability or a literal measure of adaptation-readiness. High-confidence discoveries can be auto-promoted to tracked topics; medium-confidence ones remain in review; low-confidence ones stay as alerts only.",
+          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. Separately, the agent assigns each discovery an internal rank based on corroboration quality and triages it as high, medium, or noise. Internal rank is a relative ordering signal, not a probability or a literal measure of adaptation-readiness. High-confidence discoveries can be auto-promoted to tracked topics; medium-confidence ones remain in review; low-confidence ones stay as alerts only.",
       },
       {
         id: "agent-findings-curation",
-        question: "Why can Agent Findings show fewer items than the total high-signal alerts?",
+        question: "Why can Agent Findings counts differ from the raw number of high alerts?",
         answer:
           "Agent Findings now shows the full deduped set of recent high-confidence alerts in Inbox, and the list is paginated on the page. The count can still be slightly lower than the raw number of high alerts when the same book was detected multiple times, because repeated sightings are collapsed into one finding. Review Queue is separate: it only contains medium-confidence alerts.",
       },
@@ -284,6 +284,18 @@ const sections: FaqSection[] = [
       },
     ],
   },
+];
+
+const SECTION_ORDER = [
+  "inbox-watchlist-signals",
+  "ai",
+  "kindle",
+  "tiktok",
+  "instagram",
+  "reddit",
+  "other",
+  "general",
+  "limitations",
 ];
 
 function AccordionItem({ item }: { item: FaqItem }) {
@@ -351,15 +363,19 @@ function AccordionItem({ item }: { item: FaqItem }) {
 }
 
 export default function AboutTheData() {
+  const orderedSections = [...sections].sort(
+    (left, right) => SECTION_ORDER.indexOf(left.id) - SECTION_ORDER.indexOf(right.id),
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="About the Data"
-        subtitle="How each data source works, what it measures, and what it can't tell you"
+        subtitle="How to read Inbox, Watchlist / Portfolio, and the source signals underneath them"
       />
 
       <div style={{ maxWidth: 760 }}>
-        {sections.map((section) => (
+        {orderedSections.map((section) => (
           <section key={section.id} id={section.id} style={{ marginBottom: "2rem", scrollMarginTop: "1rem" }}>
             <h2
               className="section-title"
