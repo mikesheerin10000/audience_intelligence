@@ -59,6 +59,8 @@ PRIMARY_CONFIRMING_SOURCES = {
     "kindle",
 }
 SECONDARY_CONFIRMING_SOURCES = {"reddit", "wikipedia"}
+ANNOUNCEMENT_DRIVEN_PENALTY = 8
+NICHE_SIGNAL_PENALTY = 6
 
 
 @dataclass
@@ -280,6 +282,70 @@ def _as_float(value, default=0.0):
         return default
 
 
+def _has_broader_public_pull(corroboration):
+    google_trends = _normalize_json_dict(corroboration.get("google_trends"))
+    if google_trends.get("recent_avg", 0) >= 20:
+        return True
+
+    wikipedia = _normalize_json_dict(corroboration.get("wikipedia"))
+    if wikipedia.get("avg_daily_views", 0) >= 200:
+        return True
+
+    tiktok = _normalize_json_dict(corroboration.get("tiktok"))
+    if (
+        tiktok.get("recent_posts", 0) >= 10
+        and tiktok.get("unique_creators", 0) >= 5
+        and tiktok.get("total_views", 0) >= 50000
+    ):
+        return True
+
+    instagram = _normalize_json_dict(corroboration.get("instagram"))
+    summary = _normalize_json_dict(instagram.get("summary"))
+    if (
+        summary.get("sample_post_count", 0) >= 5
+        and summary.get("unique_creators", 0) >= 3
+    ):
+        return True
+
+    return False
+
+
+def _apply_signal_penalties(corroboration, spike_source, source_scores, reasons):
+    penalty = 0
+    broader_public_pull = _has_broader_public_pull(corroboration)
+
+    has_press_signal = any(
+        source_scores.get(source_key, 0) > 0
+        for source_key in ("serpapi_news", "serpapi_organic")
+    )
+    if has_press_signal and not broader_public_pull:
+        penalty += ANNOUNCEMENT_DRIVEN_PENALTY
+        reasons.append(
+            "announcement-driven coverage without broader public pull "
+            f"(-{ANNOUNCEMENT_DRIVEN_PENALTY})"
+        )
+
+    has_reader_core_signal = any(
+        source_scores.get(source_key, 0) > 0 for source_key in ("reddit", "kindle")
+    )
+    if (
+        spike_source in {"kindle", "tiktok_book"}
+        and has_reader_core_signal
+        and (
+            source_scores.get("kindle", 0) > 0
+            or source_scores.get("origin_signal", 0) > 0
+        )
+        and not broader_public_pull
+    ):
+        penalty += NICHE_SIGNAL_PENALTY
+        reasons.append(
+            "reader-core signal remains niche without broader public pull "
+            f"(-{NICHE_SIGNAL_PENALTY})"
+        )
+
+    return penalty, broader_public_pull
+
+
 def _score_origin_signal(spike_source, origin):
     if not origin or not isinstance(origin, dict):
         return 0.0, None
@@ -408,7 +474,12 @@ def score_corroboration(corroboration, spike_source, origin=None):
             reasons.append(f"strong signal from {source_key} (+{STRONG_SIGNAL_BONUS})")
             break
 
-    total = base_score + origin_score + breadth_bonus + strong_bonus
+    penalty, broader_public_pull = _apply_signal_penalties(
+        corroboration, spike_source, source_scores, reasons
+    )
+
+    total = base_score + origin_score + breadth_bonus + strong_bonus - penalty
+    total = max(total, 0.0)
     total = min(total, 100.0)
 
     if total >= TRIAGE_THRESHOLDS["high"]:
@@ -437,6 +508,12 @@ def score_corroboration(corroboration, spike_source, origin=None):
         status = "medium"
         reasons.append(
             "high alert withheld: originating TikTok spike is not yet strong enough"
+        )
+
+    if status == "high" and not broader_public_pull:
+        status = "medium"
+        reasons.append(
+            "high alert withheld: needs broader public pull beyond press or reader-core activity"
         )
 
     return TriageResult(

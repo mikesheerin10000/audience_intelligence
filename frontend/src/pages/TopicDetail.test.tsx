@@ -37,6 +37,7 @@ function buildTopicResponse(overrides: Record<string, unknown> = {}) {
     primary_asin: "A000FIRST",
     book_note: "Lead with adaptation heat",
     book_note_updated_at: "2026-03-14T12:05:00+00:00",
+    ai_digest: null,
     web_intel_alert_id: null,
     web_intel_summary: null,
     ...overrides,
@@ -123,6 +124,7 @@ describe("TopicDetail book notes", () => {
       }
       if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
         return jsonResponse(buildTopicResponse({
+          ai_digest: "Audience demand is broadening beyond romance-core readers.",
           web_intel_alert_id: 24819,
           web_intel_summary: "Trade coverage and reader chatter are both picking up.",
         }));
@@ -132,9 +134,14 @@ describe("TopicDetail book notes", () => {
 
     await renderTopicDetail();
 
+    const aiBrief = await screen.findByText("Audience demand is broadening beyond romance-core readers.");
+    const webIntel = await screen.findByText("Trade coverage and reader chatter are both picking up.");
+
+    expect(screen.getByText(/AI Brief/)).toBeTruthy();
     expect(await screen.findByText(/Web Intelligence/)).toBeTruthy();
+    expect(webIntel).toBeTruthy();
     expect(
-      screen.getByText("Trade coverage and reader chatter are both picking up."),
+      aiBrief.compareDocumentPosition(webIntel) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 

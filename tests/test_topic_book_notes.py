@@ -97,6 +97,7 @@ def test_topic_detail_returns_null_book_note_fields_without_kindle_asin(monkeypa
     assert body["book_note_updated_at"] is None
     assert body["web_intel_alert_id"] is None
     assert body["web_intel_summary"] is None
+    assert body["ai_digest"] is None
 
 
 def test_topic_metrics_prefers_tiktok_keyword_daily_over_mixed_signal_snapshot_rows(
@@ -382,6 +383,7 @@ def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
             return [
                 {
                     "web_intel_alert_id": 24819,
+                    "ai_digest": "Audience demand is building beyond romance-core readers.",
                     "web_intel_summary": "Trade coverage and reader chatter are both picking up.",
                 }
             ]
@@ -394,6 +396,9 @@ def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
     assert response.status_code == 200
     body = response.json()
     assert body["web_intel_alert_id"] == 24819
+    assert body["ai_digest"] == (
+        "Audience demand is building beyond romance-core readers."
+    )
     assert body["web_intel_summary"] == (
         "Trade coverage and reader chatter are both picking up."
     )

@@ -251,7 +251,7 @@ def test_build_summary_loads_high_findings_even_after_promotion(monkeypatch):
     summary = dashboard._build_summary()
 
     assert summary["agent_findings"][0]["subject_title"] == "Hot Book"
-    assert "1 high-confidence finding" in summary["summary_line"]
+    assert "1 high-signal finding" in summary["summary_line"]
     assert "status = 'new'" not in captured["finding_sql"]
 
 
@@ -317,7 +317,7 @@ def test_build_summary_includes_persisted_web_intel_summary(monkeypatch):
     )
 
 
-def test_build_summary_does_not_cap_agent_findings(monkeypatch):
+def test_build_summary_dedupes_filters_and_caps_agent_findings(monkeypatch):
     captured = {"finding_sql": None, "finding_params": None}
 
     def fake_query(sql, params=None):
@@ -342,28 +342,104 @@ def test_build_summary_does_not_cap_agent_findings(monkeypatch):
         if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
             captured["finding_sql"] = normalized
             captured["finding_params"] = params
-            return [
+            rows = [
                 {
-                    "id": 100 + index,
+                    "id": 100,
                     "source": "kindle",
-                    "subject_title": f"Hot Book {index}",
+                    "subject_title": "Duplicate Title",
                     "subject_author": "A. Author",
-                    "corroboration_score": 90 - index,
+                    "corroboration_score": 88,
                     "triage_status": "high",
-                    "triage_reasons": ["Reddit 20 posts"],
-                    "improvement": 1.2,
+                    "triage_reasons": ["Google Trends avg=70"],
+                    "improvement": 1.4,
                     "detected_date": date(2026, 3, 20),
-                    "topic_id": 5 + index,
+                    "topic_id": 5,
                     "ai_digest": "Strong surge across platforms.",
                     "web_intel_summary": None,
-                    "asin": f"B000TEST{index}",
+                    "asin": "B000DUP1",
                     "group_ids": None,
                     "book_title": None,
-                }
-                for index in range(6)
+                    "triage_source_scores": {
+                        "google_trends": 10.5,
+                        "reddit": 5.0,
+                        "origin_signal": 12.0,
+                    },
+                },
+                {
+                    "id": 101,
+                    "source": "kindle",
+                    "subject_title": "Duplicate Title",
+                    "subject_author": "A. Author",
+                    "corroboration_score": 83,
+                    "triage_status": "high",
+                    "triage_reasons": ["Google Trends avg=65"],
+                    "improvement": 1.1,
+                    "detected_date": date(2026, 3, 18),
+                    "topic_id": 6,
+                    "ai_digest": "A weaker duplicate row.",
+                    "web_intel_summary": None,
+                    "asin": "B000DUP2",
+                    "group_ids": None,
+                    "book_title": None,
+                    "triage_source_scores": {
+                        "google_trends": 9.8,
+                        "reddit": 4.0,
+                        "origin_signal": 11.0,
+                    },
+                },
+                {
+                    "id": 102,
+                    "source": "kindle",
+                    "subject_title": "Press Driven",
+                    "subject_author": "P. Author",
+                    "corroboration_score": 92,
+                    "triage_status": "high",
+                    "triage_reasons": ["News 5 matched articles across 4 outlets"],
+                    "improvement": 1.6,
+                    "detected_date": date(2026, 3, 20),
+                    "topic_id": 7,
+                    "ai_digest": "This is industry noise, not a cultural moment.",
+                    "web_intel_summary": None,
+                    "asin": "B000PRESS",
+                    "group_ids": None,
+                    "book_title": None,
+                    "triage_source_scores": {
+                        "serpapi_news": 16.0,
+                        "serpapi_organic": 10.0,
+                        "origin_signal": 12.0,
+                    },
+                },
             ]
+            rows.extend(
+                [
+                    {
+                        "id": 200 + index,
+                        "source": "kindle",
+                        "subject_title": f"Hot Book {index}",
+                        "subject_author": "A. Author",
+                        "corroboration_score": 90 - index,
+                        "triage_status": "high",
+                        "triage_reasons": ["Google Trends avg=70"],
+                        "improvement": 1.2,
+                        "detected_date": date(2026, 3, 20),
+                        "topic_id": 20 + index,
+                        "ai_digest": "Strong surge across platforms.",
+                        "web_intel_summary": None,
+                        "asin": f"B000TEST{index}",
+                        "group_ids": None,
+                        "book_title": None,
+                        "triage_source_scores": {
+                            "google_trends": 10.5,
+                            "reddit": 5.0,
+                            "origin_signal": 12.0,
+                        },
+                    }
+                    for index in range(20)
+                ]
+            )
+            return rows
         if "SELECT triage_status, COUNT(*) AS cnt" in normalized:
-            return [{"triage_status": "high", "cnt": 6}]
+            return [{"triage_status": "high", "cnt": 23}]
         if "metric_name IN" in normalized:
             return []
         raise AssertionError(sql)
@@ -372,9 +448,38 @@ def test_build_summary_does_not_cap_agent_findings(monkeypatch):
 
     summary = dashboard._build_summary()
 
-    assert len(summary["agent_findings"]) == 6
-    assert "LIMIT" not in captured["finding_sql"]
+    titles = [item["subject_title"] for item in summary["agent_findings"]]
+    assert len(summary["agent_findings"]) == 15
+    assert summary["visible_high_alert_count"] == 15
+    assert summary["high_alert_count"] == 23
+    assert titles.count("Duplicate Title") == 1
+    assert "Press Driven" not in titles
     assert len(captured["finding_params"]) == 3
+    assert "15 high-signal findings" in summary["summary_line"]
+
+
+def test_dashboard_priority_only_uses_ranking_inputs_once_filtered():
+    today = date(2026, 3, 31)
+    base = {
+        "corroboration_score": 81,
+        "improvement": 1.1,
+        "detected_date": date(2026, 3, 29),
+    }
+
+    low_signal_variant = {
+        **base,
+        "ai_digest": "This is background noise, not a cultural moment.",
+        "triage_source_scores": {},
+    }
+    retained_variant = {
+        **base,
+        "ai_digest": "Strong surge across platforms.",
+        "triage_source_scores": {"google_trends": 9.0},
+    }
+
+    assert dashboard._dashboard_priority(
+        low_signal_variant, today
+    ) == dashboard._dashboard_priority(retained_variant, today)
 
 
 def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypatch):

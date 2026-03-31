@@ -400,8 +400,8 @@ describe("Home agent findings", () => {
     expect(screen.getByText("Internal score 82/100")).toBeTruthy();
     expect(screen.getByText(/AI Brief:/)).toBeTruthy();
     expect(screen.getByText("Strong surge across platforms.")).toBeTruthy();
-    expect(screen.getByText(/Web Intelligence:/)).toBeTruthy();
-    expect(screen.getByText("Trade coverage and fan buzz are both climbing.")).toBeTruthy();
+    expect(screen.queryByText(/Web Intelligence:/)).toBeNull();
+    expect(screen.queryByText("Trade coverage and fan buzz are both climbing.")).toBeNull();
     expect(screen.queryByRole("link", { name: "View all in Kindle alerts" })).toBeNull();
   });
 
@@ -594,6 +594,7 @@ describe("Home agent findings", () => {
       "Agent Findings are books or IP the agent detected from strong Kindle or TikTok signals",
     );
     expect(explainer?.textContent).toContain("AI Brief summarizes the full corroboration picture.");
+    expect(explainer?.textContent).toContain("On topic detail pages, AI Brief appears above Web Intelligence.");
     expect(explainer?.textContent).toContain(
       "cooling off means a tracked IP's composite score is down at least 20% vs roughly a week ago.",
     );
@@ -747,8 +748,7 @@ describe("Home agent findings", () => {
     expect(screen.getByText("Showing 11-11 of 11")).toBeTruthy();
   });
 
-  it("hydrates missing web intel summaries in the background after the dashboard renders", async () => {
-    let resolveRefresh: ((value: Response) => void) | null = null;
+  it("does not hydrate web intelligence on the dashboard after render", async () => {
     const findingsPayload = {
       ...dashboardPayload,
       agent_findings: [
@@ -792,13 +792,7 @@ describe("Home agent findings", () => {
 
     fetchSpy.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
-      const method = init?.method ?? (input instanceof Request ? input.method : "GET");
       if (url.includes("/api/dashboard/summary")) return jsonResponse(findingsPayload);
-      if (url.includes("/api/dashboard/findings/web-intel") && method === "POST") {
-        return new Promise((resolve) => {
-          resolveRefresh = resolve;
-        });
-      }
       if (url.includes("/api/watchlist/archived")) return jsonResponse({ items: archivedPayload });
       return jsonResponse({});
     });
@@ -809,43 +803,12 @@ describe("Home agent findings", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getAllByText("Web Intelligence loading...")).toHaveLength(2);
-
-    const flushRefresh =
-      resolveRefresh ??
-      ((_response: Response) => {
-        throw new Error("Expected dashboard web intelligence refresh resolver");
-      });
-    flushRefresh(
-      new Response(
-        JSON.stringify({
-          items: [
-            {
-              alert_id: 99,
-              status: "ready",
-              web_intel_summary: "Hot Book is breaking into broader online conversation.",
-            },
-            {
-              alert_id: 44,
-              status: "ready",
-              web_intel_summary: "Skybound is starting to show crossover buzz beyond TikTok.",
-            },
-          ],
-        }),
-        {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        },
-      ),
-    );
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Hot Book is breaking into broader online conversation."),
-      ).toBeTruthy();
-      expect(
-        screen.getByText("Skybound is starting to show crossover buzz beyond TikTok."),
-      ).toBeTruthy();
-    });
+    expect(screen.queryByText("Web Intelligence loading...")).toBeNull();
+    expect(
+      fetchSpy.mock.calls.some(([input]) => {
+        const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+        return url.includes("/api/dashboard/findings/web-intel");
+      }),
+    ).toBe(false);
   });
 });

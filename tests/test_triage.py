@@ -283,6 +283,48 @@ class TestScoreCorroboration(unittest.TestCase):
         assert result.triage_status != "high"
         assert result.score < 60
 
+    def test_press_only_coverage_does_not_reach_high(self):
+        result = score_corroboration(
+            {
+                "serpapi_news": {"matched_results": 5, "unique_sources": 4},
+                "serpapi_organic": {"matched_results": 5, "unique_domains": 4},
+            },
+            "kindle",
+            origin={
+                "spike_metric": "bsr",
+                "current_value": 350,
+                "avg_7d": 350,
+                "avg_30d": 1200,
+                "improvement": 1.1,
+                "details": {"velocity_ratio": 2.4},
+            },
+        )
+
+        assert result.score < 50
+        assert result.triage_status == "medium"
+        assert any("announcement-driven" in reason for reason in result.reasons)
+
+    def test_niche_reader_signal_without_broader_pull_does_not_reach_high(self):
+        result = score_corroboration(
+            {
+                "kindle": {"bsr_current": 1400, "trend": "improving"},
+                "reddit": {"recent_posts": 18, "unique_subreddits": 8},
+            },
+            "tiktok_book",
+            origin={
+                "spike_metric": "post_count",
+                "current_value": 20,
+                "avg_7d": 20,
+                "avg_30d": 5,
+                "improvement": 3.0,
+                "details": {"velocity_ratio": 3.8},
+            },
+        )
+
+        assert result.score < 55
+        assert result.triage_status == "medium"
+        assert any("broader public pull" in reason for reason in result.reasons)
+
     def test_rate_limited_source_payload_is_not_scored(self):
         pts, reason = _score_source(
             "instagram",
