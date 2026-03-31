@@ -166,6 +166,45 @@ def test_topic_metrics_prefers_tiktok_keyword_daily_over_mixed_signal_snapshot_r
                     "unique_creators": 2,
                 },
             ]
+        if (
+            "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
+            in normalized
+        ):
+            assert params == [3701]
+            return [
+                {
+                    "snapshot_date": date(2026, 3, 24),
+                    "top_posts": [
+                        {
+                            "id": "good-24",
+                            "author": "auth.michellenaomimosley",
+                            "desc": "Rare Blend by Michelle Naomi Mosley is in KU now.",
+                            "views": 2000,
+                            "likes": 120,
+                        }
+                    ],
+                },
+                {
+                    "snapshot_date": date(2026, 3, 25),
+                    "top_posts": [
+                        {
+                            "id": "good-25",
+                            "author": "auth.michellenaomimosley",
+                            "desc": "Rare Blend by Michelle Naomi Mosley is trending.",
+                            "views": 1800,
+                            "likes": 90,
+                        }
+                    ],
+                },
+            ]
+        if "LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id" in normalized:
+            assert params == [3701]
+            return [
+                {
+                    "display_name": "Rare Blend",
+                    "book_author": "Michelle Naomi Mosley",
+                }
+            ]
         raise AssertionError(f"unexpected query: {sql}")
 
     monkeypatch.setattr(topics_route, "date", FixedDate)
@@ -294,6 +333,33 @@ def test_topic_latest_signals_prefers_latest_tiktok_keyword_snapshot(monkeypatch
                     "unique_creators": 2,
                 },
             ]
+        if (
+            "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
+            in normalized
+        ):
+            assert params == [3701]
+            return [
+                {
+                    "snapshot_date": date(2026, 3, 29),
+                    "top_posts": [
+                        {
+                            "id": "good-29",
+                            "author": "auth.michellenaomimosley",
+                            "desc": "Rare Blend by Michelle Naomi Mosley is trending.",
+                            "views": 1800,
+                            "likes": 90,
+                        }
+                    ],
+                }
+            ]
+        if "LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id" in normalized:
+            assert params == [3701]
+            return [
+                {
+                    "display_name": "Rare Blend",
+                    "book_author": "Michelle Naomi Mosley",
+                }
+            ]
         raise AssertionError(f"unexpected query: {sql}")
 
     monkeypatch.setattr(topics_route, "_safe_query", fake_query)
@@ -342,6 +408,105 @@ def test_topic_latest_signals_prefers_latest_tiktok_keyword_snapshot(monkeypatch
             "metric_value": 115,
             "metadata": {"asin": "A000FIRST"},
         }
+    ]
+
+
+def test_topic_metrics_zeroes_tiktok_posts_per_day_when_no_relevant_posts_remain(
+    monkeypatch,
+):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 3, 30)
+
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if (
+            "FROM signal_snapshot" in normalized
+            and "ORDER BY snapshot_date ASC" in normalized
+        ):
+            assert params == [3701, date(2025, 12, 30)]
+            return []
+        if (
+            "FROM tiktok_keyword_daily" in normalized
+            and "GROUP BY snapshot_date" in normalized
+        ):
+            assert params == [3701, date(2025, 12, 30)]
+            return [
+                {
+                    "snapshot_date": date(2026, 3, 29),
+                    "keywords": ["Rare Blend"],
+                    "post_count": 1,
+                    "avg_views": 4489.0,
+                    "unique_creators": 1,
+                }
+            ]
+        if (
+            "SELECT snapshot_date, COALESCE(top_posts, '[]'::jsonb) as top_posts"
+            in normalized
+        ):
+            assert params == [3701]
+            return [
+                {
+                    "snapshot_date": date(2026, 3, 29),
+                    "top_posts": [
+                        {
+                            "id": "bad-1",
+                            "author": "jennifer1winget1",
+                            "desc": "She is a rare blend of beauty, confidence, and calm.",
+                            "views": 4489,
+                            "likes": 271,
+                        }
+                    ],
+                }
+            ]
+        if "LEFT JOIN tiktok_book_mention bm ON bm.topic_id = t.id" in normalized:
+            assert params == [3701]
+            return [
+                {
+                    "display_name": "Rare Blend",
+                    "book_author": "Michelle Naomi Mosley",
+                }
+            ]
+        raise AssertionError(f"unexpected query: {sql}")
+
+    monkeypatch.setattr(topics_route, "date", FixedDate)
+    monkeypatch.setattr(topics_route, "_safe_query", fake_query)
+
+    response = client.get("/api/topics/3701/metrics?days=90")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == [
+        {
+            "source": "tiktok",
+            "metric_name": "posts_per_day",
+            "snapshot_date": "2026-03-29",
+            "metric_value": 0.0,
+            "metadata": {
+                "keywords": ["Rare Blend"],
+                "source_api": "ensembledata_keyword_search",
+            },
+        },
+        {
+            "source": "tiktok",
+            "metric_name": "avg_views",
+            "snapshot_date": "2026-03-29",
+            "metric_value": 4489.0,
+            "metadata": {
+                "keywords": ["Rare Blend"],
+                "source_api": "ensembledata_keyword_search",
+            },
+        },
+        {
+            "source": "tiktok",
+            "metric_name": "unique_creators",
+            "snapshot_date": "2026-03-29",
+            "metric_value": 1.0,
+            "metadata": {
+                "keywords": ["Rare Blend"],
+                "source_api": "ensembledata_keyword_search",
+            },
+        },
     ]
 
 
