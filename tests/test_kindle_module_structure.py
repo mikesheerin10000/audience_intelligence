@@ -194,6 +194,84 @@ def test_run_shared_kindle_scan_reports_book_progress_within_category(monkeypatc
     )
 
 
+def test_run_shared_kindle_scan_keeps_progress_continuous_between_categories(
+    monkeypatch,
+):
+    import scripts.scan_kindle_categories as scan_script
+
+    progress_payloads = []
+
+    monkeypatch.setattr(
+        scan_script,
+        "execute_query",
+        lambda *args, **kwargs: [{"cnt": 0}],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_best_sellers",
+        lambda node_id: (
+            ["ASIN-1", "ASIN-2"] if node_id == "node-1" else ["ASIN-3"]
+        ),
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_products_batch",
+        lambda asins: [
+            {"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins
+        ],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "upsert_book",
+        lambda product, price: product["asin"],
+    )
+    monkeypatch.setattr(scan_script, "insert_ranking", lambda *args, **kwargs: None)
+    monkeypatch.setattr(scan_script, "store_bsr_history", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(scan_script.time, "sleep", lambda *_args: None)
+
+    summary = scan_script.run_shared_kindle_scan(
+        [
+            {"id": 1, "amazon_node_id": "node-1", "category_name": "Cat One"},
+            {"id": 2, "amazon_node_id": "node-2", "category_name": "Cat Two"},
+        ],
+        top_n=5,
+        progress_sender=lambda **payload: progress_payloads.append(payload),
+    )
+
+    assert summary["status"] == "ok"
+    finished_cat_one = next(
+        payload
+        for payload in progress_payloads
+        if payload.get("message") == "Finished Cat One"
+    )
+    scanning_cat_two = next(
+        payload
+        for payload in progress_payloads
+        if payload.get("message") == "Scanning Cat Two"
+    )
+    finished_scan = next(
+        payload
+        for payload in progress_payloads
+        if payload.get("message") == "Keepa category scan complete"
+    )
+
+    assert {
+        "progress_current": 2,
+        "progress_total": 10,
+        "message": "Finished Cat One",
+    }.items() <= finished_cat_one.items()
+    assert {
+        "progress_current": 2,
+        "progress_total": 10,
+        "message": "Scanning Cat Two",
+    }.items() <= scanning_cat_two.items()
+    assert {
+        "progress_current": 3,
+        "progress_total": 3,
+        "message": "Keepa category scan complete",
+    }.items() <= finished_scan.items()
+
+
 def test_quota_details_does_not_treat_arbitrary_keepa_token_messages_as_quota():
     import scripts.scan_kindle_categories as scan_script
 

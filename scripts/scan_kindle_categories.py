@@ -118,18 +118,19 @@ def run_shared_kindle_scan(
     category_rows: dict[str, int] = {}
     categories_scanned = 0
     categories_requested = len(categories)
+    books_processed = 0
 
     for idx, cat in enumerate(categories):
         while True:
             if progress_sender:
                 progress_sender(
                     stage="Pulling Kindle rankings",
-                    progress_current=categories_scanned,
-                    progress_total=total_categories,
+                    progress_current=books_processed,
+                    progress_total=total_progress_units,
                     message=f"Scanning {cat['category_name']}",
                 )
             try:
-                cat_total = scan_category(
+                cat_total, category_book_count = scan_category(
                     cat["id"],
                     cat["amazon_node_id"],
                     cat["category_name"],
@@ -138,18 +139,19 @@ def run_shared_kindle_scan(
                     strict_today_only=strict_today_only,
                     force=force,
                     progress_sender=progress_sender,
-                    progress_current_base=idx * top_n,
+                    progress_current_base=books_processed,
                     progress_total=total_progress_units,
                 )
                 category_rows[cat["category_name"]] = cat_total
                 grand_total += cat_total
                 categories_scanned += 1
+                books_processed += category_book_count
                 if print_summary:
                     print(f"  {cat['category_name']}: {cat_total} rows")
                 if progress_sender:
                     progress_sender(
                         stage="Pulling Kindle rankings",
-                        progress_current=min((idx + 1) * top_n, total_progress_units),
+                        progress_current=books_processed,
                         progress_total=total_progress_units,
                         message=f"Finished {cat['category_name']}",
                     )
@@ -170,7 +172,7 @@ def run_shared_kindle_scan(
                     if progress_sender:
                         progress_sender(
                             stage="Waiting for Keepa refill",
-                            progress_current=idx * top_n,
+                            progress_current=books_processed,
                             progress_total=total_progress_units,
                             message=(
                                 f"Keepa tokens exhausted; waiting {wait_seconds}s before resuming "
@@ -205,7 +207,7 @@ def run_shared_kindle_scan(
                 if progress_sender:
                     progress_sender(
                         stage="Kindle scan deferred",
-                        progress_current=idx * top_n,
+                        progress_current=books_processed,
                         progress_total=total_progress_units,
                         message=(
                             f"Keepa tokens exhausted; deferred {len(remaining_categories)} "
@@ -225,10 +227,11 @@ def run_shared_kindle_scan(
                 }
 
     if progress_sender:
+        completed_progress_total = max(1, books_processed)
         progress_sender(
             stage="Pulling Kindle rankings",
-            progress_current=total_progress_units,
-            progress_total=total_progress_units,
+            progress_current=completed_progress_total,
+            progress_total=completed_progress_total,
             message="Keepa category scan complete",
         )
     if print_summary:
@@ -499,6 +502,8 @@ def store_bsr_history(
     if len(csv_data) > CSV_SALES_RANK and csv_data[CSV_SALES_RANK]:
         bsr_pairs = parse_interleaved(csv_data[CSV_SALES_RANK])
         daily_bsr = aggregate_daily(bsr_pairs)
+        # Strict manual scans keep only today's snapshot. Plain today_only mode still
+        # backfills sparse history until the category already has enough recent points.
         skip_cat = (
             today_only and history_counts.get(category_db_id, 0) >= MIN_HISTORY_POINTS
         )
@@ -541,7 +546,7 @@ def scan_category(
     progress_sender: Callable[..., None] | None = None,
     progress_current_base: int = 0,
     progress_total: int | None = None,
-):
+) -> tuple[int, int]:
     logger.info(
         "Scanning category: %s (node %s, top %d, today_only=%s, force=%s)",
         category_name,
@@ -565,12 +570,12 @@ def scan_category(
                 existing[0]["cnt"],
                 threshold,
             )
-            return 0
+            return 0, 0
 
     asins = fetch_best_sellers(node_id)
     if not asins:
         logger.warning("  No best sellers returned for %s", category_name)
-        return 0
+        return 0, 0
 
     asins = asins[:top_n]
     logger.info("  Got %d ASINs from best sellers list", len(asins))
@@ -653,7 +658,7 @@ def scan_category(
     logger.info(
         "  Category %s complete: %d total rows stored", category_name, total_rows
     )
-    return total_rows
+    return total_rows, len(asins)
 
 
 if __name__ == "__main__":  # pylint: disable=invalid-name
