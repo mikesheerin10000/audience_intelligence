@@ -16,8 +16,15 @@ _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
 DASHBOARD_ALERT_WINDOW_DAYS = 30
+_DASHBOARD_FINDINGS_LIMIT = 15
 _WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
 _WEB_INTEL_MAX_ALERT_IDS = 25
+_LOW_SIGNAL_AI_BRIEF_PHRASES = (
+    "not a cultural moment",
+    "industry noise",
+    "background noise",
+    "not a mainstream cultural breakout",
+)
 
 
 class DashboardWebIntelRefreshRequest(BaseModel):
@@ -105,6 +112,121 @@ def _bsr_label(bsr: float | None) -> str:
     if bsr <= 100000:
         return f"#{bsr:,} -- Niche"
     return f"#{bsr:,} -- Deep catalog"
+
+
+def _normalized_finding_text(value: object) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.lower().split())
+
+
+def _finding_book_key(finding: dict[str, object]) -> tuple[str, str]:
+    title = _normalized_finding_text(
+        finding.get("book_title") or finding.get("subject_title")
+    )
+    author = _normalized_finding_text(finding.get("subject_author"))
+    return title, author
+
+
+def _finding_source_scores(finding: dict[str, object]) -> dict[str, float]:
+    payload = _normalize_dict(finding.get("triage_source_scores"))
+    scores: dict[str, float] = {}
+    for key, value in payload.items():
+        try:
+            scores[key] = float(value)
+        except (TypeError, ValueError):
+            continue
+    return scores
+
+
+def _has_dashboard_broader_signal(source_scores: dict[str, float]) -> bool:
+    if not source_scores:
+        return True
+    return (
+        source_scores.get("google_trends", 0.0) >= 3.0
+        or source_scores.get("wikipedia", 0.0) >= 2.4
+        or source_scores.get("tiktok", 0.0) >= 3.0
+        or source_scores.get("instagram", 0.0) >= 3.0
+    )
+
+
+def _ai_brief_marks_low_signal(ai_digest: object) -> bool:
+    normalized = _normalized_finding_text(ai_digest)
+    if not normalized:
+        return False
+    return any(phrase in normalized for phrase in _LOW_SIGNAL_AI_BRIEF_PHRASES)
+
+
+def _finding_detected_date(finding: dict[str, object]) -> date | None:
+    value = finding.get("detected_date")
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
+def _dashboard_priority(finding: dict[str, object], today: date) -> float:
+    score = float(finding.get("corroboration_score") or 0.0)
+    improvement = max(float(finding.get("improvement") or 0.0), 0.0)
+    source_scores = _finding_source_scores(finding)
+    days_old = 30
+    detected_date = _finding_detected_date(finding)
+    if detected_date is not None:
+        days_old = max((today - detected_date).days, 0)
+
+    priority = score
+    priority += min(improvement, 2.0) * 5.0
+    priority += max(0, 14 - days_old) * 0.5
+    if _has_dashboard_broader_signal(source_scores):
+        priority += 5.0
+    else:
+        priority -= 20.0
+    if _ai_brief_marks_low_signal(finding.get("ai_digest")):
+        priority -= 30.0
+    return round(priority, 1)
+
+
+def _curate_dashboard_findings(
+    findings: list[dict[str, object]], *, today: date
+) -> list[dict[str, object]]:
+    ranked = []
+    for finding in findings:
+        source_scores = _finding_source_scores(finding)
+        if not _has_dashboard_broader_signal(source_scores):
+            continue
+        if _ai_brief_marks_low_signal(finding.get("ai_digest")):
+            continue
+        ranked.append(
+            (
+                _dashboard_priority(finding, today),
+                finding,
+            )
+        )
+
+    ranked.sort(
+        key=lambda item: (
+            item[0],
+            float(item[1].get("corroboration_score") or 0.0),
+            _finding_detected_date(item[1]) or date.min,
+        ),
+        reverse=True,
+    )
+
+    deduped: list[dict[str, object]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    for _priority, finding in ranked:
+        key = _finding_book_key(finding)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        deduped.append(finding)
+        if len(deduped) >= _DASHBOARD_FINDINGS_LIMIT:
+            break
+    return deduped
 
 
 def _build_summary():
@@ -366,6 +488,7 @@ def _build_summary():
                    improvement, detected_date, topic_id,
                    corroboration->'ai_digest'->>'summary' AS ai_digest,
                    corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary,
+                   triage_source_scores,
                    source_ref->>'asin' AS asin,
                    source_ref->'group_ids' AS group_ids,
                    source_ref->>'book_title' AS book_title
@@ -386,9 +509,12 @@ def _build_summary():
                 import json
 
                 finding["triage_reasons"] = json.loads(reasons)
+            source_scores = finding.get("triage_source_scores")
+            if isinstance(source_scores, str):
+                finding["triage_source_scores"] = _normalize_dict(source_scores)
         return findings
 
-    agent_findings = _load_findings("high")
+    agent_findings = _curate_dashboard_findings(_load_findings("high"), today=today)
     review_queue = _load_findings("medium")
 
     alert_count_rows = _safe_query(
@@ -413,7 +539,7 @@ def _build_summary():
     alert_counts = {
         str(row["triage_status"]): int(row["cnt"]) for row in alert_count_rows
     }
-    high_alert_count = alert_counts.get("high", 0)
+    high_alert_count = len(agent_findings)
     review_alert_count = alert_counts.get("medium", 0)
 
     surging = sum(
@@ -433,7 +559,7 @@ def _build_summary():
         parts.append(f"{cooling} cooling off")
     if high_alert_count:
         noun = "finding" if high_alert_count == 1 else "findings"
-        parts.append(f"{high_alert_count} high-confidence {noun}")
+        parts.append(f"{high_alert_count} high-signal {noun}")
     elif review_alert_count:
         noun = "candidate" if review_alert_count == 1 else "candidates"
         parts.append(f"{review_alert_count} review {noun}")

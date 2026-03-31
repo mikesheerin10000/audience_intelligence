@@ -25,10 +25,8 @@ const SOURCE_FALLBACK_PATHS: Record<string, string> = {
 
 export default function AgentFindingsCard({
   finding,
-  webIntelLoading = false,
 }: {
   finding: AgentFinding;
-  webIntelLoading?: boolean;
 }) {
   const sourceLabel = SOURCE_LABELS[finding.source] || finding.source;
   const improvementPct =
@@ -116,17 +114,7 @@ export default function AgentFindingsCard({
           <strong>AI Brief:</strong> {aiBrief}
         </p>
       )}
-      {finding.web_intel_summary && (
-        <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem", lineHeight: 1.45 }}>
-          <strong>Web Intelligence:</strong> {finding.web_intel_summary}
-        </p>
-      )}
-      {!finding.web_intel_summary && webIntelLoading && (
-        <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
-          Web Intelligence loading...
-        </p>
-      )}
-      {!aiBrief && !finding.web_intel_summary && !webIntelLoading && finding.triage_reasons && finding.triage_reasons.length > 0 && (
+      {!aiBrief && finding.triage_reasons && finding.triage_reasons.length > 0 && (
         <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
           {finding.triage_reasons.slice(0, 3).join(" / ")}
         </p>

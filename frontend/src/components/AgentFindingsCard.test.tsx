@@ -60,7 +60,7 @@ describe("AgentFindingsCard", () => {
     expect(screen.getByText(/Google Trends avg=65/)).toBeTruthy();
   });
 
-  it("renders a short web intelligence summary when available", () => {
+  it("does not render web intelligence on dashboard cards", () => {
     render(
       <MemoryRouter>
         <AgentFindingsCard
@@ -72,23 +72,20 @@ describe("AgentFindingsCard", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/Web Intelligence:/)).toBeTruthy();
+    expect(screen.queryByText(/Web Intelligence:/)).toBeNull();
     expect(
-      screen.getByText("BookTok chatter is accelerating and trade press has started to notice."),
-    ).toBeTruthy();
+      screen.queryByText("BookTok chatter is accelerating and trade press has started to notice."),
+    ).toBeNull();
   });
 
-  it("renders a muted loading placeholder while web intel is hydrating", () => {
+  it("does not render a web intel loading placeholder on dashboard cards", () => {
     render(
       <MemoryRouter>
-        <AgentFindingsCard
-          finding={makeFinding({ ai_digest: null, web_intel_summary: null })}
-          webIntelLoading
-        />
+        <AgentFindingsCard finding={makeFinding({ ai_digest: null, web_intel_summary: null })} />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("Web Intelligence loading...")).toBeTruthy();
+    expect(screen.queryByText("Web Intelligence loading...")).toBeNull();
   });
 
   it("handles null corroboration_score", () => {

@@ -86,6 +86,7 @@ def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
     rows = _safe_query(
         """
         SELECT id AS web_intel_alert_id,
+               corroboration->'ai_digest'->>'summary' AS ai_digest,
                corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary
         FROM discovery_alert
         WHERE topic_id = %s
@@ -103,6 +104,7 @@ def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
     row = rows[0] if rows else {}
     return {
         "web_intel_alert_id": row.get("web_intel_alert_id"),
+        "ai_digest": row.get("ai_digest"),
         "web_intel_summary": row.get("web_intel_summary"),
     }
 

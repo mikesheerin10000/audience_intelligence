@@ -24,6 +24,7 @@ export type TopicDetail = {
   primary_asin: string | null;
   book_note: string | null;
   book_note_updated_at: string | null;
+  ai_digest: string | null;
   web_intel_alert_id: number | null;
   web_intel_summary: string | null;
 };

@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
-import { fmtNum } from "../lib/format";
+import { fmtNum, normalizeAiBriefText } from "../lib/format";
 import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "../lib/sources";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
@@ -1038,6 +1038,15 @@ export default function TopicDetailPage() {
               </pre>
             </details>
           )}
+        </div>
+      )}
+
+      {normalizeAiBriefText(topic?.ai_digest) && (
+        <div className="card" style={{ marginBottom: "1rem" }}>
+          <strong>AI Brief</strong>
+          <p style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
+            {normalizeAiBriefText(topic?.ai_digest)}
+          </p>
         </div>
       )}
 
