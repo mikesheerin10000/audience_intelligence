@@ -169,6 +169,48 @@ describe("BookDetail Instagram corroboration", () => {
     expect(screen.getByText(/Book Riot/)).toBeTruthy();
   });
 
+  it("renders AI Brief separately and excludes it from generic corroboration counts", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse(
+          buildBookResponse({
+            ai_digest: {
+              summary: "**AI Brief:** Readers are treating this as the next crossover fantasy hit.",
+            },
+            reddit: { recent_posts: 2, unique_subreddits: 1 },
+            serpapi_news: {
+              matched_results: 2,
+              unique_sources: 2,
+              items: [
+                {
+                  title: "Fourth Wing keeps climbing",
+                  source: "Book Riot",
+                  date: "2026-03-29",
+                  snippet: "Momentum is still building for the novel.",
+                },
+              ],
+            },
+          }),
+        );
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
+    expect(
+      screen.getByText("Readers are treating this as the next crossover fantasy hit."),
+    ).toBeTruthy();
+    expect(screen.getByText(/Corroboration \(1 source\)/)).toBeTruthy();
+
+    fireEvent.click(screen.getByText(/Corroboration \(1 source\)/));
+
+    expect(screen.getByText("Google News")).toBeTruthy();
+    expect(screen.queryByText("Reddit")).toBeNull();
+  });
+
   it("renders clickable TikTok corroboration posts instead of a summary-only row", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);

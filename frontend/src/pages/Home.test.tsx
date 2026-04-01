@@ -244,6 +244,28 @@ describe("Home Inbox", () => {
     );
   });
 
+  it("uses the canonical TikTok book title in discovery deep links even when the inbox copy is decorated", async () => {
+    currentDashboard.new_discoveries = [
+      {
+        topic_id: null,
+        display_name: "Tok Hit is back on BookTok",
+        headline: "Tok Hit is back on BookTok",
+        source: "tiktok_book",
+        signal_level: "New signal",
+        book_title: "Tok Hit",
+        group_ids: [11],
+      },
+    ];
+
+    await renderPage();
+
+    expect(
+      screen
+        .getByRole("link", { name: "Tok Hit is back on BookTok" })
+        .getAttribute("href"),
+    ).toBe("/tiktok?book_title=Tok+Hit&source=inbox&view=discoveries&group_id=11");
+  });
+
   it("bulk-unwatches selected Agent Findings", async () => {
     await renderPage();
 

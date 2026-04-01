@@ -350,7 +350,7 @@ describe("TopicDetail book notes", () => {
     expect(screen.queryByText("Auto-saves")).toBeNull();
   });
 
-  it("loads only Google Search evidence for the selected finding", async () => {
+  it("renders full linked-alert corroboration with a cleaned AI Brief instead of only Google Search evidence", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       if (url.includes("/api/topics/3380/metrics")) {
@@ -373,9 +373,8 @@ describe("TopicDetail book notes", () => {
           id: 24819,
           topic_id: 3380,
           corroboration: {
-            google_trends: {
-              recent_avg: 48,
-              data_points: 7,
+            ai_digest: {
+              summary: "**AI Brief:** Readers are expanding this beyond core romantasy fandom.",
             },
             serpapi_organic: {
               matched_results: 7,
@@ -392,26 +391,47 @@ describe("TopicDetail book notes", () => {
                 },
               ],
             },
+            tiktok: {
+              recent_posts: 20,
+              total_views: 1087666,
+              unique_creators: 20,
+              top_posts: [
+                {
+                  id: "7350000000000000001",
+                  author: "booktokreader",
+                  desc: "Fourth Wing keeps showing up in recommendation videos",
+                  views: 542000,
+                  likes: 48100,
+                },
+              ],
+            },
+            reddit: {
+              recent_posts: 2,
+              unique_subreddits: 1,
+            },
           },
         });
       }
       if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
-        return jsonResponse(buildTopicResponse());
+        return jsonResponse(buildTopicResponse({ ai_digest: null }));
       }
       return jsonResponse({});
     });
 
     await renderTopicDetail("/topics/3380?alert_id=24819");
 
-    fireEvent.click(await screen.findByText("Google Search Evidence"));
+    expect(
+      await screen.findByText("Readers are expanding this beyond core romantasy fandom."),
+    ).toBeTruthy();
+    fireEvent.click(await screen.findByText(/Corroboration \(2 sources\)/));
 
     expect(await screen.findByText("Google Search")).toBeTruthy();
+    expect(screen.getByText("TikTok")).toBeTruthy();
     expect(screen.getByText("Matched pages:")).toBeTruthy();
     expect(screen.getByText("Domains:")).toBeTruthy();
     expect(screen.getByText("Best rank:")).toBeTruthy();
     expect(screen.getByText("goodreads.com")).toBeTruthy();
-    expect(screen.queryByText("Google Trends")).toBeNull();
-    expect(screen.queryByText(/Corroboration \(/)).toBeNull();
+    expect(screen.queryByText("Reddit")).toBeNull();
   });
 });
 
