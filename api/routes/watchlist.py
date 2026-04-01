@@ -179,7 +179,7 @@ def watchlist_add(payload: WatchlistUpdate):
         (
             """
             UPDATE discovery_alert
-            SET status = 'promoted', updated_at = NOW()
+            SET status = 'archived', updated_at = NOW()
             WHERE topic_id = ANY(%s) AND status = 'dismissed'
             """,
             [payload.topic_ids],

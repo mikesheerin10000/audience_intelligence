@@ -187,6 +187,10 @@ def list_alerts(
 ):
     clauses = ["status = %s"]
     params: list = [status]
+    if status == "dismissed":
+        clauses.append(
+            "NOT EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)"
+        )
     if source:
         if source == "tiktok":
             clauses.append("source IN ('tiktok_group', 'tiktok_book')")
@@ -454,6 +458,14 @@ def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
             (
                 "UPDATE topic_watchlist SET is_active = TRUE WHERE topic_id = %s",
                 [topic_id],
+            ),
+            (
+                """
+                UPDATE discovery_alert
+                SET status = 'archived', updated_at = NOW()
+                WHERE topic_id = %s AND id != %s AND status = 'dismissed'
+                """,
+                [topic_id, alert_id],
             ),
         ]
         _safe_transaction(writes)

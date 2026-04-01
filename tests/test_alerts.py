@@ -73,6 +73,25 @@ def test_list_alerts_supports_tiktok_source_alias(monkeypatch):
     assert "triage_status = %s" in captured_sql[1]
 
 
+def test_list_alerts_excludes_dismissed_alerts_for_active_tracked_topics(monkeypatch):
+    captured_sql: list[str] = []
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        captured_sql.append(normalized)
+        if "COUNT(*)" in normalized:
+            return [{"total": 0}]
+        return []
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+
+    response = alerts.list_alerts(status="dismissed")
+
+    assert response == {"items": [], "total": 0}
+    assert len(captured_sql) == 2
+    assert "NOT EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)" in captured_sql[1]
+
+
 def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(
     monkeypatch,
 ):
