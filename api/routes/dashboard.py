@@ -5,7 +5,7 @@ import threading
 import time
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from api.auth.dependencies import current_user_or_none, require_current_user
@@ -303,7 +303,32 @@ def _load_seen_alert_rows(alert_ids: list[int]) -> list[dict[str, object]]:
     return [dict(row) for row in rows if row.get("topic_id")]
 
 
-def _load_prior_seen_state(
+def _load_latest_promoted_alert_rows(
+    topic_ids: list[int], *, cutoff: date
+) -> dict[int, dict[str, object]]:
+    if not topic_ids:
+        return {}
+    rows = _safe_query(
+        """
+        SELECT id, topic_id, detected_date
+        FROM discovery_alert
+        WHERE topic_id = ANY(%s)
+          AND triage_status = 'high'
+          AND status = 'promoted'
+          AND detected_date >= %s
+        ORDER BY topic_id ASC, detected_date DESC, id DESC
+        """,
+        [topic_ids, cutoff],
+    )
+    latest_by_topic: dict[int, dict[str, object]] = {}
+    for row in rows:
+        topic_id = int(row["topic_id"])
+        if topic_id not in latest_by_topic:
+            latest_by_topic[topic_id] = dict(row)
+    return latest_by_topic
+
+
+def _load_seen_state(
     topic_ids: list[int], *, user_id: int
 ) -> dict[int, tuple[int | None, date | None]]:
     if not topic_ids:
@@ -731,7 +756,15 @@ def mark_agent_findings_seen(payload: AgentFindingSeenUpdate, request: Request):
         if existing is None or candidate > existing_key:
             latest_by_topic[topic_id] = row
 
-    prior_seen_state = _load_prior_seen_state(
+    dashboard_cutoff = date.today() - timedelta(days=DASHBOARD_ALERT_WINDOW_DAYS)
+    latest_promoted_by_topic = _load_latest_promoted_alert_rows(
+        sorted(latest_by_topic.keys()),
+        cutoff=dashboard_cutoff,
+    )
+    for topic_id, row in latest_promoted_by_topic.items():
+        latest_by_topic[topic_id] = row
+
+    prior_seen_state = _load_seen_state(
         sorted(latest_by_topic.keys()),
         user_id=int(current_user["id"]),
     )
@@ -786,6 +819,20 @@ def undo_agent_findings_seen(payload: AgentFindingSeenUndoRequest, request: Requ
     for item in payload.items:
         latest_by_topic[item.topic_id] = item
     if latest_by_topic:
+        current_seen_state = _load_seen_state(
+            sorted(latest_by_topic.keys()),
+            user_id=int(current_user["id"]),
+        )
+        stale_topic_ids = [
+            topic_id
+            for topic_id, item in latest_by_topic.items()
+            if current_seen_state.get(topic_id, (None, None))[0] != item.alert_id
+        ]
+        if stale_topic_ids:
+            raise HTTPException(
+                status_code=409,
+                detail="Seen state changed. Refresh and try again.",
+            )
         writes: list[tuple[str, list | None]] = []
         for topic_id, item in sorted(latest_by_topic.items()):
             if item.previous_last_seen_alert_id is None:

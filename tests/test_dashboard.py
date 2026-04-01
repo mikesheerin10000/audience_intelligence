@@ -1,6 +1,7 @@
 from datetime import date
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 
 from api.app import app
@@ -925,10 +926,18 @@ def test_cached_evicts_oldest_entry_when_cache_reaches_max(monkeypatch):
 
 
 def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 4, 1)
+
     captured = {"writes": [], "invalidated": 0}
 
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
+        if "WHERE topic_id = ANY(%s)" in normalized and "status = 'promoted'" in normalized:
+            assert params == [[5], date(2026, 3, 2)]
+            return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
         if "SELECT id, topic_id, detected_date FROM discovery_alert" in normalized:
             assert params == [[99]]
             return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
@@ -948,6 +957,7 @@ def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
             [(_normalize_sql(sql), params) for sql, params in writes]
         )
 
+    monkeypatch.setattr(dashboard, "date", FixedDate)
     monkeypatch.setattr(dashboard, "_safe_query", fake_query)
     monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
     monkeypatch.setattr(
@@ -984,14 +994,100 @@ def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
     assert captured["invalidated"] == 1
 
 
-def test_undo_agent_findings_seen_restores_previous_state(monkeypatch):
+def test_mark_agent_findings_seen_uses_newest_promoted_alert_for_topic(monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 4, 1)
+
     captured = {"writes": [], "invalidated": 0}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "WHERE topic_id = ANY(%s)" in normalized and "status = 'promoted'" in normalized:
+            assert params == [[5], date(2026, 3, 2)]
+            return [
+                {"id": 100, "topic_id": 5, "detected_date": date(2026, 3, 22)},
+                {"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)},
+            ]
+        if "SELECT id, topic_id, detected_date FROM discovery_alert" in normalized:
+            assert params == [[99]]
+            return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
+        if "FROM agent_finding_seen_state" in normalized:
+            assert params == [[5], 7]
+            return [
+                {
+                    "topic_id": 5,
+                    "last_seen_alert_id": 77,
+                    "last_seen_detected_date": date(2026, 3, 19),
+                }
+            ]
+        raise AssertionError(sql)
 
     def fake_transaction(writes):
         captured["writes"].append(
             [(_normalize_sql(sql), params) for sql, params in writes]
         )
 
+    monkeypatch.setattr(dashboard, "date", FixedDate)
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+    monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(
+        dashboard,
+        "_invalidate_dashboard_cache",
+        lambda: captured.__setitem__("invalidated", captured["invalidated"] + 1),
+    )
+
+    request = SimpleNamespace(state=SimpleNamespace(current_user={"id": 7}))
+    response = dashboard.mark_agent_findings_seen(
+        dashboard.AgentFindingSeenUpdate(alert_ids=[99]),
+        request,
+    )
+
+    assert response == {
+        "ok": True,
+        "items": [
+            {
+                "alert_id": 100,
+                "topic_id": 5,
+                "previous_last_seen_alert_id": 77,
+                "previous_last_seen_detected_date": "2026-03-19",
+            }
+        ],
+    }
+    assert captured["writes"] == [
+        [
+            (
+                "INSERT INTO agent_finding_seen_state (user_id, topic_id, last_seen_alert_id, last_seen_detected_date) VALUES (%s, %s, %s, %s) ON CONFLICT (user_id, topic_id) DO UPDATE SET last_seen_alert_id = EXCLUDED.last_seen_alert_id, last_seen_detected_date = EXCLUDED.last_seen_detected_date, updated_at = NOW()",
+                [7, 5, 100, date(2026, 3, 22)],
+            )
+        ]
+    ]
+    assert captured["invalidated"] == 1
+
+
+def test_undo_agent_findings_seen_restores_previous_state(monkeypatch):
+    captured = {"writes": [], "invalidated": 0}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM agent_finding_seen_state" in normalized:
+            assert params == [[5], 7]
+            return [
+                {
+                    "topic_id": 5,
+                    "last_seen_alert_id": 99,
+                    "last_seen_detected_date": date(2026, 3, 20),
+                }
+            ]
+        raise AssertionError(sql)
+
+    def fake_transaction(writes):
+        captured["writes"].append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
     monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
     monkeypatch.setattr(
         dashboard,
@@ -1029,11 +1125,25 @@ def test_undo_agent_findings_seen_restores_previous_state(monkeypatch):
 def test_undo_agent_findings_seen_deletes_row_when_no_previous_state(monkeypatch):
     captured = {"writes": [], "invalidated": 0}
 
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM agent_finding_seen_state" in normalized:
+            assert params == [[5], 7]
+            return [
+                {
+                    "topic_id": 5,
+                    "last_seen_alert_id": 99,
+                    "last_seen_detected_date": date(2026, 3, 20),
+                }
+            ]
+        raise AssertionError(sql)
+
     def fake_transaction(writes):
         captured["writes"].append(
             [(_normalize_sql(sql), params) for sql, params in writes]
         )
 
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
     monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
     monkeypatch.setattr(
         dashboard,
@@ -1066,3 +1176,51 @@ def test_undo_agent_findings_seen_deletes_row_when_no_previous_state(monkeypatch
         ]
     ]
     assert captured["invalidated"] == 1
+
+
+def test_undo_agent_findings_seen_rejects_stale_toast_when_state_changed(monkeypatch):
+    captured = {"writes": [], "invalidated": 0}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM agent_finding_seen_state" in normalized:
+            assert params == [[5], 7]
+            return [
+                {
+                    "topic_id": 5,
+                    "last_seen_alert_id": 100,
+                    "last_seen_detected_date": date(2026, 3, 22),
+                }
+            ]
+        raise AssertionError(sql)
+
+    def fake_transaction(writes):
+        captured["writes"].append(writes)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+    monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(
+        dashboard,
+        "_invalidate_dashboard_cache",
+        lambda: captured.__setitem__("invalidated", captured["invalidated"] + 1),
+    )
+
+    request = SimpleNamespace(state=SimpleNamespace(current_user={"id": 7}))
+    with pytest.raises(dashboard.HTTPException) as excinfo:
+        dashboard.undo_agent_findings_seen(
+            dashboard.AgentFindingSeenUndoRequest(
+                items=[
+                    dashboard.AgentFindingSeenUndoItem(
+                        alert_id=99,
+                        topic_id=5,
+                        previous_last_seen_alert_id=77,
+                        previous_last_seen_detected_date=date(2026, 3, 19),
+                    )
+                ]
+            ),
+            request,
+        )
+
+    assert excinfo.value.status_code == 409
+    assert captured["writes"] == []
+    assert captured["invalidated"] == 0
