@@ -19,14 +19,17 @@ vi.mock("../components/UnifiedAlertCard", () => ({
   default: ({
     alert,
     actions,
+    headerControl,
     hiddenCorroborationSources,
   }: {
     alert: UnifiedAlert;
     actions?: unknown;
+    headerControl?: unknown;
     hiddenCorroborationSources?: string[];
   }) => (
     <article>
       <h2>{alert.subject_title}</h2>
+      <div>{headerControl as React.ReactNode}</div>
       <div data-testid={`hidden-sources-${alert.id}`}>
         {(hiddenCorroborationSources ?? []).join(",")}
       </div>
@@ -421,6 +424,115 @@ describe("KindleSignals triage URL hydration and scoped API", () => {
       expect(summaryUrl).toBeTruthy();
       expect(summaryUrl).toContain("source=kindle");
       expect(summaryUrl).toContain("status=new");
+    });
+  });
+});
+
+describe("KindleSignals bulk actions", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let alertListRequests: number;
+  let statusWriteCount: number;
+
+  beforeEach(() => {
+    invalidateCache();
+    sessionStorage.clear();
+    Object.defineProperty(window.Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    alertListRequests = 0;
+    statusWriteCount = 0;
+  });
+
+  afterEach(() => {
+    invalidateCache();
+    sessionStorage.clear();
+    fetchSpy.mockRestore();
+  });
+
+  it("ignores stale alert list responses that resolve after a bulk dismiss refresh", async () => {
+    const staleRefresh = deferredJson();
+    const refreshedList = deferredJson();
+
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      const method =
+        init?.method ??
+        (input instanceof Request ? input.method : "GET");
+
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 1,
+          dismissed: 0,
+          _last_scan_date: "2026-03-16",
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/1/status") && method === "POST") {
+        statusWriteCount += 1;
+        return emptyJson({ ok: true });
+      }
+      if (url.includes("/api/alerts?")) {
+        alertListRequests += 1;
+        if (alertListRequests === 1) {
+          return emptyJson({
+            items: [makeAlert(1)],
+            total: 1,
+          });
+        }
+        if (alertListRequests === 2) return staleRefresh.promise;
+        if (alertListRequests === 3) return refreshedList.promise;
+        return emptyJson({ items: [], total: 0 });
+      }
+      return emptyJson({});
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await waitFor(() => {
+      expect(alertListRequests).toBe(2);
+    });
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select alert 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));
+
+    await waitFor(() => {
+      expect(statusWriteCount).toBe(1);
+    });
+    await waitFor(() => {
+      expect(alertListRequests).toBe(3);
+    });
+
+    refreshedList.resolve({ items: [], total: 0 });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Alert 1")).toBeNull();
+    });
+
+    staleRefresh.resolve({
+      items: [makeAlert(1)],
+      total: 1,
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Alert 1")).toBeNull();
     });
   });
 });
