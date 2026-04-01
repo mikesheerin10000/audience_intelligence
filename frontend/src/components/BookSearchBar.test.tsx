@@ -119,6 +119,7 @@ async function renderSearchBar() {
 describe("BookSearchBar", () => {
   it("switches a re-watched result out of the unwatched state before a delayed refresh resolves", async () => {
     const delayedRefresh = deferredJson();
+    const staleResults = [structuredClone(baseResult)];
     let searchRequests = 0;
     fetchSpy.mockRestore();
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -165,8 +166,13 @@ describe("BookSearchBar", () => {
     expect(screen.getByRole("button", { name: "Open Topic" })).toBeTruthy();
 
     await act(async () => {
-      delayedRefresh.resolve({ items: currentResults });
+      delayedRefresh.resolve({ items: staleResults });
       await Promise.resolve();
     });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Re-watch" })).toBeNull();
+    });
+    expect(screen.getByRole("button", { name: "Open Topic" })).toBeTruthy();
   });
 });

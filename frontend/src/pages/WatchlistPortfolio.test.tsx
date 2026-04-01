@@ -284,6 +284,7 @@ describe("WatchlistPortfolio", () => {
 
   it("removes a tracked IP row before a delayed watchlist refresh resolves", async () => {
     const delayedSummary = deferredJson();
+    const staleDashboard = structuredClone(dashboardPayload);
     let summaryRequests = 0;
     fetchSpy.mockRestore();
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -328,8 +329,12 @@ describe("WatchlistPortfolio", () => {
     });
 
     await act(async () => {
-      delayedSummary.resolve(currentDashboard);
+      delayedSummary.resolve(staleDashboard);
       await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("row", { name: /gamma files/i })).toBeNull();
     });
   });
 
@@ -354,6 +359,7 @@ describe("WatchlistPortfolio", () => {
 
   it("removes an archived IP before a delayed rewatch refresh resolves", async () => {
     const delayedArchived = deferredJson();
+    const staleArchived = structuredClone(archivedPayload);
     let archivedRequests = 0;
     fetchSpy.mockRestore();
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -400,8 +406,12 @@ describe("WatchlistPortfolio", () => {
     });
 
     await act(async () => {
-      delayedArchived.resolve({ items: currentArchived });
+      delayedArchived.resolve({ items: staleArchived });
       await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Zeta Files")).toBeNull();
     });
   });
 });

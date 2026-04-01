@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import CheckboxField from "../components/CheckboxField";
@@ -126,13 +126,15 @@ export default function WatchlistPortfolio() {
   const [selectedTrackedTopicIds, setSelectedTrackedTopicIds] = useState<Set<number>>(() => new Set());
   const [selectedArchivedTopicIds, setSelectedArchivedTopicIds] = useState<Set<number>>(() => new Set());
   const rewatchingRef = useRef<number | null>(null);
+  const pendingTrackedTopicIdsRef = useRef<Set<number>>(new Set());
+  const pendingArchivedTopicIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
     getJson<DashboardData>("/api/dashboard/summary")
       .then((payload) => {
         if (cancelled) return;
-        setData(normalizeDashboardData(payload));
+        setData(applyPendingWatchlistMutations(normalizeDashboardData(payload)));
         setError(null);
       })
       .catch((err) => {
@@ -157,7 +159,7 @@ export default function WatchlistPortfolio() {
     const timerId = window.setTimeout(() => {
       getJson<{ items: ArchivedTopic[] }>("/api/watchlist/archived")
         .then((response) => {
-          if (!cancelled) setArchived(response.items);
+          if (!cancelled) setArchived(filterPendingIds(pendingArchivedTopicIdsRef, response.items, (topic) => topic.id));
         })
         .catch(() => {
           if (!cancelled) {
@@ -239,8 +241,48 @@ export default function WatchlistPortfolio() {
     visibleArchived.length > 0 && visibleArchived.every((topic) => selectedArchivedTopicIds.has(topic.id));
   const trackedActionsBusy = trackedBulkUpdating || unwatchingTopicId !== null;
 
+  function addPendingIds(ref: MutableRefObject<Set<number>>, ids: number[]) {
+    ids.forEach((id) => ref.current.add(id));
+  }
+
+  function filterPendingIds<T>(
+    ref: MutableRefObject<Set<number>>,
+    items: T[],
+    getId: (item: T) => number | null | undefined,
+  ) {
+    if (ref.current.size === 0) return items;
+    const nextPending = new Set<number>();
+    ref.current.forEach((id) => {
+      if (items.some((item) => getId(item) === id)) nextPending.add(id);
+    });
+    ref.current = nextPending;
+    if (nextPending.size === 0) return items;
+    return items.filter((item) => {
+      const id = getId(item);
+      return id == null || !nextPending.has(id);
+    });
+  }
+
+  function applyPendingWatchlistMutations(nextData: DashboardData) {
+    const hiddenTopics = filterPendingIds(pendingTrackedTopicIdsRef, nextData.topics, (topic) => topic.id);
+    if (pendingTrackedTopicIdsRef.current.size === 0) {
+      return {
+        ...nextData,
+        topics: hiddenTopics,
+      };
+    }
+    return {
+      ...nextData,
+      topics: hiddenTopics,
+      portfolio_signals: nextData.portfolio_signals.filter(
+        (signal) => signal.topic_id == null || !pendingTrackedTopicIdsRef.current.has(signal.topic_id),
+      ),
+    };
+  }
+
   function removeTrackedTopicsFromState(topicIds: number[]) {
     if (topicIds.length === 0) return;
+    addPendingIds(pendingTrackedTopicIdsRef, topicIds);
     setData((current) => {
       if (current == null) return current;
       return {
@@ -255,6 +297,7 @@ export default function WatchlistPortfolio() {
 
   function removeArchivedTopicsFromState(topicIds: number[]) {
     if (topicIds.length === 0) return;
+    addPendingIds(pendingArchivedTopicIdsRef, topicIds);
     setArchived((current) => current.filter((topic) => !topicIds.includes(topic.id)));
   }
 

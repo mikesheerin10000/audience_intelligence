@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Link } from "react-router-dom";
 
 import AgentFindingsCard from "../components/AgentFindingsCard";
@@ -186,6 +186,8 @@ export default function Home() {
   const [reviewQueueBusy, setReviewQueueBusy] = useState(false);
   const [activeAgentFindingId, setActiveAgentFindingId] = useState<number | null>(null);
   const [activeReviewQueueId, setActiveReviewQueueId] = useState<number | null>(null);
+  const pendingAgentFindingTopicIdsRef = useRef<Set<number>>(new Set());
+  const pendingReviewQueueIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -194,7 +196,7 @@ export default function Home() {
     getJson<DashboardData>("/api/dashboard/summary")
       .then((payload) => {
         if (cancelled) return;
-        setData(normalizeDashboardData(payload));
+        setData(applyPendingInboxMutations(normalizeDashboardData(payload)));
         setError(null);
       })
       .catch((err) => {
@@ -271,8 +273,47 @@ export default function Home() {
     setRefreshKey((current) => current + 1);
   }
 
+  function addPendingIds(ref: MutableRefObject<Set<number>>, ids: number[]) {
+    ids.forEach((id) => ref.current.add(id));
+  }
+
+  function filterPendingIds<T>(
+    ref: MutableRefObject<Set<number>>,
+    items: T[],
+    getId: (item: T) => number | null | undefined,
+  ) {
+    if (ref.current.size === 0) return items;
+    const nextPending = new Set<number>();
+    ref.current.forEach((id) => {
+      if (items.some((item) => getId(item) === id)) nextPending.add(id);
+    });
+    ref.current = nextPending;
+    if (nextPending.size === 0) return items;
+    return items.filter((item) => {
+      const id = getId(item);
+      return id == null || !nextPending.has(id);
+    });
+  }
+
+  function applyPendingInboxMutations(nextData: DashboardData) {
+    return {
+      ...nextData,
+      agent_findings: filterPendingIds(
+        pendingAgentFindingTopicIdsRef,
+        nextData.agent_findings,
+        (finding) => finding.topic_id,
+      ),
+      review_queue: filterPendingIds(
+        pendingReviewQueueIdsRef,
+        nextData.review_queue,
+        (finding) => finding.id,
+      ),
+    };
+  }
+
   function removeAgentFindingsFromState(topicIds: number[]) {
     if (topicIds.length === 0) return;
+    addPendingIds(pendingAgentFindingTopicIdsRef, topicIds);
     setData((current) => {
       if (current == null) return current;
       return {
@@ -284,6 +325,7 @@ export default function Home() {
 
   function removeReviewQueueFromState(findingIds: number[]) {
     if (findingIds.length === 0) return;
+    addPendingIds(pendingReviewQueueIdsRef, findingIds);
     setData((current) => {
       if (current == null) return current;
       return {

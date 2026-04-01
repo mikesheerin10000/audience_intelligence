@@ -283,6 +283,7 @@ describe("Home Inbox", () => {
 
   it("removes a single Agent Findings card before a delayed inbox refresh resolves", async () => {
     const delayedRefresh = deferredJson();
+    const staleDashboard = structuredClone(dashboardPayload);
     let summaryRequests = 0;
     fetchSpy.mockRestore();
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -328,8 +329,12 @@ describe("Home Inbox", () => {
     });
 
     await act(async () => {
-      delayedRefresh.resolve(currentDashboard);
+      delayedRefresh.resolve(staleDashboard);
       await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
     });
   });
 
@@ -401,6 +406,7 @@ describe("Home Inbox", () => {
 
   it("removes a single Review Queue card before a delayed inbox refresh resolves", async () => {
     const delayedRefresh = deferredJson();
+    const staleDashboard = structuredClone(dashboardPayload);
     let summaryRequests = 0;
     fetchSpy.mockRestore();
     fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
@@ -443,8 +449,12 @@ describe("Home Inbox", () => {
     });
 
     await act(async () => {
-      delayedRefresh.resolve(currentDashboard);
+      delayedRefresh.resolve(staleDashboard);
       await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Delta Queue -- D. Author")).toBeNull();
     });
   });
 });
