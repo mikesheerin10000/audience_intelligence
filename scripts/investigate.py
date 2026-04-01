@@ -12,6 +12,10 @@ from engine.cross_platform import compute_composite_score, save_scores
 logger = logging.getLogger(__name__)
 
 
+def _skip_result(reason):
+    return {"status": "skipped", "reason": reason}
+
+
 def get_topic(topic_id):
     rows = execute_query(
         "SELECT id, slug, display_name, aliases FROM topic WHERE id = %s",
@@ -223,9 +227,10 @@ def investigate(topic_id, skip_sources=None):
         else:
             logger.info("--- Goodreads ---")
             logger.info(
-                "  SKIPPED: no goodreads config (run: just resolve %d)", topic_id
+                "  SKIPPED: missing_goodreads_config (run: just resolve %d)",
+                topic_id,
             )
-            results["Goodreads"] = None
+            results["Goodreads"] = _skip_result("missing_source_config")
 
     # 6. Tumblr
     if "tumblr" not in skip:
@@ -388,8 +393,17 @@ def investigate(topic_id, skip_sources=None):
             logger.info("  %-15s OK", source)
         elif status is False:
             logger.info("  %-15s FAILED", source)
+        elif isinstance(status, dict) and status.get("status") == "skipped":
+            reason = status.get("reason")
+            if reason:
+                logger.info("  %-15s SKIPPED (%s)", source, reason)
+            else:
+                logger.info("  %-15s SKIPPED", source)
         else:
             logger.info("  %-15s SKIPPED", source)
+
+    return results
+
 
 
 def _measure_reddit(topic_id):
