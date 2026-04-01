@@ -5,6 +5,7 @@ import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type { JobStatus, KindleCategory, UnifiedAlert } from "../lib/types";
+import CheckboxField from "../components/CheckboxField";
 import PageHeader from "../components/PageHeader";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
@@ -1149,14 +1150,13 @@ export default function KindleSignals() {
                   ))}
                 </select>
               </label>
-              <label style={{ display: "flex", alignItems: "flex-end", gap: "0.3rem", fontSize: "0.85rem", paddingBottom: "0.2rem" }}>
-                <input
-                  type="checkbox"
-                  checked={filterTrackedOnly}
-                  onChange={(e) => setFilterTrackedOnly(e.target.checked)}
-                />
-                <span>Tracked only</span>
-              </label>
+              <CheckboxField
+                checked={filterTrackedOnly}
+                onChange={(e) => setFilterTrackedOnly(e.target.checked)}
+                containerStyle={{ alignSelf: "flex-end", fontSize: "0.85rem" }}
+              >
+                Tracked only
+              </CheckboxField>
               <button
                 className="button ghost"
                 style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
@@ -1193,14 +1193,14 @@ export default function KindleSignals() {
             <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
               <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
                 <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
-                    <input
-                      type="checkbox"
-                      checked={allSelectedOnPage}
-                      onChange={(e) => handleSelectPage(e.target.checked, idsOnPage)}
-                    />
+                  <CheckboxField
+                    checked={allSelectedOnPage}
+                    onChange={(e) => handleSelectPage(e.target.checked, idsOnPage)}
+                    stopClickPropagation
+                    containerStyle={{ fontSize: "0.85rem" }}
+                  >
                     Select page
-                  </label>
+                  </CheckboxField>
                   <span className="muted" style={{ fontSize: "0.85rem" }}>
                     {selectedCount} selected
                   </span>
@@ -1264,23 +1264,16 @@ export default function KindleSignals() {
                   alert={alert}
                   hiddenCorroborationSources={["instagram"]}
                   headerControl={(
-                    <label
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.3rem",
-                        fontSize: "0.75rem",
-                        opacity: 0.85,
-                      }}
+                    <CheckboxField
+                      className="checkbox-field--subtle"
+                      checked={selectedAlertIds.has(alert.id)}
+                      onChange={() => handleToggleSelection(alert.id)}
+                      aria-label={`Select alert ${alert.id}`}
+                      stopClickPropagation
+                      containerStyle={{ fontSize: "0.75rem", opacity: 0.85 }}
                     >
-                      <input
-                        type="checkbox"
-                        checked={selectedAlertIds.has(alert.id)}
-                        onChange={() => handleToggleSelection(alert.id)}
-                        aria-label={`Select alert ${alert.id}`}
-                      />
                       Select
-                    </label>
+                    </CheckboxField>
                   )}
                   actions={
                     <>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import CheckboxField from "../components/CheckboxField";
 import DataTable from "../components/DataTable";
 import PageHeader from "../components/PageHeader";
 import ScoreBar from "../components/ScoreBar";
@@ -407,24 +408,22 @@ export default function WatchlistPortfolio() {
               role="region"
               aria-label="Advanced tracked IP filters"
             >
-              <label className="toggle">
-                <input
-                  aria-label="Only with Kindle BSR"
-                  type="checkbox"
-                  checked={hasBsrOnly}
-                  onChange={(event) => setHasBsrOnly(event.target.checked)}
-                />
+              <CheckboxField
+                className="toggle"
+                aria-label="Only with Kindle BSR"
+                checked={hasBsrOnly}
+                onChange={(event) => setHasBsrOnly(event.target.checked)}
+              >
                 Only with Kindle BSR
-              </label>
-              <label className="toggle">
-                <input
-                  aria-label="Updated in last 7 days"
-                  type="checkbox"
-                  checked={recentOnly}
-                  onChange={(event) => setRecentOnly(event.target.checked)}
-                />
+              </CheckboxField>
+              <CheckboxField
+                className="toggle"
+                aria-label="Updated in last 7 days"
+                checked={recentOnly}
+                onChange={(event) => setRecentOnly(event.target.checked)}
+              >
                 Updated in last 7 days
-              </label>
+              </CheckboxField>
               <label className="tracked-topics-field">
                 Minimum sources
                 <select
