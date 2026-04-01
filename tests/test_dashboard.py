@@ -38,7 +38,7 @@ def _fake_dashboard_query(sql, params=None):
                 "subject_author": "A. Author",
                 "spike_metric": "bsr",
                 "improvement": 0.8,
-                "detected_date": date(2026, 3, 16),
+                "detected_date": date(2026, 3, 31),
                 "topic_id": None,
                 "alert_type": "spike",
                 "asin": "B000TEST",
@@ -56,7 +56,7 @@ def _fake_dashboard_query(sql, params=None):
                     "subject_author": None,
                     "spike_metric": "posts",
                     "improvement": 2.1,
-                    "detected_date": date(2026, 3, 15),
+                    "detected_date": date(2026, 3, 30),
                     "topic_id": None,
                     "alert_type": "spike",
                     "asin": None,
@@ -75,7 +75,7 @@ def _fake_dashboard_query(sql, params=None):
                 "subject_author": None,
                 "spike_metric": "posts",
                 "improvement": 2.1,
-                "detected_date": date(2026, 3, 15),
+                "detected_date": date(2026, 3, 30),
                 "topic_id": None,
                 "alert_type": "spike",
                 "asin": None,
@@ -118,16 +118,6 @@ def test_build_summary_returns_kindle_and_tiktok_book_discoveries(monkeypatch):
     assert summary["new_discoveries"] == [
         {
             "topic_id": None,
-            "display_name": "Kindle Book",
-            "headline": "Kindle Book (+80%)",
-            "source": "kindle",
-            "signal_level": "Early but rising",
-            "asin": "B000TEST",
-            "group_ids": None,
-            "book_title": None,
-        },
-        {
-            "topic_id": None,
             "display_name": "Skybound",
             "headline": "Skybound (+210%)",
             "source": "tiktok_book",
@@ -135,6 +125,16 @@ def test_build_summary_returns_kindle_and_tiktok_book_discoveries(monkeypatch):
             "asin": None,
             "group_ids": [11, 12],
             "book_title": "Skybound",
+        },
+        {
+            "topic_id": None,
+            "display_name": "Kindle Book",
+            "headline": "Kindle Book (+80%)",
+            "source": "kindle",
+            "signal_level": "Early but rising",
+            "asin": "B000TEST",
+            "group_ids": None,
+            "book_title": None,
         },
     ]
 
@@ -575,6 +575,336 @@ def test_dashboard_priority_only_uses_ranking_inputs_once_filtered():
     assert dashboard._dashboard_priority(
         low_signal_variant, today
     ) == dashboard._dashboard_priority(retained_variant, today)
+
+
+def test_curate_dashboard_discoveries_excludes_stale_tiktok_and_falls_back_after_noise():
+    today = date(2026, 3, 31)
+    discoveries = [
+        {
+            "id": 1,
+            "source": "tiktok_book",
+            "subject_title": "Stale Tok",
+            "book_title": "Stale Tok",
+            "group_ids": [11],
+            "triage_status": "high",
+            "improvement": 2.4,
+            "detected_date": date(2026, 3, 18),
+            "asin": None,
+        },
+        {
+            "id": 2,
+            "source": "kindle",
+            "subject_title": "Noise Kindle",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "noise",
+            "improvement": 0.2,
+            "detected_date": date(2026, 3, 31),
+            "asin": "B000NOISE",
+        },
+        {
+            "id": 3,
+            "source": "kindle",
+            "subject_title": "Fresh Kindle",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "high",
+            "improvement": 1.4,
+            "detected_date": date(2026, 3, 31),
+            "asin": "B000FRESH1",
+        },
+        {
+            "id": 4,
+            "source": "tiktok_book",
+            "subject_title": "Fresh Tok",
+            "book_title": "Fresh Tok",
+            "group_ids": [11, 12],
+            "triage_status": "high",
+            "improvement": 1.9,
+            "detected_date": date(2026, 3, 30),
+            "asin": None,
+        },
+        {
+            "id": 5,
+            "source": "kindle",
+            "subject_title": "Backup Kindle",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 0.9,
+            "detected_date": date(2026, 3, 29),
+            "asin": "B000FRESH2",
+        },
+        {
+            "id": 6,
+            "source": "kindle",
+            "subject_title": "Another Kindle",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 0.8,
+            "detected_date": date(2026, 3, 28),
+            "asin": "B000FRESH3",
+        },
+        {
+            "id": 7,
+            "source": "kindle",
+            "subject_title": "Last Kindle",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "new",
+            "improvement": 0.7,
+            "detected_date": date(2026, 3, 27),
+            "asin": "B000FRESH4",
+        },
+    ]
+
+    curated = dashboard._curate_dashboard_discoveries(discoveries, today=today)
+
+    assert [item["subject_title"] for item in curated] == [
+        "Fresh Tok",
+        "Fresh Kindle",
+        "Backup Kindle",
+        "Another Kindle",
+        "Last Kindle",
+    ]
+
+
+def test_curate_dashboard_discoveries_keeps_a_deterministic_capped_order():
+    today = date(2026, 3, 31)
+    discoveries = [
+        {
+            "id": 10,
+            "source": "kindle",
+            "subject_title": "Delta",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 1.0,
+            "detected_date": date(2026, 3, 30),
+            "asin": "B000010",
+        },
+        {
+            "id": 11,
+            "source": "kindle",
+            "subject_title": "Bravo",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 1.0,
+            "detected_date": date(2026, 3, 30),
+            "asin": "B000011",
+        },
+        {
+            "id": 12,
+            "source": "kindle",
+            "subject_title": "Alpha",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 1.0,
+            "detected_date": date(2026, 3, 30),
+            "asin": "B000012",
+        },
+        {
+            "id": 13,
+            "source": "kindle",
+            "subject_title": "Echo",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 1.0,
+            "detected_date": date(2026, 3, 30),
+            "asin": "B000013",
+        },
+        {
+            "id": 14,
+            "source": "kindle",
+            "subject_title": "Charlie",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 1.0,
+            "detected_date": date(2026, 3, 30),
+            "asin": "B000014",
+        },
+        {
+            "id": 15,
+            "source": "kindle",
+            "subject_title": "Foxtrot",
+            "book_title": None,
+            "group_ids": None,
+            "triage_status": "medium",
+            "improvement": 1.0,
+            "detected_date": date(2026, 3, 30),
+            "asin": "B000015",
+        },
+    ]
+
+    curated = dashboard._curate_dashboard_discoveries(discoveries, today=today)
+
+    assert [item["subject_title"] for item in curated] == [
+        "Alpha",
+        "Bravo",
+        "Charlie",
+        "Delta",
+        "Echo",
+    ]
+
+
+def test_build_summary_counts_only_curated_discoveries(monkeypatch):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 3, 31)
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "source": "tiktok_book",
+                    "subject_title": "Stale Tok",
+                    "subject_author": None,
+                    "spike_metric": "posts",
+                    "improvement": 2.2,
+                    "detected_date": date(2026, 3, 18),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": None,
+                    "group_ids": [11],
+                    "book_title": "Stale Tok",
+                    "triage_status": "high",
+                },
+                {
+                    "id": 2,
+                    "source": "kindle",
+                    "subject_title": "Noise Kindle",
+                    "subject_author": None,
+                    "spike_metric": "bsr",
+                    "improvement": 0.1,
+                    "detected_date": date(2026, 3, 31),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B000NOISE",
+                    "group_ids": None,
+                    "book_title": None,
+                    "triage_status": "noise",
+                },
+                {
+                    "id": 3,
+                    "source": "kindle",
+                    "subject_title": "Fresh Kindle",
+                    "subject_author": None,
+                    "spike_metric": "bsr",
+                    "improvement": 0.9,
+                    "detected_date": date(2026, 3, 31),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B000FRESH1",
+                    "group_ids": None,
+                    "book_title": None,
+                    "triage_status": "high",
+                },
+                {
+                    "id": 4,
+                    "source": "tiktok_book",
+                    "subject_title": "Fresh Tok",
+                    "subject_author": None,
+                    "spike_metric": "posts",
+                    "improvement": 1.9,
+                    "detected_date": date(2026, 3, 30),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": None,
+                    "group_ids": [11, 12],
+                    "book_title": "Fresh Tok",
+                    "triage_status": "high",
+                },
+                {
+                    "id": 5,
+                    "source": "kindle",
+                    "subject_title": "Backup Kindle",
+                    "subject_author": None,
+                    "spike_metric": "bsr",
+                    "improvement": 0.8,
+                    "detected_date": date(2026, 3, 29),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B000FRESH2",
+                    "group_ids": None,
+                    "book_title": None,
+                    "triage_status": "medium",
+                },
+                {
+                    "id": 6,
+                    "source": "kindle",
+                    "subject_title": "Another Kindle",
+                    "subject_author": None,
+                    "spike_metric": "bsr",
+                    "improvement": 0.7,
+                    "detected_date": date(2026, 3, 28),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B000FRESH3",
+                    "group_ids": None,
+                    "book_title": None,
+                    "triage_status": "medium",
+                },
+                {
+                    "id": 7,
+                    "source": "kindle",
+                    "subject_title": "Last Kindle",
+                    "subject_author": None,
+                    "spike_metric": "bsr",
+                    "improvement": 0.6,
+                    "detected_date": date(2026, 3, 27),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B000FRESH4",
+                    "group_ids": None,
+                    "book_title": None,
+                    "triage_status": "new",
+                },
+            ]
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            return []
+        if "SELECT triage_status, status, COUNT(*) AS cnt" in normalized:
+            return []
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "date", FixedDate)
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary()
+
+    assert summary["new_alert_count"] == 5
+    assert [item["display_name"] for item in summary["new_discoveries"]] == [
+        "Fresh Tok",
+        "Fresh Kindle",
+        "Backup Kindle",
+        "Another Kindle",
+        "Last Kindle",
+    ]
+    assert summary["summary_line"].endswith("5 new alerts in the last 30 days")
 
 
 def test_refresh_dashboard_finding_web_intel_persists_missing_summaries(monkeypatch):

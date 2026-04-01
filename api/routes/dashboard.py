@@ -16,6 +16,9 @@ _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
 DASHBOARD_ALERT_WINDOW_DAYS = 30
+DASHBOARD_DISCOVERY_LIMIT = 5
+DASHBOARD_DISCOVERY_QUERY_LIMIT = 25
+DASHBOARD_TIKTOK_DISCOVERY_MAX_AGE_DAYS = 7
 _WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
 _WEB_INTEL_MAX_ALERT_IDS = 25
 
@@ -123,14 +126,47 @@ def _finding_book_key(finding: dict[str, object]) -> tuple[str, str]:
 
 def _finding_detected_date(finding: dict[str, object]) -> date | None:
     value = finding.get("detected_date")
-    if isinstance(value, date):
-        return value
     if isinstance(value, str):
         try:
             return date.fromisoformat(value[:10])
         except ValueError:
             return None
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        try:
+            return date.fromisoformat(str(isoformat())[:10])
+        except ValueError:
+            return None
     return None
+
+
+def _normalized_group_ids(value: object) -> list[int]:
+    items: list[object]
+    if isinstance(value, list):
+        items = value
+    elif isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+        if not isinstance(parsed, list):
+            return []
+        items = parsed
+    else:
+        return []
+
+    normalized: list[int] = []
+    seen: set[int] = set()
+    for item in items:
+        try:
+            group_id = int(item)
+        except (TypeError, ValueError):
+            continue
+        if group_id <= 0 or group_id in seen:
+            continue
+        seen.add(group_id)
+        normalized.append(group_id)
+    return normalized
 
 
 def _dashboard_priority(finding: dict[str, object], today: date) -> float:
@@ -145,6 +181,83 @@ def _dashboard_priority(finding: dict[str, object], today: date) -> float:
     priority += min(improvement, 2.0) * 5.0
     priority += max(0, 14 - days_old) * 0.5
     return round(priority, 1)
+
+
+def _dashboard_discovery_priority(discovery: dict[str, object], today: date) -> float:
+    improvement = max(float(discovery.get("improvement") or 0.0), 0.0)
+    days_old = DASHBOARD_ALERT_WINDOW_DAYS
+    detected_date = _finding_detected_date(discovery)
+    if detected_date is not None:
+        days_old = max((today - detected_date).days, 0)
+
+    priority = min(improvement, 2.5) * 10.0
+    priority += max(0, 10 - days_old)
+
+    triage_status = str(discovery.get("triage_status") or "")
+    if triage_status == "high":
+        priority += 3.0
+    elif triage_status == "medium":
+        priority += 1.0
+    elif triage_status == "noise":
+        priority -= 20.0
+
+    return round(priority, 1)
+
+
+def _is_actionable_dashboard_discovery(discovery: dict[str, object], today: date) -> bool:
+    source = str(discovery.get("source") or "")
+    if source == "kindle":
+        return bool(discovery.get("asin"))
+
+    if source != "tiktok_book":
+        return False
+
+    title = discovery.get("book_title") or discovery.get("subject_title")
+    if not isinstance(title, str) or not title.strip():
+        return False
+    if not _normalized_group_ids(discovery.get("group_ids")):
+        return False
+
+    detected_date = _finding_detected_date(discovery)
+    if detected_date is None:
+        return True
+    return (today - detected_date).days <= DASHBOARD_TIKTOK_DISCOVERY_MAX_AGE_DAYS
+
+
+def _curate_dashboard_discoveries(
+    discoveries: list[dict[str, object]], *, today: date
+) -> list[dict[str, object]]:
+    ranked = sorted(
+        (
+            discovery
+            for discovery in discoveries
+            if _is_actionable_dashboard_discovery(discovery, today)
+        ),
+        key=lambda discovery: (
+            -_dashboard_discovery_priority(discovery, today),
+            -(
+                _finding_detected_date(discovery) or date.min
+            ).toordinal(),
+            -max(float(discovery.get("improvement") or 0.0), 0.0),
+            _normalized_finding_text(
+                discovery.get("book_title") or discovery.get("subject_title")
+            ),
+            str(discovery.get("source") or ""),
+            -int(discovery.get("id") or 0),
+        ),
+    )
+
+    curated: list[dict[str, object]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    for discovery in ranked:
+        key = _finding_book_key(discovery)
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        curated.append(discovery)
+        if len(curated) >= DASHBOARD_DISCOVERY_LIMIT:
+            break
+    return curated
 
 
 def _curate_dashboard_findings(
@@ -318,6 +431,7 @@ def _build_summary():
         """
         SELECT da.id, da.source, da.subject_title, da.subject_author,
                da.spike_metric, da.improvement, da.detected_date,
+               da.triage_status,
                da.topic_id, da.alert_type,
                da.source_ref->>'asin' AS asin,
                da.source_ref->'group_ids' AS group_ids,
@@ -327,9 +441,9 @@ def _build_summary():
           AND da.detected_date >= %s
           AND da.source IN ('kindle', 'tiktok_book')
         ORDER BY da.detected_date DESC, da.improvement DESC NULLS LAST
-        LIMIT 10
+        LIMIT %s
         """,
-        [dashboard_cutoff],
+        [dashboard_cutoff, DASHBOARD_DISCOVERY_QUERY_LIMIT],
     )
 
     # Metric changes: compare latest snapshot vs latest snapshot at or before
@@ -405,7 +519,9 @@ def _build_summary():
     portfolio_signals.sort(key=lambda s: s["ratio"], reverse=True)
 
     new_discoveries = []
-    for a in discovery_alert_rows:
+    for a in _curate_dashboard_discoveries(
+        [dict(row) for row in discovery_alert_rows], today=today
+    ):
         imp_val = a.get("improvement")
         imp_f = float(imp_val) if imp_val else 0
         imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
@@ -423,7 +539,7 @@ def _build_summary():
                 "source": a["source"],
                 "signal_level": signal_level,
                 "asin": a.get("asin"),
-                "group_ids": a.get("group_ids"),
+                "group_ids": _normalized_group_ids(a.get("group_ids")) or None,
                 "book_title": a.get("book_title"),
             }
         )
