@@ -120,6 +120,7 @@ export default function WatchlistPortfolio() {
   const [archivedCategory, setArchivedCategory] = useState("all");
   const [archivedSortKey, setArchivedSortKey] = useState<ArchivedTopicSortKey>("default");
   const [rewatching, setRewatching] = useState<number | null>(null);
+  const [unwatchingTopicId, setUnwatchingTopicId] = useState<number | null>(null);
   const [trackedBulkUpdating, setTrackedBulkUpdating] = useState(false);
   const [archivedBulkUpdating, setArchivedBulkUpdating] = useState(false);
   const [selectedTrackedTopicIds, setSelectedTrackedTopicIds] = useState<Set<number>>(() => new Set());
@@ -236,6 +237,7 @@ export default function WatchlistPortfolio() {
     visibleTopics.length > 0 && visibleTopics.every((topic) => selectedTrackedTopicIds.has(topic.id));
   const allArchivedSelected =
     visibleArchived.length > 0 && visibleArchived.every((topic) => selectedArchivedTopicIds.has(topic.id));
+  const trackedActionsBusy = trackedBulkUpdating || unwatchingTopicId !== null;
 
   useEffect(() => {
     const validIds = new Set(topics.map((topic) => topic.id));
@@ -246,6 +248,11 @@ export default function WatchlistPortfolio() {
     const validIds = new Set(archived.map((topic) => topic.id));
     setSelectedArchivedTopicIds((current) => new Set([...current].filter((id) => validIds.has(id))));
   }, [archived]);
+
+  async function removeTrackedTopics(topicIds: number[]) {
+    await postJson("/api/watchlist/remove", { topic_ids: topicIds });
+    setRefreshKey((current) => current + 1);
+  }
 
   const topicColumns = [
     {
@@ -270,6 +277,42 @@ export default function WatchlistPortfolio() {
       ),
     },
     ...BASE_TOPIC_COLUMNS,
+    {
+      key: "actions",
+      header: "",
+      align: "right" as const,
+      render: (topic: TrackedTopic) => (
+        <button
+          type="button"
+          className="button ghost"
+          style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+          onClick={async (event) => {
+            event.stopPropagation();
+            if (trackedActionsBusy) return;
+            setUnwatchingTopicId(topic.id);
+            try {
+              setError(null);
+              await removeTrackedTopics([topic.id]);
+              setSelectedTrackedTopicIds((current) => {
+                if (!current.has(topic.id)) return current;
+                const next = new Set(current);
+                next.delete(topic.id);
+                return next;
+              });
+            } catch {
+              setError("Failed to unwatch topic. Try again.");
+            } finally {
+              setUnwatchingTopicId(null);
+            }
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+          disabled={trackedActionsBusy}
+          aria-label={`Unwatch ${topic.display_name}`}
+        >
+          {unwatchingTopicId === topic.id ? "Unwatching..." : "Unwatch"}
+        </button>
+      ),
+    },
   ];
 
   function clearTopicControls() {
@@ -289,15 +332,12 @@ export default function WatchlistPortfolio() {
   }
 
   async function handleBulkTrackedUnwatch() {
-    if (selectedTrackedTopics.length === 0 || trackedBulkUpdating) return;
+    if (selectedTrackedTopics.length === 0 || trackedActionsBusy) return;
     setTrackedBulkUpdating(true);
     try {
       setError(null);
-      await postJson("/api/watchlist/remove", {
-        topic_ids: selectedTrackedTopics.map((topic) => topic.id),
-      });
+      await removeTrackedTopics(selectedTrackedTopics.map((topic) => topic.id));
       setSelectedTrackedTopicIds(new Set());
-      setRefreshKey((current) => current + 1);
     } catch {
       setError("Failed to unwatch selected topics. Try again.");
     } finally {
@@ -553,7 +593,7 @@ export default function WatchlistPortfolio() {
                       type="button"
                       className="button ghost"
                       onClick={handleBulkTrackedUnwatch}
-                      disabled={selectedTrackedTopics.length === 0 || trackedBulkUpdating}
+                      disabled={selectedTrackedTopics.length === 0 || trackedActionsBusy}
                     >
                       {trackedBulkUpdating ? "Applying..." : "Unwatch selected"}
                     </button>
@@ -561,7 +601,7 @@ export default function WatchlistPortfolio() {
                       type="button"
                       className="button ghost"
                       onClick={() => setSelectedTrackedTopicIds(new Set())}
-                      disabled={selectedTrackedTopics.length === 0 || trackedBulkUpdating}
+                      disabled={selectedTrackedTopics.length === 0 || trackedActionsBusy}
                     >
                       Clear
                     </button>
