@@ -87,17 +87,36 @@ const archivedPayload = [
 ];
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
+const requests: Array<{ method: string; url: string; body: unknown }> = [];
+
+function normalizeUrl(url: string) {
+  if (!url.startsWith("http://") && !url.startsWith("https://")) return url;
+  const parsed = new URL(url);
+  return `${parsed.pathname}${parsed.search}`;
+}
 
 beforeEach(() => {
   invalidateCache();
-  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+  requests.length = 0;
+  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    requests.push({
+      method: init?.method ?? "GET",
+      url: normalizeUrl(url),
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+    });
 
     if (url.includes("/api/dashboard/summary")) {
       return jsonResponse(dashboardPayload);
     }
     if (url.includes("/api/watchlist/archived")) {
       return jsonResponse({ items: archivedPayload });
+    }
+    if (url.includes("/api/watchlist/remove")) {
+      return jsonResponse({ ok: true });
+    }
+    if (url.includes("/api/watchlist/add")) {
+      return jsonResponse({ ok: true });
     }
     return jsonResponse({});
   });
@@ -126,7 +145,7 @@ function trackedIpOrder() {
   const table = screen.getByRole("table");
   const rows = within(table).getAllByRole("row").slice(1);
   return rows.map((row) => {
-    const [nameCell] = within(row).getAllByRole("cell");
+    const [, nameCell] = within(row).getAllByRole("cell");
     return nameCell.textContent?.trim() ?? "";
   });
 }
@@ -185,5 +204,42 @@ describe("WatchlistPortfolio", () => {
     await waitForArchivedSection();
 
     expect(archivedIpOrder()).toEqual(["Zeta Files", "Arc Light", "Moon Harbor"]);
+  });
+
+  it("bulk-unwatches selected tracked IPs", async () => {
+    await renderPage();
+
+    const table = screen.getByRole("table");
+    const checkboxes = within(table).getAllByRole("checkbox", { name: /select topic/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Unwatch selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [2, 3] },
+      });
+    });
+  });
+
+  it("bulk-rewatches selected archived IPs", async () => {
+    await renderPage();
+    await waitForArchivedSection();
+
+    const section = archivedSection();
+    const checkboxes = within(section).getAllByRole("checkbox", { name: /select archived topic/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(section).getByRole("button", { name: "Re-watch selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/add",
+        body: { topic_ids: [101, 102] },
+      });
+    });
   });
 });

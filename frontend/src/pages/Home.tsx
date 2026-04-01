@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import AgentFindingsCard from "../components/AgentFindingsCard";
 import PageHeader from "../components/PageHeader";
 import { SkeletonCard } from "../components/Skeleton";
-import { getJson } from "../lib/api";
+import { getJson, postJson } from "../lib/api";
 import type { AgentFinding } from "../lib/types";
 import {
   DashboardData,
@@ -25,6 +25,8 @@ type FindingsPaginationProps = {
   sectionLabel: string;
   onPageChange: (page: number) => void;
 };
+
+const EMPTY_FINDINGS: AgentFinding[] = [];
 
 function paginationPages(currentPage: number, totalPages: number): Array<number | "..."> {
   if (totalPages <= 7) {
@@ -173,10 +175,15 @@ export default function Home() {
   const [loading, setLoading] = useState(true);
   const [summaryReady, setSummaryReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [agentFindingsSortKey, setAgentFindingsSortKey] = useState<FindingSortKey>("score");
   const [reviewQueueSortKey, setReviewQueueSortKey] = useState<FindingSortKey>("score");
   const [agentFindingsPage, setAgentFindingsPage] = useState(1);
   const [reviewQueuePage, setReviewQueuePage] = useState(1);
+  const [selectedAgentFindingIds, setSelectedAgentFindingIds] = useState<Set<number>>(() => new Set());
+  const [selectedReviewQueueIds, setSelectedReviewQueueIds] = useState<Set<number>>(() => new Set());
+  const [agentFindingsBusy, setAgentFindingsBusy] = useState(false);
+  const [reviewQueueBusy, setReviewQueueBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -202,10 +209,10 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]);
 
-  const agentFindings = data?.agent_findings ?? [];
-  const reviewQueue = data?.review_queue ?? [];
+  const agentFindings = data?.agent_findings ?? EMPTY_FINDINGS;
+  const reviewQueue = data?.review_queue ?? EMPTY_FINDINGS;
   const discoveries = data?.new_discoveries ?? [];
   const sortedAgentFindings = sortFindings(agentFindings, agentFindingsSortKey);
   const sortedReviewQueue = sortFindings(reviewQueue, reviewQueueSortKey);
@@ -219,6 +226,19 @@ export default function Home() {
     (reviewQueuePage - 1) * FINDINGS_PAGE_SIZE,
     reviewQueuePage * FINDINGS_PAGE_SIZE,
   );
+  const selectedAgentFindings = visibleAgentFindings.filter((finding) => selectedAgentFindingIds.has(finding.id));
+  const selectedAgentFindingTopicIds = Array.from(
+    new Set(
+      selectedAgentFindings
+        .map((finding) => finding.topic_id)
+        .filter((topicId): topicId is number => topicId != null),
+    ),
+  );
+  const allAgentFindingsSelected =
+    visibleAgentFindings.length > 0 && visibleAgentFindings.every((finding) => selectedAgentFindingIds.has(finding.id));
+  const selectedReviewQueue = visibleReviewQueue.filter((finding) => selectedReviewQueueIds.has(finding.id));
+  const allReviewQueueSelected =
+    visibleReviewQueue.length > 0 && visibleReviewQueue.every((finding) => selectedReviewQueueIds.has(finding.id));
   const bookLinkState = { returnTo: "/", returnLabel: "Inbox" };
   const isInboxEmpty =
     summaryReady &&
@@ -233,6 +253,102 @@ export default function Home() {
   useEffect(() => {
     setReviewQueuePage((current) => Math.min(current, reviewQueueTotalPages));
   }, [reviewQueueTotalPages]);
+
+  useEffect(() => {
+    const validIds = new Set(agentFindings.map((finding) => finding.id));
+    setSelectedAgentFindingIds((current) => new Set([...current].filter((id) => validIds.has(id))));
+  }, [agentFindings]);
+
+  useEffect(() => {
+    const validIds = new Set(reviewQueue.map((finding) => finding.id));
+    setSelectedReviewQueueIds((current) => new Set([...current].filter((id) => validIds.has(id))));
+  }, [reviewQueue]);
+
+  async function refreshSummary() {
+    setRefreshKey((current) => current + 1);
+  }
+
+  function toggleSelection(
+    setter: React.Dispatch<React.SetStateAction<Set<number>>>,
+    id: number,
+  ) {
+    setter((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectVisible(
+    setter: React.Dispatch<React.SetStateAction<Set<number>>>,
+    findings: AgentFinding[],
+    checked: boolean,
+  ) {
+    setter((current) => {
+      const next = new Set(current);
+      findings.forEach((finding) => {
+        if (checked) next.add(finding.id);
+        else next.delete(finding.id);
+      });
+      return next;
+    });
+  }
+
+  async function handleBulkAgentFindingsUnwatch() {
+    if (selectedAgentFindingTopicIds.length === 0 || agentFindingsBusy) return;
+    setAgentFindingsBusy(true);
+    try {
+      setError(null);
+      await postJson("/api/watchlist/remove", { topic_ids: selectedAgentFindingTopicIds });
+      setSelectedAgentFindingIds(new Set());
+      await refreshSummary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update watchlist.");
+    } finally {
+      setAgentFindingsBusy(false);
+    }
+  }
+
+  async function handleBulkReviewQueueWatch() {
+    if (selectedReviewQueue.length === 0 || reviewQueueBusy) return;
+    setReviewQueueBusy(true);
+    try {
+      setError(null);
+      const linkedFindings = selectedReviewQueue.filter((finding) => finding.topic_id != null);
+      const unlinkedFindings = selectedReviewQueue.filter((finding) => finding.topic_id == null);
+      await Promise.all([
+        ...linkedFindings.map((finding) =>
+          postJson(`/api/alerts/${finding.id}/status`, { status: "new" })),
+        ...unlinkedFindings.map((finding) =>
+          postJson(`/api/alerts/${finding.id}/promote`, { auto_setup: false })),
+      ]);
+      setSelectedReviewQueueIds(new Set());
+      await refreshSummary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to watch selected findings.");
+    } finally {
+      setReviewQueueBusy(false);
+    }
+  }
+
+  async function handleBulkReviewQueueDismiss() {
+    if (selectedReviewQueue.length === 0 || reviewQueueBusy) return;
+    setReviewQueueBusy(true);
+    try {
+      setError(null);
+      await Promise.all(
+        selectedReviewQueue.map((finding) =>
+          postJson(`/api/alerts/${finding.id}/status`, { status: "dismissed" })),
+      );
+      setSelectedReviewQueueIds(new Set());
+      await refreshSummary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to dismiss selected findings.");
+    } finally {
+      setReviewQueueBusy(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -332,13 +448,64 @@ export default function Home() {
                   <option value="newest">Newest</option>
                   <option value="oldest">Oldest</option>
                 </select>
-              </label>
+                </label>
+              </div>
+          )}
+          {visibleAgentFindings.length > 0 && (
+            <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={allAgentFindingsSelected}
+                      onChange={(event) => selectVisible(setSelectedAgentFindingIds, visibleAgentFindings, event.target.checked)}
+                    />
+                    Select page
+                  </label>
+                  <span className="muted" style={{ fontSize: "0.85rem" }}>
+                    {selectedAgentFindings.length} selected
+                  </span>
+                </div>
+                <div className="button-row" style={{ flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={handleBulkAgentFindingsUnwatch}
+                    disabled={selectedAgentFindingTopicIds.length === 0 || agentFindingsBusy}
+                  >
+                    {agentFindingsBusy ? "Applying..." : "Unwatch selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={() => setSelectedAgentFindingIds(new Set())}
+                    disabled={selectedAgentFindings.length === 0 || agentFindingsBusy}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
             </div>
           )}
           {agentFindings.length > 0 ? (
             <div className="alert-list" style={{ gap: "0.5rem" }}>
               {visibleAgentFindings.map((finding) => (
-                <AgentFindingsCard key={finding.id} finding={finding} />
+                <AgentFindingsCard
+                  key={finding.id}
+                  finding={finding}
+                  headerControl={(
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem" }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedAgentFindingIds.has(finding.id)}
+                        onChange={() => toggleSelection(setSelectedAgentFindingIds, finding.id)}
+                        aria-label={`Select finding ${finding.id}`}
+                      />
+                      Select
+                    </label>
+                  )}
+                />
               ))}
             </div>
           ) : (
@@ -404,8 +571,65 @@ export default function Home() {
             </label>
           </div>
           <div className="alert-list" style={{ gap: "0.5rem" }}>
+            <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={allReviewQueueSelected}
+                      onChange={(event) => selectVisible(setSelectedReviewQueueIds, visibleReviewQueue, event.target.checked)}
+                    />
+                    Select page
+                  </label>
+                  <span className="muted" style={{ fontSize: "0.85rem" }}>
+                    {selectedReviewQueue.length} selected
+                  </span>
+                </div>
+                <div className="button-row" style={{ flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={handleBulkReviewQueueWatch}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueBusy}
+                  >
+                    {reviewQueueBusy ? "Applying..." : "Watch selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={handleBulkReviewQueueDismiss}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueBusy}
+                  >
+                    {reviewQueueBusy ? "Applying..." : "Dismiss selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={() => setSelectedReviewQueueIds(new Set())}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueBusy}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
             {visibleReviewQueue.map((finding) => (
-              <AgentFindingsCard key={finding.id} finding={finding} />
+              <AgentFindingsCard
+                key={finding.id}
+                finding={finding}
+                headerControl={(
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedReviewQueueIds.has(finding.id)}
+                      onChange={() => toggleSelection(setSelectedReviewQueueIds, finding.id)}
+                      aria-label={`Select finding ${finding.id}`}
+                    />
+                    Select
+                  </label>
+                )}
+              />
             ))}
           </div>
           <FindingsPagination

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,9 +49,24 @@ const dashboardPayload = {
       triage_reasons: ["broad corroboration"],
       improvement: 0.92,
       detected_date: "2026-03-30",
-      topic_id: null,
+      topic_id: 101,
       ai_digest: "Worth reviewing first.",
       asin: "B001ALPHA",
+    },
+    {
+      id: 11,
+      source: "kindle",
+      subject_title: "Gamma Signal",
+      subject_author: "G. Writer",
+      corroboration_score: 66.3,
+      triage_status: "high",
+      status: "promoted",
+      triage_reasons: ["repeat corroboration"],
+      improvement: 0.65,
+      detected_date: "2026-03-28",
+      topic_id: 102,
+      ai_digest: "Also already tracked.",
+      asin: "B001GAMMA",
     },
   ],
   review_queue: [
@@ -72,21 +87,61 @@ const dashboardPayload = {
       book_title: "Beta Watch",
       group_ids: [7],
     },
+    {
+      id: 21,
+      source: "kindle",
+      subject_title: "Delta Queue",
+      subject_author: "D. Author",
+      corroboration_score: 49.4,
+      triage_status: "medium",
+      status: "new",
+      triage_reasons: ["already linked"],
+      improvement: 0.31,
+      detected_date: "2026-03-27",
+      topic_id: 202,
+      ai_digest: "Has an existing topic but is not active.",
+      asin: "B00DELTA",
+    },
   ],
   high_alert_count: 5,
-  review_alert_count: 1,
+  review_alert_count: 2,
   summary_line: "Tracking 12 IPs / 5 high-signal alerts",
 };
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
+const requests: Array<{ method: string; url: string; body: unknown }> = [];
+
+function normalizeUrl(url: string) {
+  if (!url.startsWith("http://") && !url.startsWith("https://")) return url;
+  const parsed = new URL(url);
+  return `${parsed.pathname}${parsed.search}`;
+}
 
 beforeEach(() => {
   invalidateCache();
-  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+  requests.length = 0;
+  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    requests.push({
+      method: init?.method ?? "GET",
+      url: normalizeUrl(url),
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+    });
 
     if (url.includes("/api/dashboard/summary")) {
       return jsonResponse(dashboardPayload);
+    }
+    if (url.includes("/api/watchlist/remove")) {
+      return jsonResponse({ ok: true });
+    }
+    if (url.includes("/api/alerts/20/promote")) {
+      return jsonResponse({ topic_id: 303, job_id: null });
+    }
+    if (url.includes("/api/alerts/20/status")) {
+      return jsonResponse({ ok: true });
+    }
+    if (url.includes("/api/alerts/21/status")) {
+      return jsonResponse({ ok: true });
     }
     return jsonResponse({});
   });
@@ -119,7 +174,8 @@ describe("Home Inbox", () => {
 
     expect(screen.getByRole("link", { name: "Kindle alerts" }).getAttribute("href")).toBe("/kindle");
     expect(screen.getByRole("link", { name: "TikTok alerts" }).getAttribute("href")).toBe("/tiktok");
-    expect(screen.getByText("1 finding")).toBeTruthy();
+    const findingsSection = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    expect(within(findingsSection).getByText("2 findings")).toBeTruthy();
 
     const headings = screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent?.trim());
     expect(headings).toEqual(["Agent Findings", "Review Queue", "New Discoveries"]);
@@ -153,5 +209,64 @@ describe("Home Inbox", () => {
     expect(screen.getByRole("link", { name: "Tok Hit" }).getAttribute("href")).toBe(
       "/tiktok?book_title=Tok+Hit&source=inbox&view=discoveries&group_id=11&group_id=22",
     );
+  });
+
+  it("bulk-unwatches selected Agent Findings", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const checkboxes = within(section).getAllByRole("checkbox", { name: /select finding/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(section).getByRole("button", { name: "Unwatch selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [101, 102] },
+      });
+    });
+  });
+
+  it("bulk-watches and dismisses selected Review Queue items", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
+    const checkboxes = within(section).getAllByRole("checkbox", { name: /select finding/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+
+    fireEvent.click(within(section).getByRole("button", { name: "Watch selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/alerts/20/promote",
+        body: { auto_setup: false },
+      });
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/alerts/21/status",
+        body: { status: "new" },
+      });
+    });
+
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(section).getByRole("button", { name: "Dismiss selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/alerts/20/status",
+        body: { status: "dismissed" },
+      });
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/alerts/21/status",
+        body: { status: "dismissed" },
+      });
+    });
   });
 });
