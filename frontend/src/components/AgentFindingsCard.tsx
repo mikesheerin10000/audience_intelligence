@@ -52,7 +52,7 @@ export default function AgentFindingsCard({
     `?triage_status=${finding.triage_status || "high"}`;
 
   if (finding.topic_id) {
-    destination = `/topics/${finding.topic_id}`;
+    destination = `/topics/${finding.topic_id}?alert_id=${finding.id}`;
   } else if (finding.asin) {
     destination = `/book/${finding.asin}`;
   } else if (finding.source === "tiktok_book" && finding.book_title) {

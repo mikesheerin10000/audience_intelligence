@@ -59,11 +59,11 @@ function buildMetricPoint(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function renderTopicDetail() {
+async function renderTopicDetail(initialEntry = "/topics/3380") {
   let result: ReturnType<typeof render> | undefined;
   await act(async () => {
     result = render(
-      <MemoryRouter initialEntries={["/topics/3380"]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/topics/:topicId" element={<TopicDetail />} />
         </Routes>
@@ -348,6 +348,70 @@ describe("TopicDetail book notes", () => {
     await screen.findByRole("heading", { name: "Fourth Wing" });
     expect(screen.queryByLabelText("Book notes")).toBeNull();
     expect(screen.queryByText("Auto-saves")).toBeNull();
+  });
+
+  it("loads only Google Search evidence for the selected finding", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/alerts/24819") && init?.method !== "POST") {
+        return jsonResponse({
+          id: 24819,
+          topic_id: 3380,
+          corroboration: {
+            google_trends: {
+              recent_avg: 48,
+              data_points: 7,
+            },
+            serpapi_organic: {
+              matched_results: 7,
+              unique_domains: 3,
+              best_position: 2,
+              items: [
+                {
+                  domain: "goodreads.com",
+                  title: "Fourth Wing review roundup",
+                  link: "https://www.goodreads.com/en/book/show/61431922",
+                  snippet: "Readers are still driving discovery for the book.",
+                  position: 2,
+                  date: "2026-03-29",
+                },
+              ],
+            },
+          },
+        });
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse());
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail("/topics/3380?alert_id=24819");
+
+    fireEvent.click(await screen.findByText("Google Search Evidence"));
+
+    expect(await screen.findByText("Google Search")).toBeTruthy();
+    expect(screen.getByText("Matched pages:")).toBeTruthy();
+    expect(screen.getByText("Domains:")).toBeTruthy();
+    expect(screen.getByText("Best rank:")).toBeTruthy();
+    expect(screen.getByText("goodreads.com")).toBeTruthy();
+    expect(screen.queryByText("Google Trends")).toBeNull();
+    expect(screen.queryByText(/Corroboration \(/)).toBeNull();
   });
 });
 
