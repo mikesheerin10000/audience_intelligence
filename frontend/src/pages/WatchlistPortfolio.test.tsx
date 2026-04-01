@@ -5,6 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateCache } from "../lib/api";
 import WatchlistPortfolio from "./WatchlistPortfolio";
 
+const mockNavigate = vi.fn();
+
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+  };
+});
+
 function jsonResponse(body: unknown, status = 200) {
   return Promise.resolve(
     new Response(JSON.stringify(body), {
@@ -97,6 +107,7 @@ function normalizeUrl(url: string) {
 
 beforeEach(() => {
   invalidateCache();
+  mockNavigate.mockReset();
   requests.length = 0;
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
@@ -222,6 +233,22 @@ describe("WatchlistPortfolio", () => {
         body: { topic_ids: [2, 3] },
       });
     });
+  });
+
+  it("unwatches a single tracked IP from its row without navigating", async () => {
+    await renderPage();
+
+    const row = screen.getByRole("row", { name: /gamma files/i });
+    fireEvent.click(within(row).getByRole("button", { name: "Unwatch Gamma Files" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [3] },
+      });
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it("bulk-rewatches selected archived IPs", async () => {

@@ -918,6 +918,8 @@ export default function TopicDetailPage() {
       configuredSourceIds.has(source.id) || sourceHasData(source.id)
     ))
   ), [configuredSourceIds, sourceHasData]);
+  const linkedAlertOrganicCorroboration =
+    linkedAlert?.corroboration?.serpapi_organic as Record<string, unknown> | null | undefined;
 
   const handleWatchToggle = async () => {
     if (!topicId) return;
@@ -1096,10 +1098,10 @@ export default function TopicDetailPage() {
         />
       )}
 
-      {linkedAlert?.corroboration?.serpapi_organic && (
+      {linkedAlertOrganicCorroboration && (
         <div className="card" style={{ marginBottom: "1rem" }}>
           <AlertCorroborationSection
-            data={linkedAlert.corroboration.serpapi_organic as Record<string, unknown>}
+            data={linkedAlertOrganicCorroboration}
           />
         </div>
       )}
