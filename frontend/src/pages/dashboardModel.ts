@@ -73,20 +73,43 @@ export function normalizeDashboardData(
   };
 }
 
+export function normalizeTikTokGroupIds(
+  groupIds: Array<number | string> | null | undefined,
+): number[] {
+  const normalized: number[] = [];
+  const seen = new Set<number>();
+
+  for (const value of groupIds ?? []) {
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0 || seen.has(parsed)) continue;
+    seen.add(parsed);
+    normalized.push(parsed);
+  }
+
+  return normalized;
+}
+
+export function tiktokDiscoveryHref(
+  bookTitle: string,
+  groupIds: Array<number | string> | null | undefined,
+): string {
+  const params = new URLSearchParams();
+  params.set("book_title", bookTitle);
+  params.set("source", "inbox");
+  params.set("view", "discoveries");
+  normalizeTikTokGroupIds(groupIds).forEach((groupId) => {
+    params.append("group_id", String(groupId));
+  });
+  return `/tiktok?${params.toString()}`;
+}
+
 export function discoveryHref(item: WhatsNewItem): string | null {
   if (item.topic_id) return `/topics/${item.topic_id}`;
   if (item.asin) return `/book/${item.asin}`;
   if (item.source === "tiktok_book") {
     const title = item.book_title || item.display_name;
     if (!title) return null;
-    const params = new URLSearchParams();
-    params.set("book_title", title);
-    params.set("source", "inbox");
-    params.set("view", "discoveries");
-    (item.group_ids ?? []).forEach((groupId) => {
-      params.append("group_id", String(groupId));
-    });
-    return `/tiktok?${params.toString()}`;
+    return tiktokDiscoveryHref(title, item.group_ids);
   }
   return null;
 }

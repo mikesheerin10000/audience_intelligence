@@ -272,8 +272,16 @@ export default function TikTokBookDetail({
   const kindleSignals = data?.kindle_signals ?? [];
   const kindleMatches = data?.kindle_matches ?? [];
   const topicId = mention?.topic_id ?? null;
-  const showGroupFilters = groupIds.length > 1 && (groupOptions?.length ?? 0) > 0;
-  const groupNameById = new Map((groupOptions ?? []).map((group) => [group.id, group.name]));
+  const resolvedGroupOptions = groupIds.map((groupId) => (
+    groupOptions?.find((group) => group.id === groupId) ?? {
+      id: groupId,
+      name: `Group ${groupId}`,
+    }
+  ));
+  const showGroupFilters = groupIds.length > 1 && resolvedGroupOptions.length > 0;
+  const groupNameById = new Map(
+    resolvedGroupOptions.map((group) => [group.id, group.name]),
+  );
   const corroboration = data?.corroboration ?? null;
   const corroborationSourceStatuses = data?.corroboration_source_statuses ?? {};
   const corroborationSources = CORROBORATION_SOURCE_ORDER.filter(
@@ -335,7 +343,7 @@ export default function TikTokBookDetail({
                 >
                   All Groups
                 </button>
-                {groupOptions?.map((group) => (
+                {resolvedGroupOptions.map((group) => (
                   <button
                     key={group.id}
                     className={`button ghost${activeGroupId === group.id ? " is-active" : ""}`}

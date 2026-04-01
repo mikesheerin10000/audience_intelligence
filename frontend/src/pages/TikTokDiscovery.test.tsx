@@ -224,9 +224,16 @@ describe("TikTokDiscovery", () => {
         }
 
         if (url.includes("/api/tiktok/books/detail?")) {
+          const parsed = new URL(url, "http://localhost");
+          const requestedTitle =
+            parsed.searchParams.get("book_title") ?? "Skybound";
+          const requestedGroupIds = parsed.searchParams
+            .getAll("group_id")
+            .map((value) => Number(value))
+            .filter((value) => Number.isFinite(value));
           return jsonResponse({
             mention: {
-              book_title: "Skybound",
+              book_title: requestedTitle,
               book_author: "N. Ray",
               post_count: 8,
               total_views: 350,
@@ -246,8 +253,8 @@ describe("TikTokDiscovery", () => {
                 comment_count: 3,
                 post_date: "2026-02-28",
                 snapshot_date: "2026-03-15",
-                group_id: 12,
-                book_title: "Skybound",
+                group_id: requestedGroupIds[0] ?? 12,
+                book_title: requestedTitle,
                 book_author: "N. Ray",
                 observation_count: 2,
                 oldest_observation_date: "2026-03-10",
@@ -266,8 +273,8 @@ describe("TikTokDiscovery", () => {
                     post_date: "2026-02-28",
                     snapshot_date: "2026-03-15",
                     hashtag: "booktok",
-                    group_id: 12,
-                    book_title: "Skybound",
+                    group_id: requestedGroupIds[0] ?? 12,
+                    book_title: requestedTitle,
                     book_author: "N. Ray",
                   },
                   {
@@ -282,8 +289,8 @@ describe("TikTokDiscovery", () => {
                     post_date: "2026-02-28",
                     snapshot_date: "2026-03-10",
                     hashtag: "romantasy",
-                    group_id: 11,
-                    book_title: "Skybound",
+                    group_id: requestedGroupIds[1] ?? requestedGroupIds[0] ?? 11,
+                    book_title: requestedTitle,
                     book_author: "N. Ray",
                   },
                 ],
@@ -1204,13 +1211,14 @@ describe("TikTokDiscovery", () => {
     expect(detailRequests).toBeGreaterThanOrEqual(2);
   });
 
-  it("highlights an inbox deep-linked book in spiking results without opening detail", async () => {
+  it("opens an inbox deep-linked book drawer and preserves the spiking highlight", async () => {
     render(
       <MemoryRouter initialEntries={["/tiktok?book_title=Skybound&group_id=11&group_id=12&source=inbox&view=discoveries"]}>
         <TikTokDiscovery />
       </MemoryRouter>,
     );
 
+    expect(await screen.findByRole("heading", { name: "Skybound" })).toBeTruthy();
     await waitFor(() => {
       const highlighted = document.querySelector(
         'tr[data-discovery-highlight="true"][data-discovery-section="spiking"]',
@@ -1221,19 +1229,20 @@ describe("TikTokDiscovery", () => {
     expect(scrollIntoViewSpy).toHaveBeenCalled();
     expect(
       requestedUrls.some((url) => url.includes("/api/tiktok/books/detail?")),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       screen.queryByText("Inbox discovery not found in current TikTok results."),
     ).toBeNull();
   });
 
-  it("shows a fallback notice when an inbox deep link does not match current TikTok results", async () => {
+  it("opens a stale inbox deep link even when the book is missing from current TikTok results", async () => {
     render(
       <MemoryRouter initialEntries={["/tiktok?book_title=Missing%20Book&group_id=11&source=inbox&view=discoveries"]}>
         <TikTokDiscovery />
       </MemoryRouter>,
     );
 
+    expect(await screen.findByRole("heading", { name: "Missing Book" })).toBeTruthy();
     expect(
       await screen.findByText("Inbox discovery not found in current TikTok results."),
     ).toBeTruthy();
@@ -1242,6 +1251,6 @@ describe("TikTokDiscovery", () => {
     ).toBeNull();
     expect(
       requestedUrls.some((url) => url.includes("/api/tiktok/books/detail?")),
-    ).toBe(false);
+    ).toBe(true);
   });
 });
