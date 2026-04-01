@@ -62,6 +62,7 @@ export default function BookSearchBar({
   const keepaAbortRef = useRef<AbortController | null>(null);
   const localReqRef = useRef(0);
   const keepaReqRef = useRef(0);
+  const pendingRewatchedTopicIdsRef = useRef<Set<number>>(new Set());
   const keepaCacheRef = useRef<Record<string, KeepaSearchResult[]>>({});
 
   const doSearch = useCallback((q: string) => {
@@ -85,7 +86,7 @@ export default function BookSearchBar({
     )
       .then((resp) => {
         if (requestId !== localReqRef.current) return;
-        setResults(resp.items);
+        setResults(applyPendingRewatchState(resp.items));
         setOpen(true);
       })
       .catch((err) => {
@@ -209,6 +210,21 @@ export default function BookSearchBar({
 
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const applyPendingRewatchState = (items: KindleSearchResult[]) => {
+    if (pendingRewatchedTopicIdsRef.current.size === 0) return items;
+    const pendingTopicIds = new Set(pendingRewatchedTopicIdsRef.current);
+    pendingRewatchedTopicIdsRef.current = new Set(
+      [...pendingRewatchedTopicIdsRef.current].filter(
+        (topicId) => !items.some((result) => result.topic_id === topicId),
+      ),
+    );
+    return items.map((result) =>
+      result.topic_id != null && pendingTopicIds.has(result.topic_id)
+        ? { ...result, watchlist_active: true }
+        : result,
+    );
+  };
+
   const markTopicWatchlistState = (topicId: number, watchlistActive: boolean) => {
     setResults((current) =>
       current.map((result) =>
@@ -225,6 +241,7 @@ export default function BookSearchBar({
       setRewatchingTopicId(topicId);
       setActionError(null);
       await postJson("/api/watchlist/add", { topic_ids: [topicId] });
+      pendingRewatchedTopicIdsRef.current.add(topicId);
       markTopicWatchlistState(topicId, true);
       void doSearch(query);
     } catch (err) {
