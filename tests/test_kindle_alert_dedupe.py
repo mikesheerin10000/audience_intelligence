@@ -52,7 +52,10 @@ def test_store_unified_alert_skips_kindle_duplicates_within_cooldown(monkeypatch
 
     def fake_execute_query(sql, params=None):
         normalized = _normalize_sql(sql)
-        if "FROM discovery_alert" in normalized and "source_ref->>'asin' = %s" in normalized:
+        if (
+            "FROM discovery_alert" in normalized
+            and "source_ref->>'asin' = %s" in normalized
+        ):
             return [{"id": 41}]
         return []
 
@@ -60,7 +63,9 @@ def test_store_unified_alert_skips_kindle_duplicates_within_cooldown(monkeypatch
         writes.append((_normalize_sql(sql), params))
         return [{"id": 99}]
 
-    monkeypatch.setattr(base_detector, "execute_query", fake_execute_query, raising=False)
+    monkeypatch.setattr(
+        base_detector, "execute_query", fake_execute_query, raising=False
+    )
     monkeypatch.setattr(base_detector, "execute_write", fake_execute_write)
 
     alert = base_detector.DetectedAlert(
@@ -83,4 +88,3 @@ def test_store_unified_alert_skips_kindle_duplicates_within_cooldown(monkeypatch
 
     assert result == 41
     assert writes == []
-
