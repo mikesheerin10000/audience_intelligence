@@ -110,6 +110,7 @@ const dashboardPayload = {
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 const requests: Array<{ method: string; url: string; body: unknown }> = [];
+let currentDashboard: typeof dashboardPayload;
 
 function normalizeUrl(url: string) {
   if (!url.startsWith("http://") && !url.startsWith("https://")) return url;
@@ -120,27 +121,42 @@ function normalizeUrl(url: string) {
 beforeEach(() => {
   invalidateCache();
   requests.length = 0;
+  currentDashboard = structuredClone(dashboardPayload);
   fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
     requests.push({
-      method: init?.method ?? "GET",
+      method,
       url: normalizeUrl(url),
-      body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+      body,
     });
 
     if (url.includes("/api/dashboard/summary")) {
-      return jsonResponse(dashboardPayload);
+      return jsonResponse(currentDashboard);
     }
     if (url.includes("/api/watchlist/remove")) {
+      const topicIds = (body as { topic_ids?: number[] } | null)?.topic_ids ?? [];
+      currentDashboard.agent_findings = currentDashboard.agent_findings.filter(
+        (finding) => !topicIds.includes(finding.topic_id ?? -1),
+      );
       return jsonResponse({ ok: true });
     }
     if (url.includes("/api/alerts/20/promote")) {
+      currentDashboard.review_queue = currentDashboard.review_queue.filter((finding) => finding.id !== 20);
       return jsonResponse({ topic_id: 303, job_id: null });
     }
     if (url.includes("/api/alerts/20/status")) {
+      if ((body as { status?: string } | null)?.status === "dismissed") {
+        currentDashboard.review_queue = currentDashboard.review_queue.filter((finding) => finding.id !== 20);
+      }
       return jsonResponse({ ok: true });
     }
     if (url.includes("/api/alerts/21/status")) {
+      const nextStatus = (body as { status?: string } | null)?.status;
+      if (nextStatus === "new" || nextStatus === "dismissed") {
+        currentDashboard.review_queue = currentDashboard.review_queue.filter((finding) => finding.id !== 21);
+      }
       return jsonResponse({ ok: true });
     }
     return jsonResponse({});
@@ -229,7 +245,26 @@ describe("Home Inbox", () => {
     });
   });
 
-  it("bulk-watches and dismisses selected Review Queue items", async () => {
+  it("unwatches a single Agent Findings card and refreshes it out of Inbox", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const card = within(section).getByText("Alpha Signal -- A. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Unwatch Alpha Signal -- A. Writer" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [101] },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+    });
+  });
+
+  it("bulk-watches selected Review Queue items", async () => {
     await renderPage();
 
     const section = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
@@ -251,7 +286,13 @@ describe("Home Inbox", () => {
         body: { status: "new" },
       });
     });
+  });
 
+  it("bulk-dismisses selected Review Queue items", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
+    const checkboxes = within(section).getAllByRole("checkbox", { name: /select finding/i });
     fireEvent.click(checkboxes[0]);
     fireEvent.click(checkboxes[1]);
     fireEvent.click(within(section).getByRole("button", { name: "Dismiss selected" }));
@@ -267,6 +308,25 @@ describe("Home Inbox", () => {
         url: "/api/alerts/21/status",
         body: { status: "dismissed" },
       });
+    });
+  });
+
+  it("watches a single Review Queue card and refreshes it out of Inbox", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
+    const card = within(section).getByText("Delta Queue -- D. Author").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Watch Delta Queue -- D. Author" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/alerts/21/status",
+        body: { status: "new" },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Delta Queue -- D. Author")).toBeNull();
     });
   });
 });

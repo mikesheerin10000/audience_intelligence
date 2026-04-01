@@ -184,6 +184,8 @@ export default function Home() {
   const [selectedReviewQueueIds, setSelectedReviewQueueIds] = useState<Set<number>>(() => new Set());
   const [agentFindingsBusy, setAgentFindingsBusy] = useState(false);
   const [reviewQueueBusy, setReviewQueueBusy] = useState(false);
+  const [activeAgentFindingId, setActiveAgentFindingId] = useState<number | null>(null);
+  const [activeReviewQueueId, setActiveReviewQueueId] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -239,6 +241,8 @@ export default function Home() {
   const selectedReviewQueue = visibleReviewQueue.filter((finding) => selectedReviewQueueIds.has(finding.id));
   const allReviewQueueSelected =
     visibleReviewQueue.length > 0 && visibleReviewQueue.every((finding) => selectedReviewQueueIds.has(finding.id));
+  const agentFindingsActionsBusy = agentFindingsBusy || activeAgentFindingId !== null;
+  const reviewQueueActionsBusy = reviewQueueBusy || activeReviewQueueId !== null;
   const bookLinkState = { returnTo: "/", returnLabel: "Inbox" };
   const isInboxEmpty =
     summaryReady &&
@@ -266,6 +270,23 @@ export default function Home() {
 
   async function refreshSummary() {
     setRefreshKey((current) => current + 1);
+  }
+
+  async function removeTrackedTopics(topicIds: number[]) {
+    await postJson("/api/watchlist/remove", { topic_ids: topicIds });
+    await refreshSummary();
+  }
+
+  async function watchReviewQueueFindings(findings: AgentFinding[]) {
+    const linkedFindings = findings.filter((finding) => finding.topic_id != null);
+    const unlinkedFindings = findings.filter((finding) => finding.topic_id == null);
+    await Promise.all([
+      ...linkedFindings.map((finding) =>
+        postJson(`/api/alerts/${finding.id}/status`, { status: "new" })),
+      ...unlinkedFindings.map((finding) =>
+        postJson(`/api/alerts/${finding.id}/promote`, { auto_setup: false })),
+    ]);
+    await refreshSummary();
   }
 
   function toggleSelection(
@@ -296,13 +317,12 @@ export default function Home() {
   }
 
   async function handleBulkAgentFindingsUnwatch() {
-    if (selectedAgentFindingTopicIds.length === 0 || agentFindingsBusy) return;
+    if (selectedAgentFindingTopicIds.length === 0 || agentFindingsActionsBusy) return;
     setAgentFindingsBusy(true);
     try {
       setError(null);
-      await postJson("/api/watchlist/remove", { topic_ids: selectedAgentFindingTopicIds });
+      await removeTrackedTopics(selectedAgentFindingTopicIds);
       setSelectedAgentFindingIds(new Set());
-      await refreshSummary();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update watchlist.");
     } finally {
@@ -311,20 +331,12 @@ export default function Home() {
   }
 
   async function handleBulkReviewQueueWatch() {
-    if (selectedReviewQueue.length === 0 || reviewQueueBusy) return;
+    if (selectedReviewQueue.length === 0 || reviewQueueActionsBusy) return;
     setReviewQueueBusy(true);
     try {
       setError(null);
-      const linkedFindings = selectedReviewQueue.filter((finding) => finding.topic_id != null);
-      const unlinkedFindings = selectedReviewQueue.filter((finding) => finding.topic_id == null);
-      await Promise.all([
-        ...linkedFindings.map((finding) =>
-          postJson(`/api/alerts/${finding.id}/status`, { status: "new" })),
-        ...unlinkedFindings.map((finding) =>
-          postJson(`/api/alerts/${finding.id}/promote`, { auto_setup: false })),
-      ]);
+      await watchReviewQueueFindings(selectedReviewQueue);
       setSelectedReviewQueueIds(new Set());
-      await refreshSummary();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to watch selected findings.");
     } finally {
@@ -333,7 +345,7 @@ export default function Home() {
   }
 
   async function handleBulkReviewQueueDismiss() {
-    if (selectedReviewQueue.length === 0 || reviewQueueBusy) return;
+    if (selectedReviewQueue.length === 0 || reviewQueueActionsBusy) return;
     setReviewQueueBusy(true);
     try {
       setError(null);
@@ -472,7 +484,7 @@ export default function Home() {
                     type="button"
                     className="button ghost"
                     onClick={handleBulkAgentFindingsUnwatch}
-                    disabled={selectedAgentFindingTopicIds.length === 0 || agentFindingsBusy}
+                    disabled={selectedAgentFindingTopicIds.length === 0 || agentFindingsActionsBusy}
                   >
                     {agentFindingsBusy ? "Applying..." : "Unwatch selected"}
                   </button>
@@ -480,7 +492,7 @@ export default function Home() {
                     type="button"
                     className="button ghost"
                     onClick={() => setSelectedAgentFindingIds(new Set())}
-                    disabled={selectedAgentFindings.length === 0 || agentFindingsBusy}
+                    disabled={selectedAgentFindings.length === 0 || agentFindingsActionsBusy}
                   >
                     Clear
                   </button>
@@ -504,6 +516,35 @@ export default function Home() {
                       />
                       Select
                     </label>
+                  )}
+                  actions={(
+                    <button
+                      type="button"
+                      className="button ghost"
+                      style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+                      onClick={async () => {
+                        if (finding.topic_id == null || agentFindingsActionsBusy) return;
+                        setActiveAgentFindingId(finding.id);
+                        try {
+                          setError(null);
+                          await removeTrackedTopics([finding.topic_id]);
+                          setSelectedAgentFindingIds((current) => {
+                            if (!current.has(finding.id)) return current;
+                            const next = new Set(current);
+                            next.delete(finding.id);
+                            return next;
+                          });
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Failed to update watchlist.");
+                        } finally {
+                          setActiveAgentFindingId(null);
+                        }
+                      }}
+                      disabled={finding.topic_id == null || agentFindingsActionsBusy}
+                      aria-label={`Unwatch ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
+                    >
+                      {activeAgentFindingId === finding.id ? "Unwatching..." : "Unwatch"}
+                    </button>
                   )}
                 />
               ))}
@@ -591,7 +632,7 @@ export default function Home() {
                     type="button"
                     className="button"
                     onClick={handleBulkReviewQueueWatch}
-                    disabled={selectedReviewQueue.length === 0 || reviewQueueBusy}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueActionsBusy}
                   >
                     {reviewQueueBusy ? "Applying..." : "Watch selected"}
                   </button>
@@ -599,7 +640,7 @@ export default function Home() {
                     type="button"
                     className="button ghost"
                     onClick={handleBulkReviewQueueDismiss}
-                    disabled={selectedReviewQueue.length === 0 || reviewQueueBusy}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueActionsBusy}
                   >
                     {reviewQueueBusy ? "Applying..." : "Dismiss selected"}
                   </button>
@@ -607,7 +648,7 @@ export default function Home() {
                     type="button"
                     className="button ghost"
                     onClick={() => setSelectedReviewQueueIds(new Set())}
-                    disabled={selectedReviewQueue.length === 0 || reviewQueueBusy}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueActionsBusy}
                   >
                     Clear
                   </button>
@@ -628,6 +669,35 @@ export default function Home() {
                     />
                     Select
                   </label>
+                )}
+                actions={(
+                  <button
+                    type="button"
+                    className="button"
+                    style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+                    onClick={async () => {
+                      if (reviewQueueActionsBusy) return;
+                      setActiveReviewQueueId(finding.id);
+                      try {
+                        setError(null);
+                        await watchReviewQueueFindings([finding]);
+                        setSelectedReviewQueueIds((current) => {
+                          if (!current.has(finding.id)) return current;
+                          const next = new Set(current);
+                          next.delete(finding.id);
+                          return next;
+                        });
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed to watch finding.");
+                      } finally {
+                        setActiveReviewQueueId(null);
+                      }
+                    }}
+                    disabled={reviewQueueActionsBusy}
+                    aria-label={`Watch ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
+                  >
+                    {activeReviewQueueId === finding.id ? "Watching..." : "Watch"}
+                  </button>
                 )}
               />
             ))}
