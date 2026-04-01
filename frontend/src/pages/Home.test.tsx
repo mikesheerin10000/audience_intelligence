@@ -168,10 +168,24 @@ beforeEach(() => {
       currentDashboard.agent_findings = currentDashboard.agent_findings.filter(
         (finding) => !alertIds.includes(finding.id),
       );
-      return jsonResponse({ ok: true });
+      return jsonResponse({
+        ok: true,
+        items: alertIds.map((alertId) => {
+          const finding = dashboardPayload.agent_findings.find((item) => item.id === alertId);
+          return {
+            alert_id: alertId,
+            topic_id: finding?.topic_id ?? null,
+            previous_last_seen_alert_id: null,
+            previous_last_seen_detected_date: null,
+          };
+        }),
+      });
     }
     if (url.includes("/api/dashboard/agent-findings/undo-seen")) {
-      const alertIds = (body as { alert_ids?: number[] } | null)?.alert_ids ?? [];
+      const items = (body as { items?: Array<{ alert_id?: number }> } | null)?.items ?? [];
+      const alertIds = items
+        .map((item) => item.alert_id ?? null)
+        .filter((alertId): alertId is number => alertId != null);
       const restored = dashboardPayload.agent_findings.filter((finding) => alertIds.includes(finding.id));
       currentDashboard.agent_findings = [...restored, ...currentDashboard.agent_findings];
       return jsonResponse({ ok: true });
@@ -294,6 +308,29 @@ describe("Home Inbox", () => {
     });
   });
 
+  it("bulk-marks selected Agent Findings seen", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const checkboxes = within(section).getAllByRole("checkbox", { name: /select finding/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(section).getByRole("button", { name: "Seen selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/dashboard/agent-findings/mark-seen",
+        body: { alert_ids: [10, 11] },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+      expect(within(section).queryByText("Gamma Signal -- G. Writer")).toBeNull();
+    });
+    expect(screen.getByText(/2 removed from agent findings\. still on watchlist/i)).toBeTruthy();
+  });
+
   it("unwatches a single Agent Findings card and refreshes it out of Inbox", async () => {
     await renderPage();
 
@@ -350,7 +387,16 @@ describe("Home Inbox", () => {
       expect(requests).toContainEqual({
         method: "POST",
         url: "/api/dashboard/agent-findings/undo-seen",
-        body: { alert_ids: [10] },
+        body: {
+          items: [
+            {
+              alert_id: 10,
+              topic_id: 101,
+              previous_last_seen_alert_id: null,
+              previous_last_seen_detected_date: null,
+            },
+          ],
+        },
       });
     });
     await waitFor(() => {

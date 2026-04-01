@@ -26,6 +26,18 @@ type FindingsPaginationProps = {
   onPageChange: (page: number) => void;
 };
 
+type AgentFindingSeenUndoItem = {
+  alert_id: number;
+  topic_id: number | null;
+  previous_last_seen_alert_id: number | null;
+  previous_last_seen_detected_date: string | null;
+};
+
+type AgentFindingSeenResponse = {
+  ok: boolean;
+  items: AgentFindingSeenUndoItem[];
+};
+
 const EMPTY_FINDINGS: AgentFinding[] = [];
 
 function paginationPages(currentPage: number, totalPages: number): Array<number | "..."> {
@@ -187,7 +199,11 @@ export default function Home() {
   const [activeAgentFindingId, setActiveAgentFindingId] = useState<number | null>(null);
   const [activeSeenAgentFindingId, setActiveSeenAgentFindingId] = useState<number | null>(null);
   const [activeReviewQueueId, setActiveReviewQueueId] = useState<number | null>(null);
-  const [seenToast, setSeenToast] = useState<{ message: string; finding: AgentFinding } | null>(null);
+  const [seenToast, setSeenToast] = useState<{
+    message: string;
+    findings: AgentFinding[];
+    undoItems: AgentFindingSeenUndoItem[];
+  } | null>(null);
   const pendingAgentFindingTopicIdsRef = useRef<Set<number>>(new Set());
   const pendingSeenAgentFindingIdsRef = useRef<Set<number>>(new Set());
   const pendingReviewQueueIdsRef = useRef<Set<number>>(new Set());
@@ -338,39 +354,48 @@ export default function Home() {
     });
   }
 
-  function removeSeenAgentFindingFromState(finding: AgentFinding) {
-    addPendingIds(pendingSeenAgentFindingIdsRef, [finding.id]);
+  function removeSeenAgentFindingsFromState(findings: AgentFinding[]) {
+    if (findings.length === 0) return;
+    const findingIds = findings.map((finding) => finding.id);
+    addPendingIds(pendingSeenAgentFindingIdsRef, findingIds);
     setSelectedAgentFindingIds((current) => {
-      if (!current.has(finding.id)) return current;
       const next = new Set(current);
-      next.delete(finding.id);
+      findingIds.forEach((id) => next.delete(id));
       return next;
     });
     setData((current) => {
       if (current == null) return current;
       return {
         ...current,
-        agent_findings: current.agent_findings.filter((item) => item.id !== finding.id),
+        agent_findings: current.agent_findings.filter((item) => !findingIds.includes(item.id)),
       };
     });
   }
 
-  function restoreSeenAgentFindingToState(finding: AgentFinding) {
-    pendingSeenAgentFindingIdsRef.current.delete(finding.id);
+  function restoreSeenAgentFindingsToState(findings: AgentFinding[]) {
+    findings.forEach((finding) => pendingSeenAgentFindingIdsRef.current.delete(finding.id));
     setData((current) => {
       if (current == null) return current;
-      if (current.agent_findings.some((item) => item.id === finding.id)) return current;
+      const restored = findings.filter(
+        (finding) => !current.agent_findings.some((item) => item.id === finding.id),
+      );
+      if (restored.length === 0) return current;
       return {
         ...current,
-        agent_findings: [finding, ...current.agent_findings],
+        agent_findings: [...restored, ...current.agent_findings],
       };
     });
   }
 
-  function showSeenToast(finding: AgentFinding) {
+  function showSeenToast(findings: AgentFinding[], undoItems: AgentFindingSeenUndoItem[]) {
+    const count = findings.length;
     setSeenToast({
-      message: "Removed from Agent Findings. Still on Watchlist / Portfolio.",
-      finding,
+      message:
+        count === 1
+          ? "Removed from Agent Findings. Still on Watchlist / Portfolio."
+          : `${count} removed from Agent Findings. Still on Watchlist / Portfolio.`,
+      findings,
+      undoItems,
     });
     if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
     seenToastTimerRef.current = window.setTimeout(() => {
@@ -398,12 +423,13 @@ export default function Home() {
 
   async function undoSeenAgentFinding() {
     if (seenToast == null) return;
-    const finding = seenToast.finding;
-    setActiveSeenAgentFindingId(finding.id);
+    const { findings, undoItems } = seenToast;
+    const firstFinding = findings[0];
+    setActiveSeenAgentFindingId(firstFinding?.id ?? -1);
     try {
       setError(null);
-      await postJson("/api/dashboard/agent-findings/undo-seen", { alert_ids: [finding.id] });
-      restoreSeenAgentFindingToState(finding);
+      await postJson("/api/dashboard/agent-findings/undo-seen", { items: undoItems });
+      restoreSeenAgentFindingsToState(findings);
       if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
       setSeenToast(null);
     } catch (err) {
@@ -462,6 +488,25 @@ export default function Home() {
       setSelectedAgentFindingIds(new Set());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update watchlist.");
+    } finally {
+      setAgentFindingsBusy(false);
+    }
+  }
+
+  async function handleBulkAgentFindingsSeen() {
+    if (selectedAgentFindings.length === 0 || agentFindingsActionsBusy) return;
+    setAgentFindingsBusy(true);
+    try {
+      setError(null);
+      const findings = [...selectedAgentFindings];
+      const response = await postJson<AgentFindingSeenResponse>(
+        "/api/dashboard/agent-findings/mark-seen",
+        { alert_ids: findings.map((finding) => finding.id) },
+      );
+      removeSeenAgentFindingsFromState(findings);
+      showSeenToast(findings, response.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear Agent Findings.");
     } finally {
       setAgentFindingsBusy(false);
     }
@@ -639,6 +684,14 @@ export default function Home() {
                   <button
                     type="button"
                     className="button ghost"
+                    onClick={handleBulkAgentFindingsSeen}
+                    disabled={selectedAgentFindings.length === 0 || agentFindingsActionsBusy}
+                  >
+                    {agentFindingsBusy ? "Applying..." : "Seen selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
                     onClick={handleBulkAgentFindingsUnwatch}
                     disabled={selectedAgentFindingTopicIds.length === 0 || agentFindingsActionsBusy}
                   >
@@ -684,11 +737,14 @@ export default function Home() {
                           setActiveSeenAgentFindingId(finding.id);
                           try {
                             setError(null);
-                            await postJson("/api/dashboard/agent-findings/mark-seen", {
+                            const response = await postJson<AgentFindingSeenResponse>(
+                              "/api/dashboard/agent-findings/mark-seen",
+                              {
                               alert_ids: [finding.id],
-                            });
-                            removeSeenAgentFindingFromState(finding);
-                            showSeenToast(finding);
+                              },
+                            );
+                            removeSeenAgentFindingsFromState([finding]);
+                            showSeenToast([finding], response.items);
                           } catch (err) {
                             setError(err instanceof Error ? err.message : "Failed to clear Agent Finding.");
                           } finally {

@@ -16,6 +16,7 @@ router = APIRouter()
 _cache: dict[str, tuple[float, object]] = {}
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
+_CACHE_MAX_KEYS = 256
 DASHBOARD_ALERT_WINDOW_DAYS = 30
 _WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
 _WEB_INTEL_MAX_ALERT_IDS = 25
@@ -34,15 +35,41 @@ class AgentFindingSeenUpdate(BaseModel):
     )
 
 
+class AgentFindingSeenUndoItem(BaseModel):
+    alert_id: int
+    topic_id: int
+    previous_last_seen_alert_id: int | None = None
+    previous_last_seen_detected_date: date | None = None
+
+
+class AgentFindingSeenUndoRequest(BaseModel):
+    items: list[AgentFindingSeenUndoItem] = Field(
+        default_factory=list, max_length=_AGENT_FINDINGS_MAX_ALERT_IDS
+    )
+
+
+def _prune_cache(now: float, ttl: int) -> None:
+    stale_keys = [key for key, entry in _cache.items() if now - entry[0] >= ttl]
+    for key in stale_keys:
+        _cache.pop(key, None)
+
+    while len(_cache) >= _CACHE_MAX_KEYS:
+        oldest_key = min(_cache.items(), key=lambda item: item[1][0])[0]
+        _cache.pop(oldest_key, None)
+
+
 def _cached(key: str, ttl: int, fn):
     now = time.monotonic()
     with _cache_lock:
         entry = _cache.get(key)
         if entry and now - entry[0] < ttl:
             return entry[1]
+        _prune_cache(now, ttl)
     result = fn()
+    write_now = time.monotonic()
     with _cache_lock:
-        _cache[key] = (now, result)
+        _prune_cache(write_now, ttl)
+        _cache[key] = (write_now, result)
     return result
 
 
@@ -274,6 +301,31 @@ def _load_seen_alert_rows(alert_ids: list[int]) -> list[dict[str, object]]:
         [deduped_ids],
     )
     return [dict(row) for row in rows if row.get("topic_id")]
+
+
+def _load_prior_seen_state(
+    topic_ids: list[int], *, user_id: int
+) -> dict[int, tuple[int | None, date | None]]:
+    if not topic_ids:
+        return {}
+    rows = _safe_query(
+        """
+        SELECT topic_id, last_seen_alert_id, last_seen_detected_date
+        FROM agent_finding_seen_state
+        WHERE topic_id = ANY(%s)
+          AND user_id = %s
+        """,
+        [topic_ids, user_id],
+    )
+    return {
+        int(row["topic_id"]): (
+            int(row["last_seen_alert_id"])
+            if row.get("last_seen_alert_id") is not None
+            else None,
+            row.get("last_seen_detected_date"),
+        )
+        for row in rows
+    }
 
 
 def _build_summary(*, user_id: int | None = None):
@@ -679,6 +731,11 @@ def mark_agent_findings_seen(payload: AgentFindingSeenUpdate, request: Request):
         if existing is None or candidate > existing_key:
             latest_by_topic[topic_id] = row
 
+    prior_seen_state = _load_prior_seen_state(
+        sorted(latest_by_topic.keys()),
+        user_id=int(current_user["id"]),
+    )
+
     writes: list[tuple[str, list | None]] = []
     for topic_id, row in latest_by_topic.items():
         writes.append(
@@ -703,22 +760,61 @@ def mark_agent_findings_seen(payload: AgentFindingSeenUpdate, request: Request):
     if writes:
         _safe_transaction(writes)
         _invalidate_dashboard_cache()
-    return {"ok": True}
+
+    items = []
+    for topic_id, row in sorted(latest_by_topic.items()):
+        previous_alert_id, previous_detected_date = prior_seen_state.get(
+            topic_id, (None, None)
+        )
+        items.append(
+            {
+                "alert_id": int(row["id"]),
+                "topic_id": topic_id,
+                "previous_last_seen_alert_id": previous_alert_id,
+                "previous_last_seen_detected_date": (
+                    str(previous_detected_date) if previous_detected_date else None
+                ),
+            }
+        )
+    return {"ok": True, "items": items}
 
 
 @router.post("/api/dashboard/agent-findings/undo-seen")
-def undo_agent_findings_seen(payload: AgentFindingSeenUpdate, request: Request):
+def undo_agent_findings_seen(payload: AgentFindingSeenUndoRequest, request: Request):
     current_user = require_current_user(request)
-    rows = _load_seen_alert_rows(payload.alert_ids)
-    topic_ids = sorted({int(row["topic_id"]) for row in rows if row.get("topic_id")})
-    if topic_ids:
-        writes = [
-            (
-                "DELETE FROM agent_finding_seen_state WHERE user_id = %s AND topic_id = %s",
-                [int(current_user["id"]), topic_id],
+    latest_by_topic: dict[int, AgentFindingSeenUndoItem] = {}
+    for item in payload.items:
+        latest_by_topic[item.topic_id] = item
+    if latest_by_topic:
+        writes: list[tuple[str, list | None]] = []
+        for topic_id, item in sorted(latest_by_topic.items()):
+            if item.previous_last_seen_alert_id is None:
+                writes.append(
+                    (
+                        "DELETE FROM agent_finding_seen_state WHERE user_id = %s AND topic_id = %s",
+                        [int(current_user["id"]), topic_id],
+                    )
+                )
+                continue
+            writes.append(
+                (
+                    """
+                    INSERT INTO agent_finding_seen_state
+                    (user_id, topic_id, last_seen_alert_id, last_seen_detected_date)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (user_id, topic_id) DO UPDATE
+                    SET last_seen_alert_id = EXCLUDED.last_seen_alert_id,
+                        last_seen_detected_date = EXCLUDED.last_seen_detected_date,
+                        updated_at = NOW()
+                    """,
+                    [
+                        int(current_user["id"]),
+                        topic_id,
+                        item.previous_last_seen_alert_id,
+                        item.previous_last_seen_detected_date,
+                    ],
+                )
             )
-            for topic_id in topic_ids
-        ]
         _safe_transaction(writes)
         _invalidate_dashboard_cache()
     return {"ok": True}

@@ -868,6 +868,62 @@ def test_refresh_dashboard_finding_web_intel_rejects_oversized_requests():
     assert response.status_code == 422
 
 
+def test_cached_prunes_expired_entries_when_setting_new_value(monkeypatch):
+    original_cache = dashboard._cache.copy()
+    original_max = getattr(dashboard, "_CACHE_MAX_KEYS", None)
+    dashboard._cache.clear()
+    dashboard._cache.update(
+        {
+            "dashboard_summary:stale": (10.0, {"old": True}),
+            "dashboard_summary:fresh": (95.0, {"fresh": True}),
+        }
+    )
+
+    times = iter([100.0, 100.0, 100.0])
+    monkeypatch.setattr(dashboard.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(dashboard, "_CACHE_MAX_KEYS", 8, raising=False)
+
+    result = dashboard._cached("dashboard_summary:new", 30, lambda: {"new": True})
+
+    assert result == {"new": True}
+    assert "dashboard_summary:stale" not in dashboard._cache
+    assert "dashboard_summary:fresh" in dashboard._cache
+    assert "dashboard_summary:new" in dashboard._cache
+
+    dashboard._cache.clear()
+    dashboard._cache.update(original_cache)
+    if original_max is not None:
+        monkeypatch.setattr(dashboard, "_CACHE_MAX_KEYS", original_max, raising=False)
+
+
+def test_cached_evicts_oldest_entry_when_cache_reaches_max(monkeypatch):
+    original_cache = dashboard._cache.copy()
+    original_max = getattr(dashboard, "_CACHE_MAX_KEYS", None)
+    dashboard._cache.clear()
+    dashboard._cache.update(
+        {
+            "dashboard_summary:1": (10.0, {"id": 1}),
+            "dashboard_summary:2": (20.0, {"id": 2}),
+        }
+    )
+
+    times = iter([25.0, 25.0, 25.0])
+    monkeypatch.setattr(dashboard.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(dashboard, "_CACHE_MAX_KEYS", 2, raising=False)
+
+    result = dashboard._cached("dashboard_summary:3", 30, lambda: {"id": 3})
+
+    assert result == {"id": 3}
+    assert "dashboard_summary:1" not in dashboard._cache
+    assert "dashboard_summary:2" in dashboard._cache
+    assert "dashboard_summary:3" in dashboard._cache
+
+    dashboard._cache.clear()
+    dashboard._cache.update(original_cache)
+    if original_max is not None:
+        monkeypatch.setattr(dashboard, "_CACHE_MAX_KEYS", original_max, raising=False)
+
+
 def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
     captured = {"writes": [], "invalidated": 0}
 
@@ -876,6 +932,15 @@ def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
         if "SELECT id, topic_id, detected_date FROM discovery_alert" in normalized:
             assert params == [[99]]
             return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
+        if "FROM agent_finding_seen_state" in normalized:
+            assert params == [[5], 7]
+            return [
+                {
+                    "topic_id": 5,
+                    "last_seen_alert_id": 77,
+                    "last_seen_detected_date": date(2026, 3, 19),
+                }
+            ]
         raise AssertionError(sql)
 
     def fake_transaction(writes):
@@ -897,7 +962,17 @@ def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
         request,
     )
 
-    assert response == {"ok": True}
+    assert response == {
+        "ok": True,
+        "items": [
+            {
+                "alert_id": 99,
+                "topic_id": 5,
+                "previous_last_seen_alert_id": 77,
+                "previous_last_seen_detected_date": "2026-03-19",
+            }
+        ],
+    }
     assert captured["writes"] == [
         [
             (
@@ -909,22 +984,14 @@ def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
     assert captured["invalidated"] == 1
 
 
-def test_undo_agent_findings_seen_deletes_current_user_state(monkeypatch):
+def test_undo_agent_findings_seen_restores_previous_state(monkeypatch):
     captured = {"writes": [], "invalidated": 0}
-
-    def fake_query(sql, params=None):
-        normalized = _normalize_sql(sql)
-        if "SELECT id, topic_id, detected_date FROM discovery_alert" in normalized:
-            assert params == [[99]]
-            return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
-        raise AssertionError(sql)
 
     def fake_transaction(writes):
         captured["writes"].append(
             [(_normalize_sql(sql), params) for sql, params in writes]
         )
 
-    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
     monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
     monkeypatch.setattr(
         dashboard,
@@ -934,7 +1001,58 @@ def test_undo_agent_findings_seen_deletes_current_user_state(monkeypatch):
 
     request = SimpleNamespace(state=SimpleNamespace(current_user={"id": 7}))
     response = dashboard.undo_agent_findings_seen(
-        dashboard.AgentFindingSeenUpdate(alert_ids=[99]),
+        dashboard.AgentFindingSeenUndoRequest(
+            items=[
+                dashboard.AgentFindingSeenUndoItem(
+                    alert_id=99,
+                    topic_id=5,
+                    previous_last_seen_alert_id=77,
+                    previous_last_seen_detected_date=date(2026, 3, 19),
+                )
+            ]
+        ),
+        request,
+    )
+
+    assert response == {"ok": True}
+    assert captured["writes"] == [
+        [
+            (
+                "INSERT INTO agent_finding_seen_state (user_id, topic_id, last_seen_alert_id, last_seen_detected_date) VALUES (%s, %s, %s, %s) ON CONFLICT (user_id, topic_id) DO UPDATE SET last_seen_alert_id = EXCLUDED.last_seen_alert_id, last_seen_detected_date = EXCLUDED.last_seen_detected_date, updated_at = NOW()",
+                [7, 5, 77, date(2026, 3, 19)],
+            )
+        ]
+    ]
+    assert captured["invalidated"] == 1
+
+
+def test_undo_agent_findings_seen_deletes_row_when_no_previous_state(monkeypatch):
+    captured = {"writes": [], "invalidated": 0}
+
+    def fake_transaction(writes):
+        captured["writes"].append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(
+        dashboard,
+        "_invalidate_dashboard_cache",
+        lambda: captured.__setitem__("invalidated", captured["invalidated"] + 1),
+    )
+
+    request = SimpleNamespace(state=SimpleNamespace(current_user={"id": 7}))
+    response = dashboard.undo_agent_findings_seen(
+        dashboard.AgentFindingSeenUndoRequest(
+            items=[
+                dashboard.AgentFindingSeenUndoItem(
+                    alert_id=99,
+                    topic_id=5,
+                    previous_last_seen_alert_id=None,
+                    previous_last_seen_detected_date=None,
+                )
+            ]
+        ),
         request,
     )
 
