@@ -108,7 +108,7 @@ describe("AgentFindingsCard", () => {
     );
 
     const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
-    expect(link.getAttribute("href")).toBe("/topics/42");
+    expect(link.getAttribute("href")).toBe("/topics/42?alert_id=1");
   });
 
   it("links to book detail page via ASIN when topic_id is null", () => {
@@ -138,7 +138,7 @@ describe("AgentFindingsCard", () => {
     );
 
     const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
-    expect(link.getAttribute("href")).toBe("/topics/42");
+    expect(link.getAttribute("href")).toBe("/topics/42?alert_id=1");
   });
 
   it("links tiktok book findings to book detail when an ASIN is already known", () => {

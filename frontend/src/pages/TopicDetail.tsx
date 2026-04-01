@@ -9,6 +9,7 @@ import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
+import AlertCorroborationSection from "../components/AlertCorroborationSection";
 import Breadcrumb from "../components/Breadcrumb";
 import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
 import ChartBoundary from "../components/ChartBoundary";
@@ -712,11 +713,18 @@ type DashboardWebIntelRefreshResponse = {
   }>;
 };
 
+type TopicAlert = {
+  id: number;
+  topic_id: number | null;
+  corroboration: Record<string, unknown> | null;
+};
+
 export default function TopicDetailPage() {
   const { topicId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const isDark = useIsDark();
   const [topic, setTopic] = useState<TopicDetail | null>(null);
+  const [linkedAlert, setLinkedAlert] = useState<TopicAlert | null>(null);
   const [metrics, setMetrics] = useState<MetricPoint[]>([]);
   const [latestSignals, setLatestSignals] = useState<MetricPoint[]>([]);
   const [watchlist, setWatchlist] = useState(false);
@@ -727,6 +735,7 @@ export default function TopicDetailPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [metricDays, setMetricDays] = useState(90);
   const [webIntelLoading, setWebIntelLoading] = useState(false);
+  const linkedAlertId = searchParams.get("alert_id");
 
   const topicLinks = useMemo(() => {
     if (!topic?.display_name) return null;
@@ -736,13 +745,22 @@ export default function TopicDetailPage() {
   const fetchData = useCallback(async () => {
     if (!topicId) return;
     try {
-      const [detail, metricsResp, latestResp, watchResp] = await Promise.all([
+      const linkedAlertPromise = linkedAlertId
+        ? getJson<TopicAlert>(`/api/alerts/${linkedAlertId}`).catch(() => null)
+        : Promise.resolve(null);
+      const [detail, metricsResp, latestResp, watchResp, linkedAlertResp] = await Promise.all([
         getJson<TopicDetail>(`/api/topics/${topicId}`),
         getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/metrics?days=${metricDays}`),
         getJson<{ items: MetricPoint[] }>(`/api/topics/${topicId}/latest-signals`),
         getJson<{ is_active: boolean }>(`/api/topics/${topicId}/watchlist`),
+        linkedAlertPromise,
       ]);
       setTopic(detail);
+      setLinkedAlert(
+        linkedAlertResp && linkedAlertResp.topic_id === Number(topicId)
+          ? linkedAlertResp
+          : null,
+      );
       setMetrics(metricsResp.items);
       setLatestSignals(latestResp.items);
       setWatchlist(watchResp.is_active);
@@ -750,9 +768,10 @@ export default function TopicDetailPage() {
         .then((resp) => setInterpretations(resp.interpretations))
         .catch(() => setInterpretations({}));
     } catch (err) {
+      setLinkedAlert(null);
       setError(err instanceof Error ? err.message : "Failed to load topic");
     }
-  }, [topicId, metricDays]);
+  }, [linkedAlertId, topicId, metricDays]);
 
   useEffect(() => {
     fetchData();
@@ -762,7 +781,9 @@ export default function TopicDetailPage() {
     const jid = searchParams.get("job_id");
     if (jid) {
       setJobId(jid);
-      setSearchParams({}, { replace: true });
+      const nextSearchParams = new URLSearchParams(searchParams);
+      nextSearchParams.delete("job_id");
+      setSearchParams(nextSearchParams, { replace: true });
     }
   }, [searchParams, setSearchParams]);
 
@@ -1073,6 +1094,14 @@ export default function TopicDetailPage() {
           onSaved={handleBookNoteSaved}
           style={{ padding: "1rem", marginBottom: "1rem" }}
         />
+      )}
+
+      {linkedAlert?.corroboration?.serpapi_organic && (
+        <div className="card" style={{ marginBottom: "1rem" }}>
+          <AlertCorroborationSection
+            data={linkedAlert.corroboration.serpapi_organic as Record<string, unknown>}
+          />
+        </div>
       )}
 
       <div className="grid grid-4">
