@@ -238,13 +238,13 @@ const sections: FaqSection[] = [
         id: "discovery-signals",
         question: "What about New Discoveries \u2014 how are those scored?",
         answer:
-          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. Separately, the agent assigns each discovery an internal rank based on corroboration quality and triages it as high, medium, or noise. Internal rank is a relative ordering signal, not a probability or a literal measure of adaptation-readiness. High-confidence discoveries can be auto-promoted to tracked topics; medium-confidence ones remain in review; low-confidence ones stay as alerts only.",
+          "New Discoveries come from book-level discovery alerts from Kindle and TikTok, and use a different scale. \"Breakout signal\" means the improvement was 200%+ over baseline. \"Early but rising\" is 50% to under 200%. \"New signal\" means the alert triggered but improvement data isn't available or is below 50%. Separately, the agent assigns each discovery an internal rank based on corroboration quality and triages it as high, medium, or noise. Internal rank is a relative ordering signal, not a probability or a literal measure of adaptation-readiness. When a finding is promoted, it is added to Watchlist / Portfolio and appears in Agent Findings. You can later unwatch it there. Actionable discoveries that have not been promoted yet stay in Review Queue.",
       },
       {
         id: "agent-findings-curation",
         question: "Why can Agent Findings counts differ from the raw number of high alerts?",
         answer:
-          "Agent Findings now shows the full deduped set of recent high-confidence alerts in Inbox, and the list is paginated on the page. The count can still be slightly lower than the raw number of high alerts when the same book was detected multiple times, because repeated sightings are collapsed into one finding. Review Queue is separate: it only contains medium-confidence alerts.",
+          "Agent Findings in Inbox shows the deduped set of promoted high-rank findings, not every raw high alert. The count can be lower than the raw number of high alerts because repeated sightings of the same book are collapsed into one finding, and because some high-rank alerts are still new and therefore remain in Review Queue until they are promoted.",
       },
       {
         id: "signal-colors",
@@ -256,7 +256,7 @@ const sections: FaqSection[] = [
         id: "portfolio-vs-discovery",
         question: "What's the difference between Portfolio Signals and New Discoveries?",
         answer:
-          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first, then Inbox shows the deduped, paginated set of recent high-confidence alerts in Agent Findings. Medium-confidence discoveries remain in Review Queue, and lower-confidence ones remain noise.",
+          "Portfolio Signals are metric changes on IPs you're already tracking \u2014 things like Reddit activity doubling or Wikipedia pageviews spiking. They show absolute values (before \u2192 after) so you can judge significance. New Discoveries are fresh alerts from Kindle and TikTok scans before the system knows whether they deserve ongoing tracking. The agent corroborates and auto-triages them first, then promoted findings appear in Agent Findings while actionable but unpromoted discoveries remain in Review Queue. Lower-confidence ones remain noise.",
       },
       {
         id: "agent-findings-briefs",

@@ -45,6 +45,7 @@ const dashboardPayload = {
       subject_author: "A. Writer",
       corroboration_score: 78.2,
       triage_status: "high",
+      status: "promoted",
       triage_reasons: ["broad corroboration"],
       improvement: 0.92,
       detected_date: "2026-03-30",
@@ -60,7 +61,8 @@ const dashboardPayload = {
       subject_title: "Beta Watch",
       subject_author: "B. Author",
       corroboration_score: 54.1,
-      triage_status: "medium",
+      triage_status: "high",
+      status: "new",
       triage_reasons: ["needs review"],
       improvement: 0.48,
       detected_date: "2026-03-29",
@@ -134,13 +136,13 @@ describe("Home Inbox", () => {
     const reviewSection = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
 
     expect(
-      within(findingsSection).getByText(/deduped list of recent high-signal alerts from Kindle and TikTok discovery runs/i),
+      within(findingsSection).getByText(/deduped list of promoted findings already added to Watchlist \/ Portfolio/i),
     ).toBeTruthy();
     expect(
       within(findingsSection).getByText(/internal rank is a relative ordering signal based on corroboration quality, not a probability/i),
     ).toBeTruthy();
     expect(
-      within(reviewSection).getByText(/promising alerts that still need manual validation before promotion into the watchlist/i),
+      within(reviewSection).getByText(/actionable alerts that have not been promoted yet/i),
     ).toBeTruthy();
   });
 

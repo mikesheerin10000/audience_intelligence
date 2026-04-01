@@ -13,6 +13,7 @@ function makeFinding(overrides: Partial<AgentFinding> = {}): AgentFinding {
     subject_author: "Test Author",
     corroboration_score: 78,
     triage_status: "high",
+    status: "promoted",
     triage_reasons: ["Google Trends avg=65", "Reddit 15 posts across 5 subreddits"],
     improvement: 0.85,
     detected_date: "2026-03-20",
@@ -25,7 +26,7 @@ function makeFinding(overrides: Partial<AgentFinding> = {}): AgentFinding {
 }
 
 describe("AgentFindingsCard", () => {
-  it("renders title, author, confidence label, and a normalized AI brief", () => {
+  it("renders title, author, tracked state, and a normalized AI brief", () => {
     render(
       <MemoryRouter>
         <AgentFindingsCard
@@ -38,7 +39,7 @@ describe("AgentFindingsCard", () => {
     );
 
     expect(screen.getByText("Test Book -- Test Author")).toBeTruthy();
-    expect(screen.getByText("High confidence")).toBeTruthy();
+    expect(screen.getByText("Tracked")).toBeTruthy();
     expect(screen.getByText("Internal rank 78")).toBeTruthy();
     expect(
       screen.getByText("Internal rank 78").getAttribute("title"),
@@ -169,12 +170,14 @@ describe("AgentFindingsCard", () => {
             asin: null,
             book_title: "Test Book",
             group_ids: [11, 12],
+            status: "new",
             triage_status: "medium",
           })}
         />
       </MemoryRouter>,
     );
 
+    expect(screen.getByText("Needs review")).toBeTruthy();
     const link = screen.getByRole("link", { name: "Test Book -- Test Author" });
     expect(link.getAttribute("href")).toBe(
       "/tiktok?book_title=Test+Book&source=inbox&view=discoveries&triage_status=medium&group_id=11&group_id=12",

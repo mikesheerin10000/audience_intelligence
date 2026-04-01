@@ -428,12 +428,11 @@ def _build_summary():
             }
         )
 
-    def _load_findings(triage_status: str):
-        statuses = ["new", "promoted"] if triage_status == "high" else ["new"]
+    def _load_findings(*, triage_statuses: list[str], statuses: list[str]):
         rows = _safe_query(
             """
             SELECT id, source, subject_title, subject_author,
-                   corroboration_score, triage_status, triage_reasons,
+                   corroboration_score, triage_status, triage_reasons, status,
                    improvement, detected_date, topic_id,
                    corroboration->'ai_digest'->>'summary' AS ai_digest,
                    corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary,
@@ -442,12 +441,12 @@ def _build_summary():
                    source_ref->'group_ids' AS group_ids,
                    source_ref->>'book_title' AS book_title
             FROM discovery_alert
-            WHERE triage_status = %s
+            WHERE triage_status = ANY(%s)
               AND detected_date >= %s
               AND status = ANY(%s)
             ORDER BY corroboration_score DESC NULLS LAST
             """,
-            [triage_status, dashboard_cutoff, statuses],
+            [triage_statuses, dashboard_cutoff, statuses],
         )
         findings = [dict(r) for r in rows]
         for finding in findings:
@@ -463,34 +462,43 @@ def _build_summary():
                 finding["triage_source_scores"] = _normalize_dict(source_scores)
         return findings
 
-    agent_findings = _curate_dashboard_findings(_load_findings("high"), today=today)
-    review_queue = _load_findings("medium")
+    agent_findings = _curate_dashboard_findings(
+        _load_findings(triage_statuses=["high"], statuses=["promoted"]),
+        today=today,
+    )
+    review_queue = _load_findings(triage_statuses=["high", "medium"], statuses=["new"])
 
     alert_count_rows = _safe_query(
         """
-        SELECT triage_status, COUNT(*) AS cnt
+        SELECT triage_status, status, COUNT(*) AS cnt
         FROM discovery_alert
         WHERE detected_date >= %s
           AND (
               (
                 triage_status = 'high'
-                AND status IN ('new', 'promoted')
+                AND status = 'promoted'
               )
               OR (
-                triage_status = 'medium'
+                triage_status IN ('high', 'medium')
                 AND status = 'new'
               )
           )
-        GROUP BY triage_status
+        GROUP BY triage_status, status
         """,
         [dashboard_cutoff],
     )
-    alert_counts = {
-        str(row["triage_status"]): int(row["cnt"]) for row in alert_count_rows
-    }
+    promoted_high_alert_count = 0
+    review_alert_count = 0
+    for row in alert_count_rows:
+        triage_status = str(row["triage_status"])
+        status = str(row["status"])
+        count = int(row["cnt"])
+        if triage_status == "high" and status == "promoted":
+            promoted_high_alert_count += count
+        elif status == "new":
+            review_alert_count += count
     visible_high_alert_count = len(agent_findings)
-    high_alert_count = alert_counts.get("high", 0)
-    review_alert_count = alert_counts.get("medium", 0)
+    high_alert_count = promoted_high_alert_count
 
     surging = sum(
         1
