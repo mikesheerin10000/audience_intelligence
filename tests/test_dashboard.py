@@ -1,4 +1,5 @@
 from datetime import date
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -258,7 +259,6 @@ def test_build_summary_loads_promoted_findings_for_agent_findings(monkeypatch):
     assert "1 high-signal finding" in summary["summary_line"]
     assert "status = ANY" in captured["finding_sql"]
 
-
 def test_build_summary_carries_kindle_categories_into_findings_and_discoveries(
     monkeypatch,
 ):
@@ -330,6 +330,131 @@ def test_build_summary_carries_kindle_categories_into_findings_and_discoveries(
 
     assert summary["new_discoveries"][0]["category"] == "Romantic Suspense"
     assert summary["agent_findings"][0]["category"] == "Romantic Suspense"
+
+
+def test_build_summary_excludes_seen_agent_findings_for_current_user(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return []
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            return [
+                {
+                    "id": 99,
+                    "source": "kindle",
+                    "subject_title": "Seen Book",
+                    "subject_author": "A. Author",
+                    "corroboration_score": 82,
+                    "triage_status": "high",
+                    "status": "promoted",
+                    "triage_reasons": ["Reddit 20 posts"],
+                    "improvement": 1.2,
+                    "detected_date": date(2026, 3, 20),
+                    "topic_id": 5,
+                    "ai_digest": "Strong surge across platforms.",
+                    "asin": "B000TEST",
+                    "group_ids": None,
+                    "book_title": None,
+                }
+            ]
+        if "FROM agent_finding_seen_state" in normalized:
+            assert params == [[5], 7]
+            return [
+                {
+                    "topic_id": 5,
+                    "last_seen_alert_id": 99,
+                    "last_seen_detected_date": date(2026, 3, 20),
+                }
+            ]
+        if "SELECT triage_status, status, COUNT(*) AS cnt" in normalized:
+            return [{"triage_status": "high", "status": "promoted", "cnt": 1}]
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary(user_id=7)
+
+    assert summary["agent_findings"] == []
+    assert summary["visible_high_alert_count"] == 0
+    assert summary["high_alert_count"] == 1
+
+
+def test_build_summary_returns_seen_topic_when_newer_promoted_alert_arrives(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return []
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            return [
+                {
+                    "id": 100,
+                    "source": "kindle",
+                    "subject_title": "Seen Book",
+                    "subject_author": "A. Author",
+                    "corroboration_score": 85,
+                    "triage_status": "high",
+                    "status": "promoted",
+                    "triage_reasons": ["Reddit 20 posts"],
+                    "improvement": 1.3,
+                    "detected_date": date(2026, 3, 22),
+                    "topic_id": 5,
+                    "ai_digest": "A newer alert after the prior inbox clear.",
+                    "asin": "B000TEST",
+                    "group_ids": None,
+                    "book_title": None,
+                }
+            ]
+        if "FROM agent_finding_seen_state" in normalized:
+            return [
+                {
+                    "topic_id": 5,
+                    "last_seen_alert_id": 99,
+                    "last_seen_detected_date": date(2026, 3, 20),
+                }
+            ]
+        if "SELECT triage_status, status, COUNT(*) AS cnt" in normalized:
+            return [{"triage_status": "high", "status": "promoted", "cnt": 1}]
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary(user_id=7)
+
+    assert [item["subject_title"] for item in summary["agent_findings"]] == ["Seen Book"]
 
 
 def test_build_summary_review_queue_includes_new_high_and_medium_alerts(monkeypatch):
@@ -737,3 +862,85 @@ def test_refresh_dashboard_finding_web_intel_rejects_oversized_requests():
     )
 
     assert response.status_code == 422
+
+
+def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
+    captured = {"writes": [], "invalidated": 0}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "SELECT id, topic_id, detected_date FROM discovery_alert" in normalized:
+            assert params == [[99]]
+            return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
+        raise AssertionError(sql)
+
+    def fake_transaction(writes):
+        captured["writes"].append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+    monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(
+        dashboard,
+        "_invalidate_dashboard_cache",
+        lambda: captured.__setitem__("invalidated", captured["invalidated"] + 1),
+    )
+
+    request = SimpleNamespace(state=SimpleNamespace(current_user={"id": 7}))
+    response = dashboard.mark_agent_findings_seen(
+        dashboard.AgentFindingSeenUpdate(alert_ids=[99]),
+        request,
+    )
+
+    assert response == {"ok": True}
+    assert captured["writes"] == [
+        [
+            (
+                "INSERT INTO agent_finding_seen_state (user_id, topic_id, last_seen_alert_id, last_seen_detected_date) VALUES (%s, %s, %s, %s) ON CONFLICT (user_id, topic_id) DO UPDATE SET last_seen_alert_id = EXCLUDED.last_seen_alert_id, last_seen_detected_date = EXCLUDED.last_seen_detected_date, updated_at = NOW()",
+                [7, 5, 99, date(2026, 3, 20)],
+            )
+        ]
+    ]
+    assert captured["invalidated"] == 1
+
+
+def test_undo_agent_findings_seen_deletes_current_user_state(monkeypatch):
+    captured = {"writes": [], "invalidated": 0}
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "SELECT id, topic_id, detected_date FROM discovery_alert" in normalized:
+            assert params == [[99]]
+            return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
+        raise AssertionError(sql)
+
+    def fake_transaction(writes):
+        captured["writes"].append(
+            [(_normalize_sql(sql), params) for sql, params in writes]
+        )
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+    monkeypatch.setattr(dashboard, "_safe_transaction", fake_transaction)
+    monkeypatch.setattr(
+        dashboard,
+        "_invalidate_dashboard_cache",
+        lambda: captured.__setitem__("invalidated", captured["invalidated"] + 1),
+    )
+
+    request = SimpleNamespace(state=SimpleNamespace(current_user={"id": 7}))
+    response = dashboard.undo_agent_findings_seen(
+        dashboard.AgentFindingSeenUpdate(alert_ids=[99]),
+        request,
+    )
+
+    assert response == {"ok": True}
+    assert captured["writes"] == [
+        [
+            (
+                "DELETE FROM agent_finding_seen_state WHERE user_id = %s AND topic_id = %s",
+                [7, 5],
+            )
+        ]
+    ]
+    assert captured["invalidated"] == 1
