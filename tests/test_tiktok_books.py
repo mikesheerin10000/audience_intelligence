@@ -1197,6 +1197,7 @@ def test_run_tiktok_book_corroboration_job_records_error_source_statuses(monkeyp
             "wikipedia": {"status": "error"},
             "reddit": {"status": "error"},
             "kindle": {"status": "error"},
+            "web_intel": {"status": "error"},
             "instagram": {"status": "disabled"},
         },
         "corroboration": None,
@@ -1294,6 +1295,14 @@ def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
         },
     )
     monkeypatch.setattr(detector, "_corroborate_kindle", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        detector,
+        "corroborate_web_intel",
+        lambda *_args, **_kwargs: {
+            "buzz_summary": "A focused fandom keeps recirculating the title.",
+            "signal_strength": "moderate",
+        },
+    )
     instagram_calls = {"count": 0}
     monkeypatch.setattr(
         detector,
@@ -1306,7 +1315,13 @@ def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
     payload = detector.run_tiktok_book_corroboration("Skybound", "N. Ray")
 
     assert instagram_calls["count"] == 0
-    assert payload["corroboration"] == {"google_trends": {"recent_avg": 55}}
+    assert payload["corroboration"] == {
+        "google_trends": {"recent_avg": 55},
+        "web_intel": {
+            "buzz_summary": "A focused fandom keeps recirculating the title.",
+            "signal_strength": "moderate",
+        },
+    }
     assert payload["source_statuses"] == {
         "google_trends": {"status": "matched"},
         "serpapi_news": {"status": "empty"},
@@ -1314,6 +1329,7 @@ def test_run_tiktok_book_corroboration_reports_source_statuses_without_youtube(
         "wikipedia": {"status": "empty"},
         "reddit": {"status": "filtered_ambiguous"},
         "kindle": {"status": "empty"},
+        "web_intel": {"status": "matched"},
         "instagram": {"status": "disabled"},
     }
 
@@ -1357,6 +1373,11 @@ def test_run_tiktok_book_corroboration_can_include_instagram_when_enabled(
     monkeypatch.setattr(detector, "_corroborate_kindle", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(
         detector,
+        "corroborate_web_intel",
+        lambda *_args, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        detector,
         "corroborate_instagram_for_book",
         lambda *_args, **_kwargs: {
             "status": "empty",
@@ -1377,5 +1398,6 @@ def test_run_tiktok_book_corroboration_can_include_instagram_when_enabled(
         "wikipedia": {"status": "empty"},
         "reddit": {"status": "filtered_ambiguous"},
         "kindle": {"status": "empty"},
+        "web_intel": {"status": "empty"},
         "instagram": {"status": "empty"},
     }

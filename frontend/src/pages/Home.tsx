@@ -293,8 +293,8 @@ export default function Home() {
         <section>
           <h2 className="section-title">Agent Findings</h2>
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
-            Deduped list of promoted findings already added to Watchlist / Portfolio. You can
-            unwatch tracked titles there. Internal rank is a relative ordering signal based on
+            List of promoted findings the agent already added to Watchlist / Portfolio. You can
+            unwatch tracked titles there if you are not interested. Internal rank is a relative ordering signal based on
             corroboration quality, not a probability.
           </p>
           {agentFindings.length > 0 && (

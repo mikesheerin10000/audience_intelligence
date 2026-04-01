@@ -27,6 +27,7 @@ _TIKTOK_BOOK_CORROBORATION_SOURCES = (
     "wikipedia",
     "reddit",
     "kindle",
+    "web_intel",
     "instagram",
 )
 

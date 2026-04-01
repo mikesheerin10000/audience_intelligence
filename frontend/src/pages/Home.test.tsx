@@ -136,7 +136,7 @@ describe("Home Inbox", () => {
     const reviewSection = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
 
     expect(
-      within(findingsSection).getByText(/deduped list of promoted findings already added to Watchlist \/ Portfolio/i),
+      within(findingsSection).getByText(/list of promoted findings the agent already added to Watchlist \/ Portfolio/i),
     ).toBeTruthy();
     expect(
       within(findingsSection).getByText(/internal rank is a relative ordering signal based on corroboration quality, not a probability/i),
