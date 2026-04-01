@@ -54,6 +54,7 @@ export default function BookSearchBar({
   const [loading, setLoading] = useState(false);
   const [keepaLoading, setKeepaLoading] = useState(false);
   const [keepaError, setKeepaError] = useState<string | null>(null);
+  const [rewatchingTopicId, setRewatchingTopicId] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -208,13 +209,28 @@ export default function BookSearchBar({
 
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const markTopicWatchlistState = (topicId: number, watchlistActive: boolean) => {
+    setResults((current) =>
+      current.map((result) =>
+        result.topic_id === topicId
+          ? { ...result, watchlist_active: watchlistActive }
+          : result,
+      ),
+    );
+  };
+
   const handleRewatch = async (topicId: number) => {
+    if (rewatchingTopicId !== null) return;
     try {
+      setRewatchingTopicId(topicId);
       setActionError(null);
       await postJson("/api/watchlist/add", { topic_ids: [topicId] });
-      doSearch(query);
+      markTopicWatchlistState(topicId, true);
+      void doSearch(query);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to re-watch topic");
+    } finally {
+      setRewatchingTopicId(null);
     }
   };
 
@@ -337,8 +353,9 @@ export default function BookSearchBar({
                           className="button"
                           style={{ fontSize: "0.8rem", padding: "0.2rem 0.5rem" }}
                           onClick={() => handleRewatch(r.topic_id!)}
+                          disabled={rewatchingTopicId !== null}
                         >
-                          Re-watch
+                          {rewatchingTopicId === r.topic_id ? "Re-watching..." : "Re-watch"}
                         </button>
                       )}
                       {!r.asin && hasTopicId && !isUnwatched && (
