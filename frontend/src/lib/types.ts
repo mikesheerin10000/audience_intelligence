@@ -25,6 +25,7 @@ export type TopicDetail = {
   book_note: string | null;
   book_note_updated_at: string | null;
   ai_digest: string | null;
+  ai_corroboration?: Record<string, unknown> | null;
   web_intel_alert_id: number | null;
   web_intel_summary: string | null;
 };
@@ -458,6 +459,7 @@ export type BookFullResponse = {
   raw_categories: RawBookCategory[];
   category_note: string | null;
   tracking_category: string | null;
+  ai_digest?: string | null;
   corroboration: Record<string, unknown> | null;
   alert: {
     id: number;

@@ -4,7 +4,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
-import { fmtNum, normalizeAiBriefText } from "../lib/format";
+import { fmtNum, renderableAiBrief } from "../lib/format";
 import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "../lib/sources";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
@@ -920,6 +920,16 @@ export default function TopicDetailPage() {
   ), [configuredSourceIds, sourceHasData]);
   const linkedAlertOrganicCorroboration =
     linkedAlert?.corroboration?.serpapi_organic as Record<string, unknown> | null | undefined;
+  const aiBriefCorroboration = linkedAlertOrganicCorroboration
+    ? {
+      serpapi_organic: linkedAlertOrganicCorroboration,
+      ai_digest: linkedAlert?.corroboration?.ai_digest,
+    }
+    : topic?.ai_corroboration ?? null;
+  const aiBrief = renderableAiBrief({
+    aiDigest: topic?.ai_digest,
+    corroboration: aiBriefCorroboration,
+  });
 
   const handleWatchToggle = async () => {
     if (!topicId) return;
@@ -1064,11 +1074,16 @@ export default function TopicDetailPage() {
         </div>
       )}
 
-      {normalizeAiBriefText(topic?.ai_digest) && (
+      {aiBrief.text && (
         <div className="card" style={{ marginBottom: "1rem" }}>
           <strong>AI Brief</strong>
+          {aiBrief.sourceCount > 0 && (
+            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.8rem" }}>
+              Based on {aiBrief.sourceCount} corroboration source{aiBrief.sourceCount === 1 ? "" : "s"}.
+            </p>
+          )}
           <p style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
-            {normalizeAiBriefText(topic?.ai_digest)}
+            {aiBrief.text}
           </p>
         </div>
       )}

@@ -17,6 +17,7 @@ from api.helpers import (
 )
 from api.jobs import start_job
 from api.routes.tiktok.keywords import topic_keyword_top_posts_by_date
+from engine.corroboration import build_display_ai_digest
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
     rows = _safe_query(
         """
         SELECT id AS web_intel_alert_id,
-               corroboration->'ai_digest'->>'summary' AS ai_digest,
+               corroboration,
                corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary
         FROM discovery_alert
         WHERE topic_id = %s
@@ -103,9 +104,11 @@ def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
         [topic_id],
     )
     row = rows[0] if rows else {}
+    corroboration = row.get("corroboration")
     return {
         "web_intel_alert_id": row.get("web_intel_alert_id"),
-        "ai_digest": row.get("ai_digest"),
+        "ai_digest": build_display_ai_digest("", "", corroboration),
+        "ai_corroboration": corroboration if isinstance(corroboration, dict) else None,
         "web_intel_summary": row.get("web_intel_summary"),
     }
 

@@ -12,6 +12,7 @@ from api.services.kindle_categories import (
     _tracking_category_from_normalized,
 )
 from api.utils.cache import TTLCache
+from engine.corroboration import build_display_ai_digest
 
 logger = logging.getLogger(__name__)
 
@@ -135,6 +136,12 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
         "raw_categories": normalized_categories["raw_categories"],
         "category_note": normalized_categories["category_note"],
         "tracking_category": tracking_category,
+        "ai_digest": build_display_ai_digest(
+            str(book.get("title") or ""),
+            str(book.get("author") or ""),
+            corroboration,
+            hidden_sources={"reddit"},
+        ),
         "corroboration": corroboration,
         "alert": alert,
         "latest_snapshot": latest_snapshot.isoformat() if latest_snapshot else None,

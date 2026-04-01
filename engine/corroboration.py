@@ -107,6 +107,17 @@ _STRONG_BOOK_DISAMBIGUATORS = {
     "hardcover",
     "audiobook",
 }
+_DISPLAY_CORROBORATION_META_KEYS = {"ai_digest", "spiking_categories"}
+_DISPLAY_SOURCE_NAMES = {
+    "google_trends": "Google Trends",
+    "serpapi_news": "Google News",
+    "serpapi_organic": "Google Search",
+    "wikipedia": "Wikipedia",
+    "reddit": "Reddit",
+    "tiktok": "TikTok",
+    "instagram": "Instagram",
+    "web_intel": "Web Intelligence",
+}
 
 
 def _mean(values):
@@ -310,6 +321,142 @@ def _is_nonpositive_corroboration_payload(payload):
         return not bool(payload)
     status = str(payload.get("status") or "").strip().lower()
     return status in {"error", "empty", "rate_limited", "unavailable"}
+
+
+def _visible_corroboration_payload(corroboration, hidden_sources=None):
+    if not isinstance(corroboration, dict):
+        return {}
+    hidden = {str(key) for key in (hidden_sources or [])}
+    return {
+        key: deepcopy(value)
+        for key, value in corroboration.items()
+        if key not in _DISPLAY_CORROBORATION_META_KEYS and key not in hidden
+    }
+
+
+def _extract_ai_digest_text(corroboration):
+    if isinstance(corroboration, str):
+        raw = corroboration.strip()
+    elif isinstance(corroboration, dict):
+        digest = corroboration.get("ai_digest")
+        if isinstance(digest, str):
+            raw = digest.strip()
+        elif isinstance(digest, dict) and isinstance(digest.get("summary"), str):
+            raw = digest["summary"].strip()
+        else:
+            return None
+    else:
+        return None
+
+    if not raw:
+        return None
+
+    if raw.startswith("{"):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict):
+            summary = parsed.get("summary")
+            if isinstance(summary, str) and summary.strip():
+                return summary.strip()
+
+    return raw
+
+
+def _digest_mentions_hidden_sources(text, visible_corroboration):
+    lowered = text.lower()
+    visible_keys = set(visible_corroboration.keys())
+    for key, label in _DISPLAY_SOURCE_NAMES.items():
+        if key in visible_keys:
+            continue
+        if label.lower() in lowered:
+            return True
+    return False
+
+
+def _corroboration_data_summary(corroboration):
+    data_summary = []
+    if "google_trends" in corroboration:
+        gt = corroboration["google_trends"]
+        if not _is_nonpositive_corroboration_payload(gt):
+            data_summary.append(
+                f"Google Trends is averaging {gt.get('recent_avg', 'N/A')}/100 interest."
+            )
+    if "wikipedia" in corroboration:
+        wikipedia = corroboration["wikipedia"]
+        if not _is_nonpositive_corroboration_payload(wikipedia):
+            data_summary.append(
+                f"Wikipedia is averaging {wikipedia.get('avg_daily_views', 0):.0f} daily views."
+            )
+    if "reddit" in corroboration:
+        reddit = corroboration["reddit"]
+        if not _is_nonpositive_corroboration_payload(reddit):
+            data_summary.append(
+                f"Reddit shows {reddit.get('recent_posts', 0)} posts across "
+                f"{reddit.get('unique_subreddits', 0)} subreddits."
+            )
+    if "serpapi_news" in corroboration:
+        news = corroboration["serpapi_news"]
+        if not _is_nonpositive_corroboration_payload(news):
+            data_summary.append(
+                f"Google News found {news.get('matched_results', 0)} matched articles across "
+                f"{news.get('unique_sources', 0)} outlets."
+            )
+    if "serpapi_organic" in corroboration:
+        organic = corroboration["serpapi_organic"]
+        if not _is_nonpositive_corroboration_payload(organic):
+            data_summary.append(
+                f"Google Search found {organic.get('matched_results', 0)} matched pages across "
+                f"{organic.get('unique_domains', 0)} domains."
+            )
+    if "tiktok" in corroboration:
+        tiktok = corroboration["tiktok"]
+        if not _is_nonpositive_corroboration_payload(tiktok):
+            data_summary.append(
+                f"TikTok shows {tiktok.get('recent_posts', 0)} posts, "
+                f"{tiktok.get('total_views', 0):,} views, and "
+                f"{tiktok.get('unique_creators', 0)} creators."
+            )
+    if "instagram" in corroboration:
+        instagram = corroboration["instagram"]
+        if not _is_nonpositive_corroboration_payload(instagram):
+            summary = instagram.get("summary") or {}
+            data_summary.append(
+                f"Instagram shows {summary.get('sample_post_count', 0)} posts and "
+                f"{summary.get('total_likes', 0):,} likes."
+            )
+    if "web_intel" in corroboration:
+        web_intel = corroboration["web_intel"]
+        if not web_intel.get("parse_failed"):
+            if web_intel.get("buzz_summary"):
+                data_summary.append(str(web_intel["buzz_summary"]).strip())
+            elif (
+                web_intel.get("adaptation_status")
+                and web_intel["adaptation_status"] != "none"
+            ):
+                data_summary.append(
+                    f"Adaptation status: {web_intel['adaptation_status']}."
+                )
+    return data_summary
+
+
+def build_display_ai_digest(title, author, corroboration, hidden_sources=None):
+    visible_corroboration = _visible_corroboration_payload(
+        corroboration, hidden_sources=hidden_sources
+    )
+    if not visible_corroboration:
+        return None
+
+    digest = _extract_ai_digest_text(corroboration)
+    if digest and not _digest_mentions_hidden_sources(digest, visible_corroboration):
+        return digest
+
+    summaries = _corroboration_data_summary(visible_corroboration)
+    if not summaries:
+        return None
+
+    return " ".join(summaries[:2])
 
 
 def _build_instagram_corroboration_payload(
@@ -1111,63 +1258,7 @@ def _generate_ai_digest(title, author, corroboration):
             api_key=OPENROUTER_API_KEY,
         )
 
-        data_summary = []
-        if "google_trends" in corroboration:
-            gt = corroboration["google_trends"]
-            if not _is_nonpositive_corroboration_payload(gt):
-                data_summary.append(
-                    f"Google Trends: interest avg {gt.get('recent_avg', 'N/A')}/100"
-                )
-        if "wikipedia" in corroboration:
-            w = corroboration["wikipedia"]
-            if not _is_nonpositive_corroboration_payload(w):
-                data_summary.append(
-                    f"Wikipedia: {w.get('avg_daily_views', 0):.0f} daily views"
-                )
-        if "reddit" in corroboration:
-            r = corroboration["reddit"]
-            if not _is_nonpositive_corroboration_payload(r):
-                data_summary.append(
-                    f"Reddit: {r.get('recent_posts', 0)} posts across "
-                    f"{r.get('unique_subreddits', 0)} subreddits"
-                )
-        if "serpapi_news" in corroboration:
-            news = corroboration["serpapi_news"]
-            if not _is_nonpositive_corroboration_payload(news):
-                data_summary.append(
-                    f"Google News: {news.get('matched_results', 0)} matched articles across "
-                    f"{news.get('unique_sources', 0)} outlets"
-                )
-        if "serpapi_organic" in corroboration:
-            organic = corroboration["serpapi_organic"]
-            if not _is_nonpositive_corroboration_payload(organic):
-                data_summary.append(
-                    f"Google Search: {organic.get('matched_results', 0)} matched pages across "
-                    f"{organic.get('unique_domains', 0)} domains"
-                )
-        if "tiktok" in corroboration:
-            t = corroboration["tiktok"]
-            if not _is_nonpositive_corroboration_payload(t):
-                data_summary.append(
-                    f"TikTok: {t.get('recent_posts', 0)} posts, "
-                    f"{t.get('total_views', 0):,} views, "
-                    f"{t.get('unique_creators', 0)} creators"
-                )
-        if "instagram" in corroboration:
-            ig = corroboration["instagram"]
-            if not _is_nonpositive_corroboration_payload(ig):
-                summary = ig.get("summary") or {}
-                data_summary.append(
-                    f"Instagram: {summary.get('sample_post_count', 0)} posts, "
-                    f"{summary.get('total_likes', 0):,} likes"
-                )
-        if "web_intel" in corroboration:
-            wi = corroboration["web_intel"]
-            if not wi.get("parse_failed"):
-                if wi.get("buzz_summary"):
-                    data_summary.append(f"Web intel: {wi['buzz_summary']}")
-                if wi.get("adaptation_status") and wi["adaptation_status"] != "none":
-                    data_summary.append(f"Adaptation status: {wi['adaptation_status']}")
+        data_summary = _corroboration_data_summary(corroboration)
 
         if not data_summary:
             return None

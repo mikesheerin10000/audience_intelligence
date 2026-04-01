@@ -42,6 +42,7 @@ function buildBookResponse(corroboration: Record<string, unknown> | null = null)
     raw_categories: [],
     category_note: null,
     tracking_category: null,
+    ai_digest: null,
     corroboration,
     alert: { id: 42, status: "new", topic_id: null },
     latest_snapshot: "2026-03-14",
@@ -205,6 +206,36 @@ describe("BookDetail Instagram corroboration", () => {
       "https://www.tiktok.com/@booktokreader/video/7350000000000000001",
     );
     expect(screen.getByText(/542\.0K views/i)).toBeTruthy();
+  });
+
+  it("renders AI Brief prose without raw JSON and counts visible corroboration sources", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse(
+          buildBookResponse({
+            ai_digest: { summary: "AI Brief: Reddit is doing most of the work." },
+            reddit: { recent_posts: 12, unique_subreddits: 4 },
+            serpapi_news: {
+              matched_results: 3,
+              unique_sources: 2,
+              items: [],
+            },
+          }),
+        );
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    expect(await screen.findByText("AI Brief")).toBeTruthy();
+    expect(screen.getByText("Based on 1 corroboration source.")).toBeTruthy();
+    expect(
+      screen.getByText("Google News found 3 matched articles across 2 outlets."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/\"summary\"/i)).toBeNull();
+    expect(screen.queryByText(/Reddit is doing most of the work/i)).toBeNull();
   });
 
   it("renders Instagram empty-state copy instead of raw JSON", async () => {

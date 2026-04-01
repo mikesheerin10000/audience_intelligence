@@ -38,6 +38,7 @@ function buildTopicResponse(overrides: Record<string, unknown> = {}) {
     book_note: "Lead with adaptation heat",
     book_note_updated_at: "2026-03-14T12:05:00+00:00",
     ai_digest: null,
+    ai_corroboration: null,
     web_intel_alert_id: null,
     web_intel_summary: null,
     ...overrides,
@@ -142,6 +143,48 @@ describe("TopicDetail book notes", () => {
     expect(webIntel).toBeTruthy();
     expect(
       aiBrief.compareDocumentPosition(webIntel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("counts corroboration sources consistently for topic AI Briefs", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          ai_digest: "AI Brief: Google Search is surfacing durable reader interest.",
+          ai_corroboration: {
+            serpapi_organic: {
+              matched_results: 5,
+              unique_domains: 3,
+              items: [],
+            },
+          },
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("AI Brief")).toBeTruthy();
+    expect(screen.getByText("Based on 1 corroboration source.")).toBeTruthy();
+    expect(
+      screen.getByText("Google Search is surfacing durable reader interest."),
     ).toBeTruthy();
   });
 

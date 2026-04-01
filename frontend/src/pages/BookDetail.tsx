@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
-import { CORR_SOURCE_LABELS } from "../lib/format";
+import { CORR_SOURCE_LABELS, renderableAiBrief, visibleCorroborationEntries } from "../lib/format";
 import type { BookCategory, BookFullResponse } from "../lib/types";
 import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
@@ -141,9 +141,15 @@ export default function BookDetail() {
     book,
     categories,
     category_note: categoryNote,
+    ai_digest: aiDigest,
     corroboration,
     alert,
   } = data;
+  const aiBrief = renderableAiBrief({
+    aiDigest,
+    corroboration,
+    hiddenSources: ["reddit"],
+  });
 
   return (
     <div style={{ padding: "1.5rem", maxWidth: 960 }}>
@@ -212,6 +218,20 @@ export default function BookDetail() {
         </div>
       )}
 
+      {aiBrief.text && (
+        <div className="card" style={{ padding: "1rem", marginBottom: "1rem" }}>
+          <strong>AI Brief</strong>
+          {aiBrief.sourceCount > 0 && (
+            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.8rem" }}>
+              Based on {aiBrief.sourceCount} corroboration source{aiBrief.sourceCount === 1 ? "" : "s"}.
+            </p>
+          )}
+          <p style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
+            {aiBrief.text}
+          </p>
+        </div>
+      )}
+
       {/* Corroboration */}
       {corroboration && Object.keys(corroboration).length > 0 && (
         <CorroborationSection corroboration={corroboration} />
@@ -264,9 +284,7 @@ function CategoryChartCard({
 }
 
 function CorroborationSection({ corroboration }: { corroboration: Record<string, unknown> }) {
-  const sources = Object.entries(corroboration).filter(
-    ([key]) => key !== "spiking_categories" && key !== "reddit",
-  );
+  const sources = visibleCorroborationEntries(corroboration, ["reddit"]);
   if (sources.length === 0) return null;
 
   return (
