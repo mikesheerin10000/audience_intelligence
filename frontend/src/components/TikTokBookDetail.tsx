@@ -238,7 +238,7 @@ export default function TikTokBookDetail({
     };
   }, [corroborationPollingTimedOut, data]);
 
-  const handleTrack = async (autoSetup: boolean) => {
+  const handleTrack = async () => {
     setTracking(true);
     setTrackError(null);
     const trackingGroupIds = activeGroupId != null ? [activeGroupId] : groupIds;
@@ -250,11 +250,12 @@ export default function TikTokBookDetail({
           book_author: mention?.book_author || undefined,
           group_ids: trackingGroupIds,
           asin: asinInput || undefined,
-          auto_setup: autoSetup,
+          auto_setup: true,
         }
       );
       onTracked?.();
-      navigate(`/topics/${resp.topic_id}`);
+      const params = resp.job_id ? `?job_id=${resp.job_id}` : "";
+      navigate(`/topics/${resp.topic_id}${params}`);
     } catch (err) {
       setTrackError(err instanceof Error ? err.message : "Failed to track book");
       setTracking(false);
@@ -660,17 +661,10 @@ export default function TikTokBookDetail({
                 />
                 <button
                   className="button"
-                  onClick={() => handleTrack(false)}
+                  onClick={handleTrack}
                   disabled={tracking}
                 >
                   Track
-                </button>
-                <button
-                  className="button ghost"
-                  onClick={() => handleTrack(true)}
-                  disabled={tracking}
-                >
-                  Track + Auto-Setup
                 </button>
               </div>
               {trackError && (
