@@ -935,7 +935,10 @@ def test_mark_agent_findings_seen_upserts_current_user_state(monkeypatch):
 
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
-        if "WHERE topic_id = ANY(%s)" in normalized and "status = 'promoted'" in normalized:
+        if (
+            "WHERE topic_id = ANY(%s)" in normalized
+            and "status = 'promoted'" in normalized
+        ):
             assert params == [[5], date(2026, 3, 2)]
             return [{"id": 99, "topic_id": 5, "detected_date": date(2026, 3, 20)}]
         if "SELECT id, topic_id, detected_date FROM discovery_alert" in normalized:
@@ -1004,7 +1007,10 @@ def test_mark_agent_findings_seen_uses_newest_promoted_alert_for_topic(monkeypat
 
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
-        if "WHERE topic_id = ANY(%s)" in normalized and "status = 'promoted'" in normalized:
+        if (
+            "WHERE topic_id = ANY(%s)" in normalized
+            and "status = 'promoted'" in normalized
+        ):
             assert params == [[5], date(2026, 3, 2)]
             return [
                 {"id": 100, "topic_id": 5, "detected_date": date(2026, 3, 22)},
