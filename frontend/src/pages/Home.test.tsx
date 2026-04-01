@@ -14,6 +14,23 @@ function jsonResponse(body: unknown, status = 200) {
   );
 }
 
+function deferredJson() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return {
+    promise,
+    resolve: (body: unknown, status = 200) =>
+      resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+  };
+}
+
 const dashboardPayload = {
   topics: [],
   portfolio_signals: [],
@@ -264,6 +281,58 @@ describe("Home Inbox", () => {
     });
   });
 
+  it("removes a single Agent Findings card before a delayed inbox refresh resolves", async () => {
+    const delayedRefresh = deferredJson();
+    let summaryRequests = 0;
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({
+        method,
+        url: normalizeUrl(url),
+        body,
+      });
+
+      if (url.includes("/api/dashboard/summary")) {
+        summaryRequests += 1;
+        if (summaryRequests === 1) return jsonResponse(currentDashboard);
+        return delayedRefresh.promise;
+      }
+      if (url.includes("/api/watchlist/remove")) {
+        const topicIds = (body as { topic_ids?: number[] } | null)?.topic_ids ?? [];
+        currentDashboard.agent_findings = currentDashboard.agent_findings.filter(
+          (finding) => !topicIds.includes(finding.topic_id ?? -1),
+        );
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({});
+    });
+
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const card = within(section).getByText("Alpha Signal -- A. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Unwatch Alpha Signal -- A. Writer" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [101] },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+    });
+
+    await act(async () => {
+      delayedRefresh.resolve(currentDashboard);
+      await Promise.resolve();
+    });
+  });
+
   it("bulk-watches selected Review Queue items", async () => {
     await renderPage();
 
@@ -327,6 +396,55 @@ describe("Home Inbox", () => {
     });
     await waitFor(() => {
       expect(within(section).queryByText("Delta Queue -- D. Author")).toBeNull();
+    });
+  });
+
+  it("removes a single Review Queue card before a delayed inbox refresh resolves", async () => {
+    const delayedRefresh = deferredJson();
+    let summaryRequests = 0;
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({
+        method,
+        url: normalizeUrl(url),
+        body,
+      });
+
+      if (url.includes("/api/dashboard/summary")) {
+        summaryRequests += 1;
+        if (summaryRequests === 1) return jsonResponse(currentDashboard);
+        return delayedRefresh.promise;
+      }
+      if (url.includes("/api/alerts/21/status")) {
+        currentDashboard.review_queue = currentDashboard.review_queue.filter((finding) => finding.id !== 21);
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({});
+    });
+
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
+    const card = within(section).getByText("Delta Queue -- D. Author").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Watch Delta Queue -- D. Author" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/alerts/21/status",
+        body: { status: "new" },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Delta Queue -- D. Author")).toBeNull();
+    });
+
+    await act(async () => {
+      delayedRefresh.resolve(currentDashboard);
+      await Promise.resolve();
     });
   });
 });
