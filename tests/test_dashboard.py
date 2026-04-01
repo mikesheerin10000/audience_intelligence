@@ -396,7 +396,9 @@ def test_build_summary_excludes_seen_agent_findings_for_current_user(monkeypatch
     assert summary["high_alert_count"] == 1
 
 
-def test_build_summary_returns_seen_topic_when_newer_promoted_alert_arrives(monkeypatch):
+def test_build_summary_returns_seen_topic_when_newer_promoted_alert_arrives(
+    monkeypatch,
+):
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
         if "FROM topic_watchlist tw" in normalized:
@@ -454,7 +456,9 @@ def test_build_summary_returns_seen_topic_when_newer_promoted_alert_arrives(monk
 
     summary = dashboard._build_summary(user_id=7)
 
-    assert [item["subject_title"] for item in summary["agent_findings"]] == ["Seen Book"]
+    assert [item["subject_title"] for item in summary["agent_findings"]] == [
+        "Seen Book"
+    ]
 
 
 def test_build_summary_review_queue_includes_new_high_and_medium_alerts(monkeypatch):

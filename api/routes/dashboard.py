@@ -252,7 +252,9 @@ def _filter_seen_agent_findings(
         if _finding_is_newer_than_seen(
             finding,
             seen_by_topic.get(
-                int(finding["topic_id"]) if isinstance(finding.get("topic_id"), int) else -1
+                int(finding["topic_id"])
+                if isinstance(finding.get("topic_id"), int)
+                else -1
             ),
         )
     ]
@@ -648,8 +650,12 @@ def _build_summary(*, user_id: int | None = None):
 @router.get("/api/dashboard/summary")
 def dashboard_summary(request: Request):
     current_user = current_user_or_none(request)
-    user_id = int(current_user["id"]) if current_user and current_user.get("id") else None
-    cache_key = f"dashboard_summary:{user_id}" if user_id is not None else "dashboard_summary"
+    user_id = (
+        int(current_user["id"]) if current_user and current_user.get("id") else None
+    )
+    cache_key = (
+        f"dashboard_summary:{user_id}" if user_id is not None else "dashboard_summary"
+    )
     return _cached(cache_key, _CACHE_TTL, lambda: _build_summary(user_id=user_id))
 
 
