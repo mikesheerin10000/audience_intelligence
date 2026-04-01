@@ -1,12 +1,14 @@
 import json
 import logging
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
-from db.connection import execute_write
+from db.connection import execute_query, execute_write
 
 logger = logging.getLogger(__name__)
+
+KINDLE_ALERT_COOLDOWN_DAYS = 7
 
 
 def _mean(values):
@@ -34,7 +36,54 @@ class DetectedAlert:
     status: str = "new"
 
 
+def _find_existing_kindle_alert_id(alert: DetectedAlert) -> int | None:
+    if alert.source != "kindle":
+        return None
+
+    asin = str(alert.source_ref.get("asin") or "").strip()
+    if not asin:
+        return None
+
+    window_start = alert.detected_date - timedelta(days=KINDLE_ALERT_COOLDOWN_DAYS)
+    window_end = alert.detected_date + timedelta(days=KINDLE_ALERT_COOLDOWN_DAYS)
+
+    rows = execute_query(
+        """
+        SELECT id
+        FROM discovery_alert
+        WHERE source = 'kindle'
+          AND source_ref->>'asin' = %s
+          AND COALESCE(spike_metric, '') = COALESCE(%s, '')
+          AND detected_date BETWEEN %s AND %s
+          AND detected_date <> %s
+        ORDER BY ABS(detected_date - %s), detected_date DESC, id DESC
+        LIMIT 1
+        """,
+        (
+            asin,
+            alert.spike_metric,
+            window_start,
+            window_end,
+            alert.detected_date,
+            alert.detected_date,
+        ),
+    )
+    if not rows:
+        return None
+    return int(rows[0]["id"])
+
+
 def store_unified_alert(alert: DetectedAlert):
+    existing_alert_id = _find_existing_kindle_alert_id(alert)
+    if existing_alert_id is not None:
+        logger.info(
+            "Skipping duplicate Kindle alert for asin=%s within %s-day cooldown; reusing alert %s",
+            alert.source_ref.get("asin"),
+            KINDLE_ALERT_COOLDOWN_DAYS,
+            existing_alert_id,
+        )
+        return existing_alert_id
+
     rows = execute_write(
         """
         INSERT INTO discovery_alert

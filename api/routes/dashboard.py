@@ -178,6 +178,26 @@ def _curate_dashboard_findings(
     return deduped
 
 
+def _dedupe_review_queue(findings: list[dict[str, object]]) -> list[dict[str, object]]:
+    deduped: list[dict[str, object]] = []
+    seen_kindle_asins: set[str] = set()
+    for finding in findings:
+        if finding.get("source") != "kindle":
+            deduped.append(finding)
+            continue
+
+        asin = str(finding.get("asin") or "").strip()
+        if not asin:
+            deduped.append(finding)
+            continue
+        if asin in seen_kindle_asins:
+            continue
+
+        seen_kindle_asins.add(asin)
+        deduped.append(finding)
+    return deduped
+
+
 def _build_summary():
     today = date.today()
     dashboard_cutoff = today - timedelta(days=DASHBOARD_ALERT_WINDOW_DAYS)
@@ -466,7 +486,9 @@ def _build_summary():
         _load_findings(triage_statuses=["high"], statuses=["promoted"]),
         today=today,
     )
-    review_queue = _load_findings(triage_statuses=["high", "medium"], statuses=["new"])
+    review_queue = _dedupe_review_queue(
+        _load_findings(triage_statuses=["high", "medium"], statuses=["new"])
+    )
 
     alert_count_rows = _safe_query(
         """
@@ -495,8 +517,7 @@ def _build_summary():
         count = int(row["cnt"])
         if triage_status == "high" and status == "promoted":
             promoted_high_alert_count += count
-        elif status == "new":
-            review_alert_count += count
+    review_alert_count = len(review_queue)
     visible_high_alert_count = len(agent_findings)
     high_alert_count = promoted_high_alert_count
 

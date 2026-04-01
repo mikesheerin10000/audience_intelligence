@@ -60,7 +60,19 @@ def store_alert(alert, corroboration=None):
              price_current, price_30d_avg, is_likely_promo,
              corroboration, detected_date, status)
         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, 'new')
-        ON CONFLICT DO NOTHING
+        ON CONFLICT (book_id, category_id, asin, detected_date)
+        DO UPDATE SET
+            alert_type = EXCLUDED.alert_type,
+            spike_type = EXCLUDED.spike_type,
+            bsr_current = EXCLUDED.bsr_current,
+            bsr_7d_avg = EXCLUDED.bsr_7d_avg,
+            bsr_30d_avg = EXCLUDED.bsr_30d_avg,
+            bsr_improvement = EXCLUDED.bsr_improvement,
+            price_current = EXCLUDED.price_current,
+            price_30d_avg = EXCLUDED.price_30d_avg,
+            is_likely_promo = EXCLUDED.is_likely_promo,
+            corroboration = EXCLUDED.corroboration,
+            updated_at = NOW()
         """,
         (
             alert["book_id"],

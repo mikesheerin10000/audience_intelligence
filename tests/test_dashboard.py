@@ -345,6 +345,128 @@ def test_build_summary_review_queue_includes_new_high_and_medium_alerts(monkeypa
     assert summary["review_alert_count"] == 2
 
 
+def test_build_summary_review_queue_dedupes_kindle_rows_by_asin(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return []
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            triage_statuses = params[0]
+            statuses = params[2]
+            if triage_statuses == ["high"] and statuses == ["promoted"]:
+                return []
+            if triage_statuses == ["high", "medium"] and statuses == ["new"]:
+                return [
+                    {
+                        "id": 101,
+                        "source": "kindle",
+                        "subject_title": "Same Book",
+                        "subject_author": "A. Author",
+                        "corroboration_score": 60,
+                        "triage_status": "medium",
+                        "status": "new",
+                        "triage_reasons": ["Needs confirmation"],
+                        "improvement": 0.8,
+                        "detected_date": date(2026, 3, 21),
+                        "topic_id": None,
+                        "ai_digest": "Most recent row.",
+                        "web_intel_summary": None,
+                        "asin": "B000DUP",
+                        "group_ids": None,
+                        "book_title": None,
+                        "triage_source_scores": {"google_trends": 9.0},
+                    },
+                    {
+                        "id": 102,
+                        "source": "kindle",
+                        "subject_title": "Same Book",
+                        "subject_author": "A. Author",
+                        "corroboration_score": 58,
+                        "triage_status": "medium",
+                        "status": "new",
+                        "triage_reasons": ["Older duplicate"],
+                        "improvement": 0.7,
+                        "detected_date": date(2026, 3, 18),
+                        "topic_id": None,
+                        "ai_digest": "Older row.",
+                        "web_intel_summary": None,
+                        "asin": "B000DUP",
+                        "group_ids": None,
+                        "book_title": None,
+                        "triage_source_scores": {"google_trends": 8.0},
+                    },
+                    {
+                        "id": 103,
+                        "source": "kindle",
+                        "subject_title": "Same Book",
+                        "subject_author": "A. Author",
+                        "corroboration_score": 55,
+                        "triage_status": "medium",
+                        "status": "new",
+                        "triage_reasons": ["Different ASIN"],
+                        "improvement": 0.6,
+                        "detected_date": date(2026, 3, 20),
+                        "topic_id": None,
+                        "ai_digest": "Separate book.",
+                        "web_intel_summary": None,
+                        "asin": "B000OTHER",
+                        "group_ids": None,
+                        "book_title": None,
+                        "triage_source_scores": {"google_trends": 7.0},
+                    },
+                    {
+                        "id": 104,
+                        "source": "tiktok_book",
+                        "subject_title": "Different Source",
+                        "subject_author": "B. Author",
+                        "corroboration_score": 54,
+                        "triage_status": "medium",
+                        "status": "new",
+                        "triage_reasons": ["Cross-platform chatter"],
+                        "improvement": 0.6,
+                        "detected_date": date(2026, 3, 20),
+                        "topic_id": None,
+                        "ai_digest": "Keep me.",
+                        "web_intel_summary": None,
+                        "asin": None,
+                        "group_ids": [11],
+                        "book_title": "Different Source",
+                        "triage_source_scores": {"reddit": 4.0},
+                    },
+                ]
+            return []
+        if "SELECT triage_status, status, COUNT(*) AS cnt" in normalized:
+            return [
+                {"triage_status": "medium", "status": "new", "cnt": 4},
+            ]
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary()
+
+    ids = [item["id"] for item in summary["review_queue"]]
+    assert ids == [101, 103, 104]
+    assert summary["review_alert_count"] == 3
+
+
 def test_build_summary_includes_persisted_web_intel_summary(monkeypatch):
     captured = {"finding_sql": None}
 
