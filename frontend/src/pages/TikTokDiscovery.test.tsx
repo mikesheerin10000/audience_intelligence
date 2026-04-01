@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { invalidateCache } from "../lib/api";
@@ -97,9 +97,15 @@ function makeUnifiedAlert(id: number, source: UnifiedAlert["source"] = "tiktok_g
   };
 }
 
+function TopicRouteProbe() {
+  const location = useLocation();
+  return <div data-testid="topic-route">{`${location.pathname}${location.search}`}</div>;
+}
+
 describe("TikTokDiscovery", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
   let scrollIntoViewSpy: ReturnType<typeof vi.fn>;
+  let trackResponse: { topic_id: number; job_id: string | null };
   const requestedUrls: string[] = [];
   const trackBodies: Array<Record<string, unknown>> = [];
 
@@ -108,6 +114,7 @@ describe("TikTokDiscovery", () => {
     sessionStorage.clear();
     requestedUrls.length = 0;
     trackBodies.length = 0;
+    trackResponse = { topic_id: 91, job_id: null };
     latestJobConsoleProps = null;
     scrollIntoViewSpy = vi.fn();
     Object.defineProperty(Element.prototype, "scrollIntoView", {
@@ -307,7 +314,7 @@ describe("TikTokDiscovery", () => {
               JSON.parse(String(init.body)) as Record<string, unknown>,
             );
           }
-          return jsonResponse({ topic_id: 91, job_id: null });
+          return jsonResponse(trackResponse);
         }
 
         return jsonResponse({ items: [] });
@@ -962,10 +969,15 @@ describe("TikTokDiscovery", () => {
     expect(screen.getByRole("button", { name: "Hide group observations" })).toBeTruthy();
   });
 
-  it("tracks all contributing groups from the aggregate drawer", async () => {
+  it("tracks all contributing groups from the aggregate drawer and carries the setup job to the topic page", async () => {
+    trackResponse = { topic_id: 91, job_id: "job-track-91" };
+
     render(
-      <MemoryRouter>
-        <TikTokDiscovery />
+      <MemoryRouter initialEntries={["/tiktok"]}>
+        <Routes>
+          <Route path="/tiktok" element={<TikTokDiscovery />} />
+          <Route path="/topics/:id" element={<TopicRouteProbe />} />
+        </Routes>
       </MemoryRouter>,
     );
 
@@ -983,10 +995,14 @@ describe("TikTokDiscovery", () => {
           book_title: "Skybound",
           book_author: "N. Ray",
           group_ids: [11, 12],
-          auto_setup: false,
+          auto_setup: true,
         },
       ]);
     });
+
+    expect((await screen.findByTestId("topic-route")).textContent).toBe(
+      "/topics/91?job_id=job-track-91",
+    );
   });
 
   it("shows explicit corroboration source states in the book drawer", async () => {
