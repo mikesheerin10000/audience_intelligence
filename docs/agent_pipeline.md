@@ -260,6 +260,37 @@ any alerts that are still `pending` or `NULL` triage status from the last 30
 days. This catches alerts where triage failed on first attempt. It does NOT
 re-run corroboration -- it re-scores using existing corroboration data.
 
+---
+
+## Demo Audit and Remediation
+
+For demo prep and post-incident cleanup, the repository now includes two
+operator scripts:
+
+- `scripts/audit_demo_data.py`
+  - read-only JSON report
+  - flags promoted alerts whose AI Brief mentions sources that are not present
+    in the current corroboration payload
+  - flags topics with configured sources that have no backing snapshot data
+  - flags discovery alerts whose deep-link target is stale or no longer
+    reviewable
+  - flags tracked topics with Goodreads enabled but no meaningful monthly
+    review history
+- `scripts/remediate_demo_data.py`
+  - safe by default: does nothing unless explicit action flags are passed
+  - `--dismiss-stale-discoveries`
+  - `--rerun-goodreads-backfills`
+  - `--clear-ai-brief-conflicts`
+  - `--prune-dead-sources`
+
+Recommended operator flow:
+
+1. Run `python -m scripts.audit_demo_data` and inspect the JSON report.
+2. Decide which class of drift actually needs correction for the upcoming demo.
+3. Re-run with `python -m scripts.remediate_demo_data` plus only the specific
+   mutation flags you want.
+4. Re-run the audit and confirm the targeted issue count dropped.
+
 ### Step 4c: Rescue For Stranded Alerts
 
 Recent book alerts can also be rescued outside the daily pipeline via
