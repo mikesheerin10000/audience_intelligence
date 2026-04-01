@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { relativeDate } from "../lib/dates";
@@ -24,8 +25,12 @@ const SOURCE_FALLBACK_PATHS: Record<string, string> = {
 
 export default function AgentFindingsCard({
   finding,
+  headerControl,
+  actions,
 }: {
   finding: AgentFinding;
+  headerControl?: ReactNode;
+  actions?: ReactNode;
 }) {
   const sourceLabel = SOURCE_LABELS[finding.source] || finding.source;
   const improvementPct =
@@ -72,6 +77,7 @@ export default function AgentFindingsCard({
   return (
     <div className="agent-finding-card">
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+        {headerControl}
         <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
           {sourceLabel.toUpperCase()}
         </span>
@@ -116,6 +122,11 @@ export default function AgentFindingsCard({
         <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
           {finding.triage_reasons.slice(0, 3).join(" / ")}
         </p>
+      )}
+      {actions && (
+        <div className="button-row" style={{ marginTop: "0.65rem", flexWrap: "wrap" }}>
+          {actions}
+        </div>
       )}
     </div>
   );
