@@ -5,6 +5,7 @@ import { getJson, postJson } from "../lib/api";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type { KindleCategory, KindleCategoryHistory } from "../lib/types";
 import BookSearchBar from "../components/BookSearchBar";
+import CheckboxField from "../components/CheckboxField";
 import JobConsole from "../components/JobConsole";
 import Breadcrumb from "../components/Breadcrumb";
 import PageHeader from "../components/PageHeader";
@@ -237,21 +238,23 @@ export default function KindleDiscovery() {
             </label>
             <div className="transfer-list">
               {availableCategories.map((cat) => (
-                <label key={cat.id} className="category-item">
-                  <input
-                    type="checkbox"
-                    checked={selectedAvailable.includes(cat.id)}
-                    onChange={() =>
-                      setSelectedAvailable((prev) =>
-                        prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id]
-                      )
-                    }
-                  />
-                  <span>
-                    {cat.category_path ?? `${cat.parent_path ?? "Other"} · ${cat.category_name}`}
-                  </span>
-                  <span className="muted">{cat.amazon_node_id}</span>
-                </label>
+                <CheckboxField
+                  key={cat.id}
+                  className="category-item"
+                  checked={selectedAvailable.includes(cat.id)}
+                  onChange={() =>
+                    setSelectedAvailable((prev) =>
+                      prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id]
+                    )
+                  }
+                >
+                  <>
+                    <span>
+                      {cat.category_path ?? `${cat.parent_path ?? "Other"} · ${cat.category_name}`}
+                    </span>
+                    <span className="muted">{cat.amazon_node_id}</span>
+                  </>
+                </CheckboxField>
               ))}
               {!availableCategories.length && <p className="muted">No matches.</p>}
             </div>
@@ -283,21 +286,23 @@ export default function KindleDiscovery() {
             />
             <div className="transfer-list">
               {trackedCategories.map((cat) => (
-                <label key={cat.id} className="category-item">
-                  <input
-                    type="checkbox"
-                    checked={selectedTracked.includes(cat.id)}
-                    onChange={() =>
-                      setSelectedTracked((prev) =>
-                        prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id]
-                      )
-                    }
-                  />
-                  <span>
-                    {cat.category_path ?? `${cat.parent_path ?? "Other"} · ${cat.category_name}`}
-                  </span>
-                  <span className="muted">{cat.amazon_node_id}</span>
-                </label>
+                <CheckboxField
+                  key={cat.id}
+                  className="category-item"
+                  checked={selectedTracked.includes(cat.id)}
+                  onChange={() =>
+                    setSelectedTracked((prev) =>
+                      prev.includes(cat.id) ? prev.filter((id) => id !== cat.id) : [...prev, cat.id]
+                    )
+                  }
+                >
+                  <>
+                    <span>
+                      {cat.category_path ?? `${cat.parent_path ?? "Other"} · ${cat.category_name}`}
+                    </span>
+                    <span className="muted">{cat.amazon_node_id}</span>
+                  </>
+                </CheckboxField>
               ))}
               {!trackedCategories.length && <p className="muted">No tracked categories.</p>}
             </div>

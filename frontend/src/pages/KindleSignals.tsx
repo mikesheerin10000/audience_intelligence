@@ -5,6 +5,7 @@ import { getJson, postJson } from "../lib/api";
 import { relativeDate } from "../lib/dates";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type { JobStatus, KindleCategory, UnifiedAlert } from "../lib/types";
+import CheckboxField from "../components/CheckboxField";
 import PageHeader from "../components/PageHeader";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
 import BookSearchBar from "../components/BookSearchBar";
@@ -139,6 +140,7 @@ export default function KindleSignals() {
   const [scanLatestLine, setScanLatestLine] = useState<string | null>(null);
   const [scanNowMs, setScanNowMs] = useState<number>(() => Date.now());
   const [alertsLoading, setAlertsLoading] = useState(true);
+  const [hasLoadedInitialAlerts, setHasLoadedInitialAlerts] = useState(false);
   const [countsLoading, setCountsLoading] = useState(true);
   const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [categoriesError, setCategoriesError] = useState(false);
@@ -281,17 +283,33 @@ export default function KindleSignals() {
   }, [activeTab, maxAgeDays, sortOrder, page, filterTriage, searchParams, setSearchParams]);
 
   useEffect(() => {
+    let cancelled = false;
     setCountsLoading(true);
     getJson<Record<string, number | string>>(`/api/alerts/counts?_=${refreshKey}${ageQuery}&source=kindle`)
-      .then((resp) => setCounts(resp))
-      .catch(() => setError("Failed to load alert counts"))
-      .finally(() => setCountsLoading(false));
+      .then((resp) => {
+        if (!cancelled) setCounts(resp);
+      })
+      .catch(() => {
+        if (!cancelled) setError("Failed to load alert counts");
+      })
+      .finally(() => {
+        if (!cancelled) setCountsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKey, ageQuery]);
 
   useEffect(() => {
+    let cancelled = false;
     getJson<Record<string, { count: number }>>(`/api/alerts/triage-summary?max_age_days=${maxAgeDays || 9999}&source=kindle&status=${activeTab}`)
-      .then((data) => setTriageSummary(data))
+      .then((data) => {
+        if (!cancelled) setTriageSummary(data);
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [refreshKey, maxAgeDays, activeTab]);
 
   useEffect(() => {
@@ -311,6 +329,7 @@ export default function KindleSignals() {
   const [alertTotal, setAlertTotal] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     setError(null);
     setAlertsLoading(true);
     const offsetParam = `&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
@@ -318,11 +337,21 @@ export default function KindleSignals() {
       `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageQuery}&source=kindle${offsetParam}${advancedFilterQuery}&_=${refreshKey}`
     )
       .then((resp) => {
+        if (cancelled) return;
         setAlerts(resp.items);
         setAlertTotal(resp.total);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load alerts"))
-      .finally(() => setAlertsLoading(false));
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load alerts");
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setAlertsLoading(false);
+        setHasLoadedInitialAlerts(true);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page]);
 
   const [scanMessage, setScanMessage] = useState<string | null>(null);
@@ -416,7 +445,7 @@ export default function KindleSignals() {
       nextStatus === "dismissed"
         ? "Dismissed"
         : nextStatus === "new"
-          ? "Restored to New"
+          ? "Restored"
           : `Moved to ${nextStatus}`;
     showToast(
       actionLabel,
@@ -465,7 +494,9 @@ export default function KindleSignals() {
       refreshAlerts();
       if (successCount > 0 && failCount === 0) {
         showToast(
-          `${successCount} alert${successCount === 1 ? "" : "s"} updated to ${nextStatus === "dismissed" ? "Dismissed" : "New"}.`
+          nextStatus === "dismissed"
+            ? `${successCount} alert${successCount === 1 ? "" : "s"} updated to Dismissed.`
+            : `${successCount} alert${successCount === 1 ? "" : "s"} restored.`
         );
       } else if (successCount > 0) {
         showToast(
@@ -743,7 +774,8 @@ export default function KindleSignals() {
   const showLatestLogLine = scanLatestLine && scanLatestLine !== scanProgressMessage;
   const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
   // Skeletons are only for first paint; subsequent refetches keep content visible.
-  const isInitialLoading = alertsLoading;
+  const isInitialLoading = alertsLoading && !hasLoadedInitialAlerts;
+  const isRefreshingAlerts = alertsLoading && hasLoadedInitialAlerts;
   const scanDisabled = categoriesLoading || categoriesError || trackedCategories.length === 0;
   const trackedCategoriesLabel = categoriesLoading
     ? "Loading categories..."
@@ -1040,6 +1072,11 @@ export default function KindleSignals() {
               <button className="button ghost" onClick={refreshAlerts}>
                 Refresh
               </button>
+              {isRefreshingAlerts && (
+                <span className="chip muted" role="status" aria-live="polite" aria-atomic="true">
+                  Refreshing...
+                </span>
+              )}
               <button
                 className="button ghost"
                 onClick={() => setFiltersOpen((v) => !v)}
@@ -1119,14 +1156,13 @@ export default function KindleSignals() {
                   ))}
                 </select>
               </label>
-              <label style={{ display: "flex", alignItems: "flex-end", gap: "0.3rem", fontSize: "0.85rem", paddingBottom: "0.2rem" }}>
-                <input
-                  type="checkbox"
-                  checked={filterTrackedOnly}
-                  onChange={(e) => setFilterTrackedOnly(e.target.checked)}
-                />
-                <span>Tracked only</span>
-              </label>
+              <CheckboxField
+                checked={filterTrackedOnly}
+                onChange={(e) => setFilterTrackedOnly(e.target.checked)}
+                style={{ alignSelf: "flex-end", fontSize: "0.85rem" }}
+              >
+                Tracked only
+              </CheckboxField>
               <button
                 className="button ghost"
                 style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
@@ -1163,14 +1199,14 @@ export default function KindleSignals() {
             <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
               <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
                 <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
-                    <input
-                      type="checkbox"
-                      checked={allSelectedOnPage}
-                      onChange={(e) => handleSelectPage(e.target.checked, idsOnPage)}
-                    />
+                  <CheckboxField
+                    checked={allSelectedOnPage}
+                    onChange={(e) => handleSelectPage(e.target.checked, idsOnPage)}
+                    stopClickPropagation
+                    style={{ fontSize: "0.85rem" }}
+                  >
                     Select page
-                  </label>
+                  </CheckboxField>
                   <span className="muted" style={{ fontSize: "0.85rem" }}>
                     {selectedCount} selected
                   </span>
@@ -1234,23 +1270,16 @@ export default function KindleSignals() {
                   alert={alert}
                   hiddenCorroborationSources={["instagram"]}
                   headerControl={(
-                    <label
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: "0.3rem",
-                        fontSize: "0.75rem",
-                        opacity: 0.85,
-                      }}
+                    <CheckboxField
+                      className="checkbox-field--subtle"
+                      checked={selectedAlertIds.has(alert.id)}
+                      onChange={() => handleToggleSelection(alert.id)}
+                      aria-label={`Select alert ${alert.id}`}
+                      stopClickPropagation
+                      style={{ fontSize: "0.75rem", opacity: 0.85 }}
                     >
-                      <input
-                        type="checkbox"
-                        checked={selectedAlertIds.has(alert.id)}
-                        onChange={() => handleToggleSelection(alert.id)}
-                        aria-label={`Select alert ${alert.id}`}
-                      />
                       Select
-                    </label>
+                    </CheckboxField>
                   )}
                   actions={
                     <>

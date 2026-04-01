@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import CheckboxField from "../components/CheckboxField";
 import PageHeader from "../components/PageHeader";
 import { getJson, postJson } from "../lib/api";
 
@@ -151,26 +152,22 @@ export default function DigestSettings() {
               style={{ width: "100%" }}
             />
           </label>
-          <label htmlFor="digest-email-enabled" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <input
-              id="digest-email-enabled"
-              type="checkbox"
-              checked={digestEmailEnabled}
-              disabled={!hasEmailAddress}
-              onChange={(e) => setDigestEmailEnabled(e.target.checked)}
-            />
+          <CheckboxField
+            id="digest-email-enabled"
+            checked={digestEmailEnabled}
+            disabled={!hasEmailAddress}
+            onChange={(e) => setDigestEmailEnabled(e.target.checked)}
+          >
             Enable digest emails
-          </label>
-          <label htmlFor="alert-email-enabled" style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-            <input
-              id="alert-email-enabled"
-              type="checkbox"
-              checked={alertEmailEnabled}
-              disabled={!hasEmailAddress}
-              onChange={(e) => setAlertEmailEnabled(e.target.checked)}
-            />
+          </CheckboxField>
+          <CheckboxField
+            id="alert-email-enabled"
+            checked={alertEmailEnabled}
+            disabled={!hasEmailAddress}
+            onChange={(e) => setAlertEmailEnabled(e.target.checked)}
+          >
             Enable alert and rescue emails
-          </label>
+          </CheckboxField>
           {!hasEmailAddress && (
             <p className="muted" style={{ fontSize: "0.8rem" }}>
               Add an email address first
