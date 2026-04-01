@@ -84,6 +84,32 @@ def _topic_book_note(primary_asin: str | None) -> dict[str, object | None]:
     }
 
 
+def _has_meaningful_source_config(value: object) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return True
+    if isinstance(value, list):
+        return any(_has_meaningful_source_config(item) for item in value)
+    if isinstance(value, dict):
+        return any(_has_meaningful_source_config(item) for item in value.values())
+    return False
+
+
+def _display_source_config(source_config: object) -> dict[str, object]:
+    if not isinstance(source_config, dict):
+        return {}
+    return {
+        key: value
+        for key, value in source_config.items()
+        if _has_meaningful_source_config(value)
+    }
+
+
 def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
     rows = _safe_query(
         """
@@ -293,6 +319,7 @@ def get_topic(topic_id: int):
     topic = rows[0]
     topic.update(_topic_book_note(_topic_primary_asin(topic.get("source_config"))))
     topic.update(_topic_web_intel(topic_id))
+    topic["source_config"] = _display_source_config(topic.get("source_config"))
     return topic
 
 

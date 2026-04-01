@@ -5,7 +5,15 @@ import { getJson, postJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
 import { fmtNum, renderableAiBrief } from "../lib/format";
-import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "../lib/sources";
+import {
+  SOURCES,
+  displaySourceConfig,
+  configuredSourceIds as configuredSourceIdsFromConfig,
+  hasRenderableMetricRows,
+  resolveSourceColor,
+  friendlyMetricLabel,
+  getChartMeta,
+} from "../lib/sources";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
@@ -78,27 +86,6 @@ const METRIC_SHORT_LABELS: Record<string, string> = {
   broader_comments_per_day: "comments/day",
   subscriber_count: "subscribers",
 };
-
-const SOURCE_CONFIG_VISIBILITY_MAP: Record<string, string[]> = {
-  keepa: ["kindle"],
-  kindle: ["kindle"],
-  reddit: ["reddit"],
-  google_trends: ["google_trends"],
-  wikipedia: ["wikipedia"],
-  ao3: ["ao3"],
-  goodreads: ["goodreads"],
-  tumblr: ["tumblr"],
-  amazon_reviews: ["amazon_reviews"],
-  bluesky: ["bluesky"],
-  openlibrary: ["openlibrary"],
-  tmdb: ["tmdb"],
-  google_books: ["google_books"],
-  arctic_shift: ["arctic_shift"],
-  instagram: ["instagram"],
-  threads: ["threads"],
-  tiktok: ["tiktok"],
-};
-
 
 function RedditPanel({
   title,
@@ -855,16 +842,15 @@ export default function TopicDetailPage() {
   }, [latestSignals]);
 
   const configuredSourceIds = useMemo(() => {
-    const configured = new Set<string>();
-    const sourceConfig = topic?.source_config;
-    if (!sourceConfig || typeof sourceConfig !== "object") return configured;
-
-    for (const key of Object.keys(sourceConfig)) {
-      const mappedSources = SOURCE_CONFIG_VISIBILITY_MAP[key] ?? [key];
-      mappedSources.forEach((sourceId) => configured.add(sourceId));
-    }
-    return configured;
+    return configuredSourceIdsFromConfig(
+      (topic?.source_config as Record<string, unknown> | null | undefined) ?? null,
+    );
   }, [topic?.source_config]);
+  const visibleSourceConfig = useMemo(() => (
+    displaySourceConfig(
+      (topic?.source_config as Record<string, unknown> | null | undefined) ?? null,
+    )
+  ), [topic?.source_config]);
 
   const lastRefreshDate = topic?.updated_at ?? null;
 
@@ -900,17 +886,16 @@ export default function TopicDetailPage() {
 
   const sourceHasData = useCallback((source: string) => {
     const actualSource = source === "amazon_reviews" ? "kindle" : source;
-    const metricNames = Object.keys(metricsBySource[actualSource] ?? {});
     const latestRows = latestBySource[actualSource] ?? [];
+    const metricRows = Object.values(metricsBySource[actualSource] ?? {}).map((series) => ({
+      metric_name: series.metricName,
+      metric_value: series.values[series.values.length - 1] ?? null,
+    }));
 
-    if (source === "amazon_reviews") {
-      return (
-        metricNames.some((name) => name.startsWith("review_count_"))
-        || latestRows.some((row) => row.metric_name.startsWith("review_count_"))
-      );
-    }
-
-    return metricNames.length > 0 || latestRows.length > 0;
+    return (
+      hasRenderableMetricRows(source, metricRows) ||
+      hasRenderableMetricRows(source, latestRows)
+    );
   }, [latestBySource, metricsBySource]);
 
   const visibleSources = useMemo(() => (
@@ -1016,8 +1001,8 @@ export default function TopicDetailPage() {
           <p className="subtitle">Corroborate Kindle with other signals.</p>
         </div>
         <div className="button-row">
-          {topic?.source_config && Object.keys(topic.source_config).length > 0 && (
-            <span className="chip">{Object.keys(topic.source_config).length} sources configured</span>
+          {configuredSourceIds.size > 0 && (
+            <span className="chip">{configuredSourceIds.size} sources configured</span>
           )}
           {lastRefreshDate && (
             <span className="chip muted">Updated: {relativeDate(lastRefreshDate)}</span>
@@ -1028,7 +1013,7 @@ export default function TopicDetailPage() {
           <button className="button ghost" onClick={handleSetup} disabled={settingUp || !!jobId}>
             {settingUp
               ? "Starting..."
-              : topic?.source_config && Object.keys(topic.source_config).length > 0
+              : configuredSourceIds.size > 0
                 ? "Re-run source setup"
                 : "Set up sources"}
           </button>
@@ -1061,13 +1046,13 @@ export default function TopicDetailPage() {
             <span className="chip muted">ID: {topic.id}</span>
           </div>
           {topic.description && <p className="muted">{topic.description}</p>}
-          {topic.source_config && Object.keys(topic.source_config).length > 0 && (
+          {Object.keys(visibleSourceConfig).length > 0 && (
             <details style={{ marginTop: "0.75rem" }}>
               <summary className="muted" style={{ cursor: "pointer" }}>
-                Source identifiers ({Object.keys(topic.source_config).length} configured)
+                Source identifiers ({configuredSourceIds.size} configured)
               </summary>
               <pre style={{ marginTop: "0.5rem", fontSize: "0.8rem", whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
-                {JSON.stringify(topic.source_config, null, 2)}
+                {JSON.stringify(visibleSourceConfig, null, 2)}
               </pre>
             </details>
           )}

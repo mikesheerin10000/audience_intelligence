@@ -1,3 +1,5 @@
+import { isRenderableCorroborationSource } from "./sources";
+
 export function fmtNum(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -152,7 +154,10 @@ export function visibleCorroborationEntries(
   if (!corroboration) return [];
   const hidden = new Set(hiddenSources);
   return Object.entries(corroboration).filter(
-    ([key]) => !CORROBORATION_META_KEYS.has(key) && !hidden.has(key),
+    ([key, value]) =>
+      !CORROBORATION_META_KEYS.has(key) &&
+      !hidden.has(key) &&
+      isRenderableCorroborationSource(key, value),
   );
 }
 

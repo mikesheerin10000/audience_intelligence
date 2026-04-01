@@ -238,6 +238,39 @@ describe("BookDetail Instagram corroboration", () => {
     expect(screen.queryByText(/Reddit is doing most of the work/i)).toBeNull();
   });
 
+  it("hides stale zero-only Google Trends from the visible corroboration count", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/kindle/book/B000TEST/summary")) {
+        return jsonResponse(
+          buildBookResponse({
+            reddit: { recent_posts: 2, unique_subreddits: 1 },
+            google_trends: {
+              recent_avg: 0,
+              data_points: 1,
+              latest_date: "2026-01-01",
+            },
+            serpapi_news: {
+              matched_results: 2,
+              unique_sources: 2,
+              items: [],
+            },
+          }),
+        );
+      }
+      return jsonResponse({});
+    });
+
+    await renderBookDetail();
+
+    expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
+    fireEvent.click(screen.getByText(/Corroboration \(1 source\)/));
+
+    expect(screen.getByText("Google News")).toBeTruthy();
+    expect(screen.queryByText("Google Trends")).toBeNull();
+    expect(screen.queryByText("Reddit")).toBeNull();
+  });
+
   it("renders Instagram empty-state copy instead of raw JSON", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
