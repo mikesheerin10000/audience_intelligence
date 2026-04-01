@@ -775,6 +775,7 @@ export default function KindleSignals() {
   const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
   // Skeletons are only for first paint; subsequent refetches keep content visible.
   const isInitialLoading = alertsLoading && !hasLoadedInitialAlerts;
+  const isRefreshingAlerts = alertsLoading && hasLoadedInitialAlerts;
   const scanDisabled = categoriesLoading || categoriesError || trackedCategories.length === 0;
   const trackedCategoriesLabel = categoriesLoading
     ? "Loading categories..."
@@ -1071,6 +1072,11 @@ export default function KindleSignals() {
               <button className="button ghost" onClick={refreshAlerts}>
                 Refresh
               </button>
+              {isRefreshingAlerts && (
+                <span className="chip muted" role="status" aria-live="polite" aria-atomic="true">
+                  Refreshing...
+                </span>
+              )}
               <button
                 className="button ghost"
                 onClick={() => setFiltersOpen((v) => !v)}
@@ -1153,7 +1159,7 @@ export default function KindleSignals() {
               <CheckboxField
                 checked={filterTrackedOnly}
                 onChange={(e) => setFilterTrackedOnly(e.target.checked)}
-                containerStyle={{ alignSelf: "flex-end", fontSize: "0.85rem" }}
+                style={{ alignSelf: "flex-end", fontSize: "0.85rem" }}
               >
                 Tracked only
               </CheckboxField>
@@ -1197,7 +1203,7 @@ export default function KindleSignals() {
                     checked={allSelectedOnPage}
                     onChange={(e) => handleSelectPage(e.target.checked, idsOnPage)}
                     stopClickPropagation
-                    containerStyle={{ fontSize: "0.85rem" }}
+                    style={{ fontSize: "0.85rem" }}
                   >
                     Select page
                   </CheckboxField>
@@ -1270,7 +1276,7 @@ export default function KindleSignals() {
                       onChange={() => handleToggleSelection(alert.id)}
                       aria-label={`Select alert ${alert.id}`}
                       stopClickPropagation
-                      containerStyle={{ fontSize: "0.75rem", opacity: 0.85 }}
+                      style={{ fontSize: "0.75rem", opacity: 0.85 }}
                     >
                       Select
                     </CheckboxField>

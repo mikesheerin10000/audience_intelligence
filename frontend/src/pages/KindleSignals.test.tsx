@@ -509,6 +509,8 @@ describe("KindleSignals bulk actions", () => {
     await waitFor(() => {
       expect(alertListRequests).toBe(2);
     });
+    expect(screen.getByText("Refreshing...")).toBeTruthy();
+    expect(screen.getByText("Alert 1")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select alert 1" }));
     fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));

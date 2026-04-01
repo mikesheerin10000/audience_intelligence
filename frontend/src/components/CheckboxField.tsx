@@ -12,7 +12,7 @@ type CheckboxFieldProps = Omit<
   children?: ReactNode;
   className?: string;
   labelClassName?: string;
-  containerStyle?: CSSProperties;
+  style?: CSSProperties;
   stopClickPropagation?: boolean;
 };
 
@@ -35,7 +35,7 @@ export default function CheckboxField({
   children,
   className,
   labelClassName,
-  containerStyle,
+  style,
   disabled,
   stopClickPropagation = false,
   ...inputProps
@@ -51,17 +51,14 @@ export default function CheckboxField({
         className,
         disabled && "is-disabled",
       )}
-      style={containerStyle}
+      style={style}
       onClick={stopEvent}
-      onMouseDown={stopEvent}
     >
       <input
         {...inputProps}
         type="checkbox"
         disabled={disabled}
         className="checkbox-field__input"
-        onClick={stopEvent}
-        onMouseDown={stopEvent}
       />
       {children != null && renderLabelContent(children, labelClassName)}
     </label>
