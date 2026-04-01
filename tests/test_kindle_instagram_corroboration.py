@@ -901,6 +901,96 @@ def test_corroborate_spike_can_include_instagram_payload_when_enabled(monkeypatc
     assert payload["instagram"]["generated_hashtags"] == ["fourthwing"]
 
 
+def test_corroborate_spike_includes_web_intel_in_automatic_results(monkeypatch):
+    monkeypatch.setattr(
+        corroboration, "corroborate_google_trends", lambda title, author: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_serpapi_news", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_serpapi_organic", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_wikipedia", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "corroborate_reddit", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration, "_corroborate_tiktok", lambda title, author=None: None
+    )
+    monkeypatch.setattr(
+        corroboration,
+        "corroborate_web_intel",
+        lambda title, author=None: {
+            "buzz_summary": "A small but intense fandom is driving repeat discussion.",
+            "signal_strength": "moderate",
+        },
+    )
+    captured = {}
+    monkeypatch.setattr(
+        corroboration,
+        "_generate_ai_digest",
+        lambda title, author, results: (
+            captured.setdefault("results", dict(results)),
+            "Niche-but-potent fandom signal.",
+        )[-1],
+    )
+
+    payload = corroboration.corroborate_spike(
+        "B000TEST", "Fourth Wing", "Rebecca Yarros"
+    )
+
+    assert payload["web_intel"]["signal_strength"] == "moderate"
+    assert captured["results"]["web_intel"]["buzz_summary"].startswith(
+        "A small but intense fandom"
+    )
+    assert payload["ai_digest"]["summary"] == "Niche-but-potent fandom signal."
+
+
+def test_generate_ai_digest_prompt_mentions_niche_fandom_hyperserve(monkeypatch):
+    monkeypatch.setattr(corroboration, "OPENROUTER_API_KEY", "test-openrouter")
+    captured = {}
+
+    class _FakeChatCompletions:
+        def create(self, model, max_tokens, messages):
+            captured["model"] = model
+            captured["max_tokens"] = max_tokens
+            captured["messages"] = messages
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content="Concise AI brief.")
+                    )
+                ]
+            )
+
+    class _FakeOpenAI:
+        def __init__(self, *args, **kwargs):
+            del args, kwargs
+            self.chat = SimpleNamespace(completions=_FakeChatCompletions())
+
+    monkeypatch.setitem(sys.modules, "openai", SimpleNamespace(OpenAI=_FakeOpenAI))
+
+    digest = corroboration._generate_ai_digest(
+        "Fourth Wing",
+        "Rebecca Yarros",
+        {
+            "reddit": {"recent_posts": 12, "unique_subreddits": 4},
+            "web_intel": {
+                "buzz_summary": "Reader theorizing is concentrated but intense.",
+                "signal_strength": "moderate",
+            },
+        },
+    )
+
+    assert digest == "Concise AI brief."
+    prompt = captured["messages"][0]["content"]
+    assert "niche but highly committed fandom" in prompt
+    assert "hyperserved by an adaptation" in prompt
+
+
 def test_refresh_instagram_endpoint_updates_corroboration(monkeypatch):
     captured = {}
 

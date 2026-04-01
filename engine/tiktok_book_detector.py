@@ -17,6 +17,7 @@ from engine.corroboration import (
     corroborate_instagram_for_book,
     corroborate_serpapi_news,
     corroborate_serpapi_organic,
+    corroborate_web_intel,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ TIKTOK_BOOK_CORROBORATION_SOURCES = (
     "wikipedia",
     "reddit",
     "kindle",
+    "web_intel",
     "instagram",
 )
 _EXACT_TITLE_CANDIDATE_LIMIT = 25
@@ -289,6 +291,7 @@ def _build_tiktok_book_corroboration_tasks(
         "wikipedia": lambda: corroborate_wikipedia(title, author),
         "reddit": lambda: corroborate_reddit(title, author),
         "kindle": lambda: _corroborate_kindle(title, author, as_of_date),
+        "web_intel": lambda: corroborate_web_intel(title, author),
     }
     if include_instagram:
         tasks["instagram"] = lambda: corroborate_instagram_for_book(None, title, author)

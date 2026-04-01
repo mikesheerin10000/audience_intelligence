@@ -1009,14 +1009,18 @@ def _corroborate_tiktok(title, author=None):
 _WEB_INTEL_PROMPT = """\
 You are an entertainment industry research assistant. Given a book/IP title, \
 search the web for signs of growing cultural momentum -- viral moments, \
-fan community activity, media coverage, bestseller list appearances, and \
+fan community activity, niche fandom activity, underground or highly dedicated \
+reader communities, media coverage, bestseller list appearances, and \
 audience buzz. The goal is to find EARLY signals of rising interest, before \
-any adaptation deal is public.
+any adaptation deal is public, including cases where a title may not be \
+mainstream yet but has an unusually committed core fandom.
 
 Rules:
 - Search for recent news articles, social media buzz, fan discussions, \
-bestseller coverage, and trade press mentions about this title.
-- Focus on organic audience growth, viral trends, and cultural conversation.
+niche community activity, bestseller coverage, and trade press mentions \
+about this title.
+- Focus on organic audience growth, viral trends, concentrated fandom energy, \
+and cultural conversation.
 - Return JSON only with this exact structure:
 {
   "web_mentions": [
@@ -1028,10 +1032,17 @@ bestseller coverage, and trade press mentions about this title.
   "signal_strength": "none|weak|moderate|strong"
 }
 - signal_strength should reflect organic cultural momentum, NOT adaptation \
-deal status. A book with no deal but massive fan buzz is "strong". A book \
-with an announced deal but no organic conversation is "weak".
+deal status. A book with no deal but massive fan buzz or a highly active niche \
+fandom can be "strong". A book with an announced deal but no organic \
+conversation is "weak".
 - adaptation_status is informational context only -- report it if found, \
 but do not let it inflate signal_strength.
+- In buzz_summary, note whether the signal appears broad, niche-but-intense, \
+or mostly announcement-driven/noise.
+- Treat a small but unusually dedicated fandom as meaningful only when there \
+is evidence of repeat discussion, theorizing, recommendation loops, quote \
+sharing, fan art, casting chatter, or other signs of evangelism. Do not \
+overstate isolated pockets of chatter.
 - If you find nothing notable, return empty web_mentions and signal_strength "none".
 - Be factual. Do not fabricate articles or URLs.
 """
@@ -1167,9 +1178,13 @@ def _generate_ai_digest(title, author, corroboration):
             f'"{book_label}". Here is the cross-platform corroboration data:\n\n'
             + "\n".join(f"- {s}" for s in data_summary)
             + "\n\nWrite a 2-3 sentence executive briefing for a TV producer. "
-            "Focus on: what's driving the spike, how broad the signal is, "
-            "and whether this looks like a genuine cultural moment or noise. "
-            "Be direct and specific. No hedging."
+            "Focus on: what's driving the spike, how broad or concentrated the "
+            "signal is, whether this looks like a genuine cultural moment or "
+            "noise, and whether there is evidence of a niche but highly "
+            "committed fandom that could be strategically hyperserved by an "
+            "adaptation. Distinguish between broad mainstream breakout, "
+            "niche-but-potent fandom energy, and low-signal noise. Be direct "
+            "and specific. No hedging."
         )
 
         response = client.chat.completions.create(
@@ -1191,6 +1206,7 @@ def _build_spike_corroboration_tasks(asin, title, author, include_instagram):
         "wikipedia": lambda: corroborate_wikipedia(title, author),
         "reddit": lambda: corroborate_reddit(title, author),
         "tiktok": lambda: _corroborate_tiktok(title, author),
+        "web_intel": lambda: corroborate_web_intel(title, author),
     }
     if include_instagram:
         tasks["instagram"] = lambda: corroborate_instagram_for_book(asin, title, author)
