@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import CheckboxField from "../components/CheckboxField";
@@ -129,7 +129,6 @@ export default function WatchlistPortfolio() {
 
   useEffect(() => {
     let cancelled = false;
-    setSummaryReady(false);
     getJson<DashboardData>("/api/dashboard/summary")
       .then((payload) => {
         if (cancelled) return;
@@ -174,12 +173,13 @@ export default function WatchlistPortfolio() {
     };
   }, [data, error, refreshKey, summaryReady]);
 
-  const handleRewatch = useCallback(async (topicId: number) => {
+  async function handleRewatch(topicId: number) {
     if (rewatchingRef.current !== null) return;
     rewatchingRef.current = topicId;
     setRewatching(topicId);
     try {
       await postJson(`/api/topics/${topicId}/watchlist`, { active: true });
+      removeArchivedTopicsFromState([topicId]);
       setRefreshKey((current) => current + 1);
     } catch {
       setError("Failed to re-watch topic. Try again.");
@@ -187,7 +187,7 @@ export default function WatchlistPortfolio() {
       rewatchingRef.current = null;
       setRewatching(null);
     }
-  }, []);
+  }
 
   const topics = data?.topics ?? EMPTY_TOPICS;
   const portfolioSignals = data?.portfolio_signals ?? [];
@@ -239,6 +239,25 @@ export default function WatchlistPortfolio() {
     visibleArchived.length > 0 && visibleArchived.every((topic) => selectedArchivedTopicIds.has(topic.id));
   const trackedActionsBusy = trackedBulkUpdating || unwatchingTopicId !== null;
 
+  function removeTrackedTopicsFromState(topicIds: number[]) {
+    if (topicIds.length === 0) return;
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        topics: current.topics.filter((topic) => !topicIds.includes(topic.id)),
+        portfolio_signals: current.portfolio_signals.filter(
+          (signal) => signal.topic_id == null || !topicIds.includes(signal.topic_id),
+        ),
+      };
+    });
+  }
+
+  function removeArchivedTopicsFromState(topicIds: number[]) {
+    if (topicIds.length === 0) return;
+    setArchived((current) => current.filter((topic) => !topicIds.includes(topic.id)));
+  }
+
   useEffect(() => {
     const validIds = new Set(topics.map((topic) => topic.id));
     setSelectedTrackedTopicIds((current) => new Set([...current].filter((id) => validIds.has(id))));
@@ -251,6 +270,7 @@ export default function WatchlistPortfolio() {
 
   async function removeTrackedTopics(topicIds: number[]) {
     await postJson("/api/watchlist/remove", { topic_ids: topicIds });
+    removeTrackedTopicsFromState(topicIds);
     setRefreshKey((current) => current + 1);
   }
 
@@ -350,9 +370,11 @@ export default function WatchlistPortfolio() {
     setArchivedBulkUpdating(true);
     try {
       setError(null);
+      const topicIds = selectedArchivedTopics.map((topic) => topic.id);
       await postJson("/api/watchlist/add", {
-        topic_ids: selectedArchivedTopics.map((topic) => topic.id),
+        topic_ids: topicIds,
       });
+      removeArchivedTopicsFromState(topicIds);
       setSelectedArchivedTopicIds(new Set());
       setRefreshKey((current) => current + 1);
     } catch {

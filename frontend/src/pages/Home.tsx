@@ -189,7 +189,6 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false;
-    setSummaryReady(false);
     setAgentFindingsPage(1);
     setReviewQueuePage(1);
     getJson<DashboardData>("/api/dashboard/summary")
@@ -272,8 +271,31 @@ export default function Home() {
     setRefreshKey((current) => current + 1);
   }
 
+  function removeAgentFindingsFromState(topicIds: number[]) {
+    if (topicIds.length === 0) return;
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        agent_findings: current.agent_findings.filter((finding) => !topicIds.includes(finding.topic_id ?? -1)),
+      };
+    });
+  }
+
+  function removeReviewQueueFromState(findingIds: number[]) {
+    if (findingIds.length === 0) return;
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        review_queue: current.review_queue.filter((finding) => !findingIds.includes(finding.id)),
+      };
+    });
+  }
+
   async function removeTrackedTopics(topicIds: number[]) {
     await postJson("/api/watchlist/remove", { topic_ids: topicIds });
+    removeAgentFindingsFromState(topicIds);
     await refreshSummary();
   }
 
@@ -286,6 +308,7 @@ export default function Home() {
       ...unlinkedFindings.map((finding) =>
         postJson(`/api/alerts/${finding.id}/promote`, { auto_setup: false })),
     ]);
+    removeReviewQueueFromState(findings.map((finding) => finding.id));
     await refreshSummary();
   }
 
@@ -353,6 +376,7 @@ export default function Home() {
         selectedReviewQueue.map((finding) =>
           postJson(`/api/alerts/${finding.id}/status`, { status: "dismissed" })),
       );
+      removeReviewQueueFromState(selectedReviewQueue.map((finding) => finding.id));
       setSelectedReviewQueueIds(new Set());
       await refreshSummary();
     } catch (err) {
