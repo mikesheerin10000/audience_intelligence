@@ -47,6 +47,47 @@ def test_store_alert_upserts_same_day_kindle_rows(monkeypatch):
     )
 
 
+def test_find_existing_kindle_alert_only_looks_backward_within_cooldown(
+    monkeypatch,
+):
+    import engine.base_detector as base_detector
+
+    captured = {"sql": None, "params": None}
+
+    def fake_execute_query(sql, params=None):
+        captured["sql"] = _normalize_sql(sql)
+        captured["params"] = params
+        return []
+
+    monkeypatch.setattr(
+        base_detector, "execute_query", fake_execute_query, raising=False
+    )
+
+    result = base_detector._find_existing_kindle_alert(
+        base_detector.DetectedAlert(
+            source="kindle",
+            alert_type="bsr_spike",
+            subject_type="book",
+            subject_title="Duplicate Kindle Book",
+            subject_author="A. Author",
+            source_ref={"asin": "B000TEST", "book_id": 10, "category_id": 22},
+            spike_metric="bsr",
+            detected_date=date(2026, 3, 11),
+        )
+    )
+
+    assert result is None
+    assert "detected_date BETWEEN %s AND %s" not in captured["sql"]
+    assert "detected_date >= %s" in captured["sql"]
+    assert "detected_date <= %s" in captured["sql"]
+    assert captured["params"] == (
+        "B000TEST",
+        "bsr",
+        date(2026, 3, 4),
+        date(2026, 3, 11),
+    )
+
+
 @pytest.mark.parametrize("status", ["new", "promoted"])
 def test_store_unified_alert_refreshes_active_kindle_duplicates_within_cooldown(
     monkeypatch, status

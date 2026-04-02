@@ -57,8 +57,6 @@ def _find_existing_kindle_alert(alert: DetectedAlert) -> dict[str, object] | Non
         return None
 
     window_start = alert.detected_date - timedelta(days=KINDLE_ALERT_COOLDOWN_DAYS)
-    window_end = alert.detected_date + timedelta(days=KINDLE_ALERT_COOLDOWN_DAYS)
-
     rows = execute_query(
         """
         SELECT id, status
@@ -66,7 +64,8 @@ def _find_existing_kindle_alert(alert: DetectedAlert) -> dict[str, object] | Non
         WHERE source = 'kindle'
           AND source_ref->>'asin' = %s
           AND COALESCE(spike_metric, '') = COALESCE(%s, '')
-          AND detected_date BETWEEN %s AND %s
+          AND detected_date >= %s
+          AND detected_date <= %s
         ORDER BY detected_date DESC, id DESC
         LIMIT 1
         """,
@@ -74,7 +73,7 @@ def _find_existing_kindle_alert(alert: DetectedAlert) -> dict[str, object] | Non
             asin,
             alert.spike_metric,
             window_start,
-            window_end,
+            alert.detected_date,
         ),
     )
     if not rows:
