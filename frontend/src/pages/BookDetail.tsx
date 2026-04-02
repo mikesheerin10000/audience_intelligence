@@ -1,19 +1,14 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
-import { CORR_SOURCE_LABELS, renderableAiBrief, visibleCorroborationEntries } from "../lib/format";
+import { renderableAiBrief } from "../lib/format";
 import type { BookCategory, BookFullResponse } from "../lib/types";
+import { AiBriefCard } from "../components/CorroborationSection";
+import CorroborationSection from "../components/CorroborationSection";
 import Breadcrumb from "../components/Breadcrumb";
 import LineChart from "../components/LineChart";
 import ChartBoundary from "../components/ChartBoundary";
 import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
-import {
-  InstagramCorroborationDetails,
-  SerpapiNewsDetails,
-  SerpapiOrganicDetails,
-  TikTokCorroborationDetails,
-  WebIntelDetails,
-} from "../components/CorroborationDetails";
 
 export default function BookDetail() {
   const { asin } = useParams<{ asin: string }>();
@@ -218,23 +213,15 @@ export default function BookDetail() {
         </div>
       )}
 
-      {aiBrief.text && (
-        <div className="card" style={{ padding: "1rem", marginBottom: "1rem" }}>
-          <strong>AI Brief</strong>
-          {aiBrief.sourceCount > 0 && (
-            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.8rem" }}>
-              Based on {aiBrief.sourceCount} corroboration source{aiBrief.sourceCount === 1 ? "" : "s"}.
-            </p>
-          )}
-          <p style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
-            {aiBrief.text}
-          </p>
-        </div>
-      )}
+      <AiBriefCard summary={aiBrief.text} sourceCount={aiBrief.sourceCount} />
 
       {/* Corroboration */}
       {corroboration && Object.keys(corroboration).length > 0 && (
-        <CorroborationSection corroboration={corroboration} />
+        <CorroborationSection
+          corroboration={corroboration}
+          hiddenSources={["reddit"]}
+          style={{ marginBottom: "1.5rem" }}
+        />
       )}
     </div>
   );
@@ -280,69 +267,5 @@ function CategoryChartCard({
         />
       </ChartBoundary>
     </div>
-  );
-}
-
-function CorroborationSection({ corroboration }: { corroboration: Record<string, unknown> }) {
-  const sources = visibleCorroborationEntries(corroboration, ["reddit"]);
-  if (sources.length === 0) return null;
-
-  return (
-    <details style={{ marginBottom: "1.5rem" }}>
-      <summary style={{ cursor: "pointer", fontWeight: 600, marginBottom: "0.5rem" }}>
-        Corroboration ({sources.length} {sources.length === 1 ? "source" : "sources"})
-      </summary>
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-        {sources.map(([key, val]) => {
-          const label = CORR_SOURCE_LABELS[key] || key;
-          const d = val as Record<string, unknown>;
-          return (
-            <div key={key} className="card" style={{ padding: "0.5rem 0.75rem" }}>
-              <strong style={{ fontSize: "0.85rem" }}>{label}</strong>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.2rem", fontSize: "0.85rem" }}>
-                {key === "google_trends" && (
-                  <>
-                    {d.recent_avg != null && <span>Recent avg: <strong>{Number(d.recent_avg).toFixed(0)}</strong></span>}
-                    {d.data_points != null && <span className="muted">{String(d.data_points)} data points</span>}
-                  </>
-                )}
-                {key === "wikipedia" && (
-                  <>
-                    {d.avg_daily_views != null && <span>Avg daily views: <strong>{Number(d.avg_daily_views).toLocaleString()}</strong></span>}
-                    {d.total_views != null && <span>Total (30d): <strong>{Number(d.total_views).toLocaleString()}</strong></span>}
-                  </>
-                )}
-                {key === "serpapi_news" && (
-                  <SerpapiNewsDetails data={d} />
-                )}
-                {key === "serpapi_organic" && (
-                  <SerpapiOrganicDetails data={d} />
-                )}
-                {key === "reddit" && (
-                  <>
-                    {d.recent_posts != null && <span>Recent posts: <strong>{String(d.recent_posts)}</strong></span>}
-                    {d.unique_subreddits != null && <span>Subreddits: <strong>{String(d.unique_subreddits)}</strong></span>}
-                  </>
-                )}
-                {key === "tiktok" && (
-                  <TikTokCorroborationDetails data={d} />
-                )}
-                {key === "instagram" && (
-                  <InstagramCorroborationDetails data={d} />
-                )}
-                {key === "web_intel" && (
-                  <WebIntelDetails data={d} />
-                )}
-                {!["google_trends", "serpapi_news", "serpapi_organic", "wikipedia", "reddit", "tiktok", "instagram", "kindle", "web_intel"].includes(key) && (
-                  <pre style={{ fontSize: "0.75rem", whiteSpace: "pre-wrap", margin: 0 }}>
-                    {JSON.stringify(d, null, 2)}
-                  </pre>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </details>
   );
 }

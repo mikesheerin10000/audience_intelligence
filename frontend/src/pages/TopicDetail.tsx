@@ -18,6 +18,7 @@ import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import AlertCorroborationSection from "../components/AlertCorroborationSection";
+import { AiBriefCard, hasVisibleCorroborationSources } from "../components/CorroborationSection";
 import Breadcrumb from "../components/Breadcrumb";
 import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
 import ChartBoundary from "../components/ChartBoundary";
@@ -917,18 +918,14 @@ export default function TopicDetailPage() {
       configuredSourceIds.has(source.id) || sourceHasData(source.id)
     ))
   ), [configuredSourceIds, sourceHasData]);
-  const linkedAlertOrganicCorroboration =
-    linkedAlert?.corroboration?.serpapi_organic as Record<string, unknown> | null | undefined;
-  const aiBriefCorroboration = linkedAlertOrganicCorroboration
-    ? {
-      serpapi_organic: linkedAlertOrganicCorroboration,
-      ai_digest: linkedAlert?.corroboration?.ai_digest,
-    }
-    : topic?.ai_corroboration ?? null;
+  const aiBriefCorroboration = topic?.ai_corroboration ?? linkedAlert?.corroboration ?? null;
   const aiBrief = renderableAiBrief({
-    aiDigest: topic?.ai_digest,
+    aiDigest: topic?.ai_digest ?? linkedAlert?.corroboration?.ai_digest,
     corroboration: aiBriefCorroboration,
+    hiddenSources: ["reddit"],
   });
+  const hasLinkedAlertCorroboration =
+    hasVisibleCorroborationSources(linkedAlert?.corroboration, ["reddit"]);
   const errorDisplay = topicErrorDisplay(error);
 
   const handleWatchToggle = async () => {
@@ -1074,19 +1071,7 @@ export default function TopicDetailPage() {
         </div>
       )}
 
-      {aiBrief.text && (
-        <div className="card" style={{ marginBottom: "1rem" }}>
-          <strong>AI Brief</strong>
-          {aiBrief.sourceCount > 0 && (
-            <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.8rem" }}>
-              Based on {aiBrief.sourceCount} corroboration source{aiBrief.sourceCount === 1 ? "" : "s"}.
-            </p>
-          )}
-          <p style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
-            {aiBrief.text}
-          </p>
-        </div>
-      )}
+      <AiBriefCard summary={aiBrief.text} sourceCount={aiBrief.sourceCount} />
 
       {(topic?.web_intel_summary || webIntelLoading) && (
         <div className="card" style={{ marginBottom: "1rem" }}>
@@ -1113,10 +1098,11 @@ export default function TopicDetailPage() {
         />
       )}
 
-      {linkedAlertOrganicCorroboration && (
+      {linkedAlert && hasLinkedAlertCorroboration && (
         <div className="card" style={{ marginBottom: "1rem" }}>
           <AlertCorroborationSection
-            data={linkedAlertOrganicCorroboration}
+            corroboration={linkedAlert.corroboration}
+            hiddenSources={["reddit"]}
           />
         </div>
       )}

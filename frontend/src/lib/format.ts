@@ -193,3 +193,11 @@ export function renderableAiBrief({
     sourceCount,
   };
 }
+
+export function extractAiBriefSummary(
+  corroboration: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!corroboration) return null;
+  const digest = corroboration.ai_digest;
+  return normalizeAiBriefText(extractAiDigestRaw(digest));
+}

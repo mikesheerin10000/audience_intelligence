@@ -169,7 +169,7 @@ export default function KindleSignals() {
   // Advanced filters
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterSpikeType, setFilterSpikeType] = useState("");
-  const [filterCategoryId, setFilterCategoryId] = useState<number | null>(null);
+  const [filterCategoryName, setFilterCategoryName] = useState("");
   const [filterMinImprovement, setFilterMinImprovement] = useState("");
   const [filterMaxBsr, setFilterMaxBsr] = useState("");
   const [filterTrackedOnly, setFilterTrackedOnly] = useState(false);
@@ -200,6 +200,17 @@ export default function KindleSignals() {
   } | null>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
+  const trackedCategoryFilterOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const category of trackedCategories) {
+      const name = category.category_name?.trim();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      options.push(name);
+    }
+    return options.sort((left, right) => left.localeCompare(right));
+  }, [trackedCategories]);
 
   const refreshAlerts = useCallback(() => {
     setRefreshKey((k) => k + 1);
@@ -251,14 +262,14 @@ export default function KindleSignals() {
   const advancedFilterQuery = useMemo(() => {
     const parts: string[] = [];
     if (filterSpikeType) parts.push(`&spike_type=${encodeURIComponent(filterSpikeType)}`);
-    if (filterCategoryId != null) parts.push(`&category_id=${filterCategoryId}`);
+    if (filterCategoryName) parts.push(`&category_name=${encodeURIComponent(filterCategoryName)}`);
     if (filterMinImprovement) parts.push(`&min_improvement=${filterMinImprovement}`);
     if (filterMaxBsr) parts.push(`&max_bsr=${filterMaxBsr}`);
     if (filterTrackedOnly) parts.push("&tracked_only=true");
     if (filterKU != null) parts.push(`&kindle_unlimited=${filterKU}`);
     if (filterTriage) parts.push(`&triage_status=${encodeURIComponent(filterTriage)}`);
     return parts.join("");
-  }, [filterSpikeType, filterCategoryId, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU, filterTriage]);
+  }, [filterSpikeType, filterCategoryName, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU, filterTriage]);
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
@@ -1105,12 +1116,12 @@ export default function KindleSignals() {
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Category</span>
                 <select
-                  value={filterCategoryId ?? ""}
-                  onChange={(e) => setFilterCategoryId(e.target.value ? Number(e.target.value) : null)}
+                  value={filterCategoryName}
+                  onChange={(e) => setFilterCategoryName(e.target.value)}
                 >
                   <option value="">All</option>
-                  {trackedCategories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>{catLabel(cat)}</option>
+                  {trackedCategoryFilterOptions.map((categoryName) => (
+                    <option key={categoryName} value={categoryName}>{categoryName}</option>
                   ))}
                 </select>
               </label>
@@ -1168,7 +1179,7 @@ export default function KindleSignals() {
                 style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
                 onClick={() => {
                   setFilterSpikeType("");
-                  setFilterCategoryId(null);
+                  setFilterCategoryName("");
                   setFilterMinImprovement("");
                   setFilterMaxBsr("");
                   setFilterTrackedOnly(false);

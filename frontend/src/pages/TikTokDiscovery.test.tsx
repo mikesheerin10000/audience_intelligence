@@ -1235,7 +1235,97 @@ describe("TikTokDiscovery", () => {
     ).toBeNull();
   });
 
-  it("opens a stale inbox deep link even when the book is missing from current TikTok results", async () => {
+  it("opens the aggregate drawer for an inbox deep link even when the book is absent from current tables", async () => {
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      requestedUrls.push(url);
+
+      if (url.includes("/api/tiktok/groups/stats")) {
+        return jsonResponse({
+          items: [{ id: 11, name: "Romantasy", tracked: true, days_with_data: 18 }],
+        });
+      }
+
+      if (url.includes("/api/tiktok/groups")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 11,
+              name: "Romantasy",
+              hashtags: ["romantasy"],
+              tracked: true,
+              days_with_data: 18,
+              topic_id: null,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/trending") || url.includes("/api/tiktok/books/spiking")) {
+        return jsonResponse({ items: [] });
+      }
+
+      if (url.includes("/api/tiktok/books/detail?")) {
+        return jsonResponse({
+          mention: {
+            book_title: "Missing Book",
+            book_author: "N. Ray",
+            post_count: 3,
+            total_views: 150,
+            first_seen: "2026-02-01",
+            last_seen: "2026-03-15",
+            topic_id: null,
+          },
+          posts: [
+            {
+              tiktok_id: "missing-1",
+              author_id: "reader3",
+              author_name: "reader3",
+              description: "Missing Book is still getting recommended",
+              play_count: 150,
+              digg_count: 18,
+              share_count: 2,
+              comment_count: 4,
+              post_date: "2026-03-01",
+              snapshot_date: "2026-03-15",
+              group_id: 11,
+              book_title: "Missing Book",
+              book_author: "N. Ray",
+              observation_count: 1,
+              oldest_observation_date: "2026-03-15",
+              newest_observation_date: "2026-03-15",
+              max_play_count: 150,
+              observations: [],
+            },
+          ],
+          kindle_signals: [],
+          kindle_matches: [],
+          corroboration: {
+            serpapi_news: { matched_results: 1, unique_sources: 1 },
+          },
+          corroboration_state: "pending",
+          corroboration_updated_at: "2026-03-28T12:00:00Z",
+          corroboration_source_statuses: {
+            google_trends: { status: "pending" },
+            serpapi_news: { status: "matched" },
+          },
+          adaptation_buzz_score: null,
+          adaptation_sample_comments: [],
+        });
+      }
+
+      if (url.includes("/api/alerts?")) {
+        return jsonResponse({ items: [], total: 0 });
+      }
+
+      return jsonResponse({ items: [] });
+    });
     render(
       <MemoryRouter initialEntries={["/tiktok?book_title=Missing%20Book&group_id=11&source=inbox&view=discoveries"]}>
         <TikTokDiscovery />
@@ -1244,13 +1334,18 @@ describe("TikTokDiscovery", () => {
 
     expect(await screen.findByRole("heading", { name: "Missing Book" })).toBeTruthy();
     expect(
-      await screen.findByText("Inbox discovery not found in current TikTok results."),
+      await screen.findByRole("heading", { name: "Missing Book" }),
     ).toBeTruthy();
     expect(
-      document.querySelector('tr[data-discovery-highlight="true"]'),
-    ).toBeNull();
-    expect(
-      requestedUrls.some((url) => url.includes("/api/tiktok/books/detail?")),
+      requestedUrls.some(
+        (url) =>
+          url.includes("/api/tiktok/books/detail?") &&
+          url.includes("book_title=Missing+Book") &&
+          url.includes("group_id=11"),
+      ),
     ).toBe(true);
+    expect(
+      screen.queryByText("Inbox discovery not found in current TikTok results."),
+    ).toBeNull();
   });
 });

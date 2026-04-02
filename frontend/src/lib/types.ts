@@ -517,6 +517,7 @@ export type AgentFinding = {
   asin: string | null;
   group_ids?: number[] | null;
   book_title?: string | null;
+  category?: string | null;
 };
 
 export type DiscoveryConfig = {

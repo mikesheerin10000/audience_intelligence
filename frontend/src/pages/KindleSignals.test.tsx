@@ -428,6 +428,87 @@ describe("KindleSignals triage URL hydration and scoped API", () => {
   });
 });
 
+describe("KindleSignals category filtering", () => {
+  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let requestedUrls: string[];
+
+  beforeEach(() => {
+    invalidateCache();
+    sessionStorage.clear();
+    Object.defineProperty(window.Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    });
+    requestedUrls = [];
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      requestedUrls.push(url);
+      if (url.includes("/api/kindle/categories")) {
+        return emptyJson({
+          items: [
+            {
+              id: 827,
+              amazon_node_id: "827",
+              category_name: "LGBTQ+",
+              tracked: true,
+            },
+            {
+              id: 839,
+              amazon_node_id: "839",
+              category_name: "LGBTQ+",
+              tracked: false,
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/alerts/counts")) return emptyJson({ new: 0, dismissed: 0 });
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts?")) return emptyJson({ items: [], total: 0 });
+      return emptyJson({});
+    });
+  });
+
+  afterEach(() => {
+    invalidateCache();
+    sessionStorage.clear();
+    fetchSpy.mockRestore();
+  });
+
+  it("dedupes category options by display name and filters alerts by category_name", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+
+    const categorySelect = await screen.findByRole("combobox", { name: "Category" });
+    const lgbtqOptions = Array.from(categorySelect.querySelectorAll("option")).filter(
+      (option) => option.textContent === "LGBTQ+",
+    );
+    expect(lgbtqOptions).toHaveLength(1);
+
+    fireEvent.change(categorySelect, { target: { value: "LGBTQ+" } });
+
+    await waitFor(() => {
+      const alertUrl = requestedUrls.find(
+        (requestUrl) =>
+          requestUrl.includes("/api/alerts?") &&
+          requestUrl.includes("category_name=LGBTQ%2B"),
+      );
+      expect(alertUrl).toBeTruthy();
+      expect(alertUrl).not.toContain("category_id=");
+    });
+  });
+});
+
 describe("KindleSignals bulk actions", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
   let alertListRequests: number;

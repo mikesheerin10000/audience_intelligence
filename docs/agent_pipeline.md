@@ -27,6 +27,10 @@ Important distinction:
 - `triage_status='high'` means the alert cleared the corroboration threshold.
 - Appearing in the homepage "Agent Findings" section is a second step: dashboard curation.
 - Curated-out `high` alerts do **not** become Review Queue items. Review Queue is only for `medium` alerts.
+- Once surfaced, Agent Findings also has a per-user Inbox state: marking a title
+  `Seen` removes it from that user's Inbox without removing it from the tracked
+  Watchlist / Portfolio topic. The title can re-enter Agent Findings later if a
+  newer promoted alert is recorded for it.
 
 ### 2. Portfolio Signals (Tracked Topic Metrics)
 
@@ -247,6 +251,8 @@ items in the homepage "Agent Findings" section:
 - Remaining alerts are ranked by a dashboard priority function that blends
   corroboration rank, recent improvement, and recency
 - Duplicate sightings of the same book are collapsed
+- The current user's `Seen` state suppresses titles they already cleared, until
+  newer promoted evidence arrives for that same tracked topic
 - The homepage list is capped (`_DASHBOARD_FINDINGS_LIMIT`)
 
 This means:
