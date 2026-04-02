@@ -3,31 +3,33 @@ from __future__ import annotations
 import argparse
 import json
 
-from db.connection import execute_query, execute_write
+from db.connection import execute_batch, execute_query, execute_write
 from scripts import audit_demo_data, backfill_goodreads
 
 
 def dismiss_stale_discoveries(items: list[dict[str, object]]) -> int:
-    count = 0
-    for item in items:
-        alert_id = item.get("alert_id")
-        if alert_id is None:
-            continue
-        execute_write(
-            """
-            UPDATE discovery_alert
-            SET status = 'dismissed',
-                updated_at = NOW()
-            WHERE id = %s
-              AND status = 'new'
-            """,
-            [alert_id],
-        )
-        count += 1
-    return count
+    params_list = [
+        [alert_id]
+        for item in items
+        if (alert_id := item.get("alert_id")) is not None
+    ]
+    if not params_list:
+        return 0
+    return execute_batch(
+        """
+        UPDATE discovery_alert
+        SET status = 'dismissed',
+            updated_at = NOW()
+        WHERE id = %s
+          AND status = 'new'
+        """,
+        params_list,
+    )
 
 
 def rerun_goodreads_backfills(items: list[dict[str, object]]) -> int:
+    # Goodreads backfills fan out into their own ingest flow, so this step remains
+    # intentionally best-effort and item-wise rather than a single DB transaction.
     count = 0
     for item in items:
         topic_id = item.get("topic_id")
@@ -48,22 +50,22 @@ def rerun_goodreads_backfills(items: list[dict[str, object]]) -> int:
 
 
 def clear_ai_brief_conflicts(items: list[dict[str, object]]) -> int:
-    count = 0
-    for item in items:
-        alert_id = item.get("alert_id")
-        if alert_id is None:
-            continue
-        execute_write(
-            """
-            UPDATE discovery_alert
-            SET corroboration = COALESCE(corroboration, '{}'::jsonb) - 'ai_digest',
-                updated_at = NOW()
-            WHERE id = %s
-            """,
-            [alert_id],
-        )
-        count += 1
-    return count
+    params_list = [
+        [alert_id]
+        for item in items
+        if (alert_id := item.get("alert_id")) is not None
+    ]
+    if not params_list:
+        return 0
+    return execute_batch(
+        """
+        UPDATE discovery_alert
+        SET corroboration = COALESCE(corroboration, '{}'::jsonb) - 'ai_digest',
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        params_list,
+    )
 
 
 def prune_dead_topic_sources(items: list[dict[str, object]]) -> int:

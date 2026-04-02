@@ -190,6 +190,9 @@ def _dashboard_discovery_priority(discovery: dict[str, object], today: date) -> 
     if detected_date is not None:
         days_old = max((today - detected_date).days, 0)
 
+    # Rank actionable discoveries primarily by spike strength, then let recency
+    # and existing triage signal break ties without letting any single outlier
+    # dominate the list.
     priority = min(improvement, 2.5) * 10.0
     priority += max(0, 10 - days_old)
 

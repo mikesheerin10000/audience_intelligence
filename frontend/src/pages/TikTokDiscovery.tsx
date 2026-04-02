@@ -26,7 +26,7 @@ import LineChart from "../components/LineChart";
 import PageHeader from "../components/PageHeader";
 import { SkeletonCard, SkeletonText } from "../components/Skeleton";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
-import { normalizeTikTokGroupIds } from "./dashboardModel";
+import { normalizeTikTokGroupIds } from "../lib/tiktok";
 
 const HASHTAG_COLORS = [
   "#e74c3c",

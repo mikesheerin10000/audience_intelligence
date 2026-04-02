@@ -224,3 +224,39 @@ def test_apply_remediation_runs_only_selected_actions(monkeypatch):
         ("dismiss", [{"alert_id": 303}]),
         ("ai_briefs", [{"alert_id": 101}]),
     ]
+
+
+def test_dismiss_stale_discoveries_batches_writes(monkeypatch):
+    batch_calls = []
+
+    monkeypatch.setattr(
+        remediate_demo_data,
+        "execute_batch",
+        lambda sql, params_list: batch_calls.append((sql, params_list)) or len(params_list),
+    )
+
+    count = remediate_demo_data.dismiss_stale_discoveries(
+        [{"alert_id": 303}, {"alert_id": 304}, {"alert_id": None}]
+    )
+
+    assert count == 2
+    assert len(batch_calls) == 1
+    assert batch_calls[0][1] == [[303], [304]]
+
+
+def test_clear_ai_brief_conflicts_batches_writes(monkeypatch):
+    batch_calls = []
+
+    monkeypatch.setattr(
+        remediate_demo_data,
+        "execute_batch",
+        lambda sql, params_list: batch_calls.append((sql, params_list)) or len(params_list),
+    )
+
+    count = remediate_demo_data.clear_ai_brief_conflicts(
+        [{"alert_id": 101}, {"alert_id": 102}, {"alert_id": None}]
+    )
+
+    assert count == 2
+    assert len(batch_calls) == 1
+    assert batch_calls[0][1] == [[101], [102]]

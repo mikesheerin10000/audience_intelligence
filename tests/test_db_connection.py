@@ -53,6 +53,9 @@ def _install_fake_connection(monkeypatch, cursor):
         " INSERT INTO topic(name) VALUES (%s)",
         "\nDELETE FROM topic WHERE id = %s",
         "ALTER TABLE topic ADD COLUMN slug text",
+        "/* comment */ UPDATE topic SET name = %s WHERE id = %s",
+        "-- comment\nUPDATE topic SET name = %s WHERE id = %s",
+        "WITH changed AS (UPDATE topic SET name = %s WHERE id = %s RETURNING id) SELECT id FROM changed",
     ],
 )
 def test_execute_query_rejects_mutating_sql(monkeypatch, query):

@@ -18,7 +18,18 @@ def _usable_source_config(topic_id, resolved_config):
 
 
 def setup_topic(topic_id, skip_validation=False, skip_sources=None):
-    resolved_config = resolve_sources.resolve(topic_id, skip_validation=skip_validation)
+    try:
+        resolved_config = resolve_sources.resolve(
+            topic_id, skip_validation=skip_validation
+        )
+    except Exception:
+        logger.exception("Topic %d setup failed during resolve", topic_id)
+        return {
+            "resolved": False,
+            "investigated": False,
+            "reason": "resolve_failed",
+            "source_config_keys": [],
+        }
     source_config = _usable_source_config(topic_id, resolved_config)
 
     if not source_config:
@@ -39,9 +50,18 @@ def setup_topic(topic_id, skip_validation=False, skip_sources=None):
             topic_id,
         )
 
-    investigate_results = investigate_mod.investigate(
-        topic_id, skip_sources=skip_sources
-    )
+    try:
+        investigate_results = investigate_mod.investigate(
+            topic_id, skip_sources=skip_sources
+        )
+    except Exception:
+        logger.exception("Topic %d setup failed during investigate", topic_id)
+        return {
+            "resolved": resolved_config is not None,
+            "investigated": False,
+            "reason": "investigate_failed",
+            "source_config_keys": sorted(source_config.keys()),
+        }
     return {
         "resolved": resolved_config is not None,
         "investigated": True,

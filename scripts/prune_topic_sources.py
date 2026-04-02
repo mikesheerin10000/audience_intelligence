@@ -5,6 +5,9 @@ import json
 
 from db.connection import execute_query, execute_write
 
+# Backend mapping: source_config keys to the snapshot sources that prove a
+# config has actually produced retained history. This is not the same as the
+# frontend visibility map, which groups config keys into user-facing panels.
 CONFIG_TO_SNAPSHOT_SOURCES = {
     "keepa": {"kindle"},
     "kindle": {"kindle"},

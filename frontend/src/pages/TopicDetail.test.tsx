@@ -188,6 +188,32 @@ describe("TopicDetail book notes", () => {
     ).toBeTruthy();
   });
 
+  it("shows a friendlier archived-topic message when detail history was pruned", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(
+          { detail: "Archived topic has no usable detail history" },
+          404,
+        );
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      return jsonResponse({ items: [] });
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Archived topic detail unavailable.")).toBeTruthy();
+    expect(
+      screen.getByText("This archived topic no longer has retained detail history."),
+    ).toBeTruthy();
+  });
+
   it("hydrates topic web intel in the background when the topic links to an alert", async () => {
     let resolveRefresh: ((value: Response) => void) | null = null;
 

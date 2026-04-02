@@ -31,6 +31,25 @@ _MUTATING_SQL_PREFIXES = {
 }
 
 
+def _strip_leading_sql_comments(query):
+    text = query or ""
+    while True:
+        stripped = re.sub(r"^\s+", "", text)
+        if stripped.startswith("/*"):
+            end = stripped.find("*/")
+            if end == -1:
+                return stripped
+            text = stripped[end + 2 :]
+            continue
+        if stripped.startswith("--"):
+            newline = stripped.find("\n")
+            if newline == -1:
+                return ""
+            text = stripped[newline + 1 :]
+            continue
+        return stripped
+
+
 def _get_pool():
     global _pool
     if _pool is None:
@@ -68,7 +87,7 @@ def _return_connection(conn):
 
 
 def _leading_sql_keyword(query):
-    text = re.sub(r"^\s+", "", query or "")
+    text = _strip_leading_sql_comments(query)
     if not text:
         return ""
     match = re.match(r"([A-Za-z]+)", text)
@@ -77,12 +96,26 @@ def _leading_sql_keyword(query):
     return match.group(1).upper()
 
 
+def _scrub_sql_literals(query):
+    text = _strip_leading_sql_comments(query)
+    text = re.sub(r"'([^']|'')*'", "''", text)
+    text = re.sub(r'"([^"]|"")*"', '""', text)
+    return text
+
+
 def _assert_read_only_query(query):
     keyword = _leading_sql_keyword(query)
     if keyword in _MUTATING_SQL_PREFIXES:
         raise ValueError(
             "execute_query() only supports read-only SQL. Use execute_write() for mutating statements."
         )
+    if keyword == "WITH":
+        scrubbed = _scrub_sql_literals(query).upper()
+        for prefix in _MUTATING_SQL_PREFIXES:
+            if re.search(rf"\b{prefix}\b", scrubbed):
+                raise ValueError(
+                    "execute_query() only supports read-only SQL. Use execute_write() for mutating statements."
+                )
 
 
 @contextmanager

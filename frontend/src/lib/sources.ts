@@ -31,6 +31,9 @@ export const SOURCES: SourceDef[] = [
   { id: "threads", label: "Threads", color: "#000000", darkColor: "#e2e4e8", prefs: ["posts_per_day", "total_likes", "total_replies", "total_reposts", "unique_creators"] },
 ];
 
+// UI mapping: source_config keys to the source cards users should see.
+// This intentionally differs from the backend snapshot mapping, which maps
+// config keys to persisted signal sources rather than visible UI panels.
 export const SOURCE_CONFIG_VISIBILITY_MAP: Record<string, string[]> = {
   keepa: ["kindle"],
   kindle: ["kindle"],

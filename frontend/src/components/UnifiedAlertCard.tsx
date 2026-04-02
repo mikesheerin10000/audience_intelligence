@@ -443,8 +443,14 @@ function TikTokBookDetails({ alert }: { alert: UnifiedAlert }) {
   );
 }
 
-function AiDigestSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
-  const { text: summary } = renderableAiBrief({ corroboration });
+function AiDigestSection({
+  aiDigest,
+  corroboration,
+}: {
+  aiDigest?: unknown;
+  corroboration?: Record<string, unknown> | null;
+}) {
+  const { text: summary } = renderableAiBrief({ aiDigest, corroboration });
   if (!summary) return null;
 
   return (
@@ -672,7 +678,7 @@ export default function UnifiedAlertCard({
       {alert.source === "tiktok_book" && <TikTokBookDetails alert={alert} />}
       {alert.source === "instagram_group" && <InstagramGroupDetails alert={alert} />}
 
-      <AiDigestSection corroboration={alert.corroboration} />
+      <AiDigestSection aiDigest={alert.ai_digest} corroboration={alert.corroboration} />
 
       <div className="button-row" style={{ marginTop: "0.5rem" }}>
         {actions}

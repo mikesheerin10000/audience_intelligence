@@ -95,6 +95,48 @@ def test_list_alerts_excludes_dismissed_alerts_for_active_tracked_topics(monkeyp
     )
 
 
+def test_list_alerts_attaches_display_ai_digest(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "COUNT(*)" in normalized:
+            return [{"total": 1}]
+        return [
+            {
+                "id": 77,
+                "source": "kindle",
+                "alert_type": "spike",
+                "subject_type": "book",
+                "subject_title": "Fourth Wing",
+                "subject_author": "Rebecca Yarros",
+                "source_ref": {},
+                "spike_metric": "bsr",
+                "current_value": 120,
+                "avg_7d": 200,
+                "avg_30d": 240,
+                "improvement": 0.8,
+                "details": {},
+                "corroboration": {
+                    "ai_digest": {"summary": "AI Brief: Cross-platform demand is durable."},
+                    "serpapi_news": {"matched_results": 3, "unique_sources": 2},
+                },
+                "topic_id": None,
+                "detected_date": "2026-03-31",
+                "status": "new",
+                "corroboration_score": 12.3,
+                "triage_status": "high",
+                "triage_reasons": [],
+                "triage_source_scores": {},
+            }
+        ]
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+
+    response = alerts.list_alerts()
+
+    assert response["total"] == 1
+    assert response["items"][0]["ai_digest"] == "AI Brief: Cross-platform demand is durable."
+
+
 def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(
     monkeypatch,
 ):

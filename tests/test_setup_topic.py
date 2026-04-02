@@ -87,3 +87,31 @@ def test_setup_topic_skips_investigate_when_resolution_left_no_config(
         "source_config_keys": [],
     }
     assert "no usable source_config" in caplog.text
+
+
+def test_setup_topic_logs_and_returns_explicit_failure_when_resolve_errors(
+    monkeypatch, caplog
+):
+    investigate_calls = []
+    caplog.set_level(logging.ERROR)
+
+    def fake_resolve(topic_id, skip_validation=False):
+        raise RuntimeError("resolver unavailable")
+
+    monkeypatch.setattr(setup_topic.resolve_sources, "resolve", fake_resolve)
+    monkeypatch.setattr(
+        setup_topic.investigate_mod,
+        "investigate",
+        lambda topic_id, skip_sources=None: investigate_calls.append(topic_id),
+    )
+
+    result = setup_topic.setup_topic(11)
+
+    assert investigate_calls == []
+    assert result == {
+        "resolved": False,
+        "investigated": False,
+        "reason": "resolve_failed",
+        "source_config_keys": [],
+    }
+    assert "resolver unavailable" in caplog.text

@@ -196,6 +196,20 @@ function extractKindleSeriesAsin(series: MetricSeries): string | null {
   return null;
 }
 
+function topicErrorDisplay(error: string | null): { title: string; detail: string } | null {
+  if (!error) return null;
+  if (error === "Archived topic has no usable detail history") {
+    return {
+      title: "Archived topic detail unavailable.",
+      detail: "This archived topic no longer has retained detail history.",
+    };
+  }
+  return {
+    title: "Backend unavailable.",
+    detail: error,
+  };
+}
+
 function isKindleCategoryBsr(series: MetricSeries): boolean {
   const meta = series.metadata as Record<string, unknown> | null | undefined;
   return series.metricName.includes("_cat_") || typeof meta?.category_name === "string";
@@ -915,6 +929,7 @@ export default function TopicDetailPage() {
     aiDigest: topic?.ai_digest,
     corroboration: aiBriefCorroboration,
   });
+  const errorDisplay = topicErrorDisplay(error);
 
   const handleWatchToggle = async () => {
     if (!topicId) return;
@@ -1023,10 +1038,10 @@ export default function TopicDetailPage() {
         </div>
       </header>
 
-      {error && (
+      {errorDisplay && (
         <div className="callout error">
-          <strong>Backend unavailable.</strong>
-          <span>{error}</span>
+          <strong>{errorDisplay.title}</strong>
+          <span>{errorDisplay.detail}</span>
         </div>
       )}
 
