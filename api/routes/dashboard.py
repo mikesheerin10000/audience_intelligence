@@ -179,6 +179,31 @@ def _curate_dashboard_findings(
 
 
 def _dedupe_review_queue(findings: list[dict[str, object]]) -> list[dict[str, object]]:
+    preferred_kindle_rows: dict[str, dict[str, object]] = {}
+    for finding in findings:
+        if finding.get("source") != "kindle":
+            continue
+
+        asin = str(finding.get("asin") or "").strip()
+        if not asin:
+            continue
+
+        preferred = preferred_kindle_rows.get(asin)
+        if preferred is None:
+            preferred_kindle_rows[asin] = finding
+            continue
+
+        finding_key = (
+            _finding_detected_date(finding) or date.min,
+            int(finding.get("id") or 0),
+        )
+        preferred_key = (
+            _finding_detected_date(preferred) or date.min,
+            int(preferred.get("id") or 0),
+        )
+        if finding_key > preferred_key:
+            preferred_kindle_rows[asin] = finding
+
     deduped: list[dict[str, object]] = []
     seen_kindle_asins: set[str] = set()
     for finding in findings:
@@ -189,6 +214,8 @@ def _dedupe_review_queue(findings: list[dict[str, object]]) -> list[dict[str, ob
         asin = str(finding.get("asin") or "").strip()
         if not asin:
             deduped.append(finding)
+            continue
+        if preferred_kindle_rows.get(asin) is not finding:
             continue
         if asin in seen_kindle_asins:
             continue

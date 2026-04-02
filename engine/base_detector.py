@@ -9,6 +9,7 @@ from db.connection import execute_query, execute_write
 logger = logging.getLogger(__name__)
 
 KINDLE_ALERT_COOLDOWN_DAYS = 7
+_SUPPRESSED_ALERT_STATUSES = {"dismissed", "archived"}
 
 
 def _mean(values):
@@ -36,7 +37,18 @@ class DetectedAlert:
     status: str = "new"
 
 
-def _find_existing_kindle_alert_id(alert: DetectedAlert) -> int | None:
+def _alert_origin_payload(alert: DetectedAlert) -> dict[str, object]:
+    return {
+        "spike_metric": alert.spike_metric,
+        "current_value": alert.current_value,
+        "avg_7d": alert.avg_7d,
+        "avg_30d": alert.avg_30d,
+        "improvement": alert.improvement,
+        "details": alert.details,
+    }
+
+
+def _find_existing_kindle_alert(alert: DetectedAlert) -> dict[str, object] | None:
     if alert.source != "kindle":
         return None
 
@@ -49,14 +61,13 @@ def _find_existing_kindle_alert_id(alert: DetectedAlert) -> int | None:
 
     rows = execute_query(
         """
-        SELECT id
+        SELECT id, status
         FROM discovery_alert
         WHERE source = 'kindle'
           AND source_ref->>'asin' = %s
           AND COALESCE(spike_metric, '') = COALESCE(%s, '')
           AND detected_date BETWEEN %s AND %s
-          AND detected_date <> %s
-        ORDER BY ABS(detected_date - %s), detected_date DESC, id DESC
+        ORDER BY detected_date DESC, id DESC
         LIMIT 1
         """,
         (
@@ -64,24 +75,90 @@ def _find_existing_kindle_alert_id(alert: DetectedAlert) -> int | None:
             alert.spike_metric,
             window_start,
             window_end,
-            alert.detected_date,
-            alert.detected_date,
         ),
     )
     if not rows:
         return None
-    return int(rows[0]["id"])
+    return dict(rows[0])
+
+
+def _update_existing_kindle_alert(alert_id: int, alert: DetectedAlert) -> None:
+    execute_write(
+        """
+        UPDATE discovery_alert
+        SET alert_type = %s,
+            subject_type = %s,
+            subject_title = %s,
+            subject_author = %s,
+            source_ref = %s::jsonb,
+            spike_metric = %s,
+            current_value = %s,
+            avg_7d = %s,
+            avg_30d = %s,
+            improvement = %s,
+            details = %s::jsonb,
+            corroboration = %s::jsonb,
+            detected_date = %s,
+            updated_at = NOW()
+        WHERE id = %s
+        """,
+        (
+            alert.alert_type,
+            alert.subject_type,
+            alert.subject_title,
+            alert.subject_author,
+            json.dumps(alert.source_ref),
+            alert.spike_metric,
+            alert.current_value,
+            alert.avg_7d,
+            alert.avg_30d,
+            alert.improvement,
+            json.dumps(alert.details),
+            json.dumps(alert.corroboration),
+            alert.detected_date,
+            alert_id,
+        ),
+    )
 
 
 def store_unified_alert(alert: DetectedAlert):
-    existing_alert_id = _find_existing_kindle_alert_id(alert)
-    if existing_alert_id is not None:
+    existing_alert = _find_existing_kindle_alert(alert)
+    if existing_alert is not None:
+        existing_alert_id = int(existing_alert["id"])
+        existing_status = str(existing_alert.get("status") or "new").strip().lower()
+        if existing_status in _SUPPRESSED_ALERT_STATUSES:
+            logger.info(
+                "Suppressing duplicate Kindle alert for asin=%s within %s-day cooldown; prior alert %s is %s",
+                alert.source_ref.get("asin"),
+                KINDLE_ALERT_COOLDOWN_DAYS,
+                existing_alert_id,
+                existing_status,
+            )
+            return existing_alert_id
+
         logger.info(
-            "Skipping duplicate Kindle alert for asin=%s within %s-day cooldown; reusing alert %s",
+            "Refreshing duplicate Kindle alert for asin=%s within %s-day cooldown; reusing alert %s with status=%s",
             alert.source_ref.get("asin"),
             KINDLE_ALERT_COOLDOWN_DAYS,
             existing_alert_id,
+            existing_status,
         )
+        _update_existing_kindle_alert(existing_alert_id, alert)
+
+        if alert.corroboration:
+            try:
+                from engine.triage import triage_alert
+
+                triage_alert(
+                    existing_alert_id,
+                    alert.corroboration,
+                    alert.source,
+                    origin=_alert_origin_payload(alert),
+                    persist_corroboration=alert.corroboration,
+                )
+            except Exception as e:
+                logger.warning("Triage failed for alert %s: %s", existing_alert_id, e)
+
         return existing_alert_id
 
     rows = execute_write(
@@ -130,14 +207,7 @@ def store_unified_alert(alert: DetectedAlert):
                 alert_id,
                 alert.corroboration,
                 alert.source,
-                origin={
-                    "spike_metric": alert.spike_metric,
-                    "current_value": alert.current_value,
-                    "avg_7d": alert.avg_7d,
-                    "avg_30d": alert.avg_30d,
-                    "improvement": alert.improvement,
-                    "details": alert.details,
-                },
+                origin=_alert_origin_payload(alert),
             )
         except Exception as e:
             logger.warning("Triage failed for alert %s: %s", alert_id, e)

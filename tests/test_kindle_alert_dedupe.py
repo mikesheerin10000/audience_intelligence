@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 
 def _normalize_sql(sql: str) -> str:
     return " ".join(sql.split())
@@ -45,10 +47,15 @@ def test_store_alert_upserts_same_day_kindle_rows(monkeypatch):
     )
 
 
-def test_store_unified_alert_skips_kindle_duplicates_within_cooldown(monkeypatch):
+@pytest.mark.parametrize("status", ["new", "promoted"])
+def test_store_unified_alert_refreshes_active_kindle_duplicates_within_cooldown(
+    monkeypatch, status
+):
     import engine.base_detector as base_detector
+    import engine.triage as triage_module
 
     writes = []
+    triage_calls = []
 
     def fake_execute_query(sql, params=None):
         normalized = _normalize_sql(sql)
@@ -56,17 +63,94 @@ def test_store_unified_alert_skips_kindle_duplicates_within_cooldown(monkeypatch
             "FROM discovery_alert" in normalized
             and "source_ref->>'asin' = %s" in normalized
         ):
-            return [{"id": 41}]
+            return [{"id": 41, "status": status}]
         return []
 
     def fake_execute_write(sql, params=None):
         writes.append((_normalize_sql(sql), params))
         return [{"id": 99}]
 
+    def fake_triage_alert(*args, **kwargs):
+        triage_calls.append((args, kwargs))
+        return None
+
     monkeypatch.setattr(
         base_detector, "execute_query", fake_execute_query, raising=False
     )
     monkeypatch.setattr(base_detector, "execute_write", fake_execute_write)
+    monkeypatch.setattr(triage_module, "triage_alert", fake_triage_alert)
+
+    alert = base_detector.DetectedAlert(
+        source="kindle",
+        alert_type="bsr_spike",
+        subject_type="book",
+        subject_title="Duplicate Kindle Book",
+        subject_author="A. Author",
+        source_ref={"asin": "B000TEST", "book_id": 10, "category_id": 22},
+        spike_metric="bsr",
+        current_value=50,
+        avg_7d=90.0,
+        avg_30d=500.0,
+        improvement=0.9,
+        details={"is_likely_promo": True},
+        corroboration={"google_trends": {"score": 10}},
+        detected_date=date(2026, 3, 11),
+    )
+
+    result = base_detector.store_unified_alert(alert)
+
+    assert result == 41
+    assert len(writes) == 1
+    assert writes[0][0].startswith("UPDATE discovery_alert SET")
+    assert triage_calls == [
+        (
+            (
+                41,
+                {"google_trends": {"score": 10}},
+                "kindle",
+            ),
+            {
+                "origin": {
+                    "spike_metric": "bsr",
+                    "current_value": 50,
+                    "avg_7d": 90.0,
+                    "avg_30d": 500.0,
+                    "improvement": 0.9,
+                    "details": {"is_likely_promo": True},
+                },
+                "persist_corroboration": {"google_trends": {"score": 10}},
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize("status", ["dismissed", "archived"])
+def test_store_unified_alert_respects_suppressed_kindle_duplicates_within_cooldown(
+    monkeypatch, status
+):
+    import engine.base_detector as base_detector
+    import engine.triage as triage_module
+
+    writes = []
+    triage_calls = []
+
+    def fake_execute_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM discovery_alert" in normalized and "source_ref->>'asin' = %s" in normalized:
+            return [{"id": 41, "status": status}]
+        return []
+
+    def fake_execute_write(sql, params=None):
+        writes.append((_normalize_sql(sql), params))
+        return [{"id": 99}]
+
+    def fake_triage_alert(*args, **kwargs):
+        triage_calls.append((args, kwargs))
+        return None
+
+    monkeypatch.setattr(base_detector, "execute_query", fake_execute_query, raising=False)
+    monkeypatch.setattr(base_detector, "execute_write", fake_execute_write)
+    monkeypatch.setattr(triage_module, "triage_alert", fake_triage_alert)
 
     alert = base_detector.DetectedAlert(
         source="kindle",
@@ -88,3 +172,4 @@ def test_store_unified_alert_skips_kindle_duplicates_within_cooldown(monkeypatch
 
     assert result == 41
     assert writes == []
+    assert triage_calls == []

@@ -380,11 +380,11 @@ def test_build_summary_review_queue_dedupes_kindle_rows_by_asin(monkeypatch):
                         "corroboration_score": 60,
                         "triage_status": "medium",
                         "status": "new",
-                        "triage_reasons": ["Needs confirmation"],
-                        "improvement": 0.8,
-                        "detected_date": date(2026, 3, 21),
+                        "triage_reasons": ["Older duplicate"],
+                        "improvement": 0.7,
+                        "detected_date": date(2026, 3, 18),
                         "topic_id": None,
-                        "ai_digest": "Most recent row.",
+                        "ai_digest": "Older row with higher score.",
                         "web_intel_summary": None,
                         "asin": "B000DUP",
                         "group_ids": None,
@@ -399,11 +399,11 @@ def test_build_summary_review_queue_dedupes_kindle_rows_by_asin(monkeypatch):
                         "corroboration_score": 58,
                         "triage_status": "medium",
                         "status": "new",
-                        "triage_reasons": ["Older duplicate"],
-                        "improvement": 0.7,
-                        "detected_date": date(2026, 3, 18),
+                        "triage_reasons": ["Needs confirmation"],
+                        "improvement": 0.8,
+                        "detected_date": date(2026, 3, 21),
                         "topic_id": None,
-                        "ai_digest": "Older row.",
+                        "ai_digest": "Most recent row.",
                         "web_intel_summary": None,
                         "asin": "B000DUP",
                         "group_ids": None,
@@ -463,7 +463,7 @@ def test_build_summary_review_queue_dedupes_kindle_rows_by_asin(monkeypatch):
     summary = dashboard._build_summary()
 
     ids = [item["id"] for item in summary["review_queue"]]
-    assert ids == [101, 103, 104]
+    assert ids == [102, 103, 104]
     assert summary["review_alert_count"] == 3
 
 
