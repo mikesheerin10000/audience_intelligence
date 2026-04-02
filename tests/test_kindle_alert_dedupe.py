@@ -136,7 +136,10 @@ def test_store_unified_alert_respects_suppressed_kindle_duplicates_within_cooldo
 
     def fake_execute_query(sql, params=None):
         normalized = _normalize_sql(sql)
-        if "FROM discovery_alert" in normalized and "source_ref->>'asin' = %s" in normalized:
+        if (
+            "FROM discovery_alert" in normalized
+            and "source_ref->>'asin' = %s" in normalized
+        ):
             return [{"id": 41, "status": status}]
         return []
 
@@ -148,7 +151,9 @@ def test_store_unified_alert_respects_suppressed_kindle_duplicates_within_cooldo
         triage_calls.append((args, kwargs))
         return None
 
-    monkeypatch.setattr(base_detector, "execute_query", fake_execute_query, raising=False)
+    monkeypatch.setattr(
+        base_detector, "execute_query", fake_execute_query, raising=False
+    )
     monkeypatch.setattr(base_detector, "execute_write", fake_execute_write)
     monkeypatch.setattr(triage_module, "triage_alert", fake_triage_alert)
 
