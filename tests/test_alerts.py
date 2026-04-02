@@ -73,6 +73,7 @@ def test_list_alerts_supports_tiktok_source_alias(monkeypatch):
     assert "source IN ('tiktok_group', 'tiktok_book')" in captured_sql[1]
     assert "triage_status = %s" in captured_sql[1]
 
+
 def test_list_alerts_excludes_dismissed_alerts_for_active_tracked_topics(monkeypatch):
     captured_sql: list[str] = []
 

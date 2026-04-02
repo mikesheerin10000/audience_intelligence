@@ -227,29 +227,36 @@ def list_alerts(
         subject_type if isinstance(subject_type, str) and subject_type.strip() else None
     )
     sort = sort if isinstance(sort, str) and sort.strip() else "newest"
-    spike_type = spike_type if isinstance(spike_type, str) and spike_type.strip() else None
+    spike_type = (
+        spike_type if isinstance(spike_type, str) and spike_type.strip() else None
+    )
     triage_status = (
-        triage_status if isinstance(triage_status, str) and triage_status.strip() else None
+        triage_status
+        if isinstance(triage_status, str) and triage_status.strip()
+        else None
     )
     category_name = (
-        category_name if isinstance(category_name, str) and category_name.strip() else None
+        category_name
+        if isinstance(category_name, str) and category_name.strip()
+        else None
     )
     category_id = category_id if isinstance(category_id, int) else None
     max_age_days = max_age_days if isinstance(max_age_days, int) else None
     min_improvement = (
         min_improvement
-        if isinstance(min_improvement, (int, float)) and not isinstance(min_improvement, bool)
+        if isinstance(min_improvement, (int, float))
+        and not isinstance(min_improvement, bool)
         else None
     )
     max_bsr = max_bsr if isinstance(max_bsr, int) else None
     tracked_only = tracked_only if isinstance(tracked_only, bool) else False
-    kindle_unlimited = (
-        kindle_unlimited if isinstance(kindle_unlimited, bool) else None
-    )
+    kindle_unlimited = kindle_unlimited if isinstance(kindle_unlimited, bool) else None
     limit = limit if isinstance(limit, int) else 500
     offset = offset if isinstance(offset, int) else 0
     normalized_category_name = (
-        category_name.strip() if isinstance(category_name, str) and category_name.strip() else None
+        category_name.strip()
+        if isinstance(category_name, str) and category_name.strip()
+        else None
     )
     use_python_kindle_category_ops = source == "kindle" and (
         sort == "category" or normalized_category_name is not None
