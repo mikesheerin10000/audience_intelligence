@@ -35,11 +35,15 @@ def test_update_alert_status_restores_topic_linked_alert_to_promoted(monkeypatch
                 "UPDATE topic_watchlist SET is_active = TRUE WHERE topic_id = %s",
                 [456],
             ),
+            (
+                "UPDATE discovery_alert SET status = 'archived', updated_at = NOW() WHERE topic_id = %s AND id != %s AND status = 'dismissed'",
+                [456, 123],
+            ),
         ]
     ]
 
 
-def test_watchlist_add_restores_dismissed_topic_alerts_to_promoted(monkeypatch):
+def test_watchlist_add_archives_dismissed_topic_alerts(monkeypatch):
     captured_writes: list[list[tuple[str, list | None]]] = []
 
     def fake_transaction(writes):
@@ -60,14 +64,14 @@ def test_watchlist_add_restores_dismissed_topic_alerts_to_promoted(monkeypatch):
                 [456],
             ),
             (
-                "UPDATE discovery_alert SET status = 'promoted', updated_at = NOW() WHERE topic_id = ANY(%s) AND status = 'dismissed'",
+                "UPDATE discovery_alert SET status = 'archived', updated_at = NOW() WHERE topic_id = ANY(%s) AND status = 'dismissed'",
                 [[456]],
             ),
         ]
     ]
 
 
-def test_topic_watchlist_activate_restores_dismissed_alerts_to_promoted(monkeypatch):
+def test_topic_watchlist_activate_archives_dismissed_alerts(monkeypatch):
     captured_writes: list[list[tuple[str, list | None]]] = []
 
     def fake_transaction(writes):
@@ -88,7 +92,7 @@ def test_topic_watchlist_activate_restores_dismissed_alerts_to_promoted(monkeypa
                 [456],
             ),
             (
-                "UPDATE discovery_alert SET status = 'promoted', updated_at = NOW() WHERE topic_id = %s AND status = 'dismissed'",
+                "UPDATE discovery_alert SET status = 'archived', updated_at = NOW() WHERE topic_id = %s AND status = 'dismissed'",
                 [456],
             ),
         ]

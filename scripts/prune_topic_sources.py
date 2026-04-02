@@ -108,6 +108,7 @@ def _load_candidate_topics(topic_id: int | None = None) -> list[dict[str, object
         f"""
         SELECT t.id AS topic_id,
                t.display_name,
+               t.status,
                t.source_config,
                COALESCE(
                    JSONB_OBJECT_AGG(ss.source, ss.source_count)
@@ -121,7 +122,7 @@ def _load_candidate_topics(topic_id: int | None = None) -> list[dict[str, object
             GROUP BY topic_id, source
         ) ss ON ss.topic_id = t.id
         WHERE {" AND ".join(clauses)}
-        GROUP BY t.id, t.display_name, t.source_config
+        GROUP BY t.id, t.display_name, t.status, t.source_config
         ORDER BY t.id ASC
         """,
         params or None,
@@ -133,6 +134,8 @@ def prune_topic_source_configs(
 ) -> list[dict[str, object]]:
     results: list[dict[str, object]] = []
     for row in _load_candidate_topics(topic_id):
+        if row.get("status") != "archived":
+            continue
         snapshot_sources = normalized_snapshot_sources(row.get("snapshot_sources"))
         config = parse_json_object(row.get("source_config"))
         dead_sources = dead_source_keys(config, snapshot_sources)

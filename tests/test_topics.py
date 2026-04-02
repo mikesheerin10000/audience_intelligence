@@ -56,3 +56,50 @@ def test_get_topic_prunes_dead_source_config_entries_from_response(monkeypatch):
     response = topics.get_topic(7)
 
     assert response["source_config"] == {"keepa": {"asins": {"B000TEST": {}}}}
+
+
+def test_prune_topic_source_configs_skips_non_archived_topics(monkeypatch):
+    writes = []
+
+    monkeypatch.setattr(
+        prune_topic_sources,
+        "_load_candidate_topics",
+        lambda topic_id=None: [
+            {
+                "topic_id": 7,
+                "display_name": "Active Topic",
+                "status": "active",
+                "source_config": {"goodreads": {"book_id": "123"}},
+                "snapshot_sources": {},
+            },
+            {
+                "topic_id": 8,
+                "display_name": "Archived Topic",
+                "status": "archived",
+                "source_config": {"goodreads": {"book_id": "456"}},
+                "snapshot_sources": {},
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        prune_topic_sources,
+        "execute_write",
+        lambda sql, params=None: writes.append((_normalize_sql(sql), params)),
+    )
+
+    result = prune_topic_sources.prune_topic_source_configs(apply=True)
+
+    assert result == [
+        {
+            "topic_id": 8,
+            "display_name": "Archived Topic",
+            "dead_sources": ["goodreads"],
+            "applied": True,
+        }
+    ]
+    assert writes == [
+        (
+            "UPDATE topic SET source_config = %s::jsonb, updated_at = NOW() WHERE id = %s",
+            ["{}", 8],
+        )
+    ]
