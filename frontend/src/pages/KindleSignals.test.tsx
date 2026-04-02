@@ -277,6 +277,81 @@ describe("KindleSignals pagination and filters", () => {
     counts.resolve({ new: 1, dismissed: 0, _last_scan_date: "2026-03-13" });
     trackedTopics.resolve({ items: [] });
   });
+
+  it("prefetches the dismissed tab after the initial new-tab load", async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+
+    await waitFor(() => {
+      expect(
+        alertUrls.some(
+          (url) =>
+            url.includes("/api/alerts?") &&
+            url.includes("status=dismissed") &&
+            url.includes("source=kindle"),
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("shows a clear loading message when switching to the dismissed tab", async () => {
+    const dismissedAlerts = deferredJson();
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 1,
+          dismissed: 1,
+          _last_scan_date: "2026-03-13",
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts?") && url.includes("status=dismissed")) {
+        return dismissedAlerts.promise;
+      }
+      if (url.includes("/api/alerts?")) {
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Dismissed/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Loading dismissed alerts...")).toBeTruthy();
+    });
+
+    dismissedAlerts.resolve({
+      items: [{ ...makeAlert(2), status: "dismissed", subject_title: "Dismissed Alert 2" }],
+      total: 1,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Dismissed Alert 2")).toBeTruthy();
+    });
+  });
 });
 
 describe("KindleSignals scan deduplication", () => {
@@ -497,7 +572,7 @@ describe("KindleSignals category filtering", () => {
     fetchSpy.mockRestore();
   });
 
-  it("dedupes category options by display name across all categories and filters alerts by category_name", async () => {
+  it("dedupes category options by display name across all categories and applies category filtering only after confirmation", async () => {
     render(
       <MemoryRouter initialEntries={["/kindle"]}>
         <KindleSignals />
@@ -518,6 +593,16 @@ describe("KindleSignals category filtering", () => {
     ).toBe(true);
 
     fireEvent.change(categorySelect, { target: { value: "LGBTQ+" } });
+
+    expect(
+      requestedUrls.some(
+        (requestUrl) =>
+          requestUrl.includes("/api/alerts?") &&
+          requestUrl.includes("category_name=LGBTQ%2B"),
+      ),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
 
     await waitFor(() => {
       const alertUrl = requestedUrls.find(
@@ -611,7 +696,10 @@ describe("KindleSignals bulk actions", () => {
         return emptyJson({ ok: true });
       }
       if (url.includes("/api/alerts?")) {
-        alertListRequests += 1;
+        const parsed = new URL(url, "http://localhost");
+        if (parsed.searchParams.get("status") === "new") {
+          alertListRequests += 1;
+        }
         if (alertListRequests === 1) {
           return emptyJson({
             items: [makeAlert(1)],
@@ -778,7 +866,10 @@ describe("KindleSignals corroboration refresh", () => {
         throw new Error("Instagram refresh should not run for default corroboration refresh");
       }
       if (url.includes("/api/alerts?")) {
-        alertListRequests += 1;
+        const parsed = new URL(url, "http://localhost");
+        if (parsed.searchParams.get("status") === "new") {
+          alertListRequests += 1;
+        }
         return emptyJson({
           items: [makeAlert(1)],
           total: 1,
