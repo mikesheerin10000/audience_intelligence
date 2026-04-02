@@ -13,12 +13,16 @@ from api.auth.dependencies import current_user_or_none, require_current_user
 from api.helpers import _safe_query, _safe_transaction, _safe_write
 
 router = APIRouter()
+_DATE_TYPE = date
 
 _cache: OrderedDict[str, tuple[float, object]] = OrderedDict()
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
 _CACHE_MAX_KEYS = 256
 DASHBOARD_ALERT_WINDOW_DAYS = 30
+DASHBOARD_TIKTOK_DISCOVERY_MAX_AGE_DAYS = 7
+DASHBOARD_KINDLE_DISCOVERY_MAX_AGE_DAYS = 14
+DASHBOARD_KINDLE_NOISE_MAX_AGE_DAYS = 3
 _WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
 _WEB_INTEL_MAX_ALERT_IDS = 25
 _AGENT_FINDINGS_MAX_ALERT_IDS = 50
@@ -166,7 +170,7 @@ def _finding_book_key(finding: dict[str, object]) -> tuple[str, str]:
 
 def _finding_detected_date(finding: dict[str, object]) -> date | None:
     value = finding.get("detected_date")
-    if isinstance(value, date):
+    if isinstance(value, _DATE_TYPE):
         return value
     if isinstance(value, str):
         try:
@@ -188,6 +192,28 @@ def _dashboard_priority(finding: dict[str, object], today: date) -> float:
     priority += min(improvement, 2.0) * 5.0
     priority += max(0, 14 - days_old) * 0.5
     return round(priority, 1)
+
+
+def _is_actionable_dashboard_discovery(
+    finding: dict[str, object], *, today: date
+) -> bool:
+    detected_date = _finding_detected_date(finding)
+    if detected_date is None:
+        return False
+
+    days_old = max((today - detected_date).days, 0)
+    source = str(finding.get("source") or "")
+    triage_status = str(finding.get("triage_status") or "")
+
+    if source == "tiktok_book":
+        return days_old <= DASHBOARD_TIKTOK_DISCOVERY_MAX_AGE_DAYS
+
+    if source == "kindle":
+        if triage_status == "noise":
+            return days_old <= DASHBOARD_KINDLE_NOISE_MAX_AGE_DAYS
+        return days_old <= DASHBOARD_KINDLE_DISCOVERY_MAX_AGE_DAYS
+
+    return False
 
 
 def _curate_dashboard_findings(
@@ -499,6 +525,7 @@ def _build_summary(*, user_id: int | None = None):
         """
         SELECT da.id, da.source, da.subject_title, da.subject_author,
                da.spike_metric, da.improvement, da.detected_date,
+               da.triage_status,
                da.topic_id, da.alert_type,
                da.source_ref->>'asin' AS asin,
                da.source_ref->'group_ids' AS group_ids,
@@ -509,7 +536,7 @@ def _build_summary(*, user_id: int | None = None):
           AND da.detected_date >= %s
           AND da.source IN ('kindle', 'tiktok_book')
         ORDER BY da.detected_date DESC, da.improvement DESC NULLS LAST
-        LIMIT 10
+        LIMIT 25
         """,
         [dashboard_cutoff],
     )
@@ -588,6 +615,8 @@ def _build_summary(*, user_id: int | None = None):
 
     new_discoveries = []
     for a in discovery_alert_rows:
+        if not _is_actionable_dashboard_discovery(dict(a), today=today):
+            continue
         imp_val = a.get("improvement")
         imp_f = float(imp_val) if imp_val else 0
         imp = f" (+{imp_f * 100:.0f}%)" if imp_val else ""
@@ -610,6 +639,8 @@ def _build_summary(*, user_id: int | None = None):
         if a.get("category"):
             discovery["category"] = a.get("category")
         new_discoveries.append(discovery)
+        if len(new_discoveries) >= 10:
+            break
 
     def _load_findings(*, triage_statuses: list[str], statuses: list[str]):
         rows = _safe_query(

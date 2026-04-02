@@ -4,12 +4,13 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
 import { bookSearchUrls } from "../lib/bookLinks";
 import { relativeDate } from "../lib/dates";
-import { fmtNum, normalizeAiBriefText } from "../lib/format";
+import { extractAiBriefSummary, fmtNum, normalizeAiBriefText } from "../lib/format";
 import { SOURCES, resolveSourceColor, friendlyMetricLabel, getChartMeta } from "../lib/sources";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import AlertCorroborationSection from "../components/AlertCorroborationSection";
+import { AiBriefCard, hasVisibleCorroborationSources } from "../components/CorroborationSection";
 import Breadcrumb from "../components/Breadcrumb";
 import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
 import ChartBoundary from "../components/ChartBoundary";
@@ -918,8 +919,11 @@ export default function TopicDetailPage() {
       configuredSourceIds.has(source.id) || sourceHasData(source.id)
     ))
   ), [configuredSourceIds, sourceHasData]);
-  const linkedAlertOrganicCorroboration =
-    linkedAlert?.corroboration?.serpapi_organic as Record<string, unknown> | null | undefined;
+  const aiBriefSummary =
+    normalizeAiBriefText(topic?.ai_digest) ??
+    extractAiBriefSummary(linkedAlert?.corroboration);
+  const hasLinkedAlertCorroboration =
+    hasVisibleCorroborationSources(linkedAlert?.corroboration, ["reddit"]);
 
   const handleWatchToggle = async () => {
     if (!topicId) return;
@@ -1064,14 +1068,7 @@ export default function TopicDetailPage() {
         </div>
       )}
 
-      {normalizeAiBriefText(topic?.ai_digest) && (
-        <div className="card" style={{ marginBottom: "1rem" }}>
-          <strong>AI Brief</strong>
-          <p style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>
-            {normalizeAiBriefText(topic?.ai_digest)}
-          </p>
-        </div>
-      )}
+      <AiBriefCard summary={aiBriefSummary} />
 
       {(topic?.web_intel_summary || webIntelLoading) && (
         <div className="card" style={{ marginBottom: "1rem" }}>
@@ -1098,10 +1095,11 @@ export default function TopicDetailPage() {
         />
       )}
 
-      {linkedAlertOrganicCorroboration && (
+      {linkedAlert && hasLinkedAlertCorroboration && (
         <div className="card" style={{ marginBottom: "1rem" }}>
           <AlertCorroborationSection
-            data={linkedAlertOrganicCorroboration}
+            corroboration={linkedAlert.corroboration}
+            hiddenSources={["reddit"]}
           />
         </div>
       )}

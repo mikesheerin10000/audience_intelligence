@@ -10,6 +10,12 @@ from api.routes import dashboard
 client = TestClient(app)
 
 
+class FixedDashboardDate(date):
+    @classmethod
+    def today(cls):
+        return cls(2026, 4, 1)
+
+
 def _normalize_sql(sql: str) -> str:
     return " ".join(sql.split())
 
@@ -40,9 +46,10 @@ def _fake_dashboard_query(sql, params=None):
                 "subject_author": "A. Author",
                 "spike_metric": "bsr",
                 "improvement": 0.8,
-                "detected_date": date(2026, 3, 16),
+                "detected_date": date(2026, 3, 30),
                 "topic_id": None,
                 "alert_type": "spike",
+                "triage_status": "high",
                 "asin": "B000TEST",
                 "group_ids": None,
                 "book_title": None,
@@ -58,9 +65,10 @@ def _fake_dashboard_query(sql, params=None):
                     "subject_author": None,
                     "spike_metric": "posts",
                     "improvement": 2.1,
-                    "detected_date": date(2026, 3, 15),
+                    "detected_date": date(2026, 3, 31),
                     "topic_id": None,
                     "alert_type": "spike",
+                    "triage_status": "high",
                     "asin": None,
                     "group_ids": [11, 12],
                     "book_title": "Skybound",
@@ -77,9 +85,10 @@ def _fake_dashboard_query(sql, params=None):
                 "subject_author": None,
                 "spike_metric": "posts",
                 "improvement": 2.1,
-                "detected_date": date(2026, 3, 15),
+                "detected_date": date(2026, 3, 31),
                 "topic_id": None,
                 "alert_type": "spike",
+                "triage_status": "high",
                 "asin": None,
                 "group_ids": [11, 12],
                 "book_title": "Skybound",
@@ -91,9 +100,10 @@ def _fake_dashboard_query(sql, params=None):
                 "subject_author": None,
                 "spike_metric": "posts",
                 "improvement": 2.4,
-                "detected_date": date(2026, 3, 14),
+                "detected_date": date(2026, 3, 29),
                 "topic_id": None,
                 "alert_type": "spike",
+                "triage_status": "high",
                 "asin": None,
                 "group_ids": [11],
                 "book_title": None,
@@ -113,6 +123,7 @@ def _fake_dashboard_query(sql, params=None):
 
 
 def test_build_summary_returns_kindle_and_tiktok_book_discoveries(monkeypatch):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
     monkeypatch.setattr(dashboard, "_safe_query", _fake_dashboard_query)
 
     summary = dashboard._build_summary()
@@ -142,6 +153,7 @@ def test_build_summary_returns_kindle_and_tiktok_book_discoveries(monkeypatch):
 
 
 def test_build_summary_counts_only_filtered_discoveries(monkeypatch):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
     monkeypatch.setattr(dashboard, "_safe_query", _fake_dashboard_query)
 
     summary = dashboard._build_summary()
@@ -198,6 +210,112 @@ def test_build_summary_uses_30_day_dashboard_window(monkeypatch):
     assert captured["finding_cutoff"] == expected_cutoff
     assert captured["count_cutoff"] == expected_cutoff
     assert summary["summary_line"] == "Tracking 1 IPs"
+
+
+def test_build_summary_excludes_stale_tiktok_and_old_kindle_noise(monkeypatch):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return [
+                {
+                    "id": 11,
+                    "source": "tiktok_book",
+                    "subject_title": "Fresh TikTok Hit",
+                    "subject_author": None,
+                    "spike_metric": "posts",
+                    "improvement": 2.1,
+                    "detected_date": date(2026, 3, 31),
+                    "triage_status": "high",
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": None,
+                    "group_ids": [11, 12],
+                    "book_title": "Fresh TikTok Hit",
+                },
+                {
+                    "id": 12,
+                    "source": "kindle",
+                    "subject_title": "Fresh Kindle Signal",
+                    "subject_author": "A. Author",
+                    "spike_metric": "bsr",
+                    "improvement": 0.8,
+                    "detected_date": date(2026, 3, 30),
+                    "triage_status": "high",
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B000FRESH",
+                    "group_ids": None,
+                    "book_title": None,
+                },
+                {
+                    "id": 13,
+                    "source": "tiktok_book",
+                    "subject_title": "Stale TikTok Hit",
+                    "subject_author": None,
+                    "spike_metric": "posts",
+                    "improvement": 2.4,
+                    "detected_date": date(2026, 3, 20),
+                    "triage_status": "high",
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": None,
+                    "group_ids": [11],
+                    "book_title": "Stale TikTok Hit",
+                },
+                {
+                    "id": 14,
+                    "source": "kindle",
+                    "subject_title": "Old Noise Kindle",
+                    "subject_author": "B. Author",
+                    "spike_metric": "bsr",
+                    "improvement": 0.2,
+                    "detected_date": date(2026, 3, 20),
+                    "triage_status": "noise",
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B000NOISE",
+                    "group_ids": None,
+                    "book_title": None,
+                },
+            ]
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            return []
+        if "SELECT triage_status, status, COUNT(*) AS cnt" in normalized:
+            return []
+        if "metric_name IN" in normalized:
+            return []
+        if "triage_status = 'high'" in normalized and "COUNT(*)" in normalized:
+            return [{"cnt": 0}]
+        if "triage_status = 'high'" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary()
+
+    assert [item["display_name"] for item in summary["new_discoveries"]] == [
+        "Fresh TikTok Hit",
+        "Fresh Kindle Signal",
+    ]
+    assert summary["new_alert_count"] == 2
 
 
 def test_build_summary_loads_promoted_findings_for_agent_findings(monkeypatch):
@@ -264,6 +382,8 @@ def test_build_summary_loads_promoted_findings_for_agent_findings(monkeypatch):
 def test_build_summary_carries_kindle_categories_into_findings_and_discoveries(
     monkeypatch,
 ):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
+
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
         if "FROM topic_watchlist tw" in normalized:
@@ -290,9 +410,10 @@ def test_build_summary_carries_kindle_categories_into_findings_and_discoveries(
                     "subject_author": "A. Author",
                     "spike_metric": "bsr",
                     "improvement": 0.8,
-                    "detected_date": date(2026, 3, 16),
+                    "detected_date": date(2026, 3, 30),
                     "topic_id": None,
                     "alert_type": "spike",
+                    "triage_status": "high",
                     "asin": "B000TEST",
                     "group_ids": None,
                     "book_title": None,
