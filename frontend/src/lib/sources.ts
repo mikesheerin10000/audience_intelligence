@@ -6,6 +6,12 @@ export type SourceDef = {
   prefs: readonly string[];
 };
 
+type SourceConfigValue = unknown;
+type MetricRowLike = {
+  metric_name: string;
+  metric_value: number | null;
+};
+
 export const SOURCES: SourceDef[] = [
   { id: "kindle", label: "Kindle", color: "#FF9900", prefs: ["bsr", "top10_churn_rate", "rising_author_count", "ku_percentage_top20"] },
   { id: "tiktok", label: "TikTok", color: "#010101", darkColor: "#e2e4e8", prefs: ["posts_per_day", "avg_views", "unique_creators"] },
@@ -24,6 +30,90 @@ export const SOURCES: SourceDef[] = [
   { id: "instagram", label: "Instagram", color: "#E1306C", prefs: ["media_count", "posts_per_day", "avg_likes", "avg_comments", "unique_creators"] },
   { id: "threads", label: "Threads", color: "#000000", darkColor: "#e2e4e8", prefs: ["posts_per_day", "total_likes", "total_replies", "total_reposts", "unique_creators"] },
 ];
+
+// UI mapping: source_config keys to the source cards users should see.
+// This intentionally differs from the backend snapshot mapping, which maps
+// config keys to persisted signal sources rather than visible UI panels.
+export const SOURCE_CONFIG_VISIBILITY_MAP: Record<string, string[]> = {
+  keepa: ["kindle"],
+  kindle: ["kindle"],
+  reddit: ["reddit"],
+  google_trends: ["google_trends"],
+  wikipedia: ["wikipedia"],
+  ao3: ["ao3"],
+  goodreads: ["goodreads"],
+  tumblr: ["tumblr"],
+  amazon_reviews: ["amazon_reviews"],
+  bluesky: ["bluesky"],
+  openlibrary: ["openlibrary"],
+  tmdb: ["tmdb"],
+  google_books: ["google_books"],
+  arctic_shift: ["arctic_shift"],
+  instagram: ["instagram"],
+  threads: ["threads"],
+  tiktok: ["tiktok"],
+};
+
+function hasMeaningfulConfigValue(value: SourceConfigValue): boolean {
+  if (value == null) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.some((item) => hasMeaningfulConfigValue(item));
+  if (typeof value === "object") {
+    return Object.values(value as Record<string, unknown>).some((item) =>
+      hasMeaningfulConfigValue(item),
+    );
+  }
+  return false;
+}
+
+export function displaySourceConfig(
+  sourceConfig: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!sourceConfig || typeof sourceConfig !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(sourceConfig).filter(([, value]) => hasMeaningfulConfigValue(value)),
+  );
+}
+
+export function configuredSourceIds(
+  sourceConfig: Record<string, unknown> | null | undefined,
+): Set<string> {
+  const configured = new Set<string>();
+  const visibleConfig = displaySourceConfig(sourceConfig);
+
+  for (const key of Object.keys(visibleConfig)) {
+    const mappedSources = SOURCE_CONFIG_VISIBILITY_MAP[key] ?? [key];
+    mappedSources.forEach((sourceId) => configured.add(sourceId));
+  }
+  return configured;
+}
+
+export function hasRenderableMetricRows(
+  source: string,
+  rows: MetricRowLike[],
+): boolean {
+  if (source === "amazon_reviews") {
+    return rows.some((row) => row.metric_name.startsWith("review_count_"));
+  }
+  if (source === "google_trends") {
+    return rows.some((row) => Number(row.metric_value ?? 0) > 0);
+  }
+  return rows.length > 0;
+}
+
+export function isRenderableCorroborationSource(
+  source: string,
+  value: unknown,
+): boolean {
+  if (value == null) return false;
+  if (source === "google_trends" && typeof value === "object") {
+    const payload = value as Record<string, unknown>;
+    return Number(payload.recent_avg ?? 0) > 0;
+  }
+  return true;
+}
 
 export const FRIENDLY_LABELS: Record<string, Record<string, string>> = {
   google_trends: {

@@ -425,24 +425,15 @@ def auto_promote_alert(alert_id: int) -> int | None:
             ref["group_ids"],
         )
 
-    resolve_log = None
-    investigate_log = None
+    setup_log = None
     try:
         log_dir = os.path.join(os.path.dirname(__file__), "..", "logs")
         os.makedirs(log_dir, exist_ok=True)
-        resolve_log = open(os.path.join(log_dir, f"resolve_{topic_id}.log"), "a")
-        investigate_log = open(
-            os.path.join(log_dir, f"investigate_{topic_id}.log"), "a"
-        )
+        setup_log = open(os.path.join(log_dir, f"setup_topic_{topic_id}.log"), "a")
         subprocess.Popen(
-            [PYTHON, "-m", "scripts.resolve_sources", str(topic_id)],
-            stdout=resolve_log,
-            stderr=resolve_log,
-        )
-        subprocess.Popen(
-            [PYTHON, "-m", "scripts.investigate", str(topic_id)],
-            stdout=investigate_log,
-            stderr=investigate_log,
+            [PYTHON, "-m", "scripts.setup_topic", str(topic_id)],
+            stdout=setup_log,
+            stderr=setup_log,
         )
     except Exception:
         logger.warning(
@@ -451,7 +442,7 @@ def auto_promote_alert(alert_id: int) -> int | None:
             exc_info=True,
         )
     finally:
-        for handle in (resolve_log, investigate_log):
+        for handle in (setup_log,):
             if handle is not None:
                 try:
                     handle.close()

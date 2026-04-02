@@ -9,6 +9,7 @@ except ModuleNotFoundError as e:
 import json
 import logging
 import os
+import re
 from contextlib import contextmanager
 
 from config.settings import DATABASE_URL
@@ -19,6 +20,34 @@ _pool = None
 
 _POOL_MIN = int(os.getenv("DB_POOL_MIN", "1"))
 _POOL_MAX = int(os.getenv("DB_POOL_MAX", "10"))
+_MUTATING_SQL_PREFIXES = {
+    "ALTER",
+    "CREATE",
+    "DELETE",
+    "DROP",
+    "INSERT",
+    "TRUNCATE",
+    "UPDATE",
+}
+
+
+def _strip_leading_sql_comments(query):
+    text = query or ""
+    while True:
+        stripped = re.sub(r"^\s+", "", text)
+        if stripped.startswith("/*"):
+            end = stripped.find("*/")
+            if end == -1:
+                return stripped
+            text = stripped[end + 2 :]
+            continue
+        if stripped.startswith("--"):
+            newline = stripped.find("\n")
+            if newline == -1:
+                return ""
+            text = stripped[newline + 1 :]
+            continue
+        return stripped
 
 
 def _get_pool():
@@ -57,6 +86,38 @@ def _return_connection(conn):
             pass
 
 
+def _leading_sql_keyword(query):
+    text = _strip_leading_sql_comments(query)
+    if not text:
+        return ""
+    match = re.match(r"([A-Za-z]+)", text)
+    if match is None:
+        return ""
+    return match.group(1).upper()
+
+
+def _scrub_sql_literals(query):
+    text = _strip_leading_sql_comments(query)
+    text = re.sub(r"'([^']|'')*'", "''", text)
+    text = re.sub(r'"([^"]|"")*"', '""', text)
+    return text
+
+
+def _assert_read_only_query(query):
+    keyword = _leading_sql_keyword(query)
+    if keyword in _MUTATING_SQL_PREFIXES:
+        raise ValueError(
+            "execute_query() only supports read-only SQL. Use execute_write() for mutating statements."
+        )
+    if keyword == "WITH":
+        scrubbed = _scrub_sql_literals(query).upper()
+        for prefix in _MUTATING_SQL_PREFIXES:
+            if re.search(rf"\b{prefix}\b", scrubbed):
+                raise ValueError(
+                    "execute_query() only supports read-only SQL. Use execute_write() for mutating statements."
+                )
+
+
 @contextmanager
 def get_cursor(commit=True):
     conn = get_connection()
@@ -76,6 +137,7 @@ def get_cursor(commit=True):
 
 
 def execute_query(query, params=None):
+    _assert_read_only_query(query)
     with get_cursor(commit=False) as cur:
         cur.execute(query, params)
         try:

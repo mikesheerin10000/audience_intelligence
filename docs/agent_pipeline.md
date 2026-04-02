@@ -27,6 +27,10 @@ Important distinction:
 - `triage_status='high'` means the alert cleared the corroboration threshold.
 - Appearing in the homepage "Agent Findings" section is a second step: dashboard curation.
 - Curated-out `high` alerts do **not** become Review Queue items. Review Queue is only for `medium` alerts.
+- Once surfaced, Agent Findings also has a per-user Inbox state: marking a title
+  `Seen` removes it from that user's Inbox without removing it from the tracked
+  Watchlist / Portfolio topic. The title can re-enter Agent Findings later if a
+  newer promoted alert is recorded for it.
 
 ### 2. Portfolio Signals (Tracked Topic Metrics)
 
@@ -247,6 +251,8 @@ items in the homepage "Agent Findings" section:
 - Remaining alerts are ranked by a dashboard priority function that blends
   corroboration rank, recent improvement, and recency
 - Duplicate sightings of the same book are collapsed
+- The current user's `Seen` state suppresses titles they already cleared, until
+  newer promoted evidence arrives for that same tracked topic
 - The homepage list is capped (`_DASHBOARD_FINDINGS_LIMIT`)
 
 This means:
@@ -259,6 +265,41 @@ The daily pipeline also runs `triage_pending_alerts()` (Step 7) which re-scores
 any alerts that are still `pending` or `NULL` triage status from the last 30
 days. This catches alerts where triage failed on first attempt. It does NOT
 re-run corroboration -- it re-scores using existing corroboration data.
+
+---
+
+## Demo Audit and Remediation
+
+For demo prep and post-incident cleanup, the repository now includes two
+operator scripts:
+
+- `scripts/audit_demo_data.py`
+  - read-only JSON report
+  - flags promoted alerts whose AI Brief mentions sources that are not present
+    in the current corroboration payload
+  - flags topics with configured sources that have no backing snapshot data
+  - flags discovery alerts whose deep-link target is stale or no longer
+    reviewable
+  - flags tracked topics with Goodreads enabled but no meaningful monthly
+    review history
+- `scripts/remediate_demo_data.py`
+  - safe by default: does nothing unless explicit action flags are passed
+  - `--dismiss-stale-discoveries`
+  - `--rerun-goodreads-backfills`
+  - `--clear-ai-brief-conflicts`
+  - `--prune-dead-sources`
+- `scripts/prune_topic_sources.py`
+  - shared dead-source detection for `topic.source_config`
+  - dry-run by default, `--apply` to persist cleanup
+  - treats `keepa` config as backed by `kindle` snapshots
+
+Recommended operator flow:
+
+1. Run `python -m scripts.audit_demo_data` and inspect the JSON report.
+2. Decide which class of drift actually needs correction for the upcoming demo.
+3. Re-run with `python -m scripts.remediate_demo_data` plus only the specific
+   mutation flags you want.
+4. Re-run the audit and confirm the targeted issue count dropped.
 
 ### Step 4c: Rescue For Stranded Alerts
 
@@ -402,3 +443,6 @@ Users can still promote any alert via the UI:
 | `engine/cross_platform.py` | Portfolio scoring for tracked topics (separate from discovery) |
 | `config/scoring_weights.py` | Thresholds for strong signals, max points per source |
 | `scripts/validate_corroboration.py` | Diagnostic: tests each corroboration API across multiple fixture books/cases |
+| `scripts/audit_demo_data.py` | Read-only audit for AI Brief drift, stale deep-links, Goodreads gaps, and dead source config |
+| `scripts/remediate_demo_data.py` | Explicit flag-gated demo cleanup actions built on the audit report |
+| `scripts/prune_topic_sources.py` | Dry-run/apply cleanup for `topic.source_config` entries without backing snapshots |

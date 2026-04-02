@@ -73,6 +73,27 @@ def test_list_alerts_supports_tiktok_source_alias(monkeypatch):
     assert "source IN ('tiktok_group', 'tiktok_book')" in captured_sql[1]
     assert "triage_status = %s" in captured_sql[1]
 
+def test_list_alerts_excludes_dismissed_alerts_for_active_tracked_topics(monkeypatch):
+    captured_sql: list[str] = []
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        captured_sql.append(normalized)
+        if "COUNT(*)" in normalized:
+            return [{"total": 0}]
+        return []
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+
+    response = alerts.list_alerts(status="dismissed")
+
+    assert response == {"items": [], "total": 0}
+    assert len(captured_sql) == 2
+    assert (
+        "NOT EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)"
+        in captured_sql[1]
+    )
+
 
 def test_list_alerts_uses_python_path_for_kindle_category_name_filter(monkeypatch):
     captured_sql: list[str] = []
@@ -188,6 +209,53 @@ def test_list_alerts_filters_kindle_results_by_normalized_category(monkeypatch):
     assert response["total"] == 1
     assert [item["subject_title"] for item in response["items"]] == ["The Tenant"]
     assert response["items"][0]["category"] == "Thrillers"
+
+
+def test_list_alerts_attaches_display_ai_digest(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "COUNT(*)" in normalized:
+            return [{"total": 1}]
+        return [
+            {
+                "id": 77,
+                "source": "kindle",
+                "alert_type": "spike",
+                "subject_type": "book",
+                "subject_title": "Fourth Wing",
+                "subject_author": "Rebecca Yarros",
+                "source_ref": {},
+                "spike_metric": "bsr",
+                "current_value": 120,
+                "avg_7d": 200,
+                "avg_30d": 240,
+                "improvement": 0.8,
+                "details": {},
+                "corroboration": {
+                    "ai_digest": {
+                        "summary": "AI Brief: Cross-platform demand is durable."
+                    },
+                    "serpapi_news": {"matched_results": 3, "unique_sources": 2},
+                },
+                "topic_id": None,
+                "detected_date": "2026-03-31",
+                "status": "new",
+                "corroboration_score": 12.3,
+                "triage_status": "high",
+                "triage_reasons": [],
+                "triage_source_scores": {},
+            }
+        ]
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+
+    response = alerts.list_alerts()
+
+    assert response["total"] == 1
+    assert (
+        response["items"][0]["ai_digest"]
+        == "AI Brief: Cross-platform demand is durable."
+    )
 
 
 def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(

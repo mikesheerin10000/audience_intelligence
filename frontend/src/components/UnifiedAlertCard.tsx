@@ -5,9 +5,10 @@ import { relativeDate } from "../lib/dates";
 import {
   fmtNum,
   CORR_SOURCE_LABELS,
-  normalizeAiBriefText,
+  renderableAiBrief,
   triageConfidenceLabel,
   triageScoreTitle,
+  visibleCorroborationEntries,
 } from "../lib/format";
 import type { BsrTimelinePoint, InstagramTimelinePoint, TikTokTimelinePoint, UnifiedAlert } from "../lib/types";
 import { bookSearchUrls } from "../lib/bookLinks";
@@ -442,10 +443,14 @@ function TikTokBookDetails({ alert }: { alert: UnifiedAlert }) {
   );
 }
 
-function AiDigestSection({ corroboration }: { corroboration?: Record<string, unknown> | null }) {
-  if (!corroboration) return null;
-  const digest = corroboration.ai_digest as Record<string, unknown> | undefined;
-  const summary = normalizeAiBriefText(typeof digest?.summary === "string" ? digest.summary : null);
+function AiDigestSection({
+  aiDigest,
+  corroboration,
+}: {
+  aiDigest?: unknown;
+  corroboration?: Record<string, unknown> | null;
+}) {
+  const { text: summary } = renderableAiBrief({ aiDigest, corroboration });
   if (!summary) return null;
 
   return (
@@ -474,14 +479,7 @@ function CorroborationSection({
   hiddenSources?: string[];
 }) {
   if (!corroboration) return null;
-  const hiddenSourceSet = new Set(hiddenSources);
-  // Filter out spiking_categories (shown in KindleDetails) and ai_digest (shown separately)
-  const sources = Object.entries(corroboration).filter(
-    ([key]) =>
-      key !== "spiking_categories" &&
-      key !== "ai_digest" &&
-      !hiddenSourceSet.has(key)
-  );
+  const sources = visibleCorroborationEntries(corroboration, hiddenSources);
   if (sources.length === 0) return null;
 
   return (
@@ -688,7 +686,7 @@ export default function UnifiedAlertCard({
       {alert.source === "tiktok_book" && <TikTokBookDetails alert={alert} />}
       {alert.source === "instagram_group" && <InstagramGroupDetails alert={alert} />}
 
-      <AiDigestSection corroboration={alert.corroboration} />
+      <AiDigestSection aiDigest={alert.ai_digest} corroboration={alert.corroboration} />
 
       <div className="button-row" style={{ marginTop: "0.5rem" }}>
         {actions}

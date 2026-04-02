@@ -195,6 +195,8 @@ CREATE TABLE kindle_bsr_alert (
 CREATE INDEX idx_bsr_alert_status ON kindle_bsr_alert(status);
 CREATE INDEX idx_bsr_alert_date ON kindle_bsr_alert(detected_date DESC);
 CREATE INDEX idx_bsr_alert_asin ON kindle_bsr_alert(asin);
+CREATE UNIQUE INDEX uq_kindle_bsr_alert_dedup
+    ON kindle_bsr_alert(book_id, category_id, asin, detected_date);
 
 CREATE TABLE adaptation_signal (
     id              SERIAL PRIMARY KEY,

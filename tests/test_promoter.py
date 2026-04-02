@@ -1,6 +1,7 @@
 import json
 from unittest.mock import MagicMock, patch
 
+from engine import promoter as promoter_mod
 from engine.promoter import auto_promote_alert, build_promote_writes
 
 
@@ -239,7 +240,7 @@ class TestAutoPromoteAlert:
     @patch("engine.promoter.get_cursor")
     @patch("engine.promoter.execute_query")
     @patch("engine.topic_resolver.create_topic", return_value=(42, False))
-    def test_closes_log_handles_when_spawn_partially_fails(
+    def test_spawns_single_setup_flow_after_promotion(
         self, _mock_create, mock_query, mock_cursor, mock_popen, mock_open
     ):
         mock_query.return_value = [
@@ -256,13 +257,15 @@ class TestAutoPromoteAlert:
         ctx = MagicMock()
         mock_cursor.return_value.__enter__ = MagicMock(return_value=ctx)
         mock_cursor.return_value.__exit__ = MagicMock(return_value=False)
-        resolve_log = MagicMock()
-        investigate_log = MagicMock()
-        mock_open.side_effect = [resolve_log, investigate_log]
-        mock_popen.side_effect = [MagicMock(), RuntimeError("spawn failed")]
+        setup_log = MagicMock()
+        mock_open.return_value = setup_log
 
         result = auto_promote_alert(1)
 
         assert result == 42
-        resolve_log.close.assert_called_once_with()
-        investigate_log.close.assert_called_once_with()
+        mock_popen.assert_called_once_with(
+            [promoter_mod.PYTHON, "-m", "scripts.setup_topic", "42"],
+            stdout=setup_log,
+            stderr=setup_log,
+        )
+        setup_log.close.assert_called_once_with()

@@ -26,6 +26,7 @@ import LineChart from "../components/LineChart";
 import PageHeader from "../components/PageHeader";
 import { SkeletonCard, SkeletonText } from "../components/Skeleton";
 import UnifiedAlertCard from "../components/UnifiedAlertCard";
+import { normalizeTikTokGroupIds } from "../lib/tiktok";
 
 const HASHTAG_COLORS = [
   "#e74c3c",
@@ -194,6 +195,13 @@ type SelectedTikTokBook = {
 };
 
 type DiscoveryHighlightSection = "spiking" | "trending";
+
+function parseInboxGroupIds(searchParams: URLSearchParams): number[] {
+  return searchParams
+    .getAll("group_id")
+    .map((value) => Number.parseInt(value, 10))
+    .filter((value) => Number.isInteger(value) && value > 0);
+}
 
 function normalizeDiscoveryTitle(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase();
@@ -444,10 +452,25 @@ export default function TikTokDiscovery() {
     const signature = searchParams.toString();
     if (processedInboxQueryRef.current === signature) return;
 
+    const requestedGroupIds = normalizeTikTokGroupIds(
+      searchParams.getAll("group_id"),
+    );
     const normalizedTitle = normalizeDiscoveryTitle(bookTitle);
     const spikingMatch = spikingBooks.find(
       (book) => normalizeDiscoveryTitle(book.book_title) === normalizedTitle,
     );
+
+    const deepLinkGroupIds =
+      requestedGroupIds.length > 0
+        ? requestedGroupIds
+        : normalizeTikTokGroupIds(spikingMatch?.group_ids ?? []);
+    if (deepLinkGroupIds.length > 0) {
+      setSelectedBook({
+        title: bookTitle,
+        groupIds: deepLinkGroupIds,
+      });
+    }
+
     if (spikingMatch) {
       processedInboxQueryRef.current = signature;
       setInboxNotice(null);
@@ -462,6 +485,16 @@ export default function TikTokDiscovery() {
     const trendingMatch = trendingBooks.find(
       (book) => normalizeDiscoveryTitle(book.book_title) === normalizedTitle,
     );
+    const fallbackGroupIds =
+      deepLinkGroupIds.length > 0
+        ? deepLinkGroupIds
+        : normalizeTikTokGroupIds(trendingMatch?.group_ids ?? []);
+    if (fallbackGroupIds.length > 0) {
+      setSelectedBook({
+        title: bookTitle,
+        groupIds: fallbackGroupIds,
+      });
+    }
     if (trendingMatch) {
       processedInboxQueryRef.current = signature;
       setInboxNotice(null);
@@ -476,10 +509,26 @@ export default function TikTokDiscovery() {
       return;
     }
 
+    const inboxGroupIds = parseInboxGroupIds(searchParams);
+    if (inboxGroupIds.length > 0) {
+      processedInboxQueryRef.current = signature;
+      setInboxNotice(null);
+      setHighlightedDiscovery(null);
+      setSelectedBook({
+        title: bookTitle,
+        groupIds: inboxGroupIds,
+        groupOptions: inboxGroupIds.map((id) => ({
+          id,
+          name: groups.find((group) => group.id === id)?.name ?? `Group ${id}`,
+        })),
+      });
+      return;
+    }
+
     processedInboxQueryRef.current = signature;
     setHighlightedDiscovery(null);
     setInboxNotice("Inbox discovery not found in current TikTok results.");
-  }, [isDiscoveryLoading, searchParams, spikingBooks, trendingBooks]);
+  }, [groups, isDiscoveryLoading, searchParams, spikingBooks, trendingBooks]);
 
   useEffect(() => {
     if (expandedGroupId == null) {
