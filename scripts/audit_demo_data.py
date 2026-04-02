@@ -5,25 +5,7 @@ import json
 from datetime import date
 
 from db.connection import execute_query
-
-CONFIG_TO_SNAPSHOT_SOURCES = {
-    "keepa": {"kindle"},
-    "kindle": {"kindle"},
-    "goodreads": {"goodreads"},
-    "google_trends": {"google_trends"},
-    "reddit": {"reddit"},
-    "wikipedia": {"wikipedia"},
-    "tiktok": {"tiktok"},
-    "instagram": {"instagram"},
-    "threads": {"threads"},
-    "bluesky": {"bluesky"},
-    "tumblr": {"tumblr"},
-    "ao3": {"ao3"},
-    "openlibrary": {"openlibrary"},
-    "google_books": {"google_books"},
-    "tmdb": {"tmdb"},
-    "amazon_reviews": {"kindle"},
-}
+from scripts.prune_topic_sources import dead_source_keys, normalized_snapshot_sources
 
 AI_BRIEF_SOURCE_PATTERNS = {
     "google_trends": ("google trends", "search interest"),
@@ -77,12 +59,6 @@ def _normalize_group_ids(value) -> list[int]:
         seen.add(group_id)
         normalized.append(group_id)
     return normalized
-
-
-def _normalize_snapshot_sources(value) -> set[str]:
-    if isinstance(value, dict):
-        return {str(key) for key, count in value.items() if int(count or 0) > 0}
-    return {str(item) for item in _normalize_list(value) if str(item)}
 
 
 def _has_meaningful_value(value) -> bool:
@@ -203,18 +179,10 @@ def find_dead_source_topics() -> list[dict[str, object]]:
         if row.get("dead_sources") is not None:
             dead_sources = sorted(str(source) for source in _normalize_list(row.get("dead_sources")))
         else:
-            source_config = _parse_json(row.get("source_config"))
-            snapshot_sources = _normalize_snapshot_sources(row.get("snapshot_sources"))
-            dead_sources = []
-            for config_source, config_value in source_config.items():
-                if not _has_meaningful_value(config_value):
-                    continue
-                expected_sources = CONFIG_TO_SNAPSHOT_SOURCES.get(
-                    config_source, {str(config_source)}
-                )
-                if snapshot_sources.isdisjoint(expected_sources):
-                    dead_sources.append(str(config_source))
-            dead_sources.sort()
+            dead_sources = dead_source_keys(
+                _parse_json(row.get("source_config")),
+                normalized_snapshot_sources(row.get("snapshot_sources")),
+            )
         if not dead_sources:
             continue
         issues.append(

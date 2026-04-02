@@ -282,6 +282,10 @@ operator scripts:
   - `--rerun-goodreads-backfills`
   - `--clear-ai-brief-conflicts`
   - `--prune-dead-sources`
+- `scripts/prune_topic_sources.py`
+  - shared dead-source detection for `topic.source_config`
+  - dry-run by default, `--apply` to persist cleanup
+  - treats `keepa` config as backed by `kindle` snapshots
 
 Recommended operator flow:
 
@@ -433,3 +437,6 @@ Users can still promote any alert via the UI:
 | `engine/cross_platform.py` | Portfolio scoring for tracked topics (separate from discovery) |
 | `config/scoring_weights.py` | Thresholds for strong signals, max points per source |
 | `scripts/validate_corroboration.py` | Diagnostic: tests each corroboration API across multiple fixture books/cases |
+| `scripts/audit_demo_data.py` | Read-only audit for AI Brief drift, stale deep-links, Goodreads gaps, and dead source config |
+| `scripts/remediate_demo_data.py` | Explicit flag-gated demo cleanup actions built on the audit report |
+| `scripts/prune_topic_sources.py` | Dry-run/apply cleanup for `topic.source_config` entries without backing snapshots |
