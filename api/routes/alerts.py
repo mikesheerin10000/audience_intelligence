@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -12,6 +13,7 @@ from api.services.kindle_books import (
     _build_book_summary,
     _merge_corroboration,
     _set_cached_corroboration,
+    apply_kindle_alert_categories,
 )
 from db.app_config import get_kindle_keepa_last_success_date
 from engine.promoter import (
@@ -105,6 +107,28 @@ def _normalize_alert_payload(value) -> dict[str, object]:
     return {}
 
 
+def _detected_date_ordinal(value: object) -> int:
+    if isinstance(value, date):
+        return value.toordinal()
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value[:10]).toordinal()
+        except ValueError:
+            return date.min.toordinal()
+    return date.min.toordinal()
+
+
+def _category_sort_key(row: dict[str, object]) -> tuple[int, str, str, int, int]:
+    category = str(row.get("category") or "").strip().lower()
+    title = str(row.get("subject_title") or "").strip().lower()
+    detected = _detected_date_ordinal(row.get("detected_date"))
+    try:
+        row_id = int(row.get("id") or 0)
+    except (TypeError, ValueError):
+        row_id = 0
+    return (0 if category else 1, category, title, -detected, -row_id)
+
+
 def _load_refreshable_kindle_alert(alert_id: int):
     rows = _safe_query(
         "SELECT * FROM discovery_alert WHERE id = %s",
@@ -186,6 +210,39 @@ def list_alerts(
     kindle_unlimited: bool = Query(None),
     triage_status: str = Query(None),
 ):
+    source = source if isinstance(source, str) and source.strip() else None
+    status = status if isinstance(status, str) and status.strip() else "new"
+    subject_type = (
+        subject_type if isinstance(subject_type, str) and subject_type.strip() else None
+    )
+    sort = sort if isinstance(sort, str) and sort.strip() else "newest"
+    spike_type = spike_type if isinstance(spike_type, str) and spike_type.strip() else None
+    triage_status = (
+        triage_status if isinstance(triage_status, str) and triage_status.strip() else None
+    )
+    category_name = (
+        category_name if isinstance(category_name, str) and category_name.strip() else None
+    )
+    category_id = category_id if isinstance(category_id, int) else None
+    max_age_days = max_age_days if isinstance(max_age_days, int) else None
+    min_improvement = (
+        min_improvement
+        if isinstance(min_improvement, (int, float)) and not isinstance(min_improvement, bool)
+        else None
+    )
+    max_bsr = max_bsr if isinstance(max_bsr, int) else None
+    tracked_only = tracked_only if isinstance(tracked_only, bool) else False
+    kindle_unlimited = (
+        kindle_unlimited if isinstance(kindle_unlimited, bool) else None
+    )
+    limit = limit if isinstance(limit, int) else 500
+    offset = offset if isinstance(offset, int) else 0
+    normalized_category_name = (
+        category_name.strip() if isinstance(category_name, str) and category_name.strip() else None
+    )
+    use_python_kindle_category_ops = source == "kindle" and (
+        sort == "category" or normalized_category_name is not None
+    )
     clauses = ["status = %s"]
     params: list = [status]
     if source:
@@ -208,8 +265,7 @@ def list_alerts(
     if category_id is not None:
         clauses.append("source_ref->>'category_id' = %s")
         params.append(str(category_id))
-    if isinstance(category_name, str) and category_name.strip():
-        normalized_category_name = category_name.strip()
+    if normalized_category_name and not use_python_kindle_category_ops:
         clauses.append(
             """
             (
@@ -261,9 +317,32 @@ def list_alerts(
         "best_bsr": "current_value ASC NULLS LAST" + tiebreak,
         "title": "subject_title ASC" + tiebreak,
         "best_corroboration": "corroboration_score DESC NULLS LAST" + tiebreak,
+        "category": "subject_title ASC" + tiebreak,
     }
     order = sort_map.get(sort, "detected_date DESC, id DESC")
     where = " AND ".join(clauses)
+
+    if use_python_kindle_category_ops:
+        rows = _safe_query(
+            f"""
+            SELECT *
+            FROM discovery_alert
+            WHERE {where}
+            ORDER BY {order}
+            """,
+            params[:],
+        )
+        items = apply_kindle_alert_categories(rows)
+        if normalized_category_name:
+            items = [
+                item
+                for item in items
+                if str(item.get("category") or "").strip() == normalized_category_name
+            ]
+        if sort == "category":
+            items = sorted(items, key=_category_sort_key)
+        total = len(items)
+        return {"items": items[offset : offset + limit], "total": total}
 
     count_rows = _safe_query(
         f"SELECT COUNT(*) as total FROM discovery_alert WHERE {where}",
@@ -284,7 +363,7 @@ def list_alerts(
         """,
         params,
     )
-    return {"items": rows, "total": total}
+    return {"items": apply_kindle_alert_categories(rows), "total": total}
 
 
 @router.get("/api/alerts/counts")

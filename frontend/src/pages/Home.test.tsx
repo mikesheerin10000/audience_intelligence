@@ -255,9 +255,48 @@ describe("Home Inbox", () => {
     const reviewSection = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
     const discoveriesSection = screen.getByRole("heading", { name: "New Discoveries" }).closest("section") as HTMLElement;
 
-    expect(within(findingsSection).getByText("Romantic Suspense")).toBeTruthy();
+    expect(within(findingsSection).getAllByText("Romantic Suspense").length).toBeGreaterThan(0);
     expect(within(reviewSection).getByText("Psychological Thriller")).toBeTruthy();
-    expect(within(discoveriesSection).getByText("Romantic Suspense")).toBeTruthy();
+    expect(within(discoveriesSection).getAllByText("Romantic Suspense").length).toBeGreaterThan(0);
+  });
+
+  it("adds category controls for Agent Findings and New Discoveries", async () => {
+    await renderPage();
+
+    const agentFindingsSection = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const discoveriesSection = screen.getByRole("heading", { name: "New Discoveries" }).closest("section") as HTMLElement;
+
+    const agentFindingsSort = within(agentFindingsSection).getByRole("combobox", {
+      name: "Sort Agent Findings by",
+    });
+    expect(
+      Array.from(agentFindingsSort.querySelectorAll("option")).some(
+        (option) => option.textContent === "Category A-Z",
+      ),
+    ).toBe(true);
+
+    const agentFindingsFilter = within(agentFindingsSection).getByRole("combobox", {
+      name: "Filter Agent Findings by category",
+    });
+    fireEvent.change(agentFindingsFilter, { target: { value: "Dark Fantasy" } });
+    expect(within(agentFindingsSection).getByText("Gamma Signal -- G. Writer")).toBeTruthy();
+    expect(within(agentFindingsSection).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+
+    const discoveriesSort = within(discoveriesSection).getByRole("combobox", {
+      name: "Sort New Discoveries by",
+    });
+    expect(
+      Array.from(discoveriesSort.querySelectorAll("option")).some(
+        (option) => option.textContent === "Category A-Z",
+      ),
+    ).toBe(true);
+
+    const discoveriesFilter = within(discoveriesSection).getByRole("combobox", {
+      name: "Filter New Discoveries by category",
+    });
+    fireEvent.change(discoveriesFilter, { target: { value: "Romantic Suspense" } });
+    expect(within(discoveriesSection).getByText(/Fresh Paperback/i)).toBeTruthy();
+    expect(within(discoveriesSection).queryByText("Tok Hit")).toBeNull();
   });
 
   it("bulk-unwatches selected Agent Findings", async () => {

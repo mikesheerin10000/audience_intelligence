@@ -44,7 +44,8 @@ export type DashboardData = {
 
 export type TopicSortKey = "score" | "momentum" | "updated" | "sources" | "alphabetical";
 export type ArchivedTopicSortKey = "default" | "az" | "za";
-export type FindingSortKey = "score" | "newest" | "oldest";
+export type FindingSortKey = "score" | "newest" | "oldest" | "category";
+export type DiscoverySortKey = "default" | "category";
 
 export type ArchivedTopic = {
   id: number;
@@ -125,6 +126,15 @@ export function compareNumbersDesc(a: number | null | undefined, b: number | nul
   const left = a ?? Number.NEGATIVE_INFINITY;
   const right = b ?? Number.NEGATIVE_INFINITY;
   return right - left;
+}
+
+function compareCategoryLabels(a: string | null | undefined, b: string | null | undefined): number {
+  const left = (a ?? "").trim().toLowerCase();
+  const right = (b ?? "").trim().toLowerCase();
+  if (!left && !right) return 0;
+  if (!left) return 1;
+  if (!right) return -1;
+  return left.localeCompare(right);
 }
 
 export function compareTopics(a: TrackedTopic, b: TrackedTopic, sortKey: TopicSortKey): number {
@@ -208,6 +218,14 @@ export function archivedCountLabel(visibleCount: number, totalCount: number, fil
 }
 
 export function compareFindings(a: AgentFinding, b: AgentFinding, sortKey: FindingSortKey): number {
+  if (sortKey === "category") {
+    return (
+      compareCategoryLabels(a.category, b.category) ||
+      a.subject_title.localeCompare(b.subject_title) ||
+      compareNumbersDesc(toTimestamp(a.detected_date), toTimestamp(b.detected_date))
+    );
+  }
+
   if (sortKey === "newest") {
     return (
       compareNumbersDesc(toTimestamp(a.detected_date), toTimestamp(b.detected_date)) ||
@@ -229,6 +247,16 @@ export function compareFindings(a: AgentFinding, b: AgentFinding, sortKey: Findi
     compareNumbersDesc(toTimestamp(a.detected_date), toTimestamp(b.detected_date)) ||
     a.subject_title.localeCompare(b.subject_title)
   );
+}
+
+export function compareDiscoveries(a: WhatsNewItem, b: WhatsNewItem, sortKey: DiscoverySortKey): number {
+  if (sortKey === "category") {
+    return (
+      compareCategoryLabels(a.category, b.category) ||
+      a.display_name.localeCompare(b.display_name)
+    );
+  }
+  return 0;
 }
 
 export function signalClass(level?: string): string {

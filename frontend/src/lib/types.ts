@@ -495,6 +495,7 @@ export type UnifiedAlert = {
   triage_status: string | null;
   triage_reasons: string[] | null;
   triage_source_scores: Record<string, number> | null;
+  category?: string | null;
 };
 
 export type AgentFinding = {

@@ -1,4 +1,5 @@
 from api.routes import alerts
+from api.services import kindle_categories
 
 
 def _normalize_sql(sql: str) -> str:
@@ -73,7 +74,7 @@ def test_list_alerts_supports_tiktok_source_alias(monkeypatch):
     assert "triage_status = %s" in captured_sql[1]
 
 
-def test_list_alerts_supports_kindle_category_name_filter(monkeypatch):
+def test_list_alerts_uses_python_path_for_kindle_category_name_filter(monkeypatch):
     captured_sql: list[str] = []
     captured_params: list[list[object] | None] = []
 
@@ -81,8 +82,6 @@ def test_list_alerts_supports_kindle_category_name_filter(monkeypatch):
         normalized = _normalize_sql(sql)
         captured_sql.append(normalized)
         captured_params.append(params)
-        if "COUNT(*)" in normalized:
-            return [{"total": 0}]
         return []
 
     monkeypatch.setattr(alerts, "_safe_query", fake_query)
@@ -103,15 +102,92 @@ def test_list_alerts_supports_kindle_category_name_filter(monkeypatch):
     )
 
     assert response == {"items": [], "total": 0}
-    assert len(captured_sql) == 2
-    assert "NULLIF(details->>'category_name', '')" in captured_sql[1]
-    assert "details->>'tracking_category'" in captured_sql[1]
-    assert "SELECT 1 FROM kindle_category kc" in captured_sql[1]
-    assert "kc.tracked = TRUE" in captured_sql[1]
+    assert len(captured_sql) == 1
+    assert "NULLIF(details->>'category_name', '')" not in captured_sql[0]
+    assert "SELECT 1 FROM kindle_category kc" not in captured_sql[0]
     assert captured_params[0][0] == "new"
     assert "kindle" in captured_params[0]
-    assert captured_params[0].count("LGBTQ+") == 2
-    assert captured_params[1].count("LGBTQ+") == 2
+    assert "LGBTQ+" not in captured_params[0]
+
+
+def test_list_alerts_sorts_kindle_results_by_normalized_category(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "COUNT(*)" in normalized:
+            return [{"total": 2}]
+        return [
+            {
+                "id": 2,
+                "source": "kindle",
+                "subject_title": "Zeta",
+                "subject_author": None,
+                "details": {"category_name": "Kindle Store"},
+                "source_ref": {"book_id": 277, "asin": "B002"},
+                "detected_date": "2026-03-30",
+            },
+            {
+                "id": 1,
+                "source": "kindle",
+                "subject_title": "Alpha",
+                "subject_author": None,
+                "details": {"category_name": "Fantasy"},
+                "source_ref": {"book_id": 100, "asin": "B001"},
+                "detected_date": "2026-03-30",
+            },
+        ]
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        kindle_categories,
+        "_tracking_categories_for_book_ids",
+        lambda book_ids: {277: "Thrillers", 100: "Fantasy"},
+    )
+
+    response = alerts.list_alerts(source="kindle", sort="category")
+
+    assert response["total"] == 2
+    assert [item["subject_title"] for item in response["items"]] == ["Alpha", "Zeta"]
+    assert [item["category"] for item in response["items"]] == ["Fantasy", "Thrillers"]
+
+
+def test_list_alerts_filters_kindle_results_by_normalized_category(monkeypatch):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "COUNT(*)" in normalized:
+            return [{"total": 2}]
+        return [
+            {
+                "id": 10,
+                "source": "kindle",
+                "subject_title": "The Tenant",
+                "subject_author": "Freida McFadden",
+                "details": {"category_name": "Kindle Store"},
+                "source_ref": {"book_id": 277, "asin": "B0DQFK5WVD"},
+                "detected_date": "2026-03-30",
+            },
+            {
+                "id": 11,
+                "source": "kindle",
+                "subject_title": "Cozy Pick",
+                "subject_author": "Jane Doe",
+                "details": {"category_name": "Cozy Mystery"},
+                "source_ref": {"book_id": 278, "asin": "B000COZY"},
+                "detected_date": "2026-03-30",
+            },
+        ]
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        kindle_categories,
+        "_tracking_categories_for_book_ids",
+        lambda book_ids: {277: "Thrillers", 278: "Cozy Mystery"},
+    )
+
+    response = alerts.list_alerts(source="kindle", category_name="Thrillers")
+
+    assert response["total"] == 1
+    assert [item["subject_title"] for item in response["items"]] == ["The Tenant"]
+    assert response["items"][0]["category"] == "Thrillers"
 
 
 def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(

@@ -6,6 +6,7 @@ from copy import deepcopy
 from datetime import timedelta
 
 from api.helpers import _safe_query, _safe_write
+from api.services import kindle_categories as kindle_categories_service
 from api.services.kindle_categories import (
     _book_categories_with_timeline,
     _normalize_book_categories,
@@ -16,6 +17,7 @@ from api.utils.cache import TTLCache
 logger = logging.getLogger(__name__)
 
 _corroboration_cache = TTLCache(ttl=timedelta(hours=6), max_items=500)
+_GENERIC_KINDLE_ALERT_CATEGORIES = {"kindle store", "books"}
 
 
 def _get_cached_corroboration(asin: str) -> dict[str, object] | None:
@@ -35,6 +37,110 @@ def _merge_corroboration(
         deepcopy(current or {}),
         {"instagram": deepcopy(instagram_payload or {})},
     )
+
+
+def _normalize_alert_dict(value) -> dict[str, object]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _normalize_alert_category_name(
+    value: object, *, allow_generic: bool = False
+) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = " ".join(value.split())
+    if not normalized:
+        return None
+    if not allow_generic and normalized.lower() in _GENERIC_KINDLE_ALERT_CATEGORIES:
+        return None
+    return normalized
+
+
+def _coerce_alert_book_id(value: object) -> int | None:
+    try:
+        if value is None or value == "":
+            return None
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _alert_book_id_and_asin(
+    row: dict[str, object],
+) -> tuple[int | None, str | None]:
+    source_ref = _normalize_alert_dict(row.get("source_ref"))
+    book_id = _coerce_alert_book_id(row.get("book_id"))
+    if book_id is None:
+        book_id = _coerce_alert_book_id(source_ref.get("book_id"))
+    asin = str(row.get("asin") or source_ref.get("asin") or "").strip() or None
+    return book_id, asin
+
+
+def apply_kindle_alert_categories(
+    rows: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    if not rows:
+        return rows
+
+    book_ids: set[int] = set()
+    alert_refs: list[tuple[dict[str, object], int | None, str | None]] = []
+
+    for row in rows:
+        book_id, asin = _alert_book_id_and_asin(row)
+        alert_refs.append((row, book_id, asin))
+        if str(row.get("source") or "") != "kindle":
+            continue
+        if book_id is not None:
+            book_ids.add(book_id)
+
+    tracking_categories = kindle_categories_service._tracking_categories_for_book_ids(
+        sorted(book_ids)
+    )
+
+    for row, book_id, asin in alert_refs:
+        source = str(row.get("source") or "")
+        if source != "kindle":
+            category = _normalize_alert_category_name(
+                row.get("category"), allow_generic=True
+            )
+            if category:
+                row["category"] = category
+            elif "category" in row and row.get("category") in ("", None):
+                row.pop("category", None)
+            continue
+
+        resolved_book_id = book_id
+        if resolved_book_id is not None:
+            row["book_id"] = resolved_book_id
+        if asin and not row.get("asin"):
+            row["asin"] = asin
+
+        details = _normalize_alert_dict(row.get("details"))
+        normalized_category = (
+            _normalize_alert_category_name(row.get("category"))
+            or _normalize_alert_category_name(row.get("tracking_category"))
+            or _normalize_alert_category_name(details.get("tracking_category"))
+            or _normalize_alert_category_name(row.get("category_name"))
+            or _normalize_alert_category_name(details.get("category_name"))
+            or _normalize_alert_category_name(
+                tracking_categories.get(resolved_book_id) if resolved_book_id else None
+            )
+        )
+
+        if normalized_category:
+            row["category"] = normalized_category
+        else:
+            row.pop("category", None)
+
+    return rows
 
 
 def _persist_instagram_corroboration(
@@ -142,6 +248,7 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
 
 
 __all__ = [
+    "apply_kindle_alert_categories",
     "_build_book_summary",
     "_get_cached_corroboration",
     "_merge_corroboration",

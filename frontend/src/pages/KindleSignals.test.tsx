@@ -29,6 +29,7 @@ vi.mock("../components/UnifiedAlertCard", () => ({
   }) => (
     <article>
       <h2>{alert.subject_title}</h2>
+      {alert.category ? <div>{alert.category}</div> : null}
       <div>{headerControl as React.ReactNode}</div>
       <div data-testid={`hidden-sources-${alert.id}`}>
         {(hiddenCorroborationSources ?? []).join(",")}
@@ -463,13 +464,29 @@ describe("KindleSignals category filtering", () => {
               category_name: "LGBTQ+",
               tracked: false,
             },
+            {
+              id: 840,
+              amazon_node_id: "840",
+              category_name: "Thrillers",
+              tracked: false,
+            },
           ],
         });
       }
       if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
       if (url.includes("/api/alerts/counts")) return emptyJson({ new: 0, dismissed: 0 });
       if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
-      if (url.includes("/api/alerts?")) return emptyJson({ items: [], total: 0 });
+      if (url.includes("/api/alerts?")) {
+        return emptyJson({
+          items: [
+            {
+              ...makeAlert(1),
+              category: "Thrillers",
+            },
+          ],
+          total: 1,
+        });
+      }
       return emptyJson({});
     });
   });
@@ -480,7 +497,7 @@ describe("KindleSignals category filtering", () => {
     fetchSpy.mockRestore();
   });
 
-  it("dedupes category options by display name and filters alerts by category_name", async () => {
+  it("dedupes category options by display name across all categories and filters alerts by category_name", async () => {
     render(
       <MemoryRouter initialEntries={["/kindle"]}>
         <KindleSignals />
@@ -494,6 +511,11 @@ describe("KindleSignals category filtering", () => {
       (option) => option.textContent === "LGBTQ+",
     );
     expect(lgbtqOptions).toHaveLength(1);
+    expect(
+      Array.from(categorySelect.querySelectorAll("option")).some(
+        (option) => option.textContent === "Thrillers",
+      ),
+    ).toBe(true);
 
     fireEvent.change(categorySelect, { target: { value: "LGBTQ+" } });
 
@@ -505,6 +527,34 @@ describe("KindleSignals category filtering", () => {
       );
       expect(alertUrl).toBeTruthy();
       expect(alertUrl).not.toContain("category_id=");
+    });
+  });
+
+  it("shows normalized category labels, supports category sort, and removes the tracked-only filter", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+
+    expect(screen.getByText("Thrillers")).toBeTruthy();
+    expect(screen.queryByText("Tracked only")).toBeNull();
+
+    fireEvent.change(screen.getByDisplayValue("Newest first"), {
+      target: { value: "category" },
+    });
+
+    await waitFor(() => {
+      const alertUrl = requestedUrls.find(
+        (requestUrl) =>
+          requestUrl.includes("/api/alerts?") &&
+          requestUrl.includes("sort=category"),
+      );
+      expect(alertUrl).toBeTruthy();
     });
   });
 });

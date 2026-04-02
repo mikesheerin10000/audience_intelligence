@@ -9,6 +9,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from api.helpers import _safe_query, _safe_write
+from api.services.kindle_books import apply_kindle_alert_categories
 
 router = APIRouter()
 
@@ -320,6 +321,7 @@ def _build_summary():
                da.spike_metric, da.improvement, da.detected_date,
                da.topic_id, da.alert_type,
                da.source_ref->>'asin' AS asin,
+               da.source_ref->>'book_id' AS book_id,
                da.source_ref->'group_ids' AS group_ids,
                da.source_ref->>'book_title' AS book_title,
                COALESCE(NULLIF(da.details->>'category_name', ''), da.details->>'tracking_category') AS category
@@ -331,6 +333,9 @@ def _build_summary():
         LIMIT 10
         """,
         [dashboard_cutoff],
+    )
+    discovery_alert_rows = apply_kindle_alert_categories(
+        [dict(row) for row in discovery_alert_rows]
     )
 
     # Metric changes: compare latest snapshot vs latest snapshot at or before
@@ -440,6 +445,7 @@ def _build_summary():
                    corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary,
                    triage_source_scores,
                    source_ref->>'asin' AS asin,
+                   source_ref->>'book_id' AS book_id,
                    source_ref->'group_ids' AS group_ids,
                    source_ref->>'book_title' AS book_title,
                    COALESCE(NULLIF(details->>'category_name', ''), details->>'tracking_category') AS category
@@ -451,7 +457,7 @@ def _build_summary():
             """,
             [triage_statuses, dashboard_cutoff, statuses],
         )
-        findings = [dict(r) for r in rows]
+        findings = apply_kindle_alert_categories([dict(r) for r in rows])
         for finding in findings:
             if finding.get("detected_date"):
                 finding["detected_date"] = str(finding["detected_date"])
