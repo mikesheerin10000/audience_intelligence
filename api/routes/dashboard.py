@@ -246,6 +246,7 @@ def _curate_dashboard_findings(
         deduped.append(finding)
     return deduped
 
+
 def _dedupe_review_queue(findings: list[dict[str, object]]) -> list[dict[str, object]]:
     preferred_kindle_rows: dict[str, dict[str, object]] = {}
     for finding in findings:
