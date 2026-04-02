@@ -107,6 +107,34 @@ def test_print_report_emits_json(capsys):
     assert json.loads(captured.out)["generated_at"] == "2026-04-01"
 
 
+def test_find_dead_source_topics_maps_keepa_to_kindle_snapshots(monkeypatch):
+    monkeypatch.setattr(
+        audit_demo_data,
+        "execute_query",
+        lambda sql, params=None: [
+            {
+                "topic_id": 11,
+                "display_name": "Snapshot-backed Topic",
+                "source_config": {
+                    "keepa": {"asins": {"B000TEST": {}}},
+                    "google_trends": {"query": "snapshot-backed topic"},
+                },
+                "snapshot_sources": {"kindle": 4},
+            }
+        ],
+    )
+
+    issues = audit_demo_data.find_dead_source_topics()
+
+    assert issues == [
+        {
+            "topic_id": 11,
+            "display_name": "Snapshot-backed Topic",
+            "dead_sources": ["google_trends"],
+        }
+    ]
+
+
 def test_apply_remediation_requires_explicit_flags(monkeypatch):
     called = []
 

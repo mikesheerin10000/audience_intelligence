@@ -18,6 +18,7 @@ from api.helpers import (
 from api.jobs import start_job
 from api.routes.tiktok.keywords import topic_keyword_top_posts_by_date
 from engine.corroboration import build_display_ai_digest
+from scripts.prune_topic_sources import live_source_config, normalized_snapshot_sources
 
 logger = logging.getLogger(__name__)
 
@@ -84,30 +85,19 @@ def _topic_book_note(primary_asin: str | None) -> dict[str, object | None]:
     }
 
 
-def _has_meaningful_source_config(value: object) -> bool:
-    if value is None:
-        return False
-    if isinstance(value, str):
-        return bool(value.strip())
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return True
-    if isinstance(value, list):
-        return any(_has_meaningful_source_config(item) for item in value)
-    if isinstance(value, dict):
-        return any(_has_meaningful_source_config(item) for item in value.values())
-    return False
-
-
-def _display_source_config(source_config: object) -> dict[str, object]:
-    if not isinstance(source_config, dict):
-        return {}
-    return {
-        key: value
-        for key, value in source_config.items()
-        if _has_meaningful_source_config(value)
-    }
+def _topic_snapshot_sources(topic_id: int) -> set[str]:
+    rows = _safe_query(
+        """
+        SELECT source, COUNT(*) AS source_count
+        FROM signal_snapshot
+        WHERE topic_id = %s
+        GROUP BY source
+        """,
+        [topic_id],
+    )
+    return normalized_snapshot_sources(
+        {row["source"]: row["source_count"] for row in rows}
+    )
 
 
 def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
@@ -317,9 +307,18 @@ def get_topic(topic_id: int):
     if not rows:
         raise HTTPException(status_code=404, detail="Topic not found")
     topic = rows[0]
+    snapshot_sources = _topic_snapshot_sources(topic_id)
+    topic["source_config"] = live_source_config(
+        topic.get("source_config"),
+        snapshot_sources,
+    )
+    if topic.get("status") == "archived" and not snapshot_sources and not topic["source_config"]:
+        raise HTTPException(
+            status_code=404,
+            detail="Archived topic has no usable detail history",
+        )
     topic.update(_topic_book_note(_topic_primary_asin(topic.get("source_config"))))
     topic.update(_topic_web_intel(topic_id))
-    topic["source_config"] = _display_source_config(topic.get("source_config"))
     return topic
 
 
