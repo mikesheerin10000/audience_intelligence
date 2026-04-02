@@ -40,6 +40,7 @@ const dashboardPayload = {
       display_name: "Fresh Paperback",
       headline: "Fresh Paperback (+80%)",
       source: "kindle",
+      category: "Romantic Suspense",
       signal_level: "Early but rising",
       asin: "B000TEST",
     },
@@ -69,6 +70,7 @@ const dashboardPayload = {
       topic_id: 101,
       ai_digest: "Worth reviewing first.",
       asin: "B001ALPHA",
+      category: "Romantic Suspense",
     },
     {
       id: 11,
@@ -84,6 +86,7 @@ const dashboardPayload = {
       topic_id: 102,
       ai_digest: "Also already tracked.",
       asin: "B001GAMMA",
+      category: "Dark Fantasy",
     },
   ],
   review_queue: [
@@ -118,6 +121,7 @@ const dashboardPayload = {
       topic_id: 202,
       ai_digest: "Has an existing topic but is not active.",
       asin: "B00DELTA",
+      category: "Psychological Thriller",
     },
   ],
   high_alert_count: 5,
@@ -242,6 +246,18 @@ describe("Home Inbox", () => {
     expect(screen.getByRole("link", { name: "Tok Hit" }).getAttribute("href")).toBe(
       "/tiktok?book_title=Tok+Hit&source=inbox&view=discoveries&group_id=11&group_id=22",
     );
+  });
+
+  it("shows Kindle categories on dashboard cards", async () => {
+    await renderPage();
+
+    const findingsSection = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const reviewSection = screen.getByRole("heading", { name: "Review Queue" }).closest("section") as HTMLElement;
+    const discoveriesSection = screen.getByRole("heading", { name: "New Discoveries" }).closest("section") as HTMLElement;
+
+    expect(within(findingsSection).getByText("Romantic Suspense")).toBeTruthy();
+    expect(within(reviewSection).getByText("Psychological Thriller")).toBeTruthy();
+    expect(within(discoveriesSection).getByText("Romantic Suspense")).toBeTruthy();
   });
 
   it("bulk-unwatches selected Agent Findings", async () => {

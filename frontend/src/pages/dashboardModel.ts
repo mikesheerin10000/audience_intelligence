@@ -20,6 +20,7 @@ export type WhatsNewItem = {
   display_name: string;
   headline: string;
   source: string;
+  category?: string | null;
   asin?: string | null;
   group_ids?: number[] | null;
   book_title?: string | null;

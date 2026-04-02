@@ -41,6 +41,9 @@ export default function AgentFindingsCard({
   const scoreText = triageScoreText(finding.corroboration_score);
   const scoreTitle = triageScoreTitle(finding.corroboration_score, finding.triage_reasons);
   const aiBrief = normalizeAiBriefText(finding.ai_digest);
+  const category = typeof finding.category === "string" && finding.category.trim()
+    ? finding.category.trim()
+    : null;
   const isPromoted = finding.status === "promoted";
   const stateLabel = isPromoted ? "Tracked" : "Needs review";
   const scoreChipStyle = isPromoted
@@ -104,6 +107,11 @@ export default function AgentFindingsCard({
         >
           {displayTitle}
         </Link>
+        {category && (
+          <span className="chip muted" style={{ fontSize: "0.65rem" }}>
+            {category}
+          </span>
+        )}
         {improvementPct && (
           <span style={{ color: "var(--success, #16a34a)", fontWeight: 600, fontSize: "0.8rem" }}>
             {improvementPct}
