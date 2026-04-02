@@ -28,7 +28,9 @@ def test_watchlist_add_archives_dismissed_alerts_for_reactivated_topics(monkeypa
     )
 
 
-def test_reopening_alert_promotes_it_and_archives_other_dismissed_duplicates(monkeypatch):
+def test_reopening_alert_promotes_it_and_archives_other_dismissed_duplicates(
+    monkeypatch,
+):
     captured_writes = []
 
     monkeypatch.setattr(
@@ -52,8 +54,7 @@ def test_reopening_alert_promotes_it_and_archives_other_dismissed_duplicates(mon
         for sql in normalized
     )
     assert any(
-        "UPDATE topic_watchlist SET is_active = TRUE WHERE topic_id = %s"
-        in sql
+        "UPDATE topic_watchlist SET is_active = TRUE WHERE topic_id = %s" in sql
         for sql in normalized
     )
     assert any(

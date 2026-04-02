@@ -15,7 +15,9 @@ def test_setup_topic_runs_investigate_after_resolve(monkeypatch):
         return {"Goodreads": {"status": "ok"}}
 
     monkeypatch.setattr(setup_topic.resolve_sources, "resolve", fake_resolve)
-    monkeypatch.setattr(setup_topic.investigate_mod, "get_source_config", lambda _topic_id: {})
+    monkeypatch.setattr(
+        setup_topic.investigate_mod, "get_source_config", lambda _topic_id: {}
+    )
     monkeypatch.setattr(setup_topic.investigate_mod, "investigate", fake_investigate)
 
     result = setup_topic.setup_topic(42)
@@ -42,8 +44,9 @@ def test_setup_topic_uses_existing_config_when_resolve_returns_none(monkeypatch)
     monkeypatch.setattr(
         setup_topic.investigate_mod,
         "investigate",
-        lambda topic_id, skip_sources=None: investigate_calls.append(topic_id)
-        or {"Goodreads": True},
+        lambda topic_id, skip_sources=None: (
+            investigate_calls.append(topic_id) or {"Goodreads": True}
+        ),
     )
 
     result = setup_topic.setup_topic(9)

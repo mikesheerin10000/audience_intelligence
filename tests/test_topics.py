@@ -44,7 +44,10 @@ def test_get_topic_prunes_dead_source_config_entries_from_response(monkeypatch):
             return []
         if "FROM discovery_alert" in normalized:
             return []
-        if "FROM signal_snapshot" in normalized and "COUNT(*) AS source_count" in normalized:
+        if (
+            "FROM signal_snapshot" in normalized
+            and "COUNT(*) AS source_count" in normalized
+        ):
             return [{"source": "kindle", "source_count": 5}]
         raise AssertionError(sql)
 
@@ -52,6 +55,4 @@ def test_get_topic_prunes_dead_source_config_entries_from_response(monkeypatch):
 
     response = topics.get_topic(7)
 
-    assert response["source_config"] == {
-        "keepa": {"asins": {"B000TEST": {}}}
-    }
+    assert response["source_config"] == {"keepa": {"asins": {"B000TEST": {}}}}

@@ -80,7 +80,10 @@ def test_get_topic_rejects_archived_topics_without_backing_data(monkeypatch):
             return []
         if "FROM discovery_alert" in normalized:
             return []
-        if "FROM signal_snapshot" in normalized and "COUNT(*) AS source_count" in normalized:
+        if (
+            "FROM signal_snapshot" in normalized
+            and "COUNT(*) AS source_count" in normalized
+        ):
             return []
         raise AssertionError(sql)
 

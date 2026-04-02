@@ -204,7 +204,9 @@ def _dashboard_discovery_priority(discovery: dict[str, object], today: date) -> 
     return round(priority, 1)
 
 
-def _is_actionable_dashboard_discovery(discovery: dict[str, object], today: date) -> bool:
+def _is_actionable_dashboard_discovery(
+    discovery: dict[str, object], today: date
+) -> bool:
     source = str(discovery.get("source") or "")
     if source == "kindle":
         return bool(discovery.get("asin"))
@@ -235,9 +237,7 @@ def _curate_dashboard_discoveries(
         ),
         key=lambda discovery: (
             -_dashboard_discovery_priority(discovery, today),
-            -(
-                _finding_detected_date(discovery) or date.min
-            ).toordinal(),
+            -(_finding_detected_date(discovery) or date.min).toordinal(),
             -max(float(discovery.get("improvement") or 0.0), 0.0),
             _normalized_finding_text(
                 discovery.get("book_title") or discovery.get("subject_title")

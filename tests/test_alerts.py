@@ -89,7 +89,10 @@ def test_list_alerts_excludes_dismissed_alerts_for_active_tracked_topics(monkeyp
 
     assert response == {"items": [], "total": 0}
     assert len(captured_sql) == 2
-    assert "NOT EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)" in captured_sql[1]
+    assert (
+        "NOT EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)"
+        in captured_sql[1]
+    )
 
 
 def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(

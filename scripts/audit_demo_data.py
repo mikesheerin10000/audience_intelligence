@@ -127,7 +127,9 @@ def find_ai_brief_conflicts() -> list[dict[str, object]]:
     issues: list[dict[str, object]] = []
     for row in rows:
         if row.get("missing_sources") is not None:
-            missing_sources = sorted(str(source) for source in _normalize_list(row.get("missing_sources")))
+            missing_sources = sorted(
+                str(source) for source in _normalize_list(row.get("missing_sources"))
+            )
         else:
             corroboration = _parse_json(row.get("corroboration"))
             ai_digest = _parse_json(corroboration.get("ai_digest"))
@@ -177,7 +179,9 @@ def find_dead_source_topics() -> list[dict[str, object]]:
     issues: list[dict[str, object]] = []
     for row in rows:
         if row.get("dead_sources") is not None:
-            dead_sources = sorted(str(source) for source in _normalize_list(row.get("dead_sources")))
+            dead_sources = sorted(
+                str(source) for source in _normalize_list(row.get("dead_sources"))
+            )
         else:
             dead_sources = dead_source_keys(
                 _parse_json(row.get("source_config")),

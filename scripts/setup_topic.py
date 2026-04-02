@@ -18,9 +18,7 @@ def _usable_source_config(topic_id, resolved_config):
 
 
 def setup_topic(topic_id, skip_validation=False, skip_sources=None):
-    resolved_config = resolve_sources.resolve(
-        topic_id, skip_validation=skip_validation
-    )
+    resolved_config = resolve_sources.resolve(topic_id, skip_validation=skip_validation)
     source_config = _usable_source_config(topic_id, resolved_config)
 
     if not source_config:

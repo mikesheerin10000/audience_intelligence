@@ -71,7 +71,9 @@ def test_execute_write_allows_mutating_sql(monkeypatch):
     cursor = FakeCursor(fetch_error=conn_mod.psycopg2.ProgrammingError("no rows"))
     fake_conn = _install_fake_connection(monkeypatch, cursor)
 
-    result = conn_mod.execute_write("UPDATE topic SET name = %s WHERE id = %s", ["x", 1])
+    result = conn_mod.execute_write(
+        "UPDATE topic SET name = %s WHERE id = %s", ["x", 1]
+    )
 
     assert result == []
     assert cursor.executed == [("UPDATE topic SET name = %s WHERE id = %s", ["x", 1])]

@@ -405,7 +405,6 @@ def investigate(topic_id, skip_sources=None):
     return results
 
 
-
 def _measure_reddit(topic_id):
     from jobs.daily_discovery import store_metrics
     from sources.reddit import RedditSource

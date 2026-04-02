@@ -57,11 +57,7 @@ def has_meaningful_source_value(value: object) -> bool:
 
 def normalized_snapshot_sources(value: object) -> set[str]:
     if isinstance(value, dict):
-        return {
-            str(source)
-            for source, count in value.items()
-            if int(count or 0) > 0
-        }
+        return {str(source) for source, count in value.items() if int(count or 0) > 0}
     if isinstance(value, list):
         return {str(source) for source in value if str(source)}
     if isinstance(value, str):
@@ -179,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     results = prune_topic_source_configs(topic_id=args.topic_id, apply=args.apply)
-    print(json.dumps({"items": results, "apply": args.apply}, indent=2, sort_keys=False))
+    print(
+        json.dumps({"items": results, "apply": args.apply}, indent=2, sort_keys=False)
+    )
     return 0
 
 

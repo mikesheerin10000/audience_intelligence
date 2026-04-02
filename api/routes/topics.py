@@ -312,7 +312,11 @@ def get_topic(topic_id: int):
         topic.get("source_config"),
         snapshot_sources,
     )
-    if topic.get("status") == "archived" and not snapshot_sources and not topic["source_config"]:
+    if (
+        topic.get("status") == "archived"
+        and not snapshot_sources
+        and not topic["source_config"]
+    ):
         raise HTTPException(
             status_code=404,
             detail="Archived topic has no usable detail history",
