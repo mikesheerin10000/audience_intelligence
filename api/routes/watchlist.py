@@ -5,6 +5,7 @@ import logging
 from fastapi import APIRouter, Query
 
 from api.helpers import WatchlistUpdate, _safe_query, _safe_transaction, _safe_write
+from scripts.prune_topic_sources import live_source_config, normalized_snapshot_sources
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,19 @@ def watchlist_archived():
                t.subcategory,
                t.status,
                t.source_config,
-               EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals
+               EXISTS (SELECT 1 FROM signal_snapshot ss WHERE ss.topic_id = t.id LIMIT 1) as has_signals,
+               COALESCE(
+                   (
+                       SELECT JSONB_OBJECT_AGG(snapshot_counts.source, snapshot_counts.source_count)
+                       FROM (
+                           SELECT source, COUNT(*) AS source_count
+                           FROM signal_snapshot
+                           WHERE topic_id = t.id
+                           GROUP BY source
+                       ) snapshot_counts
+                   ),
+                   '{}'::jsonb
+               ) AS snapshot_sources
         FROM topic_watchlist tw
         JOIN topic t ON t.id = tw.topic_id
         LEFT JOIN (
@@ -153,7 +166,15 @@ def watchlist_archived():
         ORDER BY t.display_name ASC
         """
     )
-    return {"items": rows}
+    items = []
+    for row in rows:
+        snapshot_sources = normalized_snapshot_sources(row.get("snapshot_sources"))
+        source_config = live_source_config(row.get("source_config"), snapshot_sources)
+        if not row.get("has_signals") and not source_config:
+            continue
+        row["source_config"] = source_config
+        items.append(row)
+    return {"items": items}
 
 
 @router.post("/api/watchlist/add")
@@ -179,7 +200,7 @@ def watchlist_add(payload: WatchlistUpdate):
         (
             """
             UPDATE discovery_alert
-            SET status = 'promoted', updated_at = NOW()
+            SET status = 'archived', updated_at = NOW()
             WHERE topic_id = ANY(%s) AND status = 'dismissed'
             """,
             [payload.topic_ids],

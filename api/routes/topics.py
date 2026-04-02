@@ -17,6 +17,8 @@ from api.helpers import (
 )
 from api.jobs import start_job
 from api.routes.tiktok.keywords import topic_keyword_top_posts_by_date
+from engine.corroboration import build_display_ai_digest
+from scripts.prune_topic_sources import live_source_config, normalized_snapshot_sources
 
 logger = logging.getLogger(__name__)
 
@@ -83,11 +85,26 @@ def _topic_book_note(primary_asin: str | None) -> dict[str, object | None]:
     }
 
 
+def _topic_snapshot_sources(topic_id: int) -> set[str]:
+    rows = _safe_query(
+        """
+        SELECT source, COUNT(*) AS source_count
+        FROM signal_snapshot
+        WHERE topic_id = %s
+        GROUP BY source
+        """,
+        [topic_id],
+    )
+    return normalized_snapshot_sources(
+        {row["source"]: row["source_count"] for row in rows}
+    )
+
+
 def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
     rows = _safe_query(
         """
         SELECT id AS web_intel_alert_id,
-               corroboration->'ai_digest'->>'summary' AS ai_digest,
+               corroboration,
                corroboration->'web_intel'->>'buzz_summary' AS web_intel_summary
         FROM discovery_alert
         WHERE topic_id = %s
@@ -103,9 +120,11 @@ def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
         [topic_id],
     )
     row = rows[0] if rows else {}
+    corroboration = row.get("corroboration")
     return {
         "web_intel_alert_id": row.get("web_intel_alert_id"),
-        "ai_digest": row.get("ai_digest"),
+        "ai_digest": build_display_ai_digest("", "", corroboration),
+        "ai_corroboration": corroboration if isinstance(corroboration, dict) else None,
         "web_intel_summary": row.get("web_intel_summary"),
     }
 
@@ -288,6 +307,20 @@ def get_topic(topic_id: int):
     if not rows:
         raise HTTPException(status_code=404, detail="Topic not found")
     topic = rows[0]
+    snapshot_sources = _topic_snapshot_sources(topic_id)
+    topic["source_config"] = live_source_config(
+        topic.get("source_config"),
+        snapshot_sources,
+    )
+    if (
+        topic.get("status") == "archived"
+        and not snapshot_sources
+        and not topic["source_config"]
+    ):
+        raise HTTPException(
+            status_code=404,
+            detail="Archived topic has no usable detail history",
+        )
     topic.update(_topic_book_note(_topic_primary_asin(topic.get("source_config"))))
     topic.update(_topic_web_intel(topic_id))
     return topic
@@ -481,7 +514,7 @@ def topic_watchlist_set(topic_id: int, payload: WatchlistStateRequest):
                 (
                     """
                 UPDATE discovery_alert
-                SET status = 'promoted', updated_at = NOW()
+                SET status = 'archived', updated_at = NOW()
                 WHERE topic_id = %s AND status = 'dismissed'
                 """,
                     [topic_id],

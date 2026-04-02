@@ -14,6 +14,7 @@ from api.services.kindle_books import (
     _set_cached_corroboration,
 )
 from db.app_config import get_kindle_keepa_last_success_date
+from engine.corroboration import build_display_ai_digest
 from engine.promoter import (
     backfill_tiktok_book_signals,
     backfill_tiktok_signals,
@@ -105,6 +106,16 @@ def _normalize_alert_payload(value) -> dict[str, object]:
     return {}
 
 
+def _attach_display_ai_digest(row: dict[str, object]) -> dict[str, object]:
+    normalized = dict(row)
+    normalized["ai_digest"] = build_display_ai_digest(
+        str(normalized.get("subject_title") or ""),
+        str(normalized.get("subject_author") or ""),
+        _normalize_alert_payload(normalized.get("corroboration")),
+    )
+    return normalized
+
+
 def _load_refreshable_kindle_alert(alert_id: int):
     rows = _safe_query(
         "SELECT * FROM discovery_alert WHERE id = %s",
@@ -165,7 +176,7 @@ def _persist_refreshed_kindle_alert(
     refreshed["corroboration"] = _normalize_alert_payload(
         refreshed.get("corroboration")
     )
-    return refreshed
+    return _attach_display_ai_digest(refreshed)
 
 
 @router.get("/api/alerts")
@@ -188,6 +199,10 @@ def list_alerts(
 ):
     clauses = ["status = %s"]
     params: list = [status]
+    if status == "dismissed":
+        clauses.append(
+            "NOT EXISTS (SELECT 1 FROM topic_watchlist tw WHERE tw.topic_id = discovery_alert.topic_id AND tw.is_active = TRUE)"
+        )
     if source:
         if source == "tiktok":
             clauses.append("source IN ('tiktok_group', 'tiktok_book')")
@@ -284,7 +299,10 @@ def list_alerts(
         """,
         params,
     )
-    return {"items": rows, "total": total}
+    return {
+        "items": [_attach_display_ai_digest(dict(row)) for row in rows],
+        "total": total,
+    }
 
 
 @router.get("/api/alerts/counts")
@@ -385,7 +403,7 @@ def get_alert(alert_id: int):
     )
     if not rows:
         raise HTTPException(status_code=404, detail="Alert not found")
-    return rows[0]
+    return _attach_display_ai_digest(dict(rows[0]))
 
 
 @router.post("/api/alerts/{alert_id}/refresh-corroboration")
@@ -475,6 +493,14 @@ def update_alert_status(alert_id: int, payload: AlertStatusUpdate):
             (
                 "UPDATE topic_watchlist SET is_active = TRUE WHERE topic_id = %s",
                 [topic_id],
+            ),
+            (
+                """
+                UPDATE discovery_alert
+                SET status = 'archived', updated_at = NOW()
+                WHERE topic_id = %s AND id != %s AND status = 'dismissed'
+                """,
+                [topic_id, alert_id],
             ),
         ]
         _safe_transaction(writes)

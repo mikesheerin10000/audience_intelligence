@@ -2,7 +2,8 @@ import type { CSSProperties } from "react";
 
 import {
   CORR_SOURCE_LABELS,
-  extractAiBriefSummary,
+  renderableAiBrief,
+  visibleCorroborationEntries,
 } from "../lib/format";
 import {
   InstagramCorroborationDetails,
@@ -22,15 +23,7 @@ export function getVisibleCorroborationSources(
   corroboration: Record<string, unknown> | null | undefined,
   hiddenSources: string[] = [],
 ): Array<[string, unknown]> {
-  if (!corroboration) return [];
-
-  const hiddenSourceSet = new Set(hiddenSources);
-  return Object.entries(corroboration).filter(
-    ([key]) =>
-      key !== "spiking_categories" &&
-      key !== "ai_digest" &&
-      !hiddenSourceSet.has(key),
-  );
+  return visibleCorroborationEntries(corroboration, hiddenSources);
 }
 
 export function hasVisibleCorroborationSources(
@@ -42,9 +35,11 @@ export function hasVisibleCorroborationSources(
 
 export function AiBriefCard({
   summary,
+  sourceCount,
   style,
 }: {
   summary: string | null;
+  sourceCount?: number;
   style?: CSSProperties;
 }) {
   if (!summary) return null;
@@ -61,6 +56,11 @@ export function AiBriefCard({
       }}
     >
       <strong style={{ color: "var(--accent, #2563eb)" }}>AI Brief</strong>
+      {sourceCount && sourceCount > 0 && (
+        <p className="muted" style={{ margin: "0.2rem 0 0", fontSize: "0.8rem" }}>
+          Based on {sourceCount} corroboration source{sourceCount === 1 ? "" : "s"}.
+        </p>
+      )}
       <p style={{ margin: "0.4rem 0 0", lineHeight: 1.5 }}>{summary}</p>
     </div>
   );
@@ -219,6 +219,7 @@ export default function CorroborationSection({
 
 export function aiBriefSummaryFromCorroboration(
   corroboration: Record<string, unknown> | null | undefined,
+  hiddenSources: string[] = [],
 ): string | null {
-  return extractAiBriefSummary(corroboration);
+  return renderableAiBrief({ corroboration, hiddenSources }).text;
 }

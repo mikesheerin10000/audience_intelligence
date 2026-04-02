@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getJson, postJson } from "../lib/api";
-import { extractAiBriefSummary } from "../lib/format";
+import { renderableAiBrief } from "../lib/format";
 import type { BookCategory, BookFullResponse } from "../lib/types";
 import { AiBriefCard } from "../components/CorroborationSection";
 import CorroborationSection from "../components/CorroborationSection";
@@ -136,10 +136,15 @@ export default function BookDetail() {
     book,
     categories,
     category_note: categoryNote,
+    ai_digest: aiDigest,
     corroboration,
     alert,
   } = data;
-  const aiBriefSummary = extractAiBriefSummary(corroboration);
+  const aiBrief = renderableAiBrief({
+    aiDigest,
+    corroboration,
+    hiddenSources: ["reddit"],
+  });
 
   return (
     <div style={{ padding: "1.5rem", maxWidth: 960 }}>
@@ -208,16 +213,15 @@ export default function BookDetail() {
         </div>
       )}
 
+      <AiBriefCard summary={aiBrief.text} sourceCount={aiBrief.sourceCount} />
+
       {/* Corroboration */}
       {corroboration && Object.keys(corroboration).length > 0 && (
-        <>
-          <AiBriefCard summary={aiBriefSummary} />
-          <CorroborationSection
-            corroboration={corroboration}
-            hiddenSources={["reddit"]}
-            style={{ marginBottom: "1.5rem" }}
-          />
-        </>
+        <CorroborationSection
+          corroboration={corroboration}
+          hiddenSources={["reddit"]}
+          style={{ marginBottom: "1.5rem" }}
+        />
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 import type { AgentFinding } from "../lib/types";
+import { tiktokDiscoveryHref } from "../lib/tiktok";
 
 export type TrackedTopic = {
   id: number;
@@ -80,14 +81,7 @@ export function discoveryHref(item: WhatsNewItem): string | null {
   if (item.source === "tiktok_book") {
     const title = item.book_title || item.display_name;
     if (!title) return null;
-    const params = new URLSearchParams();
-    params.set("book_title", title);
-    params.set("source", "inbox");
-    params.set("view", "discoveries");
-    (item.group_ids ?? []).forEach((groupId) => {
-      params.append("group_id", String(groupId));
-    });
-    return `/tiktok?${params.toString()}`;
+    return tiktokDiscoveryHref(title, item.group_ids);
   }
   return null;
 }

@@ -38,6 +38,7 @@ function buildTopicResponse(overrides: Record<string, unknown> = {}) {
     book_note: "Lead with adaptation heat",
     book_note_updated_at: "2026-03-14T12:05:00+00:00",
     ai_digest: null,
+    ai_corroboration: null,
     web_intel_alert_id: null,
     web_intel_summary: null,
     ...overrides,
@@ -142,6 +143,74 @@ describe("TopicDetail book notes", () => {
     expect(webIntel).toBeTruthy();
     expect(
       aiBrief.compareDocumentPosition(webIntel) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("counts corroboration sources consistently for topic AI Briefs", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          ai_digest: "AI Brief: Google Search is surfacing durable reader interest.",
+          ai_corroboration: {
+            serpapi_organic: {
+              matched_results: 5,
+              unique_domains: 3,
+              items: [],
+            },
+          },
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("AI Brief")).toBeTruthy();
+    expect(screen.getByText("Based on 1 corroboration source.")).toBeTruthy();
+    expect(
+      screen.getByText("Google Search is surfacing durable reader interest."),
+    ).toBeTruthy();
+  });
+
+  it("shows a friendlier archived-topic message when detail history was pruned", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(
+          { detail: "Archived topic has no usable detail history" },
+          404,
+        );
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      return jsonResponse({ items: [] });
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Archived topic detail unavailable.")).toBeTruthy();
+    expect(
+      screen.getByText("This archived topic no longer has retained detail history."),
     ).toBeTruthy();
   });
 
@@ -1042,6 +1111,72 @@ describe("TopicDetail source visibility", () => {
     expect(screen.queryByText("Arctic Shift")).toBeNull();
     expect(screen.queryByText("Instagram")).toBeNull();
     expect(screen.queryByText("Threads")).toBeNull();
+  });
+
+  it("hides empty configured sources and stale zero-only Google Trends snapshots", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({
+          items: [
+            buildMetricPoint({
+              source: "google_trends",
+              metric_name: "interest_over_time",
+              metric_value: 0,
+              snapshot_date: "2026-01-01",
+              metadata: null,
+            }),
+          ],
+        });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({
+          items: [
+            buildMetricPoint({
+              source: "google_trends",
+              metric_name: "interest_over_time",
+              metric_value: 0,
+              snapshot_date: "2026-01-01",
+              metadata: null,
+            }),
+          ],
+        });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          source_config: {
+            keepa: {},
+            google_trends: {},
+            goodreads: {
+              book_id: "",
+              title: "",
+            },
+          },
+          primary_asin: null,
+          book_note: null,
+          book_note_updated_at: null,
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByRole("heading", { name: "Fourth Wing" })).toBeTruthy();
+    expect(screen.queryByText("Google Trends")).toBeNull();
+    expect(screen.queryByText("Goodreads")).toBeNull();
+    expect(screen.queryByText("Kindle")).toBeNull();
+    expect(screen.queryByText(/sources configured/i)).toBeNull();
+    expect(screen.queryByText(/Showing configured sources and any sources that already have collected data/i)).toBeTruthy();
   });
 
   it("uses Goodreads fallback metrics when sampled review velocity is unavailable", async () => {
