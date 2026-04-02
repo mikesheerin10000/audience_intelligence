@@ -213,12 +213,16 @@ def list_alerts(
         clauses.append(
             """
             (
-                details->>'category_name' = %s
+                COALESCE(
+                    NULLIF(details->>'category_name', ''),
+                    details->>'tracking_category'
+                ) = %s
                 OR EXISTS (
                     SELECT 1
                     FROM kindle_category kc
                     WHERE kc.id::text = discovery_alert.source_ref->>'category_id'
                       AND kc.category_name = %s
+                      AND kc.tracked = TRUE
                 )
             )
             """

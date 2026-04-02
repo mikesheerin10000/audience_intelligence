@@ -87,12 +87,27 @@ def test_list_alerts_supports_kindle_category_name_filter(monkeypatch):
 
     monkeypatch.setattr(alerts, "_safe_query", fake_query)
 
-    response = alerts.list_alerts(source="kindle", status="new", category_name="LGBTQ+")
+    response = alerts.list_alerts(
+        source="kindle",
+        status="new",
+        category_name="LGBTQ+",
+        subject_type=None,
+        max_age_days=None,
+        spike_type=None,
+        category_id=None,
+        min_improvement=None,
+        max_bsr=None,
+        tracked_only=False,
+        kindle_unlimited=None,
+        triage_status=None,
+    )
 
     assert response == {"items": [], "total": 0}
     assert len(captured_sql) == 2
-    assert "details->>'category_name' = %s" in captured_sql[1]
+    assert "NULLIF(details->>'category_name', '')" in captured_sql[1]
+    assert "details->>'tracking_category'" in captured_sql[1]
     assert "SELECT 1 FROM kindle_category kc" in captured_sql[1]
+    assert "kc.tracked = TRUE" in captured_sql[1]
     assert captured_params[0][0] == "new"
     assert "kindle" in captured_params[0]
     assert captured_params[0].count("LGBTQ+") == 2
