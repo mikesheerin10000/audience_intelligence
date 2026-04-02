@@ -260,6 +260,7 @@ def test_build_summary_loads_promoted_findings_for_agent_findings(monkeypatch):
     assert "1 high-signal finding" in summary["summary_line"]
     assert "status = ANY" in captured["finding_sql"]
 
+
 def test_build_summary_carries_kindle_categories_into_findings_and_discoveries(
     monkeypatch,
 ):
