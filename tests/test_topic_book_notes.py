@@ -35,6 +35,9 @@ def test_topic_detail_includes_book_note_for_primary_asin_from_dict(monkeypatch)
                     "updated_at": datetime(2026, 3, 14, 12, 0, tzinfo=timezone.utc),
                 }
             ]
+        if "FROM signal_snapshot" in sql:
+            assert params == [3380]
+            return [{"source": "kindle", "source_count": 3}]
         if "FROM kindle_book" in sql:
             assert params == ["A000FIRST"]
             return [
@@ -77,6 +80,9 @@ def test_topic_detail_returns_null_book_note_fields_without_kindle_asin(monkeypa
                     "updated_at": datetime(2026, 3, 14, 12, 0, tzinfo=timezone.utc),
                 }
             ]
+        if "FROM signal_snapshot" in sql:
+            assert params == [3380]
+            return [{"source": "kindle", "source_count": 3}]
         if "FROM kindle_book" in sql:
             raise AssertionError(
                 "topic without a keepa asin should not query kindle_book"
@@ -594,6 +600,9 @@ def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
                     "updated_at": datetime(2026, 3, 14, 12, 0, tzinfo=timezone.utc),
                 }
             ]
+        if "FROM signal_snapshot" in sql:
+            assert params == [3380]
+            return [{"source": "kindle", "source_count": 3}]
         if "FROM kindle_book" in sql:
             return [
                 {
@@ -606,7 +615,14 @@ def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
             return [
                 {
                     "web_intel_alert_id": 24819,
-                    "ai_digest": "Audience demand is building beyond romance-core readers.",
+                    "corroboration": {
+                        "ai_digest": {
+                            "summary": "Audience demand is building beyond romance-core readers."
+                        },
+                        "web_intel": {
+                            "buzz_summary": "Trade coverage and reader chatter are both picking up."
+                        },
+                    },
                     "web_intel_summary": "Trade coverage and reader chatter are both picking up.",
                 }
             ]
