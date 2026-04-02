@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import OrderedDict
 from datetime import date, timedelta
 
 from fastapi import APIRouter, HTTPException, Request
@@ -13,7 +14,7 @@ from api.helpers import _safe_query, _safe_transaction, _safe_write
 
 router = APIRouter()
 
-_cache: dict[str, tuple[float, object]] = {}
+_cache: OrderedDict[str, tuple[float, object]] = OrderedDict()
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
 _CACHE_MAX_KEYS = 256
@@ -49,13 +50,15 @@ class AgentFindingSeenUndoRequest(BaseModel):
 
 
 def _prune_cache(now: float, ttl: int) -> None:
-    stale_keys = [key for key, entry in _cache.items() if now - entry[0] >= ttl]
-    for key in stale_keys:
-        _cache.pop(key, None)
+    while _cache:
+        oldest_key = next(iter(_cache))
+        oldest_written_at = _cache[oldest_key][0]
+        if now - oldest_written_at < ttl:
+            break
+        _cache.popitem(last=False)
 
     while len(_cache) >= _CACHE_MAX_KEYS:
-        oldest_key = min(_cache.items(), key=lambda item: item[1][0])[0]
-        _cache.pop(oldest_key, None)
+        _cache.popitem(last=False)
 
 
 def _cached(key: str, ttl: int, fn):
@@ -68,7 +71,10 @@ def _cached(key: str, ttl: int, fn):
     result = fn()
     write_now = time.monotonic()
     with _cache_lock:
+        # Prune again because fn() may take long enough for entries to expire
+        # while the dashboard query is in flight.
         _prune_cache(write_now, ttl)
+        _cache.pop(key, None)
         _cache[key] = (write_now, result)
     return result
 

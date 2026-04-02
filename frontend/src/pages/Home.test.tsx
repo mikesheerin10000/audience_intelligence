@@ -404,6 +404,55 @@ describe("Home Inbox", () => {
     });
   });
 
+  it("keeps earlier seen items undoable when another card is marked seen", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const alphaCard = within(section).getByText("Alpha Signal -- A. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(alphaCard).getByRole("button", { name: "Seen Alpha Signal -- A. Writer" }));
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+    });
+
+    const gammaCard = within(section).getByText("Gamma Signal -- G. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(gammaCard).getByRole("button", { name: "Seen Gamma Signal -- G. Writer" }));
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Gamma Signal -- G. Writer")).toBeNull();
+    });
+    expect(screen.getByText(/2 removed from agent findings\. still on watchlist/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/dashboard/agent-findings/undo-seen",
+        body: {
+          items: [
+            {
+              alert_id: 10,
+              topic_id: 101,
+              previous_last_seen_alert_id: null,
+              previous_last_seen_detected_date: null,
+            },
+            {
+              alert_id: 11,
+              topic_id: 102,
+              previous_last_seen_alert_id: null,
+              previous_last_seen_detected_date: null,
+            },
+          ],
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).getByText("Alpha Signal -- A. Writer")).toBeTruthy();
+      expect(within(section).getByText("Gamma Signal -- G. Writer")).toBeTruthy();
+    });
+  });
+
   it("removes a single Agent Findings card before a delayed inbox refresh resolves", async () => {
     const delayedRefresh = deferredJson();
     const staleDashboard = structuredClone(dashboardPayload);

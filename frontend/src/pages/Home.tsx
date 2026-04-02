@@ -182,6 +182,36 @@ function sortFindings(findings: AgentFinding[], sortKey: FindingSortKey): AgentF
   return [...findings].sort((left, right) => compareFindings(left, right, sortKey));
 }
 
+function mergeSeenToastFindings(
+  existing: AgentFinding[],
+  incoming: AgentFinding[],
+): AgentFinding[] {
+  const merged = [...existing];
+  const seenIds = new Set(existing.map((finding) => finding.id));
+  incoming.forEach((finding) => {
+    if (seenIds.has(finding.id)) return;
+    seenIds.add(finding.id);
+    merged.push(finding);
+  });
+  return merged;
+}
+
+function mergeSeenToastUndoItems(
+  existing: AgentFindingSeenUndoItem[],
+  incoming: AgentFindingSeenUndoItem[],
+): AgentFindingSeenUndoItem[] {
+  const merged = [...existing];
+  incoming.forEach((item) => {
+    const existingIndex = merged.findIndex((candidate) => candidate.topic_id === item.topic_id);
+    if (existingIndex === -1) {
+      merged.push(item);
+      return;
+    }
+    merged[existingIndex] = item;
+  });
+  return merged;
+}
+
 export default function Home() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -388,14 +418,18 @@ export default function Home() {
   }
 
   function showSeenToast(findings: AgentFinding[], undoItems: AgentFindingSeenUndoItem[]) {
-    const count = findings.length;
-    setSeenToast({
-      message:
-        count === 1
-          ? "Removed from Agent Findings. Still on Watchlist / Portfolio."
-          : `${count} removed from Agent Findings. Still on Watchlist / Portfolio.`,
-      findings,
-      undoItems,
+    setSeenToast((current) => {
+      const mergedFindings = current ? mergeSeenToastFindings(current.findings, findings) : findings;
+      const mergedUndoItems = current ? mergeSeenToastUndoItems(current.undoItems, undoItems) : undoItems;
+      const count = mergedFindings.length;
+      return {
+        message:
+          count === 1
+            ? "Removed from Agent Findings. Still on Watchlist / Portfolio."
+            : `${count} removed from Agent Findings. Still on Watchlist / Portfolio.`,
+        findings: mergedFindings,
+        undoItems: mergedUndoItems,
+      };
     });
     if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
     seenToastTimerRef.current = window.setTimeout(() => {
