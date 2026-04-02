@@ -433,6 +433,54 @@ describe("TopicDetail book notes", () => {
     expect(screen.getByText("goodreads.com")).toBeTruthy();
     expect(screen.queryByText("Reddit")).toBeNull();
   });
+
+  it("does not render an empty corroboration card when all linked-alert sources are hidden", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/alerts/24819") && init?.method !== "POST") {
+        return jsonResponse({
+          id: 24819,
+          topic_id: 3380,
+          corroboration: {
+            ai_digest: {
+              summary: "**AI Brief:** Readers are expanding this beyond core romantasy fandom.",
+            },
+            reddit: {
+              recent_posts: 2,
+              unique_subreddits: 1,
+            },
+          },
+        });
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({ ai_digest: null }));
+      }
+      return jsonResponse({});
+    });
+
+    const view = await renderTopicDetail("/topics/3380?alert_id=24819");
+
+    expect(
+      await screen.findByText("Readers are expanding this beyond core romantasy fandom."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Corroboration \(/)).toBeNull();
+    expect(view.container.querySelector(".card:empty")).toBeNull();
+  });
 });
 
 describe("TopicDetail Kindle BSR grouping", () => {

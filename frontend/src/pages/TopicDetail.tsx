@@ -10,7 +10,7 @@ import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import { useIsDark } from "../hooks/useTheme";
 import type { JobStatus, MetricPoint, TopicDetail } from "../lib/types";
 import AlertCorroborationSection from "../components/AlertCorroborationSection";
-import { AiBriefCard } from "../components/CorroborationSection";
+import { AiBriefCard, hasVisibleCorroborationSources } from "../components/CorroborationSection";
 import Breadcrumb from "../components/Breadcrumb";
 import BookNoteCard, { type BookNoteSaveResponse } from "../components/BookNoteCard";
 import ChartBoundary from "../components/ChartBoundary";
@@ -922,6 +922,8 @@ export default function TopicDetailPage() {
   const aiBriefSummary =
     normalizeAiBriefText(topic?.ai_digest) ??
     extractAiBriefSummary(linkedAlert?.corroboration);
+  const hasLinkedAlertCorroboration =
+    hasVisibleCorroborationSources(linkedAlert?.corroboration, ["reddit"]);
 
   const handleWatchToggle = async () => {
     if (!topicId) return;
@@ -1093,7 +1095,7 @@ export default function TopicDetailPage() {
         />
       )}
 
-      {linkedAlert?.corroboration && (
+      {linkedAlert && hasLinkedAlertCorroboration && (
         <div className="card" style={{ marginBottom: "1rem" }}>
           <AlertCorroborationSection
             corroboration={linkedAlert.corroboration}

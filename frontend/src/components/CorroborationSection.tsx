@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import {
   CORR_SOURCE_LABELS,
   extractAiBriefSummary,
@@ -15,6 +17,28 @@ type Props = {
   hiddenSources?: string[];
   style?: CSSProperties;
 };
+
+export function getVisibleCorroborationSources(
+  corroboration: Record<string, unknown> | null | undefined,
+  hiddenSources: string[] = [],
+): Array<[string, unknown]> {
+  if (!corroboration) return [];
+
+  const hiddenSourceSet = new Set(hiddenSources);
+  return Object.entries(corroboration).filter(
+    ([key]) =>
+      key !== "spiking_categories" &&
+      key !== "ai_digest" &&
+      !hiddenSourceSet.has(key),
+  );
+}
+
+export function hasVisibleCorroborationSources(
+  corroboration: Record<string, unknown> | null | undefined,
+  hiddenSources: string[] = [],
+): boolean {
+  return getVisibleCorroborationSources(corroboration, hiddenSources).length > 0;
+}
 
 export function AiBriefCard({
   summary,
@@ -155,15 +179,7 @@ export default function CorroborationSection({
   hiddenSources = [],
   style,
 }: Props) {
-  if (!corroboration) return null;
-
-  const hiddenSourceSet = new Set(hiddenSources);
-  const sources = Object.entries(corroboration).filter(
-    ([key]) =>
-      key !== "spiking_categories" &&
-      key !== "ai_digest" &&
-      !hiddenSourceSet.has(key),
-  );
+  const sources = getVisibleCorroborationSources(corroboration, hiddenSources);
   if (sources.length === 0) return null;
 
   return (
@@ -206,4 +222,3 @@ export function aiBriefSummaryFromCorroboration(
 ): string | null {
   return extractAiBriefSummary(corroboration);
 }
-import type { CSSProperties } from "react";
