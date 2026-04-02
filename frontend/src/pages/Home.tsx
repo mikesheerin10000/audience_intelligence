@@ -818,6 +818,11 @@ export default function Home() {
                     ) : (
                       item.headline
                     )}
+                    {item.category && (
+                      <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
+                        {item.category}
+                      </span>
+                    )}
                     {item.signal_level && (
                       <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>
                         {item.signal_level} ({discoveryTooltip(item.signal_level)})

@@ -321,7 +321,8 @@ def _build_summary():
                da.topic_id, da.alert_type,
                da.source_ref->>'asin' AS asin,
                da.source_ref->'group_ids' AS group_ids,
-               da.source_ref->>'book_title' AS book_title
+               da.source_ref->>'book_title' AS book_title,
+               COALESCE(NULLIF(da.details->>'category_name', ''), da.details->>'tracking_category') AS category
         FROM discovery_alert da
         WHERE da.status = 'new'
           AND da.detected_date >= %s
@@ -415,18 +416,19 @@ def _build_summary():
             signal_level = "Early but rising"
         else:
             signal_level = "New signal"
-        new_discoveries.append(
-            {
-                "topic_id": a.get("topic_id"),
-                "display_name": a["subject_title"],
-                "headline": f"{a['subject_title']}{imp}",
-                "source": a["source"],
-                "signal_level": signal_level,
-                "asin": a.get("asin"),
-                "group_ids": a.get("group_ids"),
-                "book_title": a.get("book_title"),
-            }
-        )
+        discovery = {
+            "topic_id": a.get("topic_id"),
+            "display_name": a["subject_title"],
+            "headline": f"{a['subject_title']}{imp}",
+            "source": a["source"],
+            "signal_level": signal_level,
+            "asin": a.get("asin"),
+            "group_ids": a.get("group_ids"),
+            "book_title": a.get("book_title"),
+        }
+        if a.get("category"):
+            discovery["category"] = a.get("category")
+        new_discoveries.append(discovery)
 
     def _load_findings(*, triage_statuses: list[str], statuses: list[str]):
         rows = _safe_query(
@@ -439,7 +441,8 @@ def _build_summary():
                    triage_source_scores,
                    source_ref->>'asin' AS asin,
                    source_ref->'group_ids' AS group_ids,
-                   source_ref->>'book_title' AS book_title
+                   source_ref->>'book_title' AS book_title,
+                   COALESCE(NULLIF(details->>'category_name', ''), details->>'tracking_category') AS category
             FROM discovery_alert
             WHERE triage_status = ANY(%s)
               AND detected_date >= %s
@@ -452,6 +455,8 @@ def _build_summary():
         for finding in findings:
             if finding.get("detected_date"):
                 finding["detected_date"] = str(finding["detected_date"])
+            if not finding.get("category"):
+                finding.pop("category", None)
             reasons = finding.get("triage_reasons")
             if isinstance(reasons, str):
                 import json

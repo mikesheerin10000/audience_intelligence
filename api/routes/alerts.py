@@ -179,6 +179,7 @@ def list_alerts(
     offset: int = Query(0, ge=0),
     spike_type: str = Query(None),
     category_id: int = Query(None),
+    category_name: str = Query(None),
     min_improvement: float = Query(None),
     max_bsr: int = Query(None),
     tracked_only: bool = Query(False),
@@ -207,6 +208,26 @@ def list_alerts(
     if category_id is not None:
         clauses.append("source_ref->>'category_id' = %s")
         params.append(str(category_id))
+    if isinstance(category_name, str) and category_name.strip():
+        normalized_category_name = category_name.strip()
+        clauses.append(
+            """
+            (
+                COALESCE(
+                    NULLIF(details->>'category_name', ''),
+                    details->>'tracking_category'
+                ) = %s
+                OR EXISTS (
+                    SELECT 1
+                    FROM kindle_category kc
+                    WHERE kc.id::text = discovery_alert.source_ref->>'category_id'
+                      AND kc.category_name = %s
+                      AND kc.tracked = TRUE
+                )
+            )
+            """
+        )
+        params.extend([normalized_category_name, normalized_category_name])
     if min_improvement is not None:
         clauses.append("improvement >= %s")
         params.append(min_improvement)
