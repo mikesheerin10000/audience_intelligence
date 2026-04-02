@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from api.app import app
 from api.routes import dashboard
+from api.services import kindle_categories
 
 client = TestClient(app)
 
@@ -456,6 +457,8 @@ def test_build_summary_carries_kindle_categories_into_findings_and_discoveries(
 
 
 def test_build_summary_excludes_seen_agent_findings_for_current_user(monkeypatch):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
+
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
         if "FROM topic_watchlist tw" in normalized:
@@ -519,9 +522,93 @@ def test_build_summary_excludes_seen_agent_findings_for_current_user(monkeypatch
     assert summary["high_alert_count"] == 1
 
 
+def test_build_summary_normalizes_generic_kindle_categories_from_book_history(
+    monkeypatch,
+):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return [
+                {
+                    "id": 11,
+                    "source": "kindle",
+                    "subject_title": "The Tenant",
+                    "subject_author": "Freida McFadden",
+                    "spike_metric": "bsr",
+                    "improvement": 0.8,
+                    "detected_date": date(2026, 3, 26),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "asin": "B0DQFK5WVD",
+                    "book_id": 277,
+                    "group_ids": None,
+                    "book_title": None,
+                    "category": "Kindle Store",
+                }
+            ]
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            return [
+                {
+                    "id": 99,
+                    "source": "kindle",
+                    "subject_title": "The Tenant",
+                    "subject_author": "Freida McFadden",
+                    "corroboration_score": 82,
+                    "triage_status": "high",
+                    "status": "promoted",
+                    "triage_reasons": ["Reddit 20 posts"],
+                    "improvement": 1.2,
+                    "detected_date": date(2026, 3, 20),
+                    "topic_id": 5,
+                    "ai_digest": "Strong surge across platforms.",
+                    "asin": "B0DQFK5WVD",
+                    "book_id": 277,
+                    "group_ids": None,
+                    "book_title": None,
+                    "category": "Kindle Store",
+                }
+            ]
+        if "SELECT triage_status, status, COUNT(*) AS cnt" in normalized:
+            return [{"triage_status": "high", "status": "promoted", "cnt": 1}]
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        kindle_categories,
+        "_tracking_categories_for_book_ids",
+        lambda book_ids: {277: "Thrillers"},
+    )
+
+    summary = dashboard._build_summary()
+
+    assert summary["new_discoveries"][0]["category"] == "Thrillers"
+    assert summary["agent_findings"][0]["category"] == "Thrillers"
+
+
 def test_build_summary_returns_seen_topic_when_newer_promoted_alert_arrives(
     monkeypatch,
 ):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
+
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
         if "FROM topic_watchlist tw" in normalized:

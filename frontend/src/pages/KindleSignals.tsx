@@ -37,6 +37,7 @@ const SORT_OPTIONS = [
   { value: "biggest", label: "Biggest spike" },
   { value: "best_bsr", label: "Best BSR" },
   { value: "best_corroboration", label: "Best corroboration" },
+  { value: "category", label: "Category A-Z" },
   { value: "title", label: "Title A-Z" },
 ] as const;
 
@@ -172,7 +173,6 @@ export default function KindleSignals() {
   const [filterCategoryName, setFilterCategoryName] = useState("");
   const [filterMinImprovement, setFilterMinImprovement] = useState("");
   const [filterMaxBsr, setFilterMaxBsr] = useState("");
-  const [filterTrackedOnly, setFilterTrackedOnly] = useState(false);
   const [filterKU, setFilterKU] = useState<boolean | null>(null);
   const [filterTriage, setFilterTriage] = useState(triageParam || "");
   const BULK_TRACK_CONCURRENCY = 4;
@@ -200,17 +200,17 @@ export default function KindleSignals() {
   } | null>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
-  const trackedCategoryFilterOptions = useMemo(() => {
+  const categoryFilterOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: string[] = [];
-    for (const category of trackedCategories) {
+    for (const category of allCategories) {
       const name = category.category_name?.trim();
       if (!name || seen.has(name)) continue;
       seen.add(name);
       options.push(name);
     }
     return options.sort((left, right) => left.localeCompare(right));
-  }, [trackedCategories]);
+  }, [allCategories]);
 
   const refreshAlerts = useCallback(() => {
     setRefreshKey((k) => k + 1);
@@ -265,11 +265,10 @@ export default function KindleSignals() {
     if (filterCategoryName) parts.push(`&category_name=${encodeURIComponent(filterCategoryName)}`);
     if (filterMinImprovement) parts.push(`&min_improvement=${filterMinImprovement}`);
     if (filterMaxBsr) parts.push(`&max_bsr=${filterMaxBsr}`);
-    if (filterTrackedOnly) parts.push("&tracked_only=true");
     if (filterKU != null) parts.push(`&kindle_unlimited=${filterKU}`);
     if (filterTriage) parts.push(`&triage_status=${encodeURIComponent(filterTriage)}`);
     return parts.join("");
-  }, [filterSpikeType, filterCategoryName, filterMinImprovement, filterMaxBsr, filterTrackedOnly, filterKU, filterTriage]);
+  }, [filterSpikeType, filterCategoryName, filterMinImprovement, filterMaxBsr, filterKU, filterTriage]);
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
@@ -1120,7 +1119,7 @@ export default function KindleSignals() {
                   onChange={(e) => setFilterCategoryName(e.target.value)}
                 >
                   <option value="">All</option>
-                  {trackedCategoryFilterOptions.map((categoryName) => (
+                  {categoryFilterOptions.map((categoryName) => (
                     <option key={categoryName} value={categoryName}>{categoryName}</option>
                   ))}
                 </select>
@@ -1167,13 +1166,6 @@ export default function KindleSignals() {
                   ))}
                 </select>
               </label>
-              <CheckboxField
-                checked={filterTrackedOnly}
-                onChange={(e) => setFilterTrackedOnly(e.target.checked)}
-                style={{ alignSelf: "flex-end", fontSize: "0.85rem" }}
-              >
-                Tracked only
-              </CheckboxField>
               <button
                 className="button ghost"
                 style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
@@ -1182,7 +1174,6 @@ export default function KindleSignals() {
                   setFilterCategoryName("");
                   setFilterMinImprovement("");
                   setFilterMaxBsr("");
-                  setFilterTrackedOnly(false);
                   setFilterKU(null);
                   setFilterTriage("");
                 }}
@@ -1192,8 +1183,7 @@ export default function KindleSignals() {
               <div style={{ flexBasis: "100%", fontSize: "0.78rem" }} className="muted">
                 Spike type: <strong>Organic</strong> means BSR rose without obvious promo pricing.
                 <strong> Promo-driven</strong> means likely discount-triggered movement.
-                <strong> KU</strong> = Kindle Unlimited eligibility. <strong>Tracked only</strong> means topics
-                currently active in your watchlist.
+                <strong> KU</strong> = Kindle Unlimited eligibility.
               </div>
             </div>
           )}

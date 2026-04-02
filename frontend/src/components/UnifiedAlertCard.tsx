@@ -583,6 +583,9 @@ export default function UnifiedAlertCard({
     alert.corroboration_score,
     alert.triage_reasons as string[] | null | undefined,
   );
+  const category = typeof alert.category === "string" && alert.category.trim()
+    ? alert.category.trim()
+    : null;
 
   const showBookLinks = ["kindle", "tiktok_book"].includes(alert.source);
   const asin = typeof alert.source_ref?.asin === "string" ? alert.source_ref.asin : null;
@@ -622,6 +625,11 @@ export default function UnifiedAlertCard({
               </span>
             )}
             <h4 style={{ margin: 0 }}>{displayTitle}</h4>
+            {category && (
+              <span className="chip muted" style={{ fontSize: "0.65rem" }}>
+                {category}
+              </span>
+            )}
             {links && (
               <span style={{ display: "inline-flex", gap: "0.3rem", marginLeft: "0.2rem" }}>
                 <a href={links.google} target="_blank" rel="noopener noreferrer"

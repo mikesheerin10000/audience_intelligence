@@ -7,7 +7,9 @@ import { SkeletonCard } from "../components/Skeleton";
 import { getJson, postJson } from "../lib/api";
 import type { AgentFinding } from "../lib/types";
 import {
+  compareDiscoveries,
   DashboardData,
+  DiscoverySortKey,
   FINDINGS_PAGE_SIZE,
   FindingSortKey,
   compareFindings,
@@ -182,6 +184,28 @@ function sortFindings(findings: AgentFinding[], sortKey: FindingSortKey): AgentF
   return [...findings].sort((left, right) => compareFindings(left, right, sortKey));
 }
 
+function sortDiscoveries(
+  discoveries: DashboardData["new_discoveries"],
+  sortKey: DiscoverySortKey,
+) {
+  if (sortKey === "default") return discoveries;
+  return [...discoveries].sort((left, right) => compareDiscoveries(left, right, sortKey));
+}
+
+function uniqueCategoryOptions(
+  items: Array<{ category?: string | null }>,
+): string[] {
+  const seen = new Set<string>();
+  const values: string[] = [];
+  for (const item of items) {
+    const category = item.category?.trim();
+    if (!category || seen.has(category)) continue;
+    seen.add(category);
+    values.push(category);
+  }
+  return values.sort((left, right) => left.localeCompare(right));
+}
+
 function mergeSeenToastFindings(
   existing: AgentFinding[],
   incoming: AgentFinding[],
@@ -220,6 +244,9 @@ export default function Home() {
   const [refreshKey, setRefreshKey] = useState(0);
   const [agentFindingsSortKey, setAgentFindingsSortKey] = useState<FindingSortKey>("score");
   const [reviewQueueSortKey, setReviewQueueSortKey] = useState<FindingSortKey>("score");
+  const [agentFindingsCategoryFilter, setAgentFindingsCategoryFilter] = useState("");
+  const [discoveriesSortKey, setDiscoveriesSortKey] = useState<DiscoverySortKey>("default");
+  const [discoveriesCategoryFilter, setDiscoveriesCategoryFilter] = useState("");
   const [agentFindingsPage, setAgentFindingsPage] = useState(1);
   const [reviewQueuePage, setReviewQueuePage] = useState(1);
   const [selectedAgentFindingIds, setSelectedAgentFindingIds] = useState<Set<number>>(() => new Set());
@@ -267,8 +294,17 @@ export default function Home() {
   const agentFindings = data?.agent_findings ?? EMPTY_FINDINGS;
   const reviewQueue = data?.review_queue ?? EMPTY_FINDINGS;
   const discoveries = data?.new_discoveries ?? [];
-  const sortedAgentFindings = sortFindings(agentFindings, agentFindingsSortKey);
+  const filteredAgentFindings = agentFindings.filter((finding) =>
+    !agentFindingsCategoryFilter || finding.category === agentFindingsCategoryFilter,
+  );
+  const sortedAgentFindings = sortFindings(filteredAgentFindings, agentFindingsSortKey);
   const sortedReviewQueue = sortFindings(reviewQueue, reviewQueueSortKey);
+  const filteredDiscoveries = discoveries.filter((item) =>
+    !discoveriesCategoryFilter || item.category === discoveriesCategoryFilter,
+  );
+  const sortedDiscoveries = sortDiscoveries(filteredDiscoveries, discoveriesSortKey);
+  const agentFindingsCategoryOptions = uniqueCategoryOptions(agentFindings);
+  const discoveryCategoryOptions = uniqueCategoryOptions(discoveries);
   const agentFindingsTotalPages = Math.max(1, Math.ceil(sortedAgentFindings.length / FINDINGS_PAGE_SIZE));
   const reviewQueueTotalPages = Math.max(1, Math.ceil(sortedReviewQueue.length / FINDINGS_PAGE_SIZE));
   const visibleAgentFindings = sortedAgentFindings.slice(
@@ -672,31 +708,57 @@ export default function Home() {
               }}
             >
               <span className="muted" style={{ fontSize: "0.8rem" }}>
-                {agentFindings.length} {agentFindings.length === 1 ? "finding" : "findings"}
+                {sortedAgentFindings.length} {sortedAgentFindings.length === 1 ? "finding" : "findings"}
               </span>
-              <label
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "0.45rem",
-                  fontSize: "0.85rem",
-                }}
-              >
-                Sort
-                <select
-                  aria-label="Sort Agent Findings by"
-                  value={agentFindingsSortKey}
-                  onChange={(event) => {
-                    setAgentFindingsSortKey(event.target.value as FindingSortKey);
-                    setAgentFindingsPage(1);
+              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.45rem",
+                    fontSize: "0.85rem",
                   }}
                 >
-                  <option value="score">Best rank</option>
-                  <option value="newest">Newest</option>
-                  <option value="oldest">Oldest</option>
-                </select>
+                  Category
+                  <select
+                    aria-label="Filter Agent Findings by category"
+                    value={agentFindingsCategoryFilter}
+                    onChange={(event) => {
+                      setAgentFindingsCategoryFilter(event.target.value);
+                      setAgentFindingsPage(1);
+                    }}
+                  >
+                    <option value="">All</option>
+                    {agentFindingsCategoryOptions.map((category) => (
+                      <option key={category} value={category}>{category}</option>
+                    ))}
+                  </select>
+                </label>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "0.45rem",
+                    fontSize: "0.85rem",
+                  }}
+                >
+                  Sort
+                  <select
+                    aria-label="Sort Agent Findings by"
+                    value={agentFindingsSortKey}
+                    onChange={(event) => {
+                      setAgentFindingsSortKey(event.target.value as FindingSortKey);
+                      setAgentFindingsPage(1);
+                    }}
+                  >
+                    <option value="score">Best rank</option>
+                    <option value="newest">Newest</option>
+                    <option value="oldest">Oldest</option>
+                    <option value="category">Category A-Z</option>
+                  </select>
                 </label>
               </div>
+            </div>
           )}
           {visibleAgentFindings.length > 0 && (
             <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
@@ -992,8 +1054,62 @@ export default function Home() {
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
             Fresh source-level discoveries. Click through to inspect the primary-source evidence first.
           </p>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.75rem",
+              flexWrap: "wrap",
+              marginBottom: "0.65rem",
+            }}
+          >
+            <span className="muted" style={{ fontSize: "0.8rem" }}>
+              {sortedDiscoveries.length} {sortedDiscoveries.length === 1 ? "discovery" : "discoveries"}
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  fontSize: "0.85rem",
+                }}
+              >
+                Category
+                <select
+                  aria-label="Filter New Discoveries by category"
+                  value={discoveriesCategoryFilter}
+                  onChange={(event) => setDiscoveriesCategoryFilter(event.target.value)}
+                >
+                  <option value="">All</option>
+                  {discoveryCategoryOptions.map((category) => (
+                    <option key={category} value={category}>{category}</option>
+                  ))}
+                </select>
+              </label>
+              <label
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  fontSize: "0.85rem",
+                }}
+              >
+                Sort
+                <select
+                  aria-label="Sort New Discoveries by"
+                  value={discoveriesSortKey}
+                  onChange={(event) => setDiscoveriesSortKey(event.target.value as DiscoverySortKey)}
+                >
+                  <option value="default">Newest</option>
+                  <option value="category">Category A-Z</option>
+                </select>
+              </label>
+            </div>
+          </div>
           <div className="alert-list" style={{ gap: "0.4rem" }}>
-            {discoveries.map((item, index) => {
+            {sortedDiscoveries.map((item, index) => {
               const href = discoveryHref(item);
               return (
                 <div
