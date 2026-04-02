@@ -377,6 +377,82 @@ def test_build_summary_loads_promoted_findings_for_agent_findings(monkeypatch):
     assert "status = ANY" in captured["finding_sql"]
 
 
+def test_build_summary_carries_kindle_categories_into_findings_and_discoveries(
+    monkeypatch,
+):
+    monkeypatch.setattr(dashboard, "date", FixedDashboardDate)
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM topic_watchlist tw" in normalized:
+            return [
+                {
+                    "id": 1,
+                    "display_name": "Tracked Book",
+                    "category": "Books",
+                    "subcategory": None,
+                    "status": "active",
+                    "last_seen_at": None,
+                }
+            ]
+        if "FROM topic_score" in normalized and "WITH latest AS" in normalized:
+            return []
+        if "COUNT(DISTINCT source)" in normalized:
+            return []
+        if "FROM discovery_alert da" in normalized:
+            return [
+                {
+                    "id": 11,
+                    "source": "kindle",
+                    "subject_title": "Kindle Book",
+                    "subject_author": "A. Author",
+                    "spike_metric": "bsr",
+                    "improvement": 0.8,
+                    "detected_date": date(2026, 3, 30),
+                    "topic_id": None,
+                    "alert_type": "spike",
+                    "triage_status": "high",
+                    "asin": "B000TEST",
+                    "group_ids": None,
+                    "book_title": None,
+                    "category": "Romantic Suspense",
+                }
+            ]
+        if "corroboration->'ai_digest'->>'summary' AS ai_digest" in normalized:
+            return [
+                {
+                    "id": 99,
+                    "source": "kindle",
+                    "subject_title": "Hot Book",
+                    "subject_author": "A. Author",
+                    "corroboration_score": 82,
+                    "triage_status": "high",
+                    "status": "promoted",
+                    "triage_reasons": ["Reddit 20 posts"],
+                    "improvement": 1.2,
+                    "detected_date": date(2026, 3, 20),
+                    "topic_id": 5,
+                    "ai_digest": "Strong surge across platforms.",
+                    "asin": "B000TEST",
+                    "group_ids": None,
+                    "book_title": None,
+                    "category": "Romantic Suspense",
+                }
+            ]
+        if "SELECT triage_status, status, COUNT(*) AS cnt" in normalized:
+            return [{"triage_status": "high", "status": "promoted", "cnt": 1}]
+        if "metric_name IN" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(dashboard, "_safe_query", fake_query)
+
+    summary = dashboard._build_summary()
+
+    assert summary["new_discoveries"][0]["category"] == "Romantic Suspense"
+    assert summary["agent_findings"][0]["category"] == "Romantic Suspense"
+
+
 def test_build_summary_review_queue_includes_new_high_and_medium_alerts(monkeypatch):
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
