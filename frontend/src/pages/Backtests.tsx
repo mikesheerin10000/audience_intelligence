@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { getJson } from "../lib/api";
+import CheckboxField from "../components/CheckboxField";
 import PageHeader from "../components/PageHeader";
 import LineChart from "../components/LineChart";
 import {
@@ -251,10 +252,13 @@ function BacktestTopicCard({ topic }: { topic: BacktestTopic }) {
           </div>
         )}
 
-        <label className="toggle">
-          <input type="checkbox" checked={zoomed} onChange={(e) => setZoomed(e.target.checked)} />
+        <CheckboxField
+          className="toggle"
+          checked={zoomed}
+          onChange={(e) => setZoomed(e.target.checked)}
+        >
           Zoom to inflection period
-        </label>
+        </CheckboxField>
 
         <SignalChart title="Reddit (Dedicated)" series={processed?.dedicated} valueKey="posts_per_day" color="#2ecc71" />
         <SignalChart title="Reddit (Broader)" series={processed?.broader} valueKey="posts_per_day" color="#9b59b6" />

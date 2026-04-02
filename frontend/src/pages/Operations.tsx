@@ -5,6 +5,7 @@ import { getJson, postJson } from "../lib/api";
 import type { AuthUser } from "../lib/auth";
 import { usePersistedJobId } from "../hooks/usePersistedJobId";
 import type { DiscoveryConfig, JobStartResponse, KindleCategory, Topic } from "../lib/types";
+import CheckboxField from "../components/CheckboxField";
 import PageHeader from "../components/PageHeader";
 import JobConsole from "../components/JobConsole";
 
@@ -201,47 +202,40 @@ export default function Operations({ authUser = null }: OperationsProps) {
 
             <div className="button-row" style={{ gap: "1rem", flexWrap: "wrap" }}>
               {ALERT_RESCUE_STATUSES.map((status) => (
-                <label key={status} style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-                  <input
-                    type="checkbox"
-                    checked={rescueStatuses[status]}
-                    onChange={(e) =>
-                      setRescueStatuses((current) => ({
-                        ...current,
-                        [status]: e.target.checked,
-                      }))
-                    }
-                  />
+                <CheckboxField
+                  key={status}
+                  checked={rescueStatuses[status]}
+                  onChange={(e) =>
+                    setRescueStatuses((current) => ({
+                      ...current,
+                      [status]: e.target.checked,
+                    }))
+                  }
+                >
                   {status}
-                </label>
+                </CheckboxField>
               ))}
             </div>
 
-            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-              <input
-                type="checkbox"
-                checked={rescueDryRun}
-                onChange={(e) => setRescueDryRun(e.target.checked)}
-              />
+            <CheckboxField
+              checked={rescueDryRun}
+              onChange={(e) => setRescueDryRun(e.target.checked)}
+            >
               Dry run
-            </label>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-              <input
-                type="checkbox"
-                checked={rescueRefreshCorroboration}
-                onChange={(e) => setRescueRefreshCorroboration(e.target.checked)}
-              />
+            </CheckboxField>
+            <CheckboxField
+              checked={rescueRefreshCorroboration}
+              onChange={(e) => setRescueRefreshCorroboration(e.target.checked)}
+            >
               Refresh corroboration from live providers
-            </label>
-            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-              <input
-                type="checkbox"
-                checked={rescueSendNotifications}
-                disabled={rescueDryRun}
-                onChange={(e) => setRescueSendNotifications(e.target.checked)}
-              />
+            </CheckboxField>
+            <CheckboxField
+              checked={rescueSendNotifications}
+              disabled={rescueDryRun}
+              onChange={(e) => setRescueSendNotifications(e.target.checked)}
+            >
               Send notifications
-            </label>
+            </CheckboxField>
             <p className="muted" style={{ margin: 0 }}>
               When off, rescue uses stored corroboration only and does not call live providers. When on, rescue
               re-checks live providers and may consume API quota.
@@ -297,14 +291,12 @@ export default function Operations({ authUser = null }: OperationsProps) {
               />
             </label>
 
-            <label style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
-              <input
-                type="checkbox"
-                checked={tiktokRepairDryRun}
-                onChange={(e) => setTikTokRepairDryRun(e.target.checked)}
-              />
+            <CheckboxField
+              checked={tiktokRepairDryRun}
+              onChange={(e) => setTikTokRepairDryRun(e.target.checked)}
+            >
               Dry run repair
-            </label>
+            </CheckboxField>
 
             <p className="muted" style={{ margin: 0 }}>
               Re-fetches TikTok keyword search results and rewrites recent <code>tiktok_keyword_daily</code> rows so

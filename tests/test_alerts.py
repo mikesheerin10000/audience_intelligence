@@ -73,6 +73,47 @@ def test_list_alerts_supports_tiktok_source_alias(monkeypatch):
     assert "triage_status = %s" in captured_sql[1]
 
 
+def test_list_alerts_supports_kindle_category_name_filter(monkeypatch):
+    captured_sql: list[str] = []
+    captured_params: list[list[object] | None] = []
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        captured_sql.append(normalized)
+        captured_params.append(params)
+        if "COUNT(*)" in normalized:
+            return [{"total": 0}]
+        return []
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+
+    response = alerts.list_alerts(
+        source="kindle",
+        status="new",
+        category_name="LGBTQ+",
+        subject_type=None,
+        max_age_days=None,
+        spike_type=None,
+        category_id=None,
+        min_improvement=None,
+        max_bsr=None,
+        tracked_only=False,
+        kindle_unlimited=None,
+        triage_status=None,
+    )
+
+    assert response == {"items": [], "total": 0}
+    assert len(captured_sql) == 2
+    assert "NULLIF(details->>'category_name', '')" in captured_sql[1]
+    assert "details->>'tracking_category'" in captured_sql[1]
+    assert "SELECT 1 FROM kindle_category kc" in captured_sql[1]
+    assert "kc.tracked = TRUE" in captured_sql[1]
+    assert captured_params[0][0] == "new"
+    assert "kindle" in captured_params[0]
+    assert captured_params[0].count("LGBTQ+") == 2
+    assert captured_params[1].count("LGBTQ+") == 2
+
+
 def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(
     monkeypatch,
 ):

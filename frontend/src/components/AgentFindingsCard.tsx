@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import { relativeDate } from "../lib/dates";
@@ -24,8 +25,12 @@ const SOURCE_FALLBACK_PATHS: Record<string, string> = {
 
 export default function AgentFindingsCard({
   finding,
+  headerControl,
+  actions,
 }: {
   finding: AgentFinding;
+  headerControl?: ReactNode;
+  actions?: ReactNode;
 }) {
   const sourceLabel = SOURCE_LABELS[finding.source] || finding.source;
   const improvementPct =
@@ -36,6 +41,9 @@ export default function AgentFindingsCard({
   const scoreText = triageScoreText(finding.corroboration_score);
   const scoreTitle = triageScoreTitle(finding.corroboration_score, finding.triage_reasons);
   const aiBrief = normalizeAiBriefText(finding.ai_digest);
+  const category = typeof finding.category === "string" && finding.category.trim()
+    ? finding.category.trim()
+    : null;
   const isPromoted = finding.status === "promoted";
   const stateLabel = isPromoted ? "Tracked" : "Needs review";
   const scoreChipStyle = isPromoted
@@ -52,7 +60,7 @@ export default function AgentFindingsCard({
     `?triage_status=${finding.triage_status || "high"}`;
 
   if (finding.topic_id) {
-    destination = `/topics/${finding.topic_id}`;
+    destination = `/topics/${finding.topic_id}?alert_id=${finding.id}`;
   } else if (finding.asin) {
     destination = `/book/${finding.asin}`;
   } else if (finding.source === "tiktok_book" && finding.book_title) {
@@ -72,6 +80,7 @@ export default function AgentFindingsCard({
   return (
     <div className="agent-finding-card">
       <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+        {headerControl}
         <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
           {sourceLabel.toUpperCase()}
         </span>
@@ -98,6 +107,11 @@ export default function AgentFindingsCard({
         >
           {displayTitle}
         </Link>
+        {category && (
+          <span className="chip muted" style={{ fontSize: "0.65rem" }}>
+            {category}
+          </span>
+        )}
         {improvementPct && (
           <span style={{ color: "var(--success, #16a34a)", fontWeight: 600, fontSize: "0.8rem" }}>
             {improvementPct}
@@ -116,6 +130,11 @@ export default function AgentFindingsCard({
         <p className="muted" style={{ margin: "0.3rem 0 0", fontSize: "0.8rem" }}>
           {finding.triage_reasons.slice(0, 3).join(" / ")}
         </p>
+      )}
+      {actions && (
+        <div className="button-row" style={{ marginTop: "0.65rem", flexWrap: "wrap" }}>
+          {actions}
+        </div>
       )}
     </div>
   );

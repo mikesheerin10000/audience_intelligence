@@ -59,11 +59,11 @@ function buildMetricPoint(overrides: Record<string, unknown> = {}) {
   };
 }
 
-async function renderTopicDetail() {
+async function renderTopicDetail(initialEntry = "/topics/3380") {
   let result: ReturnType<typeof render> | undefined;
   await act(async () => {
     result = render(
-      <MemoryRouter initialEntries={["/topics/3380"]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/topics/:topicId" element={<TopicDetail />} />
         </Routes>
@@ -348,6 +348,138 @@ describe("TopicDetail book notes", () => {
     await screen.findByRole("heading", { name: "Fourth Wing" });
     expect(screen.queryByLabelText("Book notes")).toBeNull();
     expect(screen.queryByText("Auto-saves")).toBeNull();
+  });
+
+  it("renders full linked-alert corroboration with a cleaned AI Brief instead of only Google Search evidence", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/alerts/24819") && init?.method !== "POST") {
+        return jsonResponse({
+          id: 24819,
+          topic_id: 3380,
+          corroboration: {
+            ai_digest: {
+              summary: "**AI Brief:** Readers are expanding this beyond core romantasy fandom.",
+            },
+            serpapi_organic: {
+              matched_results: 7,
+              unique_domains: 3,
+              best_position: 2,
+              items: [
+                {
+                  domain: "goodreads.com",
+                  title: "Fourth Wing review roundup",
+                  link: "https://www.goodreads.com/en/book/show/61431922",
+                  snippet: "Readers are still driving discovery for the book.",
+                  position: 2,
+                  date: "2026-03-29",
+                },
+              ],
+            },
+            tiktok: {
+              recent_posts: 20,
+              total_views: 1087666,
+              unique_creators: 20,
+              top_posts: [
+                {
+                  id: "7350000000000000001",
+                  author: "booktokreader",
+                  desc: "Fourth Wing keeps showing up in recommendation videos",
+                  views: 542000,
+                  likes: 48100,
+                },
+              ],
+            },
+            reddit: {
+              recent_posts: 2,
+              unique_subreddits: 1,
+            },
+          },
+        });
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({ ai_digest: null }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail("/topics/3380?alert_id=24819");
+
+    expect(
+      await screen.findByText("Readers are expanding this beyond core romantasy fandom."),
+    ).toBeTruthy();
+    fireEvent.click(await screen.findByText(/Corroboration \(2 sources\)/));
+
+    expect(await screen.findByText("Google Search")).toBeTruthy();
+    expect(screen.getByText("TikTok")).toBeTruthy();
+    expect(screen.getByText("Matched pages:")).toBeTruthy();
+    expect(screen.getByText("Domains:")).toBeTruthy();
+    expect(screen.getByText("Best rank:")).toBeTruthy();
+    expect(screen.getByText("goodreads.com")).toBeTruthy();
+    expect(screen.queryByText("Reddit")).toBeNull();
+  });
+
+  it("does not render an empty corroboration card when all linked-alert sources are hidden", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/alerts/24819") && init?.method !== "POST") {
+        return jsonResponse({
+          id: 24819,
+          topic_id: 3380,
+          corroboration: {
+            ai_digest: {
+              summary: "**AI Brief:** Readers are expanding this beyond core romantasy fandom.",
+            },
+            reddit: {
+              recent_posts: 2,
+              unique_subreddits: 1,
+            },
+          },
+        });
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({ ai_digest: null }));
+      }
+      return jsonResponse({});
+    });
+
+    const view = await renderTopicDetail("/topics/3380?alert_id=24819");
+
+    expect(
+      await screen.findByText("Readers are expanding this beyond core romantasy fandom."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Corroboration \(/)).toBeNull();
+    expect(view.container.querySelector(".card:empty")).toBeNull();
   });
 });
 

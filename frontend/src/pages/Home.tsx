@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Link } from "react-router-dom";
 
 import AgentFindingsCard from "../components/AgentFindingsCard";
 import PageHeader from "../components/PageHeader";
 import { SkeletonCard } from "../components/Skeleton";
-import { getJson } from "../lib/api";
+import { getJson, postJson } from "../lib/api";
 import type { AgentFinding } from "../lib/types";
 import {
   DashboardData,
@@ -25,6 +25,20 @@ type FindingsPaginationProps = {
   sectionLabel: string;
   onPageChange: (page: number) => void;
 };
+
+type AgentFindingSeenUndoItem = {
+  alert_id: number;
+  topic_id: number | null;
+  previous_last_seen_alert_id: number | null;
+  previous_last_seen_detected_date: string | null;
+};
+
+type AgentFindingSeenResponse = {
+  ok: boolean;
+  items: AgentFindingSeenUndoItem[];
+};
+
+const EMPTY_FINDINGS: AgentFinding[] = [];
 
 function paginationPages(currentPage: number, totalPages: number): Array<number | "..."> {
   if (totalPages <= 7) {
@@ -168,25 +182,71 @@ function sortFindings(findings: AgentFinding[], sortKey: FindingSortKey): AgentF
   return [...findings].sort((left, right) => compareFindings(left, right, sortKey));
 }
 
+function mergeSeenToastFindings(
+  existing: AgentFinding[],
+  incoming: AgentFinding[],
+): AgentFinding[] {
+  const merged = [...existing];
+  const seenIds = new Set(existing.map((finding) => finding.id));
+  incoming.forEach((finding) => {
+    if (seenIds.has(finding.id)) return;
+    seenIds.add(finding.id);
+    merged.push(finding);
+  });
+  return merged;
+}
+
+function mergeSeenToastUndoItems(
+  existing: AgentFindingSeenUndoItem[],
+  incoming: AgentFindingSeenUndoItem[],
+): AgentFindingSeenUndoItem[] {
+  const merged = [...existing];
+  incoming.forEach((item) => {
+    const existingIndex = merged.findIndex((candidate) => candidate.topic_id === item.topic_id);
+    if (existingIndex === -1) {
+      merged.push(item);
+      return;
+    }
+    merged[existingIndex] = item;
+  });
+  return merged;
+}
+
 export default function Home() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [summaryReady, setSummaryReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [agentFindingsSortKey, setAgentFindingsSortKey] = useState<FindingSortKey>("score");
   const [reviewQueueSortKey, setReviewQueueSortKey] = useState<FindingSortKey>("score");
   const [agentFindingsPage, setAgentFindingsPage] = useState(1);
   const [reviewQueuePage, setReviewQueuePage] = useState(1);
+  const [selectedAgentFindingIds, setSelectedAgentFindingIds] = useState<Set<number>>(() => new Set());
+  const [selectedReviewQueueIds, setSelectedReviewQueueIds] = useState<Set<number>>(() => new Set());
+  const [agentFindingsBusy, setAgentFindingsBusy] = useState(false);
+  const [reviewQueueBusy, setReviewQueueBusy] = useState(false);
+  const [activeAgentFindingId, setActiveAgentFindingId] = useState<number | null>(null);
+  const [activeSeenAgentFindingId, setActiveSeenAgentFindingId] = useState<number | null>(null);
+  const [activeReviewQueueId, setActiveReviewQueueId] = useState<number | null>(null);
+  const [seenToast, setSeenToast] = useState<{
+    message: string;
+    findings: AgentFinding[];
+    undoItems: AgentFindingSeenUndoItem[];
+  } | null>(null);
+  const pendingAgentFindingTopicIdsRef = useRef<Set<number>>(new Set());
+  const pendingSeenAgentFindingIdsRef = useRef<Set<number>>(new Set());
+  const pendingReviewQueueIdsRef = useRef<Set<number>>(new Set());
+  const seenToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    setSummaryReady(false);
     setAgentFindingsPage(1);
     setReviewQueuePage(1);
     getJson<DashboardData>("/api/dashboard/summary")
       .then((payload) => {
         if (cancelled) return;
-        setData(normalizeDashboardData(payload));
+        setData(applyPendingInboxMutations(normalizeDashboardData(payload)));
         setError(null);
       })
       .catch((err) => {
@@ -202,10 +262,10 @@ export default function Home() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]);
 
-  const agentFindings = data?.agent_findings ?? [];
-  const reviewQueue = data?.review_queue ?? [];
+  const agentFindings = data?.agent_findings ?? EMPTY_FINDINGS;
+  const reviewQueue = data?.review_queue ?? EMPTY_FINDINGS;
   const discoveries = data?.new_discoveries ?? [];
   const sortedAgentFindings = sortFindings(agentFindings, agentFindingsSortKey);
   const sortedReviewQueue = sortFindings(reviewQueue, reviewQueueSortKey);
@@ -219,6 +279,22 @@ export default function Home() {
     (reviewQueuePage - 1) * FINDINGS_PAGE_SIZE,
     reviewQueuePage * FINDINGS_PAGE_SIZE,
   );
+  const selectedAgentFindings = visibleAgentFindings.filter((finding) => selectedAgentFindingIds.has(finding.id));
+  const selectedAgentFindingTopicIds = Array.from(
+    new Set(
+      selectedAgentFindings
+        .map((finding) => finding.topic_id)
+        .filter((topicId): topicId is number => topicId != null),
+    ),
+  );
+  const allAgentFindingsSelected =
+    visibleAgentFindings.length > 0 && visibleAgentFindings.every((finding) => selectedAgentFindingIds.has(finding.id));
+  const selectedReviewQueue = visibleReviewQueue.filter((finding) => selectedReviewQueueIds.has(finding.id));
+  const allReviewQueueSelected =
+    visibleReviewQueue.length > 0 && visibleReviewQueue.every((finding) => selectedReviewQueueIds.has(finding.id));
+  const agentFindingsActionsBusy =
+    agentFindingsBusy || activeAgentFindingId !== null || activeSeenAgentFindingId !== null;
+  const reviewQueueActionsBusy = reviewQueueBusy || activeReviewQueueId !== null;
   const bookLinkState = { returnTo: "/", returnLabel: "Inbox" };
   const isInboxEmpty =
     summaryReady &&
@@ -233,6 +309,275 @@ export default function Home() {
   useEffect(() => {
     setReviewQueuePage((current) => Math.min(current, reviewQueueTotalPages));
   }, [reviewQueueTotalPages]);
+
+  useEffect(() => {
+    const validIds = new Set(agentFindings.map((finding) => finding.id));
+    setSelectedAgentFindingIds((current) => new Set([...current].filter((id) => validIds.has(id))));
+  }, [agentFindings]);
+
+  useEffect(() => {
+    const validIds = new Set(reviewQueue.map((finding) => finding.id));
+    setSelectedReviewQueueIds((current) => new Set([...current].filter((id) => validIds.has(id))));
+  }, [reviewQueue]);
+
+  useEffect(() => {
+    return () => {
+      if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
+    };
+  }, []);
+
+  async function refreshSummary() {
+    setRefreshKey((current) => current + 1);
+  }
+
+  function addPendingIds(ref: MutableRefObject<Set<number>>, ids: number[]) {
+    ids.forEach((id) => ref.current.add(id));
+  }
+
+  function filterPendingIds<T>(
+    ref: MutableRefObject<Set<number>>,
+    items: T[],
+    getId: (item: T) => number | null | undefined,
+  ) {
+    if (ref.current.size === 0) return items;
+    const nextPending = new Set<number>();
+    ref.current.forEach((id) => {
+      if (items.some((item) => getId(item) === id)) nextPending.add(id);
+    });
+    ref.current = nextPending;
+    if (nextPending.size === 0) return items;
+    return items.filter((item) => {
+      const id = getId(item);
+      return id == null || !nextPending.has(id);
+    });
+  }
+
+  function applyPendingInboxMutations(nextData: DashboardData) {
+    return {
+      ...nextData,
+      agent_findings: filterPendingIds(
+        pendingSeenAgentFindingIdsRef,
+        filterPendingIds(
+          pendingAgentFindingTopicIdsRef,
+          nextData.agent_findings,
+          (finding) => finding.topic_id,
+        ),
+        (finding) => finding.id,
+      ),
+      review_queue: filterPendingIds(
+        pendingReviewQueueIdsRef,
+        nextData.review_queue,
+        (finding) => finding.id,
+      ),
+    };
+  }
+
+  function removeAgentFindingsFromState(topicIds: number[]) {
+    if (topicIds.length === 0) return;
+    addPendingIds(pendingAgentFindingTopicIdsRef, topicIds);
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        agent_findings: current.agent_findings.filter((finding) => !topicIds.includes(finding.topic_id ?? -1)),
+      };
+    });
+  }
+
+  function removeSeenAgentFindingsFromState(findings: AgentFinding[]) {
+    if (findings.length === 0) return;
+    const findingIds = findings.map((finding) => finding.id);
+    addPendingIds(pendingSeenAgentFindingIdsRef, findingIds);
+    setSelectedAgentFindingIds((current) => {
+      const next = new Set(current);
+      findingIds.forEach((id) => next.delete(id));
+      return next;
+    });
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        agent_findings: current.agent_findings.filter((item) => !findingIds.includes(item.id)),
+      };
+    });
+  }
+
+  function restoreSeenAgentFindingsToState(findings: AgentFinding[]) {
+    findings.forEach((finding) => pendingSeenAgentFindingIdsRef.current.delete(finding.id));
+    setData((current) => {
+      if (current == null) return current;
+      const restored = findings.filter(
+        (finding) => !current.agent_findings.some((item) => item.id === finding.id),
+      );
+      if (restored.length === 0) return current;
+      return {
+        ...current,
+        agent_findings: [...restored, ...current.agent_findings],
+      };
+    });
+  }
+
+  function showSeenToast(findings: AgentFinding[], undoItems: AgentFindingSeenUndoItem[]) {
+    setSeenToast((current) => {
+      const mergedFindings = current ? mergeSeenToastFindings(current.findings, findings) : findings;
+      const mergedUndoItems = current ? mergeSeenToastUndoItems(current.undoItems, undoItems) : undoItems;
+      const count = mergedFindings.length;
+      return {
+        message:
+          count === 1
+            ? "Removed from Agent Findings. Still on Watchlist / Portfolio."
+            : `${count} removed from Agent Findings. Still on Watchlist / Portfolio.`,
+        findings: mergedFindings,
+        undoItems: mergedUndoItems,
+      };
+    });
+    if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
+    seenToastTimerRef.current = window.setTimeout(() => {
+      setSeenToast(null);
+    }, 7000);
+  }
+
+  function removeReviewQueueFromState(findingIds: number[]) {
+    if (findingIds.length === 0) return;
+    addPendingIds(pendingReviewQueueIdsRef, findingIds);
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        review_queue: current.review_queue.filter((finding) => !findingIds.includes(finding.id)),
+      };
+    });
+  }
+
+  async function removeTrackedTopics(topicIds: number[]) {
+    await postJson("/api/watchlist/remove", { topic_ids: topicIds });
+    removeAgentFindingsFromState(topicIds);
+    await refreshSummary();
+  }
+
+  async function undoSeenAgentFinding() {
+    if (seenToast == null) return;
+    const { findings, undoItems } = seenToast;
+    const firstFinding = findings[0];
+    setActiveSeenAgentFindingId(firstFinding?.id ?? -1);
+    try {
+      setError(null);
+      await postJson("/api/dashboard/agent-findings/undo-seen", { items: undoItems });
+      restoreSeenAgentFindingsToState(findings);
+      if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
+      setSeenToast(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to restore Agent Finding.");
+    } finally {
+      setActiveSeenAgentFindingId(null);
+    }
+  }
+
+  async function watchReviewQueueFindings(findings: AgentFinding[]) {
+    const linkedFindings = findings.filter((finding) => finding.topic_id != null);
+    const unlinkedFindings = findings.filter((finding) => finding.topic_id == null);
+    await Promise.all([
+      ...linkedFindings.map((finding) =>
+        postJson(`/api/alerts/${finding.id}/status`, { status: "new" })),
+      ...unlinkedFindings.map((finding) =>
+        postJson(`/api/alerts/${finding.id}/promote`, { auto_setup: false })),
+    ]);
+    removeReviewQueueFromState(findings.map((finding) => finding.id));
+    await refreshSummary();
+  }
+
+  function toggleSelection(
+    setter: React.Dispatch<React.SetStateAction<Set<number>>>,
+    id: number,
+  ) {
+    setter((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectVisible(
+    setter: React.Dispatch<React.SetStateAction<Set<number>>>,
+    findings: AgentFinding[],
+    checked: boolean,
+  ) {
+    setter((current) => {
+      const next = new Set(current);
+      findings.forEach((finding) => {
+        if (checked) next.add(finding.id);
+        else next.delete(finding.id);
+      });
+      return next;
+    });
+  }
+
+  async function handleBulkAgentFindingsUnwatch() {
+    if (selectedAgentFindingTopicIds.length === 0 || agentFindingsActionsBusy) return;
+    setAgentFindingsBusy(true);
+    try {
+      setError(null);
+      await removeTrackedTopics(selectedAgentFindingTopicIds);
+      setSelectedAgentFindingIds(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update watchlist.");
+    } finally {
+      setAgentFindingsBusy(false);
+    }
+  }
+
+  async function handleBulkAgentFindingsSeen() {
+    if (selectedAgentFindings.length === 0 || agentFindingsActionsBusy) return;
+    setAgentFindingsBusy(true);
+    try {
+      setError(null);
+      const findings = [...selectedAgentFindings];
+      const response = await postJson<AgentFindingSeenResponse>(
+        "/api/dashboard/agent-findings/mark-seen",
+        { alert_ids: findings.map((finding) => finding.id) },
+      );
+      removeSeenAgentFindingsFromState(findings);
+      showSeenToast(findings, response.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear Agent Findings.");
+    } finally {
+      setAgentFindingsBusy(false);
+    }
+  }
+
+  async function handleBulkReviewQueueWatch() {
+    if (selectedReviewQueue.length === 0 || reviewQueueActionsBusy) return;
+    setReviewQueueBusy(true);
+    try {
+      setError(null);
+      await watchReviewQueueFindings(selectedReviewQueue);
+      setSelectedReviewQueueIds(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to watch selected findings.");
+    } finally {
+      setReviewQueueBusy(false);
+    }
+  }
+
+  async function handleBulkReviewQueueDismiss() {
+    if (selectedReviewQueue.length === 0 || reviewQueueActionsBusy) return;
+    setReviewQueueBusy(true);
+    try {
+      setError(null);
+      await Promise.all(
+        selectedReviewQueue.map((finding) =>
+          postJson(`/api/alerts/${finding.id}/status`, { status: "dismissed" })),
+      );
+      removeReviewQueueFromState(selectedReviewQueue.map((finding) => finding.id));
+      setSelectedReviewQueueIds(new Set());
+      await refreshSummary();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to dismiss selected findings.");
+    } finally {
+      setReviewQueueBusy(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -294,9 +639,27 @@ export default function Home() {
           <h2 className="section-title">Agent Findings</h2>
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
             List of promoted findings the agent already added to Watchlist / Portfolio. You can
-            unwatch tracked titles there if you are not interested. Internal rank is a relative ordering signal based on
+            use Seen to clear a title from Inbox while keeping it on Watchlist / Portfolio, or
+            unwatch it if you are not interested. Internal rank is a relative ordering signal based on
             corroboration quality, not a probability.
           </p>
+          {seenToast && (
+            <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem" }}>
+              <div className="row-between" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+                <span>{seenToast.message}</span>
+                <button
+                  type="button"
+                  className="button ghost"
+                  onClick={() => {
+                    void undoSeenAgentFinding();
+                  }}
+                  disabled={activeSeenAgentFindingId !== null}
+                >
+                  Undo
+                </button>
+              </div>
+            </div>
+          )}
           {agentFindings.length > 0 && (
             <div
               style={{
@@ -332,13 +695,131 @@ export default function Home() {
                   <option value="newest">Newest</option>
                   <option value="oldest">Oldest</option>
                 </select>
-              </label>
+                </label>
+              </div>
+          )}
+          {visibleAgentFindings.length > 0 && (
+            <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={allAgentFindingsSelected}
+                      onChange={(event) => selectVisible(setSelectedAgentFindingIds, visibleAgentFindings, event.target.checked)}
+                    />
+                    Select page
+                  </label>
+                  <span className="muted" style={{ fontSize: "0.85rem" }}>
+                    {selectedAgentFindings.length} selected
+                  </span>
+                </div>
+                <div className="button-row" style={{ flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={handleBulkAgentFindingsSeen}
+                    disabled={selectedAgentFindings.length === 0 || agentFindingsActionsBusy}
+                  >
+                    {agentFindingsBusy ? "Applying..." : "Seen selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={handleBulkAgentFindingsUnwatch}
+                    disabled={selectedAgentFindingTopicIds.length === 0 || agentFindingsActionsBusy}
+                  >
+                    {agentFindingsBusy ? "Applying..." : "Unwatch selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={() => setSelectedAgentFindingIds(new Set())}
+                    disabled={selectedAgentFindings.length === 0 || agentFindingsActionsBusy}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
             </div>
           )}
           {agentFindings.length > 0 ? (
             <div className="alert-list" style={{ gap: "0.5rem" }}>
               {visibleAgentFindings.map((finding) => (
-                <AgentFindingsCard key={finding.id} finding={finding} />
+                <AgentFindingsCard
+                  key={finding.id}
+                  finding={finding}
+                  headerControl={(
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem" }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedAgentFindingIds.has(finding.id)}
+                        onChange={() => toggleSelection(setSelectedAgentFindingIds, finding.id)}
+                        aria-label={`Select finding ${finding.id}`}
+                      />
+                      Select
+                    </label>
+                  )}
+                  actions={(
+                    <>
+                      <button
+                        type="button"
+                        className="button ghost"
+                        style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+                        onClick={async () => {
+                          if (agentFindingsActionsBusy) return;
+                          setActiveSeenAgentFindingId(finding.id);
+                          try {
+                            setError(null);
+                            const response = await postJson<AgentFindingSeenResponse>(
+                              "/api/dashboard/agent-findings/mark-seen",
+                              {
+                              alert_ids: [finding.id],
+                              },
+                            );
+                            removeSeenAgentFindingsFromState([finding]);
+                            showSeenToast([finding], response.items);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Failed to clear Agent Finding.");
+                          } finally {
+                            setActiveSeenAgentFindingId(null);
+                          }
+                        }}
+                        disabled={agentFindingsActionsBusy}
+                        aria-label={`Seen ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
+                      >
+                        {activeSeenAgentFindingId === finding.id ? "Saving..." : "Seen"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button ghost"
+                        style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+                        onClick={async () => {
+                          if (finding.topic_id == null || agentFindingsActionsBusy) return;
+                          setActiveAgentFindingId(finding.id);
+                          try {
+                            setError(null);
+                            await removeTrackedTopics([finding.topic_id]);
+                            setSelectedAgentFindingIds((current) => {
+                              if (!current.has(finding.id)) return current;
+                              const next = new Set(current);
+                              next.delete(finding.id);
+                              return next;
+                            });
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Failed to update watchlist.");
+                          } finally {
+                            setActiveAgentFindingId(null);
+                          }
+                        }}
+                        disabled={finding.topic_id == null || agentFindingsActionsBusy}
+                        aria-label={`Unwatch ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
+                      >
+                        {activeAgentFindingId === finding.id ? "Unwatching..." : "Unwatch"}
+                      </button>
+                    </>
+                  )}
+                />
               ))}
             </div>
           ) : (
@@ -404,8 +885,94 @@ export default function Home() {
             </label>
           </div>
           <div className="alert-list" style={{ gap: "0.5rem" }}>
+            <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
+              <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={allReviewQueueSelected}
+                      onChange={(event) => selectVisible(setSelectedReviewQueueIds, visibleReviewQueue, event.target.checked)}
+                    />
+                    Select page
+                  </label>
+                  <span className="muted" style={{ fontSize: "0.85rem" }}>
+                    {selectedReviewQueue.length} selected
+                  </span>
+                </div>
+                <div className="button-row" style={{ flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={handleBulkReviewQueueWatch}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueActionsBusy}
+                  >
+                    {reviewQueueBusy ? "Applying..." : "Watch selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={handleBulkReviewQueueDismiss}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueActionsBusy}
+                  >
+                    {reviewQueueBusy ? "Applying..." : "Dismiss selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
+                    onClick={() => setSelectedReviewQueueIds(new Set())}
+                    disabled={selectedReviewQueue.length === 0 || reviewQueueActionsBusy}
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+            </div>
             {visibleReviewQueue.map((finding) => (
-              <AgentFindingsCard key={finding.id} finding={finding} />
+              <AgentFindingsCard
+                key={finding.id}
+                finding={finding}
+                headerControl={(
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: "0.3rem", fontSize: "0.75rem" }}>
+                    <input
+                      type="checkbox"
+                      checked={selectedReviewQueueIds.has(finding.id)}
+                      onChange={() => toggleSelection(setSelectedReviewQueueIds, finding.id)}
+                      aria-label={`Select finding ${finding.id}`}
+                    />
+                    Select
+                  </label>
+                )}
+                actions={(
+                  <button
+                    type="button"
+                    className="button"
+                    style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+                    onClick={async () => {
+                      if (reviewQueueActionsBusy) return;
+                      setActiveReviewQueueId(finding.id);
+                      try {
+                        setError(null);
+                        await watchReviewQueueFindings([finding]);
+                        setSelectedReviewQueueIds((current) => {
+                          if (!current.has(finding.id)) return current;
+                          const next = new Set(current);
+                          next.delete(finding.id);
+                          return next;
+                        });
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed to watch finding.");
+                      } finally {
+                        setActiveReviewQueueId(null);
+                      }
+                    }}
+                    disabled={reviewQueueActionsBusy}
+                    aria-label={`Watch ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
+                  >
+                    {activeReviewQueueId === finding.id ? "Watching..." : "Watch"}
+                  </button>
+                )}
+              />
             ))}
           </div>
           <FindingsPagination
@@ -457,6 +1024,11 @@ export default function Home() {
                       </Link>
                     ) : (
                       item.headline
+                    )}
+                    {item.category && (
+                      <span className="chip muted" style={{ fontSize: "0.65rem", flexShrink: 0 }}>
+                        {item.category}
+                      </span>
                     )}
                     {item.signal_level && (
                       <span className="muted" style={{ fontSize: "0.75rem", fontStyle: "italic" }}>

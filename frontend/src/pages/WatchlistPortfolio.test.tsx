@@ -5,6 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateCache } from "../lib/api";
 import WatchlistPortfolio from "./WatchlistPortfolio";
 
+const mockNavigate = vi.fn();
+
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+  };
+});
+
 function jsonResponse(body: unknown, status = 200) {
   return Promise.resolve(
     new Response(JSON.stringify(body), {
@@ -12,6 +22,23 @@ function jsonResponse(body: unknown, status = 200) {
       headers: { "Content-Type": "application/json" },
     }),
   );
+}
+
+function deferredJson() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return {
+    promise,
+    resolve: (body: unknown, status = 200) =>
+      resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+  };
 }
 
 const dashboardPayload = {
@@ -87,17 +114,51 @@ const archivedPayload = [
 ];
 
 let fetchSpy: ReturnType<typeof vi.spyOn>;
+const requests: Array<{ method: string; url: string; body: unknown }> = [];
+let currentDashboard: typeof dashboardPayload;
+let currentArchived = structuredClone(archivedPayload);
+
+function normalizeUrl(url: string) {
+  if (!url.startsWith("http://") && !url.startsWith("https://")) return url;
+  const parsed = new URL(url);
+  return `${parsed.pathname}${parsed.search}`;
+}
 
 beforeEach(() => {
   invalidateCache();
-  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+  mockNavigate.mockReset();
+  requests.length = 0;
+  currentDashboard = structuredClone(dashboardPayload);
+  currentArchived = structuredClone(archivedPayload);
+  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
     const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+    requests.push({
+      method: init?.method ?? "GET",
+      url: normalizeUrl(url),
+      body,
+    });
 
     if (url.includes("/api/dashboard/summary")) {
-      return jsonResponse(dashboardPayload);
+      return jsonResponse(currentDashboard);
     }
     if (url.includes("/api/watchlist/archived")) {
-      return jsonResponse({ items: archivedPayload });
+      return jsonResponse({ items: currentArchived });
+    }
+    if (url.includes("/api/watchlist/remove")) {
+      const topicIds = (body as { topic_ids?: number[] } | null)?.topic_ids ?? [];
+      currentDashboard.topics = currentDashboard.topics.filter((topic) => !topicIds.includes(topic.id));
+      return jsonResponse({ ok: true });
+    }
+    if (url.includes("/api/watchlist/add")) {
+      const topicIds = (body as { topic_ids?: number[] } | null)?.topic_ids ?? [];
+      currentArchived = currentArchived.filter((topic) => !topicIds.includes(topic.id));
+      return jsonResponse({ ok: true });
+    }
+    if (url.includes("/api/topics/") && url.includes("/watchlist")) {
+      const topicId = Number(url.match(/\/api\/topics\/(\d+)\/watchlist/)?.[1] ?? NaN);
+      currentArchived = currentArchived.filter((topic) => topic.id !== topicId);
+      return jsonResponse({ ok: true });
     }
     return jsonResponse({});
   });
@@ -126,7 +187,7 @@ function trackedIpOrder() {
   const table = screen.getByRole("table");
   const rows = within(table).getAllByRole("row").slice(1);
   return rows.map((row) => {
-    const [nameCell] = within(row).getAllByRole("cell");
+    const [, nameCell] = within(row).getAllByRole("cell");
     return nameCell.textContent?.trim() ?? "";
   });
 }
@@ -185,5 +246,172 @@ describe("WatchlistPortfolio", () => {
     await waitForArchivedSection();
 
     expect(archivedIpOrder()).toEqual(["Zeta Files", "Arc Light", "Moon Harbor"]);
+  });
+
+  it("bulk-unwatches selected tracked IPs", async () => {
+    await renderPage();
+
+    const table = screen.getByRole("table");
+    const checkboxes = within(table).getAllByRole("checkbox", { name: /select topic/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Unwatch selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [2, 3] },
+      });
+    });
+  });
+
+  it("unwatches a single tracked IP from its row without navigating", async () => {
+    await renderPage();
+
+    const row = screen.getByRole("row", { name: /gamma files/i });
+    fireEvent.click(within(row).getByRole("button", { name: "Unwatch Gamma Files" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [3] },
+      });
+    });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it("removes a tracked IP row before a delayed watchlist refresh resolves", async () => {
+    const delayedSummary = deferredJson();
+    const staleDashboard = structuredClone(dashboardPayload);
+    let summaryRequests = 0;
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({
+        method: init?.method ?? "GET",
+        url: normalizeUrl(url),
+        body,
+      });
+
+      if (url.includes("/api/dashboard/summary")) {
+        summaryRequests += 1;
+        if (summaryRequests === 1) return jsonResponse(currentDashboard);
+        return delayedSummary.promise;
+      }
+      if (url.includes("/api/watchlist/archived")) {
+        return jsonResponse({ items: currentArchived });
+      }
+      if (url.includes("/api/watchlist/remove")) {
+        const topicIds = (body as { topic_ids?: number[] } | null)?.topic_ids ?? [];
+        currentDashboard.topics = currentDashboard.topics.filter((topic) => !topicIds.includes(topic.id));
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({});
+    });
+
+    await renderPage();
+
+    const row = screen.getByRole("row", { name: /gamma files/i });
+    fireEvent.click(within(row).getByRole("button", { name: "Unwatch Gamma Files" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/remove",
+        body: { topic_ids: [3] },
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole("row", { name: /gamma files/i })).toBeNull();
+    });
+
+    await act(async () => {
+      delayedSummary.resolve(staleDashboard);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("row", { name: /gamma files/i })).toBeNull();
+    });
+  });
+
+  it("bulk-rewatches selected archived IPs", async () => {
+    await renderPage();
+    await waitForArchivedSection();
+
+    const section = archivedSection();
+    const checkboxes = within(section).getAllByRole("checkbox", { name: /select archived topic/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(section).getByRole("button", { name: "Re-watch selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/watchlist/add",
+        body: { topic_ids: [101, 102] },
+      });
+    });
+  });
+
+  it("removes an archived IP before a delayed rewatch refresh resolves", async () => {
+    const delayedArchived = deferredJson();
+    const staleArchived = structuredClone(archivedPayload);
+    let archivedRequests = 0;
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({
+        method: init?.method ?? "GET",
+        url: normalizeUrl(url),
+        body,
+      });
+
+      if (url.includes("/api/dashboard/summary")) {
+        return jsonResponse(currentDashboard);
+      }
+      if (url.includes("/api/watchlist/archived")) {
+        archivedRequests += 1;
+        if (archivedRequests === 1) return jsonResponse({ items: currentArchived });
+        return delayedArchived.promise;
+      }
+      if (url.includes("/api/topics/") && url.includes("/watchlist")) {
+        const topicId = Number(url.match(/\/api\/topics\/(\d+)\/watchlist/)?.[1] ?? NaN);
+        currentArchived = currentArchived.filter((topic) => topic.id !== topicId);
+        return jsonResponse({ ok: true });
+      }
+      return jsonResponse({});
+    });
+
+    await renderPage();
+    await waitForArchivedSection();
+
+    const section = archivedSection();
+    const item = within(section).getByText("Zeta Files").closest(".list-item") as HTMLElement;
+    fireEvent.click(within(item).getByRole("button", { name: "Re-watch" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/topics/101/watchlist",
+        body: { active: true },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Zeta Files")).toBeNull();
+    });
+
+    await act(async () => {
+      delayedArchived.resolve({ items: staleArchived });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Zeta Files")).toBeNull();
+    });
   });
 });

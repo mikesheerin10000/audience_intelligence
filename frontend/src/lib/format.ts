@@ -64,3 +64,13 @@ export function normalizeAiBriefText(text: string | null | undefined): string | 
 
   return normalized.length > 0 ? normalized : null;
 }
+
+export function extractAiBriefSummary(
+  corroboration: Record<string, unknown> | null | undefined,
+): string | null {
+  if (!corroboration) return null;
+  const digest = corroboration.ai_digest;
+  if (!digest || typeof digest !== "object" || Array.isArray(digest)) return null;
+  const summary = (digest as Record<string, unknown>).summary;
+  return normalizeAiBriefText(typeof summary === "string" ? summary : null);
+}

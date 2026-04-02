@@ -195,6 +195,13 @@ type SelectedTikTokBook = {
 
 type DiscoveryHighlightSection = "spiking" | "trending";
 
+function parseInboxGroupIds(searchParams: URLSearchParams): number[] {
+  return searchParams
+    .getAll("group_id")
+    .map((value) => Number.parseInt(value, 10))
+    .filter((value) => Number.isInteger(value) && value > 0);
+}
+
 function normalizeDiscoveryTitle(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase();
 }
@@ -476,10 +483,26 @@ export default function TikTokDiscovery() {
       return;
     }
 
+    const inboxGroupIds = parseInboxGroupIds(searchParams);
+    if (inboxGroupIds.length > 0) {
+      processedInboxQueryRef.current = signature;
+      setInboxNotice(null);
+      setHighlightedDiscovery(null);
+      setSelectedBook({
+        title: bookTitle,
+        groupIds: inboxGroupIds,
+        groupOptions: inboxGroupIds.map((id) => ({
+          id,
+          name: groups.find((group) => group.id === id)?.name ?? `Group ${id}`,
+        })),
+      });
+      return;
+    }
+
     processedInboxQueryRef.current = signature;
     setHighlightedDiscovery(null);
     setInboxNotice("Inbox discovery not found in current TikTok results.");
-  }, [isDiscoveryLoading, searchParams, spikingBooks, trendingBooks]);
+  }, [groups, isDiscoveryLoading, searchParams, spikingBooks, trendingBooks]);
 
   useEffect(() => {
     if (expandedGroupId == null) {

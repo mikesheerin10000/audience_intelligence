@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import CheckboxField from "../components/CheckboxField";
 import DataTable from "../components/DataTable";
 import PageHeader from "../components/PageHeader";
 import ScoreBar from "../components/ScoreBar";
@@ -28,7 +29,9 @@ import {
   wasUpdatedRecently,
 } from "./dashboardModel";
 
-const TOPIC_COLUMNS = [
+const EMPTY_TOPICS: TrackedTopic[] = [];
+
+const BASE_TOPIC_COLUMNS = [
   {
     key: "name",
     header: "IP",
@@ -117,15 +120,21 @@ export default function WatchlistPortfolio() {
   const [archivedCategory, setArchivedCategory] = useState("all");
   const [archivedSortKey, setArchivedSortKey] = useState<ArchivedTopicSortKey>("default");
   const [rewatching, setRewatching] = useState<number | null>(null);
+  const [unwatchingTopicId, setUnwatchingTopicId] = useState<number | null>(null);
+  const [trackedBulkUpdating, setTrackedBulkUpdating] = useState(false);
+  const [archivedBulkUpdating, setArchivedBulkUpdating] = useState(false);
+  const [selectedTrackedTopicIds, setSelectedTrackedTopicIds] = useState<Set<number>>(() => new Set());
+  const [selectedArchivedTopicIds, setSelectedArchivedTopicIds] = useState<Set<number>>(() => new Set());
   const rewatchingRef = useRef<number | null>(null);
+  const pendingTrackedTopicIdsRef = useRef<Set<number>>(new Set());
+  const pendingArchivedTopicIdsRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
-    setSummaryReady(false);
     getJson<DashboardData>("/api/dashboard/summary")
       .then((payload) => {
         if (cancelled) return;
-        setData(normalizeDashboardData(payload));
+        setData(applyPendingWatchlistMutations(normalizeDashboardData(payload)));
         setError(null);
       })
       .catch((err) => {
@@ -150,7 +159,7 @@ export default function WatchlistPortfolio() {
     const timerId = window.setTimeout(() => {
       getJson<{ items: ArchivedTopic[] }>("/api/watchlist/archived")
         .then((response) => {
-          if (!cancelled) setArchived(response.items);
+          if (!cancelled) setArchived(filterPendingIds(pendingArchivedTopicIdsRef, response.items, (topic) => topic.id));
         })
         .catch(() => {
           if (!cancelled) {
@@ -166,12 +175,13 @@ export default function WatchlistPortfolio() {
     };
   }, [data, error, refreshKey, summaryReady]);
 
-  const handleRewatch = useCallback(async (topicId: number) => {
+  async function handleRewatch(topicId: number) {
     if (rewatchingRef.current !== null) return;
     rewatchingRef.current = topicId;
     setRewatching(topicId);
     try {
       await postJson(`/api/topics/${topicId}/watchlist`, { active: true });
+      removeArchivedTopicsFromState([topicId]);
       setRefreshKey((current) => current + 1);
     } catch {
       setError("Failed to re-watch topic. Try again.");
@@ -179,9 +189,9 @@ export default function WatchlistPortfolio() {
       rewatchingRef.current = null;
       setRewatching(null);
     }
-  }, []);
+  }
 
-  const topics = data?.topics ?? [];
+  const topics = data?.topics ?? EMPTY_TOPICS;
   const portfolioSignals = data?.portfolio_signals ?? [];
   const normalizedSearchQuery = searchQuery.trim().toLowerCase();
   const categoryOptions = Array.from(new Set(topics.map(categoryLabel))).sort((left, right) =>
@@ -223,6 +233,150 @@ export default function WatchlistPortfolio() {
       return true;
     })
     .sort((left, right) => compareArchivedTopics(left, right, archivedSortKey));
+  const selectedTrackedTopics = visibleTopics.filter((topic) => selectedTrackedTopicIds.has(topic.id));
+  const selectedArchivedTopics = visibleArchived.filter((topic) => selectedArchivedTopicIds.has(topic.id));
+  const allTrackedSelected =
+    visibleTopics.length > 0 && visibleTopics.every((topic) => selectedTrackedTopicIds.has(topic.id));
+  const allArchivedSelected =
+    visibleArchived.length > 0 && visibleArchived.every((topic) => selectedArchivedTopicIds.has(topic.id));
+  const trackedActionsBusy = trackedBulkUpdating || unwatchingTopicId !== null;
+
+  function addPendingIds(ref: MutableRefObject<Set<number>>, ids: number[]) {
+    ids.forEach((id) => ref.current.add(id));
+  }
+
+  function filterPendingIds<T>(
+    ref: MutableRefObject<Set<number>>,
+    items: T[],
+    getId: (item: T) => number | null | undefined,
+  ) {
+    if (ref.current.size === 0) return items;
+    const nextPending = new Set<number>();
+    ref.current.forEach((id) => {
+      if (items.some((item) => getId(item) === id)) nextPending.add(id);
+    });
+    ref.current = nextPending;
+    if (nextPending.size === 0) return items;
+    return items.filter((item) => {
+      const id = getId(item);
+      return id == null || !nextPending.has(id);
+    });
+  }
+
+  function applyPendingWatchlistMutations(nextData: DashboardData) {
+    const hiddenTopics = filterPendingIds(pendingTrackedTopicIdsRef, nextData.topics, (topic) => topic.id);
+    if (pendingTrackedTopicIdsRef.current.size === 0) {
+      return {
+        ...nextData,
+        topics: hiddenTopics,
+      };
+    }
+    return {
+      ...nextData,
+      topics: hiddenTopics,
+      portfolio_signals: nextData.portfolio_signals.filter(
+        (signal) => signal.topic_id == null || !pendingTrackedTopicIdsRef.current.has(signal.topic_id),
+      ),
+    };
+  }
+
+  function removeTrackedTopicsFromState(topicIds: number[]) {
+    if (topicIds.length === 0) return;
+    addPendingIds(pendingTrackedTopicIdsRef, topicIds);
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        topics: current.topics.filter((topic) => !topicIds.includes(topic.id)),
+        portfolio_signals: current.portfolio_signals.filter(
+          (signal) => signal.topic_id == null || !topicIds.includes(signal.topic_id),
+        ),
+      };
+    });
+  }
+
+  function removeArchivedTopicsFromState(topicIds: number[]) {
+    if (topicIds.length === 0) return;
+    addPendingIds(pendingArchivedTopicIdsRef, topicIds);
+    setArchived((current) => current.filter((topic) => !topicIds.includes(topic.id)));
+  }
+
+  useEffect(() => {
+    const validIds = new Set(topics.map((topic) => topic.id));
+    setSelectedTrackedTopicIds((current) => new Set([...current].filter((id) => validIds.has(id))));
+  }, [topics]);
+
+  useEffect(() => {
+    const validIds = new Set(archived.map((topic) => topic.id));
+    setSelectedArchivedTopicIds((current) => new Set([...current].filter((id) => validIds.has(id))));
+  }, [archived]);
+
+  async function removeTrackedTopics(topicIds: number[]) {
+    await postJson("/api/watchlist/remove", { topic_ids: topicIds });
+    removeTrackedTopicsFromState(topicIds);
+    setRefreshKey((current) => current + 1);
+  }
+
+  const topicColumns = [
+    {
+      key: "select",
+      header: "",
+      align: "center" as const,
+      render: (topic: TrackedTopic) => (
+        <input
+          type="checkbox"
+          checked={selectedTrackedTopicIds.has(topic.id)}
+          onChange={() => {
+            setSelectedTrackedTopicIds((current) => {
+              const next = new Set(current);
+              if (next.has(topic.id)) next.delete(topic.id);
+              else next.add(topic.id);
+              return next;
+            });
+          }}
+          onClick={(event) => event.stopPropagation()}
+          aria-label={`Select topic ${topic.id}`}
+        />
+      ),
+    },
+    ...BASE_TOPIC_COLUMNS,
+    {
+      key: "actions",
+      header: "",
+      align: "right" as const,
+      render: (topic: TrackedTopic) => (
+        <button
+          type="button"
+          className="button ghost"
+          style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+          onClick={async (event) => {
+            event.stopPropagation();
+            if (trackedActionsBusy) return;
+            setUnwatchingTopicId(topic.id);
+            try {
+              setError(null);
+              await removeTrackedTopics([topic.id]);
+              setSelectedTrackedTopicIds((current) => {
+                if (!current.has(topic.id)) return current;
+                const next = new Set(current);
+                next.delete(topic.id);
+                return next;
+              });
+            } catch {
+              setError("Failed to unwatch topic. Try again.");
+            } finally {
+              setUnwatchingTopicId(null);
+            }
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+          disabled={trackedActionsBusy}
+          aria-label={`Unwatch ${topic.display_name}`}
+        >
+          {unwatchingTopicId === topic.id ? "Unwatching..." : "Unwatch"}
+        </button>
+      ),
+    },
+  ];
 
   function clearTopicControls() {
     setSearchQuery("");
@@ -238,6 +392,39 @@ export default function WatchlistPortfolio() {
     setArchivedSearchQuery("");
     setArchivedCategory("all");
     setArchivedSortKey("default");
+  }
+
+  async function handleBulkTrackedUnwatch() {
+    if (selectedTrackedTopics.length === 0 || trackedActionsBusy) return;
+    setTrackedBulkUpdating(true);
+    try {
+      setError(null);
+      await removeTrackedTopics(selectedTrackedTopics.map((topic) => topic.id));
+      setSelectedTrackedTopicIds(new Set());
+    } catch {
+      setError("Failed to unwatch selected topics. Try again.");
+    } finally {
+      setTrackedBulkUpdating(false);
+    }
+  }
+
+  async function handleBulkArchivedRewatch() {
+    if (selectedArchivedTopics.length === 0 || archivedBulkUpdating) return;
+    setArchivedBulkUpdating(true);
+    try {
+      setError(null);
+      const topicIds = selectedArchivedTopics.map((topic) => topic.id);
+      await postJson("/api/watchlist/add", {
+        topic_ids: topicIds,
+      });
+      removeArchivedTopicsFromState(topicIds);
+      setSelectedArchivedTopicIds(new Set());
+      setRefreshKey((current) => current + 1);
+    } catch {
+      setError("Failed to re-watch selected topics. Try again.");
+    } finally {
+      setArchivedBulkUpdating(false);
+    }
   }
 
   if (loading) {
@@ -407,24 +594,22 @@ export default function WatchlistPortfolio() {
               role="region"
               aria-label="Advanced tracked IP filters"
             >
-              <label className="toggle">
-                <input
-                  aria-label="Only with Kindle BSR"
-                  type="checkbox"
-                  checked={hasBsrOnly}
-                  onChange={(event) => setHasBsrOnly(event.target.checked)}
-                />
+              <CheckboxField
+                className="toggle"
+                aria-label="Only with Kindle BSR"
+                checked={hasBsrOnly}
+                onChange={(event) => setHasBsrOnly(event.target.checked)}
+              >
                 Only with Kindle BSR
-              </label>
-              <label className="toggle">
-                <input
-                  aria-label="Updated in last 7 days"
-                  type="checkbox"
-                  checked={recentOnly}
-                  onChange={(event) => setRecentOnly(event.target.checked)}
-                />
+              </CheckboxField>
+              <CheckboxField
+                className="toggle"
+                aria-label="Updated in last 7 days"
+                checked={recentOnly}
+                onChange={(event) => setRecentOnly(event.target.checked)}
+              >
                 Updated in last 7 days
-              </label>
+              </CheckboxField>
               <label className="tracked-topics-field">
                 Minimum sources
                 <select
@@ -442,9 +627,56 @@ export default function WatchlistPortfolio() {
           )}
 
           <div className="card" style={{ padding: 0 }}>
+            {visibleTopics.length > 0 && (
+              <div className="callout" style={{ margin: "0 0 0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
+                <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
+                      <input
+                        type="checkbox"
+                        checked={allTrackedSelected}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setSelectedTrackedTopicIds((current) => {
+                            const next = new Set(current);
+                            visibleTopics.forEach((topic) => {
+                              if (checked) next.add(topic.id);
+                              else next.delete(topic.id);
+                            });
+                            return next;
+                          });
+                        }}
+                      />
+                      Select visible
+                    </label>
+                    <span className="muted" style={{ fontSize: "0.85rem" }}>
+                      {selectedTrackedTopics.length} selected
+                    </span>
+                  </div>
+                  <div className="button-row" style={{ flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="button ghost"
+                      onClick={handleBulkTrackedUnwatch}
+                      disabled={selectedTrackedTopics.length === 0 || trackedActionsBusy}
+                    >
+                      {trackedBulkUpdating ? "Applying..." : "Unwatch selected"}
+                    </button>
+                    <button
+                      type="button"
+                      className="button ghost"
+                      onClick={() => setSelectedTrackedTopicIds(new Set())}
+                      disabled={selectedTrackedTopics.length === 0 || trackedActionsBusy}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {visibleTopics.length > 0 ? (
               <DataTable
-                columns={TOPIC_COLUMNS}
+                columns={topicColumns}
                 rows={visibleTopics}
                 rowKey={(topic) => topic.id}
                 onRowClick={(topic) => navigate(`/topics/${topic.id}`)}
@@ -532,13 +764,75 @@ export default function WatchlistPortfolio() {
                 )}
               </div>
             </div>
+            {visibleArchived.length > 0 && (
+              <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
+                <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.85rem" }}>
+                      <input
+                        type="checkbox"
+                        checked={allArchivedSelected}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setSelectedArchivedTopicIds((current) => {
+                            const next = new Set(current);
+                            visibleArchived.forEach((topic) => {
+                              if (checked) next.add(topic.id);
+                              else next.delete(topic.id);
+                            });
+                            return next;
+                          });
+                        }}
+                      />
+                      Select visible
+                    </label>
+                    <span className="muted" style={{ fontSize: "0.85rem" }}>
+                      {selectedArchivedTopics.length} selected
+                    </span>
+                  </div>
+                  <div className="button-row" style={{ flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={handleBulkArchivedRewatch}
+                      disabled={selectedArchivedTopics.length === 0 || archivedBulkUpdating}
+                    >
+                      {archivedBulkUpdating ? "Applying..." : "Re-watch selected"}
+                    </button>
+                    <button
+                      type="button"
+                      className="button ghost"
+                      onClick={() => setSelectedArchivedTopicIds(new Set())}
+                      disabled={selectedArchivedTopics.length === 0 || archivedBulkUpdating}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
             {visibleArchived.length > 0 ? (
               <div className="list">
                 {visibleArchived.map((topic) => (
                   <div key={topic.id} className="list-item" style={{ cursor: "default" }}>
-                    <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                      <input
+                        type="checkbox"
+                        checked={selectedArchivedTopicIds.has(topic.id)}
+                        onChange={() => {
+                          setSelectedArchivedTopicIds((current) => {
+                            const next = new Set(current);
+                            if (next.has(topic.id)) next.delete(topic.id);
+                            else next.add(topic.id);
+                            return next;
+                          });
+                        }}
+                        aria-label={`Select archived topic ${topic.id}`}
+                      />
+                      <div>
                       <div className="list-title">{topic.display_name}</div>
                       <div className="list-subtitle">{topic.category ?? "Uncategorized"}</div>
+                      </div>
                     </div>
                     <div className="button-row">
                       <button className="button ghost" onClick={() => navigate(`/topics/${topic.id}`)}>
