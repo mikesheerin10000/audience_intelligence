@@ -163,6 +163,33 @@ beforeEach(() => {
       );
       return jsonResponse({ ok: true });
     }
+    if (url.includes("/api/dashboard/agent-findings/mark-seen")) {
+      const alertIds = (body as { alert_ids?: number[] } | null)?.alert_ids ?? [];
+      currentDashboard.agent_findings = currentDashboard.agent_findings.filter(
+        (finding) => !alertIds.includes(finding.id),
+      );
+      return jsonResponse({
+        ok: true,
+        items: alertIds.map((alertId) => {
+          const finding = dashboardPayload.agent_findings.find((item) => item.id === alertId);
+          return {
+            alert_id: alertId,
+            topic_id: finding?.topic_id ?? null,
+            previous_last_seen_alert_id: null,
+            previous_last_seen_detected_date: null,
+          };
+        }),
+      });
+    }
+    if (url.includes("/api/dashboard/agent-findings/undo-seen")) {
+      const items = (body as { items?: Array<{ alert_id?: number }> } | null)?.items ?? [];
+      const alertIds = items
+        .map((item) => item.alert_id ?? null)
+        .filter((alertId): alertId is number => alertId != null);
+      const restored = dashboardPayload.agent_findings.filter((finding) => alertIds.includes(finding.id));
+      currentDashboard.agent_findings = [...restored, ...currentDashboard.agent_findings];
+      return jsonResponse({ ok: true });
+    }
     if (url.includes("/api/alerts/20/promote")) {
       currentDashboard.review_queue = currentDashboard.review_queue.filter((finding) => finding.id !== 20);
       return jsonResponse({ topic_id: 303, job_id: null });
@@ -232,6 +259,9 @@ describe("Home Inbox", () => {
       within(findingsSection).getByText(/list of promoted findings the agent already added to Watchlist \/ Portfolio/i),
     ).toBeTruthy();
     expect(
+      within(findingsSection).getByText(/use seen to clear a title from inbox while keeping it on watchlist/i),
+    ).toBeTruthy();
+    expect(
       within(findingsSection).getByText(/internal rank is a relative ordering signal based on corroboration quality, not a probability/i),
     ).toBeTruthy();
     expect(
@@ -278,6 +308,29 @@ describe("Home Inbox", () => {
     });
   });
 
+  it("bulk-marks selected Agent Findings seen", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const checkboxes = within(section).getAllByRole("checkbox", { name: /select finding/i });
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+    fireEvent.click(within(section).getByRole("button", { name: "Seen selected" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/dashboard/agent-findings/mark-seen",
+        body: { alert_ids: [10, 11] },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+      expect(within(section).queryByText("Gamma Signal -- G. Writer")).toBeNull();
+    });
+    expect(screen.getByText(/2 removed from agent findings\. still on watchlist/i)).toBeTruthy();
+  });
+
   it("unwatches a single Agent Findings card and refreshes it out of Inbox", async () => {
     await renderPage();
 
@@ -294,6 +347,109 @@ describe("Home Inbox", () => {
     });
     await waitFor(() => {
       expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+    });
+  });
+
+  it("marks a single Agent Findings card seen without unwatching it", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const card = within(section).getByText("Alpha Signal -- A. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Seen Alpha Signal -- A. Writer" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/dashboard/agent-findings/mark-seen",
+        body: { alert_ids: [10] },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+    });
+    expect(screen.getByText(/removed from agent findings\. still on watchlist/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+  });
+
+  it("undoes Seen for an Agent Finding and restores it to Inbox", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const card = within(section).getByText("Alpha Signal -- A. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Seen Alpha Signal -- A. Writer" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/dashboard/agent-findings/undo-seen",
+        body: {
+          items: [
+            {
+              alert_id: 10,
+              topic_id: 101,
+              previous_last_seen_alert_id: null,
+              previous_last_seen_detected_date: null,
+            },
+          ],
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).getByText("Alpha Signal -- A. Writer")).toBeTruthy();
+    });
+  });
+
+  it("keeps earlier seen items undoable when another card is marked seen", async () => {
+    await renderPage();
+
+    const section = screen.getByRole("heading", { name: "Agent Findings" }).closest("section") as HTMLElement;
+    const alphaCard = within(section).getByText("Alpha Signal -- A. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(alphaCard).getByRole("button", { name: "Seen Alpha Signal -- A. Writer" }));
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Alpha Signal -- A. Writer")).toBeNull();
+    });
+
+    const gammaCard = within(section).getByText("Gamma Signal -- G. Writer").closest(".agent-finding-card") as HTMLElement;
+    fireEvent.click(within(gammaCard).getByRole("button", { name: "Seen Gamma Signal -- G. Writer" }));
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Gamma Signal -- G. Writer")).toBeNull();
+    });
+    expect(screen.getByText(/2 removed from agent findings\. still on watchlist/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    await waitFor(() => {
+      expect(requests).toContainEqual({
+        method: "POST",
+        url: "/api/dashboard/agent-findings/undo-seen",
+        body: {
+          items: [
+            {
+              alert_id: 10,
+              topic_id: 101,
+              previous_last_seen_alert_id: null,
+              previous_last_seen_detected_date: null,
+            },
+            {
+              alert_id: 11,
+              topic_id: 102,
+              previous_last_seen_alert_id: null,
+              previous_last_seen_detected_date: null,
+            },
+          ],
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(within(section).getByText("Alpha Signal -- A. Writer")).toBeTruthy();
+      expect(within(section).getByText("Gamma Signal -- G. Writer")).toBeTruthy();
     });
   });
 

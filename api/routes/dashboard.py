@@ -3,21 +3,25 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import OrderedDict
 from datetime import date, timedelta
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from api.helpers import _safe_query, _safe_write
+from api.auth.dependencies import current_user_or_none, require_current_user
+from api.helpers import _safe_query, _safe_transaction, _safe_write
 
 router = APIRouter()
 
-_cache: dict[str, tuple[float, object]] = {}
+_cache: OrderedDict[str, tuple[float, object]] = OrderedDict()
 _cache_lock = threading.Lock()
 _CACHE_TTL = 30
+_CACHE_MAX_KEYS = 256
 DASHBOARD_ALERT_WINDOW_DAYS = 30
 _WEB_INTEL_ELIGIBLE_SOURCES = {"kindle", "tiktok_book"}
 _WEB_INTEL_MAX_ALERT_IDS = 25
+_AGENT_FINDINGS_MAX_ALERT_IDS = 50
 
 
 class DashboardWebIntelRefreshRequest(BaseModel):
@@ -26,21 +30,60 @@ class DashboardWebIntelRefreshRequest(BaseModel):
     )
 
 
+class AgentFindingSeenUpdate(BaseModel):
+    alert_ids: list[int] = Field(
+        default_factory=list, max_length=_AGENT_FINDINGS_MAX_ALERT_IDS
+    )
+
+
+class AgentFindingSeenUndoItem(BaseModel):
+    alert_id: int
+    topic_id: int
+    previous_last_seen_alert_id: int | None = None
+    previous_last_seen_detected_date: date | None = None
+
+
+class AgentFindingSeenUndoRequest(BaseModel):
+    items: list[AgentFindingSeenUndoItem] = Field(
+        default_factory=list, max_length=_AGENT_FINDINGS_MAX_ALERT_IDS
+    )
+
+
+def _prune_cache(now: float, ttl: int) -> None:
+    while _cache:
+        oldest_key = next(iter(_cache))
+        oldest_written_at = _cache[oldest_key][0]
+        if now - oldest_written_at < ttl:
+            break
+        _cache.popitem(last=False)
+
+    while len(_cache) >= _CACHE_MAX_KEYS:
+        _cache.popitem(last=False)
+
+
 def _cached(key: str, ttl: int, fn):
     now = time.monotonic()
     with _cache_lock:
         entry = _cache.get(key)
         if entry and now - entry[0] < ttl:
             return entry[1]
+        _prune_cache(now, ttl)
     result = fn()
+    write_now = time.monotonic()
     with _cache_lock:
-        _cache[key] = (now, result)
+        # Prune again because fn() may take long enough for entries to expire
+        # while the dashboard query is in flight.
+        _prune_cache(write_now, ttl)
+        _cache.pop(key, None)
+        _cache[key] = (write_now, result)
     return result
 
 
 def _invalidate_dashboard_cache():
     with _cache_lock:
-        _cache.pop("dashboard_summary", None)
+        stale_keys = [key for key in _cache if key.startswith("dashboard_summary")]
+        for key in stale_keys:
+            _cache.pop(key, None)
 
 
 def _normalize_dict(value) -> dict[str, object]:
@@ -178,7 +221,145 @@ def _curate_dashboard_findings(
     return deduped
 
 
-def _build_summary():
+def _load_seen_agent_findings(
+    findings: list[dict[str, object]], *, user_id: int | None
+) -> dict[int, tuple[date | None, int]]:
+    if user_id is None:
+        return {}
+
+    topic_ids = sorted(
+        {
+            int(topic_id)
+            for topic_id in (finding.get("topic_id") for finding in findings)
+            if isinstance(topic_id, int)
+        }
+    )
+    if not topic_ids:
+        return {}
+
+    rows = _safe_query(
+        """
+        SELECT topic_id, last_seen_alert_id, last_seen_detected_date
+        FROM agent_finding_seen_state
+        WHERE topic_id = ANY(%s)
+          AND user_id = %s
+        """,
+        [topic_ids, user_id],
+    )
+    return {
+        int(row["topic_id"]): (
+            row.get("last_seen_detected_date"),
+            int(row.get("last_seen_alert_id") or 0),
+        )
+        for row in rows
+    }
+
+
+def _finding_is_newer_than_seen(
+    finding: dict[str, object], seen_state: tuple[date | None, int] | None
+) -> bool:
+    if seen_state is None:
+        return True
+
+    seen_date, seen_alert_id = seen_state
+    detected_date = _finding_detected_date(finding)
+    finding_id = int(finding.get("id") or 0)
+    if detected_date is None or seen_date is None:
+        return finding_id > seen_alert_id
+    if detected_date > seen_date:
+        return True
+    if detected_date < seen_date:
+        return False
+    return finding_id > seen_alert_id
+
+
+def _filter_seen_agent_findings(
+    findings: list[dict[str, object]], *, user_id: int | None
+) -> list[dict[str, object]]:
+    seen_by_topic = _load_seen_agent_findings(findings, user_id=user_id)
+    if not seen_by_topic:
+        return findings
+    return [
+        finding
+        for finding in findings
+        if _finding_is_newer_than_seen(
+            finding,
+            seen_by_topic.get(
+                int(finding["topic_id"])
+                if isinstance(finding.get("topic_id"), int)
+                else -1
+            ),
+        )
+    ]
+
+
+def _load_seen_alert_rows(alert_ids: list[int]) -> list[dict[str, object]]:
+    deduped_ids = list(dict.fromkeys(alert_ids))
+    if not deduped_ids:
+        return []
+    rows = _safe_query(
+        """
+        SELECT id, topic_id, detected_date
+        FROM discovery_alert
+        WHERE id = ANY(%s)
+        ORDER BY id ASC
+        """,
+        [deduped_ids],
+    )
+    return [dict(row) for row in rows if row.get("topic_id")]
+
+
+def _load_latest_promoted_alert_rows(
+    topic_ids: list[int], *, cutoff: date
+) -> dict[int, dict[str, object]]:
+    if not topic_ids:
+        return {}
+    rows = _safe_query(
+        """
+        SELECT id, topic_id, detected_date
+        FROM discovery_alert
+        WHERE topic_id = ANY(%s)
+          AND triage_status = 'high'
+          AND status = 'promoted'
+          AND detected_date >= %s
+        ORDER BY topic_id ASC, detected_date DESC, id DESC
+        """,
+        [topic_ids, cutoff],
+    )
+    latest_by_topic: dict[int, dict[str, object]] = {}
+    for row in rows:
+        topic_id = int(row["topic_id"])
+        if topic_id not in latest_by_topic:
+            latest_by_topic[topic_id] = dict(row)
+    return latest_by_topic
+
+
+def _load_seen_state(
+    topic_ids: list[int], *, user_id: int
+) -> dict[int, tuple[int | None, date | None]]:
+    if not topic_ids:
+        return {}
+    rows = _safe_query(
+        """
+        SELECT topic_id, last_seen_alert_id, last_seen_detected_date
+        FROM agent_finding_seen_state
+        WHERE topic_id = ANY(%s)
+          AND user_id = %s
+        """,
+        [topic_ids, user_id],
+    )
+    return {
+        int(row["topic_id"]): (
+            int(row["last_seen_alert_id"])
+            if row.get("last_seen_alert_id") is not None
+            else None,
+            row.get("last_seen_detected_date"),
+        )
+        for row in rows
+    }
+
+
+def _build_summary(*, user_id: int | None = None):
     today = date.today()
     dashboard_cutoff = today - timedelta(days=DASHBOARD_ALERT_WINDOW_DAYS)
     week_ago = today - timedelta(days=7)
@@ -467,8 +648,9 @@ def _build_summary():
                 finding["triage_source_scores"] = _normalize_dict(source_scores)
         return findings
 
+    promoted_findings = _load_findings(triage_statuses=["high"], statuses=["promoted"])
     agent_findings = _curate_dashboard_findings(
-        _load_findings(triage_statuses=["high"], statuses=["promoted"]),
+        _filter_seen_agent_findings(promoted_findings, user_id=user_id),
         today=today,
     )
     review_queue = _load_findings(triage_statuses=["high", "medium"], statuses=["new"])
@@ -549,8 +731,146 @@ def _build_summary():
 
 
 @router.get("/api/dashboard/summary")
-def dashboard_summary():
-    return _cached("dashboard_summary", _CACHE_TTL, _build_summary)
+def dashboard_summary(request: Request):
+    current_user = current_user_or_none(request)
+    user_id = (
+        int(current_user["id"]) if current_user and current_user.get("id") else None
+    )
+    cache_key = (
+        f"dashboard_summary:{user_id}" if user_id is not None else "dashboard_summary"
+    )
+    return _cached(cache_key, _CACHE_TTL, lambda: _build_summary(user_id=user_id))
+
+
+@router.post("/api/dashboard/agent-findings/mark-seen")
+def mark_agent_findings_seen(payload: AgentFindingSeenUpdate, request: Request):
+    current_user = require_current_user(request)
+    rows = _load_seen_alert_rows(payload.alert_ids)
+    latest_by_topic: dict[int, dict[str, object]] = {}
+    for row in rows:
+        topic_id = int(row["topic_id"])
+        existing = latest_by_topic.get(topic_id)
+        detected_date = row.get("detected_date")
+        candidate = (
+            detected_date or date.min,
+            int(row.get("id") or 0),
+        )
+        existing_key = (
+            (existing.get("detected_date") or date.min) if existing else date.min,
+            int(existing.get("id") or 0) if existing else 0,
+        )
+        if existing is None or candidate > existing_key:
+            latest_by_topic[topic_id] = row
+
+    dashboard_cutoff = date.today() - timedelta(days=DASHBOARD_ALERT_WINDOW_DAYS)
+    latest_promoted_by_topic = _load_latest_promoted_alert_rows(
+        sorted(latest_by_topic.keys()),
+        cutoff=dashboard_cutoff,
+    )
+    for topic_id, row in latest_promoted_by_topic.items():
+        latest_by_topic[topic_id] = row
+
+    prior_seen_state = _load_seen_state(
+        sorted(latest_by_topic.keys()),
+        user_id=int(current_user["id"]),
+    )
+
+    writes: list[tuple[str, list | None]] = []
+    for topic_id, row in latest_by_topic.items():
+        writes.append(
+            (
+                """
+                INSERT INTO agent_finding_seen_state
+                (user_id, topic_id, last_seen_alert_id, last_seen_detected_date)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (user_id, topic_id) DO UPDATE
+                SET last_seen_alert_id = EXCLUDED.last_seen_alert_id,
+                    last_seen_detected_date = EXCLUDED.last_seen_detected_date,
+                    updated_at = NOW()
+                """,
+                [
+                    int(current_user["id"]),
+                    topic_id,
+                    int(row["id"]),
+                    row.get("detected_date"),
+                ],
+            )
+        )
+    if writes:
+        _safe_transaction(writes)
+        _invalidate_dashboard_cache()
+
+    items = []
+    for topic_id, row in sorted(latest_by_topic.items()):
+        previous_alert_id, previous_detected_date = prior_seen_state.get(
+            topic_id, (None, None)
+        )
+        items.append(
+            {
+                "alert_id": int(row["id"]),
+                "topic_id": topic_id,
+                "previous_last_seen_alert_id": previous_alert_id,
+                "previous_last_seen_detected_date": (
+                    str(previous_detected_date) if previous_detected_date else None
+                ),
+            }
+        )
+    return {"ok": True, "items": items}
+
+
+@router.post("/api/dashboard/agent-findings/undo-seen")
+def undo_agent_findings_seen(payload: AgentFindingSeenUndoRequest, request: Request):
+    current_user = require_current_user(request)
+    latest_by_topic: dict[int, AgentFindingSeenUndoItem] = {}
+    for item in payload.items:
+        latest_by_topic[item.topic_id] = item
+    if latest_by_topic:
+        current_seen_state = _load_seen_state(
+            sorted(latest_by_topic.keys()),
+            user_id=int(current_user["id"]),
+        )
+        stale_topic_ids = [
+            topic_id
+            for topic_id, item in latest_by_topic.items()
+            if current_seen_state.get(topic_id, (None, None))[0] != item.alert_id
+        ]
+        if stale_topic_ids:
+            raise HTTPException(
+                status_code=409,
+                detail="Seen state changed. Refresh and try again.",
+            )
+        writes: list[tuple[str, list | None]] = []
+        for topic_id, item in sorted(latest_by_topic.items()):
+            if item.previous_last_seen_alert_id is None:
+                writes.append(
+                    (
+                        "DELETE FROM agent_finding_seen_state WHERE user_id = %s AND topic_id = %s",
+                        [int(current_user["id"]), topic_id],
+                    )
+                )
+                continue
+            writes.append(
+                (
+                    """
+                    INSERT INTO agent_finding_seen_state
+                    (user_id, topic_id, last_seen_alert_id, last_seen_detected_date)
+                    VALUES (%s, %s, %s, %s)
+                    ON CONFLICT (user_id, topic_id) DO UPDATE
+                    SET last_seen_alert_id = EXCLUDED.last_seen_alert_id,
+                        last_seen_detected_date = EXCLUDED.last_seen_detected_date,
+                        updated_at = NOW()
+                    """,
+                    [
+                        int(current_user["id"]),
+                        topic_id,
+                        item.previous_last_seen_alert_id,
+                        item.previous_last_seen_detected_date,
+                    ],
+                )
+            )
+        _safe_transaction(writes)
+        _invalidate_dashboard_cache()
+    return {"ok": True}
 
 
 @router.post("/api/dashboard/findings/web-intel")

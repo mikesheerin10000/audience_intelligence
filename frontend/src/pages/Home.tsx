@@ -26,6 +26,18 @@ type FindingsPaginationProps = {
   onPageChange: (page: number) => void;
 };
 
+type AgentFindingSeenUndoItem = {
+  alert_id: number;
+  topic_id: number | null;
+  previous_last_seen_alert_id: number | null;
+  previous_last_seen_detected_date: string | null;
+};
+
+type AgentFindingSeenResponse = {
+  ok: boolean;
+  items: AgentFindingSeenUndoItem[];
+};
+
 const EMPTY_FINDINGS: AgentFinding[] = [];
 
 function paginationPages(currentPage: number, totalPages: number): Array<number | "..."> {
@@ -170,6 +182,36 @@ function sortFindings(findings: AgentFinding[], sortKey: FindingSortKey): AgentF
   return [...findings].sort((left, right) => compareFindings(left, right, sortKey));
 }
 
+function mergeSeenToastFindings(
+  existing: AgentFinding[],
+  incoming: AgentFinding[],
+): AgentFinding[] {
+  const merged = [...existing];
+  const seenIds = new Set(existing.map((finding) => finding.id));
+  incoming.forEach((finding) => {
+    if (seenIds.has(finding.id)) return;
+    seenIds.add(finding.id);
+    merged.push(finding);
+  });
+  return merged;
+}
+
+function mergeSeenToastUndoItems(
+  existing: AgentFindingSeenUndoItem[],
+  incoming: AgentFindingSeenUndoItem[],
+): AgentFindingSeenUndoItem[] {
+  const merged = [...existing];
+  incoming.forEach((item) => {
+    const existingIndex = merged.findIndex((candidate) => candidate.topic_id === item.topic_id);
+    if (existingIndex === -1) {
+      merged.push(item);
+      return;
+    }
+    merged[existingIndex] = item;
+  });
+  return merged;
+}
+
 export default function Home() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -185,9 +227,17 @@ export default function Home() {
   const [agentFindingsBusy, setAgentFindingsBusy] = useState(false);
   const [reviewQueueBusy, setReviewQueueBusy] = useState(false);
   const [activeAgentFindingId, setActiveAgentFindingId] = useState<number | null>(null);
+  const [activeSeenAgentFindingId, setActiveSeenAgentFindingId] = useState<number | null>(null);
   const [activeReviewQueueId, setActiveReviewQueueId] = useState<number | null>(null);
+  const [seenToast, setSeenToast] = useState<{
+    message: string;
+    findings: AgentFinding[];
+    undoItems: AgentFindingSeenUndoItem[];
+  } | null>(null);
   const pendingAgentFindingTopicIdsRef = useRef<Set<number>>(new Set());
+  const pendingSeenAgentFindingIdsRef = useRef<Set<number>>(new Set());
   const pendingReviewQueueIdsRef = useRef<Set<number>>(new Set());
+  const seenToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -242,7 +292,8 @@ export default function Home() {
   const selectedReviewQueue = visibleReviewQueue.filter((finding) => selectedReviewQueueIds.has(finding.id));
   const allReviewQueueSelected =
     visibleReviewQueue.length > 0 && visibleReviewQueue.every((finding) => selectedReviewQueueIds.has(finding.id));
-  const agentFindingsActionsBusy = agentFindingsBusy || activeAgentFindingId !== null;
+  const agentFindingsActionsBusy =
+    agentFindingsBusy || activeAgentFindingId !== null || activeSeenAgentFindingId !== null;
   const reviewQueueActionsBusy = reviewQueueBusy || activeReviewQueueId !== null;
   const bookLinkState = { returnTo: "/", returnLabel: "Inbox" };
   const isInboxEmpty =
@@ -268,6 +319,12 @@ export default function Home() {
     const validIds = new Set(reviewQueue.map((finding) => finding.id));
     setSelectedReviewQueueIds((current) => new Set([...current].filter((id) => validIds.has(id))));
   }, [reviewQueue]);
+
+  useEffect(() => {
+    return () => {
+      if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
+    };
+  }, []);
 
   async function refreshSummary() {
     setRefreshKey((current) => current + 1);
@@ -299,9 +356,13 @@ export default function Home() {
     return {
       ...nextData,
       agent_findings: filterPendingIds(
-        pendingAgentFindingTopicIdsRef,
-        nextData.agent_findings,
-        (finding) => finding.topic_id,
+        pendingSeenAgentFindingIdsRef,
+        filterPendingIds(
+          pendingAgentFindingTopicIdsRef,
+          nextData.agent_findings,
+          (finding) => finding.topic_id,
+        ),
+        (finding) => finding.id,
       ),
       review_queue: filterPendingIds(
         pendingReviewQueueIdsRef,
@@ -323,6 +384,59 @@ export default function Home() {
     });
   }
 
+  function removeSeenAgentFindingsFromState(findings: AgentFinding[]) {
+    if (findings.length === 0) return;
+    const findingIds = findings.map((finding) => finding.id);
+    addPendingIds(pendingSeenAgentFindingIdsRef, findingIds);
+    setSelectedAgentFindingIds((current) => {
+      const next = new Set(current);
+      findingIds.forEach((id) => next.delete(id));
+      return next;
+    });
+    setData((current) => {
+      if (current == null) return current;
+      return {
+        ...current,
+        agent_findings: current.agent_findings.filter((item) => !findingIds.includes(item.id)),
+      };
+    });
+  }
+
+  function restoreSeenAgentFindingsToState(findings: AgentFinding[]) {
+    findings.forEach((finding) => pendingSeenAgentFindingIdsRef.current.delete(finding.id));
+    setData((current) => {
+      if (current == null) return current;
+      const restored = findings.filter(
+        (finding) => !current.agent_findings.some((item) => item.id === finding.id),
+      );
+      if (restored.length === 0) return current;
+      return {
+        ...current,
+        agent_findings: [...restored, ...current.agent_findings],
+      };
+    });
+  }
+
+  function showSeenToast(findings: AgentFinding[], undoItems: AgentFindingSeenUndoItem[]) {
+    setSeenToast((current) => {
+      const mergedFindings = current ? mergeSeenToastFindings(current.findings, findings) : findings;
+      const mergedUndoItems = current ? mergeSeenToastUndoItems(current.undoItems, undoItems) : undoItems;
+      const count = mergedFindings.length;
+      return {
+        message:
+          count === 1
+            ? "Removed from Agent Findings. Still on Watchlist / Portfolio."
+            : `${count} removed from Agent Findings. Still on Watchlist / Portfolio.`,
+        findings: mergedFindings,
+        undoItems: mergedUndoItems,
+      };
+    });
+    if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
+    seenToastTimerRef.current = window.setTimeout(() => {
+      setSeenToast(null);
+    }, 7000);
+  }
+
   function removeReviewQueueFromState(findingIds: number[]) {
     if (findingIds.length === 0) return;
     addPendingIds(pendingReviewQueueIdsRef, findingIds);
@@ -339,6 +453,24 @@ export default function Home() {
     await postJson("/api/watchlist/remove", { topic_ids: topicIds });
     removeAgentFindingsFromState(topicIds);
     await refreshSummary();
+  }
+
+  async function undoSeenAgentFinding() {
+    if (seenToast == null) return;
+    const { findings, undoItems } = seenToast;
+    const firstFinding = findings[0];
+    setActiveSeenAgentFindingId(firstFinding?.id ?? -1);
+    try {
+      setError(null);
+      await postJson("/api/dashboard/agent-findings/undo-seen", { items: undoItems });
+      restoreSeenAgentFindingsToState(findings);
+      if (seenToastTimerRef.current) window.clearTimeout(seenToastTimerRef.current);
+      setSeenToast(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to restore Agent Finding.");
+    } finally {
+      setActiveSeenAgentFindingId(null);
+    }
   }
 
   async function watchReviewQueueFindings(findings: AgentFinding[]) {
@@ -390,6 +522,25 @@ export default function Home() {
       setSelectedAgentFindingIds(new Set());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update watchlist.");
+    } finally {
+      setAgentFindingsBusy(false);
+    }
+  }
+
+  async function handleBulkAgentFindingsSeen() {
+    if (selectedAgentFindings.length === 0 || agentFindingsActionsBusy) return;
+    setAgentFindingsBusy(true);
+    try {
+      setError(null);
+      const findings = [...selectedAgentFindings];
+      const response = await postJson<AgentFindingSeenResponse>(
+        "/api/dashboard/agent-findings/mark-seen",
+        { alert_ids: findings.map((finding) => finding.id) },
+      );
+      removeSeenAgentFindingsFromState(findings);
+      showSeenToast(findings, response.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to clear Agent Findings.");
     } finally {
       setAgentFindingsBusy(false);
     }
@@ -488,9 +639,27 @@ export default function Home() {
           <h2 className="section-title">Agent Findings</h2>
           <p className="muted" style={{ margin: "0 0 0.5rem", fontSize: "0.85rem" }}>
             List of promoted findings the agent already added to Watchlist / Portfolio. You can
-            unwatch tracked titles there if you are not interested. Internal rank is a relative ordering signal based on
+            use Seen to clear a title from Inbox while keeping it on Watchlist / Portfolio, or
+            unwatch it if you are not interested. Internal rank is a relative ordering signal based on
             corroboration quality, not a probability.
           </p>
+          {seenToast && (
+            <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem" }}>
+              <div className="row-between" style={{ gap: "0.75rem", flexWrap: "wrap" }}>
+                <span>{seenToast.message}</span>
+                <button
+                  type="button"
+                  className="button ghost"
+                  onClick={() => {
+                    void undoSeenAgentFinding();
+                  }}
+                  disabled={activeSeenAgentFindingId !== null}
+                >
+                  Undo
+                </button>
+              </div>
+            </div>
+          )}
           {agentFindings.length > 0 && (
             <div
               style={{
@@ -549,6 +718,14 @@ export default function Home() {
                   <button
                     type="button"
                     className="button ghost"
+                    onClick={handleBulkAgentFindingsSeen}
+                    disabled={selectedAgentFindings.length === 0 || agentFindingsActionsBusy}
+                  >
+                    {agentFindingsBusy ? "Applying..." : "Seen selected"}
+                  </button>
+                  <button
+                    type="button"
+                    className="button ghost"
                     onClick={handleBulkAgentFindingsUnwatch}
                     disabled={selectedAgentFindingTopicIds.length === 0 || agentFindingsActionsBusy}
                   >
@@ -584,33 +761,63 @@ export default function Home() {
                     </label>
                   )}
                   actions={(
-                    <button
-                      type="button"
-                      className="button ghost"
-                      style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
-                      onClick={async () => {
-                        if (finding.topic_id == null || agentFindingsActionsBusy) return;
-                        setActiveAgentFindingId(finding.id);
-                        try {
-                          setError(null);
-                          await removeTrackedTopics([finding.topic_id]);
-                          setSelectedAgentFindingIds((current) => {
-                            if (!current.has(finding.id)) return current;
-                            const next = new Set(current);
-                            next.delete(finding.id);
-                            return next;
-                          });
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : "Failed to update watchlist.");
-                        } finally {
-                          setActiveAgentFindingId(null);
-                        }
-                      }}
-                      disabled={finding.topic_id == null || agentFindingsActionsBusy}
-                      aria-label={`Unwatch ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
-                    >
-                      {activeAgentFindingId === finding.id ? "Unwatching..." : "Unwatch"}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="button ghost"
+                        style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+                        onClick={async () => {
+                          if (agentFindingsActionsBusy) return;
+                          setActiveSeenAgentFindingId(finding.id);
+                          try {
+                            setError(null);
+                            const response = await postJson<AgentFindingSeenResponse>(
+                              "/api/dashboard/agent-findings/mark-seen",
+                              {
+                              alert_ids: [finding.id],
+                              },
+                            );
+                            removeSeenAgentFindingsFromState([finding]);
+                            showSeenToast([finding], response.items);
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Failed to clear Agent Finding.");
+                          } finally {
+                            setActiveSeenAgentFindingId(null);
+                          }
+                        }}
+                        disabled={agentFindingsActionsBusy}
+                        aria-label={`Seen ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
+                      >
+                        {activeSeenAgentFindingId === finding.id ? "Saving..." : "Seen"}
+                      </button>
+                      <button
+                        type="button"
+                        className="button ghost"
+                        style={{ fontSize: "0.75rem", padding: "0.3rem 0.55rem" }}
+                        onClick={async () => {
+                          if (finding.topic_id == null || agentFindingsActionsBusy) return;
+                          setActiveAgentFindingId(finding.id);
+                          try {
+                            setError(null);
+                            await removeTrackedTopics([finding.topic_id]);
+                            setSelectedAgentFindingIds((current) => {
+                              if (!current.has(finding.id)) return current;
+                              const next = new Set(current);
+                              next.delete(finding.id);
+                              return next;
+                            });
+                          } catch (err) {
+                            setError(err instanceof Error ? err.message : "Failed to update watchlist.");
+                          } finally {
+                            setActiveAgentFindingId(null);
+                          }
+                        }}
+                        disabled={finding.topic_id == null || agentFindingsActionsBusy}
+                        aria-label={`Unwatch ${finding.subject_title}${finding.subject_author ? ` -- ${finding.subject_author}` : ""}`}
+                      >
+                        {activeAgentFindingId === finding.id ? "Unwatching..." : "Unwatch"}
+                      </button>
+                    </>
                   )}
                 />
               ))}
