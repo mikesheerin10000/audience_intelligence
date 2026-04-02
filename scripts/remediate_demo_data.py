@@ -9,9 +9,7 @@ from scripts import audit_demo_data, backfill_goodreads
 
 def dismiss_stale_discoveries(items: list[dict[str, object]]) -> int:
     params_list = [
-        [alert_id]
-        for item in items
-        if (alert_id := item.get("alert_id")) is not None
+        [alert_id] for item in items if (alert_id := item.get("alert_id")) is not None
     ]
     if not params_list:
         return 0
@@ -51,9 +49,7 @@ def rerun_goodreads_backfills(items: list[dict[str, object]]) -> int:
 
 def clear_ai_brief_conflicts(items: list[dict[str, object]]) -> int:
     params_list = [
-        [alert_id]
-        for item in items
-        if (alert_id := item.get("alert_id")) is not None
+        [alert_id] for item in items if (alert_id := item.get("alert_id")) is not None
     ]
     if not params_list:
         return 0

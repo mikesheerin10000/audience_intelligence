@@ -232,7 +232,9 @@ def test_dismiss_stale_discoveries_batches_writes(monkeypatch):
     monkeypatch.setattr(
         remediate_demo_data,
         "execute_batch",
-        lambda sql, params_list: batch_calls.append((sql, params_list)) or len(params_list),
+        lambda sql, params_list: (
+            batch_calls.append((sql, params_list)) or len(params_list)
+        ),
     )
 
     count = remediate_demo_data.dismiss_stale_discoveries(
@@ -250,7 +252,9 @@ def test_clear_ai_brief_conflicts_batches_writes(monkeypatch):
     monkeypatch.setattr(
         remediate_demo_data,
         "execute_batch",
-        lambda sql, params_list: batch_calls.append((sql, params_list)) or len(params_list),
+        lambda sql, params_list: (
+            batch_calls.append((sql, params_list)) or len(params_list)
+        ),
     )
 
     count = remediate_demo_data.clear_ai_brief_conflicts(

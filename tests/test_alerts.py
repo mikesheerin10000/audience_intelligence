@@ -157,7 +157,9 @@ def test_list_alerts_attaches_display_ai_digest(monkeypatch):
                 "improvement": 0.8,
                 "details": {},
                 "corroboration": {
-                    "ai_digest": {"summary": "AI Brief: Cross-platform demand is durable."},
+                    "ai_digest": {
+                        "summary": "AI Brief: Cross-platform demand is durable."
+                    },
                     "serpapi_news": {"matched_results": 3, "unique_sources": 2},
                 },
                 "topic_id": None,
@@ -175,7 +177,10 @@ def test_list_alerts_attaches_display_ai_digest(monkeypatch):
     response = alerts.list_alerts()
 
     assert response["total"] == 1
-    assert response["items"][0]["ai_digest"] == "AI Brief: Cross-platform demand is durable."
+    assert (
+        response["items"][0]["ai_digest"]
+        == "AI Brief: Cross-platform demand is durable."
+    )
 
 
 def test_persist_refreshed_kindle_alert_preserves_prior_positive_corroboration(

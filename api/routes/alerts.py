@@ -299,7 +299,10 @@ def list_alerts(
         """,
         params,
     )
-    return {"items": [_attach_display_ai_digest(dict(row)) for row in rows], "total": total}
+    return {
+        "items": [_attach_display_ai_digest(dict(row)) for row in rows],
+        "total": total,
+    }
 
 
 @router.get("/api/alerts/counts")
