@@ -71,6 +71,23 @@ const jsonResponse = (body: unknown, status = 200) =>
     }),
   );
 
+function deferredJson() {
+  let resolve!: (value: Response) => void;
+  const promise = new Promise<Response>((res) => {
+    resolve = res;
+  });
+  return {
+    promise,
+    resolve: (body: unknown, status = 200) =>
+      resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+  };
+}
+
 function makeUnifiedAlert(id: number, source: UnifiedAlert["source"] = "tiktok_group"): UnifiedAlert {
   return {
     id,
@@ -1347,5 +1364,120 @@ describe("TikTokDiscovery", () => {
     expect(
       screen.queryByText("Inbox discovery not found in current TikTok results."),
     ).toBeNull();
+  });
+
+  it("shows a clearer core refresh state while keeping stale discovery content visible", async () => {
+    const delayedTrending = deferredJson();
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      requestedUrls.push(url);
+
+      if (url.includes("/api/tiktok/groups/stats")) {
+        return jsonResponse({
+          items: [{ id: 11, name: "Romantasy", tracked: true, days_with_data: 18 }],
+        });
+      }
+
+      if (url.includes("/api/tiktok/groups")) {
+        return jsonResponse({
+          items: [
+            {
+              id: 11,
+              name: "Romantasy",
+              hashtags: ["romantasy"],
+              tracked: true,
+              days_with_data: 18,
+              topic_id: null,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/trending?sort=recency")) {
+        return delayedTrending.promise;
+      }
+
+      if (url.includes("/api/tiktok/books/trending")) {
+        return jsonResponse({
+          items: [
+            {
+              book_title: "Skybound",
+              book_author: "N. Ray",
+              post_count: 8,
+              total_views: 350,
+              first_seen: "2026-02-01",
+              last_seen: "2026-03-15",
+              group_count: 1,
+              group_names: ["Romantasy"],
+              group_ids: [11],
+              topic_id: null,
+              first_group_id: 11,
+              velocity: 18,
+              alert_status: null,
+              watchlist_active: false,
+            },
+          ],
+        });
+      }
+
+      if (url.includes("/api/tiktok/books/spiking")) {
+        return jsonResponse({ items: [] });
+      }
+
+      if (url.includes("/api/alerts?")) {
+        return jsonResponse({ items: [], total: 0 });
+      }
+
+      return jsonResponse({ items: [] });
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/tiktok"]}>
+        <TikTokDiscovery />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Skybound")).toBeTruthy();
+
+    fireEvent.change(screen.getByDisplayValue("By Velocity"), {
+      target: { value: "recency" },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Refreshing TikTok discovery...")).toBeTruthy();
+    });
+    expect((screen.getByDisplayValue("By Recency") as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByText("Skybound")).toBeTruthy();
+
+    delayedTrending.resolve({
+      items: [
+        {
+          book_title: "Nightglass",
+          book_author: "N. Ray",
+          post_count: 5,
+          total_views: 180,
+          first_seen: "2026-03-10",
+          last_seen: "2026-03-18",
+          group_count: 1,
+          group_names: ["Romantasy"],
+          group_ids: [11],
+          topic_id: null,
+          first_group_id: 11,
+          velocity: 9,
+          alert_status: null,
+          watchlist_active: false,
+        },
+      ],
+    });
+
+    expect(await screen.findByText("Nightglass")).toBeTruthy();
   });
 });

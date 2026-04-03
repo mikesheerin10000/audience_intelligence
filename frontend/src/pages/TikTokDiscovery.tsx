@@ -971,6 +971,7 @@ export default function TikTokDiscovery() {
     background: "rgba(37, 99, 235, 0.08)",
     boxShadow: "inset 4px 0 0 var(--link, #2563eb)",
   } as const;
+  const showRefreshingDiscovery = isRefreshingCore && !isSetupLoading;
 
   return (
     <section className="page">
@@ -996,14 +997,17 @@ export default function TikTokDiscovery() {
         />
       )}
 
-      {isRefreshingCore && !isSetupLoading && (
-        <p
-          className="muted"
+      {showRefreshingDiscovery && (
+        <div
+          className="callout"
+          role="status"
           aria-live="polite"
-          style={{ marginTop: "-0.5rem", marginBottom: "1rem" }}
+          aria-atomic="true"
+          style={{ marginTop: "-0.5rem", marginBottom: "1rem", gap: "0.35rem" }}
         >
-          Refreshing TikTok data...
-        </p>
+          <strong>Refreshing TikTok discovery...</strong>
+          <span className="muted">Current discovery results stay visible until the refresh finishes.</span>
+        </div>
       )}
 
       {inboxNotice && (
@@ -1071,7 +1075,13 @@ export default function TikTokDiscovery() {
           {isDiscoveryLoading ? (
             <TikTokDiscoveryInsightsLoadingShell />
           ) : (
-            <>
+            <div
+              aria-busy={showRefreshingDiscovery}
+              style={{
+                opacity: showRefreshingDiscovery ? 0.62 : 1,
+                transition: "opacity 140ms ease",
+              }}
+            >
               <div className="tiktok-summary-grid">
                 {summaryItems.map((item) => (
                   <div
@@ -1287,6 +1297,7 @@ export default function TikTokDiscovery() {
                           e.target.value as "velocity" | "recency",
                         )
                       }
+                      disabled={showRefreshingDiscovery}
                       style={{ fontSize: "0.85rem" }}
                     >
                       <option value="velocity">By Velocity</option>
@@ -1442,7 +1453,7 @@ export default function TikTokDiscovery() {
                   </table>
                 </div>
               )}
-            </>
+            </div>
           )}
 
           <div className="grid grid-2 tiktok-operations-grid">

@@ -58,6 +58,18 @@ const SPIKE_TYPE_OPTIONS = [
 type SortOrder = (typeof SORT_OPTIONS)[number]["value"];
 const SORT_IDS = SORT_OPTIONS.map((opt) => opt.value) as readonly SortOrder[];
 const AGE_VALUES = AGE_OPTIONS.map((opt) => opt.value) as readonly number[];
+const DEFAULT_AGE_DAYS = 30;
+const DEFAULT_SORT_ORDER: SortOrder = "newest";
+const PAGE_SIZE = 20;
+
+type AdvancedFilterState = {
+  spikeType: string;
+  categoryName: string;
+  minImprovement: string;
+  maxBsr: string;
+  ku: boolean | null;
+  triage: string;
+};
 
 function isTabId(value: string | null): value is TabId {
   return value != null && (TAB_IDS as readonly string[]).includes(value);
@@ -119,6 +131,37 @@ function catLabel(cat: KindleCategory): string {
   return cat.category_name;
 }
 
+function buildAdvancedFilterQuery(filters: AdvancedFilterState): string {
+  const parts: string[] = [];
+  if (filters.spikeType) parts.push(`&spike_type=${encodeURIComponent(filters.spikeType)}`);
+  if (filters.categoryName) parts.push(`&category_name=${encodeURIComponent(filters.categoryName)}`);
+  if (filters.minImprovement) parts.push(`&min_improvement=${filters.minImprovement}`);
+  if (filters.maxBsr) parts.push(`&max_bsr=${filters.maxBsr}`);
+  if (filters.ku != null) parts.push(`&kindle_unlimited=${filters.ku}`);
+  if (filters.triage) parts.push(`&triage_status=${encodeURIComponent(filters.triage)}`);
+  return parts.join("");
+}
+
+function defaultAdvancedFilters(triage = ""): AdvancedFilterState {
+  return {
+    spikeType: "",
+    categoryName: "",
+    minImprovement: "",
+    maxBsr: "",
+    ku: null,
+    triage,
+  };
+}
+
+function sameAdvancedFilters(left: AdvancedFilterState, right: AdvancedFilterState): boolean {
+  return left.spikeType === right.spikeType
+    && left.categoryName === right.categoryName
+    && left.minImprovement === right.minImprovement
+    && left.maxBsr === right.maxBsr
+    && left.ku === right.ku
+    && left.triage === right.triage;
+}
+
 export default function KindleSignals() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -157,24 +200,19 @@ export default function KindleSignals() {
 
   // Alert filters
   const [maxAgeDays, setMaxAgeDays] = useState<number>(
-    ageParam != null && AGE_VALUES.includes(ageParam) ? ageParam : 30
+    ageParam != null && AGE_VALUES.includes(ageParam) ? ageParam : DEFAULT_AGE_DAYS
   );
   const [sortOrder, setSortOrder] = useState<SortOrder>(
-    isSortOrder(sortParam) ? sortParam : "newest"
+    isSortOrder(sortParam) ? sortParam : DEFAULT_SORT_ORDER
   );
   const [page, setPage] = useState<number>(
     pageParam != null && pageParam >= 1 ? pageParam : 1
   );
-  const PAGE_SIZE = 20;
 
   // Advanced filters
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filterSpikeType, setFilterSpikeType] = useState("");
-  const [filterCategoryName, setFilterCategoryName] = useState("");
-  const [filterMinImprovement, setFilterMinImprovement] = useState("");
-  const [filterMaxBsr, setFilterMaxBsr] = useState("");
-  const [filterKU, setFilterKU] = useState<boolean | null>(null);
-  const [filterTriage, setFilterTriage] = useState(triageParam || "");
+  const [pendingFilters, setPendingFilters] = useState<AdvancedFilterState>(() => defaultAdvancedFilters(triageParam || ""));
+  const [appliedFilters, setAppliedFilters] = useState<AdvancedFilterState>(() => defaultAdvancedFilters(triageParam || ""));
   const BULK_TRACK_CONCURRENCY = 4;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -192,6 +230,7 @@ export default function KindleSignals() {
   const addCategoryRef = useRef<HTMLSelectElement>(null);
   const alertRowRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const refreshingAlertIdsRef = useRef<Set<number>>(new Set());
+  const dismissedPrefetchRefreshKeyRef = useRef<number | null>(null);
   const alertsRef = useRef<UnifiedAlert[]>([]);
   const focusedAlertIdRef = useRef<number | null>(null);
   const undoStateRef = useRef<{
@@ -200,6 +239,10 @@ export default function KindleSignals() {
   } | null>(null);
   const trackedCategories = useMemo(() => allCategories.filter((c) => c.tracked), [allCategories]);
   const untrackedCategories = useMemo(() => allCategories.filter((c) => !c.tracked), [allCategories]);
+  const hasPendingFilterChanges = useMemo(
+    () => !sameAdvancedFilters(pendingFilters, appliedFilters),
+    [pendingFilters, appliedFilters],
+  );
   const categoryFilterOptions = useMemo(() => {
     const seen = new Set<string>();
     const options: string[] = [];
@@ -259,38 +302,32 @@ export default function KindleSignals() {
   }, [catRefreshKey]);
 
   const ageQuery = maxAgeDays > 0 ? `&max_age_days=${maxAgeDays}` : "";
-  const advancedFilterQuery = useMemo(() => {
-    const parts: string[] = [];
-    if (filterSpikeType) parts.push(`&spike_type=${encodeURIComponent(filterSpikeType)}`);
-    if (filterCategoryName) parts.push(`&category_name=${encodeURIComponent(filterCategoryName)}`);
-    if (filterMinImprovement) parts.push(`&min_improvement=${filterMinImprovement}`);
-    if (filterMaxBsr) parts.push(`&max_bsr=${filterMaxBsr}`);
-    if (filterKU != null) parts.push(`&kindle_unlimited=${filterKU}`);
-    if (filterTriage) parts.push(`&triage_status=${encodeURIComponent(filterTriage)}`);
-    return parts.join("");
-  }, [filterSpikeType, filterCategoryName, filterMinImprovement, filterMaxBsr, filterKU, filterTriage]);
+  const advancedFilterQuery = useMemo(
+    () => buildAdvancedFilterQuery(appliedFilters),
+    [appliedFilters],
+  );
 
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
     if (activeTab === "new") next.delete("tab");
     else next.set("tab", activeTab);
 
-    if (sortOrder === "newest") next.delete("sort");
+    if (sortOrder === DEFAULT_SORT_ORDER) next.delete("sort");
     else next.set("sort", sortOrder);
 
-    if (maxAgeDays === 30) next.delete("age");
+    if (maxAgeDays === DEFAULT_AGE_DAYS) next.delete("age");
     else next.set("age", String(maxAgeDays));
 
     if (page <= 1) next.delete("page");
     else next.set("page", String(page));
 
-    if (filterTriage) next.set("triage_status", filterTriage);
+    if (appliedFilters.triage) next.set("triage_status", appliedFilters.triage);
     else next.delete("triage_status");
 
     if (next.toString() !== searchParams.toString()) {
       setSearchParams(next, { replace: true });
     }
-  }, [activeTab, maxAgeDays, sortOrder, page, filterTriage, searchParams, setSearchParams]);
+  }, [activeTab, maxAgeDays, sortOrder, page, appliedFilters.triage, searchParams, setSearchParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -337,15 +374,16 @@ export default function KindleSignals() {
   }, [refreshKey]);
 
   const [alertTotal, setAlertTotal] = useState(0);
+  const buildAlertsPath = useCallback((status: TabId, pageNumber: number) => {
+    const offsetParam = `&offset=${(pageNumber - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
+    return `/api/alerts?status=${status}&sort=${sortOrder}${ageQuery}&source=kindle${offsetParam}${advancedFilterQuery}&_=${refreshKey}`;
+  }, [advancedFilterQuery, ageQuery, refreshKey, sortOrder]);
 
   useEffect(() => {
     let cancelled = false;
     setError(null);
     setAlertsLoading(true);
-    const offsetParam = `&offset=${(page - 1) * PAGE_SIZE}&limit=${PAGE_SIZE}`;
-    getJson<{ items: UnifiedAlert[]; total: number }>(
-      `/api/alerts?status=${activeTab}&sort=${sortOrder}${ageQuery}&source=kindle${offsetParam}${advancedFilterQuery}&_=${refreshKey}`
-    )
+    getJson<{ items: UnifiedAlert[]; total: number }>(buildAlertsPath(activeTab, page))
       .then((resp) => {
         if (cancelled) return;
         setAlerts(resp.items);
@@ -362,7 +400,44 @@ export default function KindleSignals() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, refreshKey, sortOrder, ageQuery, advancedFilterQuery, page]);
+  }, [activeTab, buildAlertsPath, page]);
+
+  useEffect(() => {
+    if (activeTab !== "new" || page !== 1 || !hasLoadedInitialAlerts) return;
+    if (sortOrder !== DEFAULT_SORT_ORDER || maxAgeDays !== DEFAULT_AGE_DAYS) return;
+    if (advancedFilterQuery) return;
+    dismissedPrefetchRefreshKeyRef.current = null;
+  }, [
+    activeTab,
+    advancedFilterQuery,
+    hasLoadedInitialAlerts,
+    maxAgeDays,
+    page,
+    refreshKey,
+    sortOrder,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== "new" || page !== 1 || !hasLoadedInitialAlerts) return;
+    if (sortOrder !== DEFAULT_SORT_ORDER || maxAgeDays !== DEFAULT_AGE_DAYS) return;
+    if (advancedFilterQuery) return;
+    if (dismissedPrefetchRefreshKeyRef.current === refreshKey) return;
+    dismissedPrefetchRefreshKeyRef.current = refreshKey;
+    void getJson<{ items: UnifiedAlert[]; total: number }>(buildAlertsPath("dismissed", 1)).catch(() => {
+      if (dismissedPrefetchRefreshKeyRef.current === refreshKey) {
+        dismissedPrefetchRefreshKeyRef.current = null;
+      }
+    });
+  }, [
+    activeTab,
+    advancedFilterQuery,
+    buildAlertsPath,
+    hasLoadedInitialAlerts,
+    maxAgeDays,
+    page,
+    refreshKey,
+    sortOrder,
+  ]);
 
   const [scanMessage, setScanMessage] = useState<string | null>(null);
 
@@ -698,6 +773,8 @@ export default function KindleSignals() {
         return;
       }
 
+      if (alertsLoading) return;
+
       const isMoveDown = key === "j" || key === "arrowdown";
       const isMoveUp = key === "k" || key === "arrowup";
       if (isMoveDown || isMoveUp) {
@@ -724,7 +801,7 @@ export default function KindleSignals() {
         handleToggleSelection(activeAlert.id);
       } else if (key === "d") {
         event.preventDefault();
-        const nextStatus = activeTab === "dismissed" ? "new" : "dismissed";
+        const nextStatus = activeAlert.status === "dismissed" ? "new" : "dismissed";
         void handleStatus(activeAlert.id, nextStatus, activeAlert.status);
       } else if (key === "t") {
         event.preventDefault();
@@ -735,7 +812,7 @@ export default function KindleSignals() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTab, handlePromote, handleStatus, handleToggleSelection, handleUndoStatus, navigate]);
+  }, [alertsLoading, handlePromote, handleStatus, handleToggleSelection, handleUndoStatus, navigate]);
 
   useEffect(() => {
     if (!pageResetReadyRef.current) {
@@ -782,10 +859,16 @@ export default function KindleSignals() {
       .join(" • ")
     : "Launching scan job...";
   const showLatestLogLine = scanLatestLine && scanLatestLine !== scanProgressMessage;
-  const keyboardHintDismissAction = activeTab === "dismissed" ? "d restore" : "d dismiss";
   // Skeletons are only for first paint; subsequent refetches keep content visible.
   const isInitialLoading = alertsLoading && !hasLoadedInitialAlerts;
   const isRefreshingAlerts = alertsLoading && hasLoadedInitialAlerts;
+  const displayedAlertTab: TabId =
+    paginatedAlerts.length > 0 && paginatedAlerts.every((alert) => alert.status === "dismissed")
+      ? "dismissed"
+      : "new";
+  const listActionsDisabled = isRefreshingAlerts || bulkUpdating || bulkTracking;
+  const keyboardHintDismissAction = displayedAlertTab === "dismissed" ? "d restore" : "d dismiss";
+  const alertsLoadingLabel = activeTab === "dismissed" ? "Loading dismissed alerts..." : "Loading new alerts...";
   const scanDisabled = categoriesLoading || categoriesError || trackedCategories.length === 0;
   const trackedCategoriesLabel = categoriesLoading
     ? "Loading categories..."
@@ -1026,8 +1109,12 @@ export default function KindleSignals() {
             return (
               <button
                 key={status}
-                className={`${classes[status]}${filterTriage === status ? " is-active" : ""}`}
-                onClick={() => setFilterTriage(filterTriage === status ? "" : status)}
+                className={`${classes[status]}${appliedFilters.triage === status ? " is-active" : ""}`}
+                onClick={() => {
+                  const nextTriage = appliedFilters.triage === status ? "" : status;
+                  setPendingFilters((prev) => ({ ...prev, triage: nextTriage }));
+                  setAppliedFilters((prev) => ({ ...prev, triage: nextTriage }));
+                }}
               >
                 {entry.count} {labels[status]}
               </button>
@@ -1043,6 +1130,7 @@ export default function KindleSignals() {
               key={tab.id}
               className={`tab${activeTab === tab.id ? " is-active" : ""}`}
               onClick={() => setActiveTab(tab.id)}
+              disabled={isRefreshingAlerts}
             >
               {tab.label}
               <span className="chip muted">{countsLoading ? "--" : (counts[tab.id] ?? 0)}</span>
@@ -1057,7 +1145,7 @@ export default function KindleSignals() {
         Shortcuts: ↑/↓ (or j/k) move, x select, {keyboardHintDismissAction}, t track/open, u undo.
       </p>
 
-      <div className="card">
+      <div className="card" aria-busy={isRefreshingAlerts}>
           <div className="row-between">
             <h3>Signals</h3>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -1065,6 +1153,7 @@ export default function KindleSignals() {
                 value={maxAgeDays}
                 onChange={(e) => setMaxAgeDays(Number(e.target.value))}
                 style={{ fontSize: "0.85rem" }}
+                disabled={isRefreshingAlerts}
               >
                 {AGE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -1074,6 +1163,7 @@ export default function KindleSignals() {
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value as SortOrder)}
                 style={{ fontSize: "0.85rem" }}
+                disabled={isRefreshingAlerts}
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -1102,8 +1192,8 @@ export default function KindleSignals() {
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Spike type</span>
                 <select
-                  value={filterSpikeType}
-                  onChange={(e) => setFilterSpikeType(e.target.value)}
+                  value={pendingFilters.spikeType}
+                  onChange={(e) => setPendingFilters((prev) => ({ ...prev, spikeType: e.target.value }))}
                 >
                   {SPIKE_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value || "all"} value={opt.value}>
@@ -1115,8 +1205,8 @@ export default function KindleSignals() {
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Category</span>
                 <select
-                  value={filterCategoryName}
-                  onChange={(e) => setFilterCategoryName(e.target.value)}
+                  value={pendingFilters.categoryName}
+                  onChange={(e) => setPendingFilters((prev) => ({ ...prev, categoryName: e.target.value }))}
                 >
                   <option value="">All</option>
                   {categoryFilterOptions.map((categoryName) => (
@@ -1128,8 +1218,8 @@ export default function KindleSignals() {
                 <span className="muted">Min improvement</span>
                 <input
                   type="number"
-                  value={filterMinImprovement}
-                  onChange={(e) => setFilterMinImprovement(e.target.value)}
+                  value={pendingFilters.minImprovement}
+                  onChange={(e) => setPendingFilters((prev) => ({ ...prev, minImprovement: e.target.value }))}
                   placeholder="e.g. 50"
                   style={{ width: "5rem" }}
                 />
@@ -1138,8 +1228,8 @@ export default function KindleSignals() {
                 <span className="muted">Max BSR</span>
                 <input
                   type="number"
-                  value={filterMaxBsr}
-                  onChange={(e) => setFilterMaxBsr(e.target.value)}
+                  value={pendingFilters.maxBsr}
+                  onChange={(e) => setPendingFilters((prev) => ({ ...prev, maxBsr: e.target.value }))}
                   placeholder="e.g. 10000"
                   style={{ width: "6rem" }}
                 />
@@ -1147,8 +1237,11 @@ export default function KindleSignals() {
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Kindle Unlimited (KU)</span>
                 <select
-                  value={filterKU == null ? "" : String(filterKU)}
-                  onChange={(e) => setFilterKU(e.target.value === "" ? null : e.target.value === "true")}
+                  value={pendingFilters.ku == null ? "" : String(pendingFilters.ku)}
+                  onChange={(e) => setPendingFilters((prev) => ({
+                    ...prev,
+                    ku: e.target.value === "" ? null : e.target.value === "true",
+                  }))}
                 >
                   <option value="">Any</option>
                   <option value="true">In KU</option>
@@ -1158,8 +1251,8 @@ export default function KindleSignals() {
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Confidence</span>
                 <select
-                  value={filterTriage}
-                  onChange={(e) => setFilterTriage(e.target.value)}
+                  value={pendingFilters.triage}
+                  onChange={(e) => setPendingFilters((prev) => ({ ...prev, triage: e.target.value }))}
                 >
                   {TRIAGE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -1167,15 +1260,20 @@ export default function KindleSignals() {
                 </select>
               </label>
               <button
+                className="button"
+                style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
+                onClick={() => setAppliedFilters({ ...pendingFilters })}
+                disabled={!hasPendingFilterChanges || isRefreshingAlerts}
+              >
+                Apply filters
+              </button>
+              <button
                 className="button ghost"
                 style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
                 onClick={() => {
-                  setFilterSpikeType("");
-                  setFilterCategoryName("");
-                  setFilterMinImprovement("");
-                  setFilterMaxBsr("");
-                  setFilterKU(null);
-                  setFilterTriage("");
+                  const cleared = defaultAdvancedFilters();
+                  setPendingFilters(cleared);
+                  setAppliedFilters(cleared);
                 }}
               >
                 Clear filters
@@ -1188,6 +1286,26 @@ export default function KindleSignals() {
             </div>
           )}
 
+          {isRefreshingAlerts && (
+            <div
+              className="callout"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              style={{ marginBottom: "0.75rem", gap: "0.35rem" }}
+            >
+              <strong>{alertsLoadingLabel}</strong>
+              <span className="muted">The current list will update automatically when the request finishes.</span>
+            </div>
+          )}
+
+          <div
+            style={{
+              opacity: isRefreshingAlerts ? 0.62 : 1,
+              pointerEvents: isRefreshingAlerts ? "none" : undefined,
+              transition: "opacity 140ms ease",
+            }}
+          >
           {!alerts.length && <div className="empty">No {activeTab} alerts.</div>}
 
           {alertTotal > 0 && (
@@ -1203,6 +1321,7 @@ export default function KindleSignals() {
                   <CheckboxField
                     checked={allSelectedOnPage}
                     onChange={(e) => handleSelectPage(e.target.checked, idsOnPage)}
+                    disabled={listActionsDisabled}
                     stopClickPropagation
                     style={{ fontSize: "0.85rem" }}
                   >
@@ -1216,16 +1335,16 @@ export default function KindleSignals() {
                   <button
                     className="button"
                     onClick={() => handleBulkTrack(selectedAlerts)}
-                    disabled={selectedTrackableCount === 0 || bulkUpdating || bulkTracking}
+                    disabled={selectedTrackableCount === 0 || listActionsDisabled}
                     title={selectedTrackableCount === 0 ? "Selected alerts are already tracked" : undefined}
                   >
                     {bulkTracking ? "Tracking..." : "Track selected"}
                   </button>
-                  {activeTab === "dismissed" ? (
+                  {displayedAlertTab === "dismissed" ? (
                     <button
                       className="button ghost"
                       onClick={() => handleBulkStatus(selectedIds, "new")}
-                      disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
+                      disabled={selectedCount === 0 || listActionsDisabled}
                     >
                       {bulkUpdating ? "Applying..." : "Restore selected"}
                     </button>
@@ -1233,7 +1352,7 @@ export default function KindleSignals() {
                     <button
                       className="button ghost"
                       onClick={() => handleBulkStatus(selectedIds, "dismissed")}
-                      disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
+                      disabled={selectedCount === 0 || listActionsDisabled}
                     >
                       {bulkUpdating ? "Applying..." : "Dismiss selected"}
                     </button>
@@ -1241,7 +1360,7 @@ export default function KindleSignals() {
                   <button
                     className="button ghost"
                     onClick={() => setSelectedAlertIds(new Set())}
-                    disabled={selectedCount === 0 || bulkUpdating || bulkTracking}
+                    disabled={selectedCount === 0 || listActionsDisabled}
                   >
                     Clear
                   </button>
@@ -1250,7 +1369,10 @@ export default function KindleSignals() {
             </div>
           )}
 
-          <div className="alert-list">
+          <div
+            className="alert-list"
+            aria-busy={isRefreshingAlerts}
+          >
             {paginatedAlerts.map((alert) => (
               <div
                 key={alert.id}
@@ -1275,6 +1397,7 @@ export default function KindleSignals() {
                       className="checkbox-field--subtle"
                       checked={selectedAlertIds.has(alert.id)}
                       onChange={() => handleToggleSelection(alert.id)}
+                      disabled={listActionsDisabled}
                       aria-label={`Select alert ${alert.id}`}
                       stopClickPropagation
                       style={{ fontSize: "0.75rem", opacity: 0.85 }}
@@ -1284,32 +1407,48 @@ export default function KindleSignals() {
                   )}
                   actions={
                     <>
-                      {activeTab === "new" && (
+                      {alert.status !== "dismissed" && (
                         <>
                           <button
                             className="button ghost"
                             onClick={() => handleRefreshCorroboration(alert.id)}
-                            disabled={refreshingAlertIds.has(alert.id)}
+                            disabled={listActionsDisabled || refreshingAlertIds.has(alert.id)}
                           >
                             {refreshingAlertIds.has(alert.id) ? "Refreshing..." : "Refresh corroboration"}
                           </button>
                         </>
                       )}
                       {alert.topic_id ? (
-                        <button className="button" onClick={() => navigate(`/topics/${alert.topic_id}`)}>
+                        <button
+                          className="button"
+                          onClick={() => navigate(`/topics/${alert.topic_id}`)}
+                          disabled={listActionsDisabled}
+                        >
                           Open topic
                         </button>
                       ) : (
-                        <button className="button" onClick={() => handlePromote(alert.id)}>
+                        <button
+                          className="button"
+                          onClick={() => handlePromote(alert.id)}
+                          disabled={listActionsDisabled}
+                        >
                           Track
                         </button>
                       )}
-                      {activeTab === "dismissed" ? (
-                        <button className="button ghost" onClick={() => handleStatus(alert.id, "new", alert.status)}>
+                      {alert.status === "dismissed" ? (
+                        <button
+                          className="button ghost"
+                          onClick={() => handleStatus(alert.id, "new", alert.status)}
+                          disabled={listActionsDisabled}
+                        >
                           Restore
                         </button>
                       ) : (
-                        <button className="button ghost" onClick={() => handleStatus(alert.id, "dismissed", alert.status)}>
+                        <button
+                          className="button ghost"
+                          onClick={() => handleStatus(alert.id, "dismissed", alert.status)}
+                          disabled={listActionsDisabled}
+                        >
                           Dismiss
                         </button>
                       )}
@@ -1322,10 +1461,10 @@ export default function KindleSignals() {
 
           {totalPages > 1 && (
             <nav aria-label="Pagination" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.35rem", marginTop: "1rem", flexWrap: "wrap" }}>
-              <button className="button ghost" disabled={page <= 1} onClick={() => setPage(1)} title="First page" aria-label="First page">
+              <button className="button ghost" disabled={isRefreshingAlerts || page <= 1} onClick={() => setPage(1)} title="First page" aria-label="First page">
                 &laquo;
               </button>
-              <button className="button ghost" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              <button className="button ghost" disabled={isRefreshingAlerts || page <= 1} onClick={() => setPage((p) => p - 1)}>
                 Prev
               </button>
               {(() => {
@@ -1351,6 +1490,7 @@ export default function KindleSignals() {
                         fontWeight: p === page ? 700 : 400,
                         textDecoration: p === page ? "underline" : "none",
                       }}
+                      disabled={isRefreshingAlerts}
                       aria-current={p === page ? "page" : undefined}
                       aria-label={`Page ${p}`}
                       onClick={() => setPage(p)}
@@ -1360,10 +1500,10 @@ export default function KindleSignals() {
                   )
                 );
               })()}
-              <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>
+              <button className="button ghost" disabled={isRefreshingAlerts || page >= totalPages} onClick={() => setPage((p) => p + 1)}>
                 Next
               </button>
-              <button className="button ghost" disabled={page >= totalPages} onClick={() => setPage(totalPages)} title="Last page" aria-label="Last page">
+              <button className="button ghost" disabled={isRefreshingAlerts || page >= totalPages} onClick={() => setPage(totalPages)} title="Last page" aria-label="Last page">
                 &raquo;
               </button>
               <form
@@ -1384,13 +1524,15 @@ export default function KindleSignals() {
                   min={1}
                   max={totalPages}
                   placeholder={`${page}`}
+                  disabled={isRefreshingAlerts}
                   aria-label="Go to page"
                   style={{ width: "3.5rem", fontSize: "0.85rem", textAlign: "center" }}
                 />
-                <button type="submit" className="button ghost" style={{ fontSize: "0.8rem" }}>Go</button>
+                <button type="submit" className="button ghost" style={{ fontSize: "0.8rem" }} disabled={isRefreshingAlerts}>Go</button>
               </form>
             </nav>
           )}
+          </div>
         </div>
     </section>
   );
