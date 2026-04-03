@@ -352,6 +352,127 @@ describe("KindleSignals pagination and filters", () => {
       expect(screen.getByText("Dismissed Alert 2")).toBeTruthy();
     });
   });
+
+  it("blocks stale list interactions while a tab switch is still loading", async () => {
+    const dismissedAlerts = deferredJson();
+    let statusWrites = 0;
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      const method =
+        init?.method ??
+        (input instanceof Request ? input.method : "GET");
+
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 1,
+          dismissed: 1,
+          _last_scan_date: "2026-03-13",
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/1/status") && method === "POST") {
+        statusWrites += 1;
+        return emptyJson({ ok: true });
+      }
+      if (url.includes("/api/alerts?") && url.includes("status=dismissed")) {
+        return dismissedAlerts.promise;
+      }
+      if (url.includes("/api/alerts?")) {
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Dismissed/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Loading dismissed alerts...")).toBeTruthy();
+    });
+
+    expect((screen.getByRole("button", { name: "Dismiss" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Dismiss selected" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "Select alert 1" }) as HTMLInputElement).disabled).toBe(true);
+
+    fireEvent.keyDown(window, { key: "d" });
+    expect(statusWrites).toBe(0);
+
+    dismissedAlerts.resolve({
+      items: [{ ...makeAlert(2), status: "dismissed", subject_title: "Dismissed Alert 2" }],
+      total: 1,
+    });
+  });
+
+  it("re-prefetches dismissed alerts after a refresh invalidates the prior warm cache", async () => {
+    let dismissedRequests = 0;
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts/counts")) {
+        return emptyJson({
+          new: 1,
+          dismissed: 1,
+          _last_scan_date: "2026-03-13",
+        });
+      }
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts?") && url.includes("status=dismissed")) {
+        dismissedRequests += 1;
+        return emptyJson({
+          items: [{ ...makeAlert(2), status: "dismissed", subject_title: "Dismissed Alert 2" }],
+          total: 1,
+        });
+      }
+      if (url.includes("/api/alerts?")) {
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(dismissedRequests).toBe(1);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
+    await waitFor(() => {
+      expect(dismissedRequests).toBe(2);
+    });
+  });
 });
 
 describe("KindleSignals scan deduplication", () => {
@@ -723,7 +844,8 @@ describe("KindleSignals bulk actions", () => {
       expect(screen.getByText("Alert 1")).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select alert 1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));
 
     await waitFor(() => {
       expect(alertListRequests).toBe(2);
@@ -731,12 +853,12 @@ describe("KindleSignals bulk actions", () => {
     expect(screen.getByText("Refreshing...")).toBeTruthy();
     expect(screen.getByText("Alert 1")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select alert 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Dismiss selected" }));
-
     await waitFor(() => {
       expect(statusWriteCount).toBe(1);
     });
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+
     await waitFor(() => {
       expect(alertListRequests).toBe(3);
     });
@@ -907,7 +1029,12 @@ describe("KindleSignals corroboration refresh", () => {
       ).toBe(true);
     });
     await waitFor(() => {
-      expect(alertListRequests).toBeGreaterThan(1);
+      expect(
+        requests.filter(
+          (request) =>
+            request.method === "GET" && request.url.includes("/api/alerts?"),
+        ).length,
+      ).toBeGreaterThan(1);
     });
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Refresh corroboration" })).toBeTruthy();

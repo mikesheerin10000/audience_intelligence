@@ -107,6 +107,7 @@ export default function WatchlistPortfolio() {
   const [loading, setLoading] = useState(true);
   const [summaryReady, setSummaryReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [archivedLoading, setArchivedLoading] = useState(false);
   const [archivedError, setArchivedError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
@@ -153,10 +154,16 @@ export default function WatchlistPortfolio() {
   }, [refreshKey]);
 
   useEffect(() => {
-    if (!summaryReady || error != null || data == null) return;
+    if (!summaryReady || error != null || data == null) {
+      setArchivedLoading(false);
+      return;
+    }
     let cancelled = false;
     setArchivedError(false);
+    setArchivedLoading(false);
     const timerId = window.setTimeout(() => {
+      if (cancelled) return;
+      setArchivedLoading(true);
       getJson<{ items: ArchivedTopic[] }>("/api/watchlist/archived")
         .then((response) => {
           if (!cancelled) setArchived(filterPendingIds(pendingArchivedTopicIdsRef, response.items, (topic) => topic.id));
@@ -166,6 +173,9 @@ export default function WatchlistPortfolio() {
             setArchived([]);
             setArchivedError(true);
           }
+        })
+        .finally(() => {
+          if (!cancelled) setArchivedLoading(false);
         });
     }, ARCHIVED_FETCH_DELAY_MS);
 
@@ -700,19 +710,30 @@ export default function WatchlistPortfolio() {
         </section>
       )}
 
-      {archivedError && (
-        <p className="muted" style={{ marginTop: "0.5rem", fontSize: "0.85rem" }}>
-          Could not load archived IPs.
-        </p>
-      )}
-
-      {archived.length > 0 && (
+      {(archivedLoading || archivedError || archived.length > 0) && (
         <section style={{ marginTop: "1rem" }}>
           <h2 className="section-title">Archived IPs</h2>
-          <div className="card">
+          <div className="card" aria-busy={archivedLoading}>
             <p className="muted" style={{ marginBottom: "0.75rem" }}>
               Previously tracked IPs. Re-watch to resume monitoring.
             </p>
+            {archivedLoading && (
+              <div
+                className="callout"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                style={{ marginBottom: "0.75rem", gap: "0.35rem" }}
+              >
+                <strong>Loading archived IPs...</strong>
+                <span className="muted">This section loads on demand after the main watchlist is ready.</span>
+              </div>
+            )}
+            {archivedError && !archivedLoading && (
+              <p className="muted" style={{ marginBottom: "0.75rem", fontSize: "0.85rem" }}>
+                Could not load archived IPs.
+              </p>
+            )}
             <div className="tracked-topics-toolbar">
               <div className="filters tracked-topics-controls">
                 <label className="tracked-topics-field tracked-topics-search">
@@ -723,6 +744,7 @@ export default function WatchlistPortfolio() {
                     value={archivedSearchQuery}
                     placeholder="Search archived IPs"
                     onChange={(event) => setArchivedSearchQuery(event.target.value)}
+                    disabled={archivedLoading}
                   />
                 </label>
                 <label className="tracked-topics-field">
@@ -731,6 +753,7 @@ export default function WatchlistPortfolio() {
                     aria-label="Archived category"
                     value={archivedCategory}
                     onChange={(event) => setArchivedCategory(event.target.value)}
+                    disabled={archivedLoading}
                   >
                     <option value="all">All categories</option>
                     {archivedCategoryOptions.map((category) => (
@@ -746,6 +769,7 @@ export default function WatchlistPortfolio() {
                     aria-label="Archived sort by"
                     value={archivedSortKey}
                     onChange={(event) => setArchivedSortKey(event.target.value as ArchivedTopicSortKey)}
+                    disabled={archivedLoading}
                   >
                     <option value="default">Default order</option>
                     <option value="az">A-Z</option>
@@ -758,13 +782,13 @@ export default function WatchlistPortfolio() {
                   {archivedCountLabel(visibleArchived.length, archived.length, archivedFiltersChanged)}
                 </span>
                 {archivedControlsChanged && (
-                  <button type="button" className="button ghost" onClick={clearArchivedControls}>
+                  <button type="button" className="button ghost" onClick={clearArchivedControls} disabled={archivedLoading}>
                     Clear archived filters
                   </button>
                 )}
               </div>
             </div>
-            {visibleArchived.length > 0 && (
+            {!archivedLoading && visibleArchived.length > 0 && (
               <div className="callout" style={{ marginBottom: "0.75rem", padding: "0.7rem 0.9rem", gap: "0.5rem" }}>
                 <div className="row-between" style={{ flexWrap: "wrap", gap: "0.6rem" }}>
                   <div style={{ display: "inline-flex", alignItems: "center", gap: "0.7rem", flexWrap: "wrap" }}>
@@ -811,7 +835,7 @@ export default function WatchlistPortfolio() {
                 </div>
               </div>
             )}
-            {visibleArchived.length > 0 ? (
+            {!archivedLoading && visibleArchived.length > 0 ? (
               <div className="list">
                 {visibleArchived.map((topic) => (
                   <div key={topic.id} className="list-item" style={{ cursor: "default" }}>

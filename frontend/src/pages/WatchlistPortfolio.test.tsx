@@ -166,6 +166,7 @@ beforeEach(() => {
 
 afterEach(() => {
   invalidateCache();
+  vi.useRealTimers();
   fetchSpy.mockRestore();
 });
 
@@ -246,6 +247,49 @@ describe("WatchlistPortfolio", () => {
     await waitForArchivedSection();
 
     expect(archivedIpOrder()).toEqual(["Zeta Files", "Arc Light", "Moon Harbor"]);
+  });
+
+  it("keeps archived loading lazy but makes that wait visible", async () => {
+    vi.useFakeTimers();
+    const delayedArchived = deferredJson();
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({
+        method: init?.method ?? "GET",
+        url: normalizeUrl(url),
+        body,
+      });
+
+      if (url.includes("/api/dashboard/summary")) {
+        return jsonResponse(currentDashboard);
+      }
+      if (url.includes("/api/watchlist/archived")) {
+        return delayedArchived.promise;
+      }
+      return jsonResponse({});
+    });
+
+    await renderPage();
+
+    expect(screen.queryByRole("heading", { name: "Archived IPs" })).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("heading", { name: "Archived IPs" })).toBeTruthy();
+    expect(screen.getByText("Loading archived IPs...")).toBeTruthy();
+
+    await act(async () => {
+      delayedArchived.resolve({ items: currentArchived });
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Zeta Files")).toBeTruthy();
   });
 
   it("bulk-unwatches selected tracked IPs", async () => {
