@@ -422,11 +422,11 @@ def run_topic_resolution_phase() -> dict[str, Any]:
     return {"resolved": resolved_count}
 
 
-def run_measurement_phase(quick: bool) -> dict[str, Any]:
-    if quick:
+def run_measurement_phase(existing_signals_only: bool) -> dict[str, Any]:
+    if existing_signals_only:
         active_topics = get_topics_with_signals()
         logger.info(
-            "Quick mode: measuring %d topics with existing signals",
+            "Signal-only measurement mode: measuring %d topics with existing signals",
             len(active_topics),
         )
     else:
@@ -699,7 +699,7 @@ def run_daily_pipeline(target_date=None, quick=False, force=False, mode=None):
         results,
         checkpoint_key,
         checkpoint,
-        lambda: run_measurement_phase(quick=mode == "quick"),
+        lambda: run_measurement_phase(existing_signals_only=mode == "quick"),
     )
     _run_phase(
         "scoring",

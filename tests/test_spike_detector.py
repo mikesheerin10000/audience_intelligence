@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from engine.spike_detector import (
     METRIC_SOURCE_MAP,
+    _check_breakout_from_index,
     _mean,
     compute_all_velocities_for_topics,
     compute_velocity,
@@ -91,6 +92,31 @@ class TestComputeVelocity(unittest.TestCase):
 
 
 class TestBatchVelocityLoading(unittest.TestCase):
+    def test_check_breakout_from_index_accepts_iso_date_strings(self):
+        history_index = {
+            1: {
+                "google_trends": {
+                    "breakout_flag": [
+                        {
+                            "snapshot_date": "2026-01-15",
+                            "metric_value": 1,
+                            "metadata": {},
+                        }
+                    ]
+                }
+            }
+        }
+
+        assert (
+            _check_breakout_from_index(
+                history_index,
+                1,
+                "google_trends",
+                date(2026, 1, 15),
+            )
+            is True
+        )
+
     def test_compute_all_velocities_for_topics_uses_one_history_query(self):
         from engine import spike_detector
 
@@ -155,6 +181,8 @@ class TestBatchVelocityLoading(unittest.TestCase):
             result = compute_all_velocities_for_topics([1, 2], date(2026, 1, 15))
 
         assert len(calls) == 1
+        assert calls[0][3] == date(2026, 1, 15)
+        assert calls[0][4] == date(2025, 10, 17)
         assert set(result.keys()) == {1, 2}
         assert "reddit" in result[1]
         assert "reddit" in result[2]

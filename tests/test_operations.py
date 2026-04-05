@@ -90,6 +90,27 @@ def test_pipeline_endpoint_supports_discovery_mode(monkeypatch):
     assert captured["label"] == "Daily Pipeline"
 
 
+def test_pipeline_endpoint_rejects_invalid_mode(monkeypatch):
+    started = {"called": False}
+
+    def fake_start_job(commands, label, stage_labels=None):
+        started["called"] = True
+        return SimpleNamespace(id="job-invalid-mode")
+
+    monkeypatch.setattr(operations, "start_job", fake_start_job)
+
+    response = client.post(
+        "/api/operations/pipeline",
+        json={"date": "2026-03-14", "mode": "not-real"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "Invalid pipeline mode: 'not-real'. Allowed modes: discovery, refresh"
+    }
+    assert started["called"] is False
+
+
 def test_pipeline_endpoint_runs_when_admin_present(monkeypatch):
     captured: dict[str, object] = {}
     admin_calls: list[object] = []

@@ -30,6 +30,7 @@ class AlertRescueRequest(BaseModel):
 
 _ALERT_RESCUE_ALLOWED_STATUSES = {"pending", "medium", "noise", "high"}
 _TIKTOK_KEYWORD_REPAIR_SCOPES = {"tracked_topics", "existing_rows"}
+_PIPELINE_API_MODES = {"discovery", "refresh"}
 
 
 def _validated_alert_rescue_statuses(statuses: list[str]) -> list[str]:
@@ -62,6 +63,19 @@ def _validated_tiktok_keyword_repair_scope(scope: str) -> str:
     return parsed
 
 
+def _validated_pipeline_mode(mode: str | None) -> str | None:
+    parsed = (mode or "").strip().lower() or None
+    if parsed is None:
+        return None
+    if parsed not in _PIPELINE_API_MODES:
+        allowed = ", ".join(sorted(_PIPELINE_API_MODES))
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid pipeline mode: {mode!r}. Allowed modes: {allowed}",
+        )
+    return parsed
+
+
 def _validated_positive_topic_ids(topic_ids: list[int]) -> list[int]:
     ordered: list[int] = []
     seen: set[int] = set()
@@ -88,7 +102,7 @@ def operations_pipeline(payload: PipelineRequest, request: Request):
             status_code=422, detail=f"Invalid date format: {payload.date!r}"
         )
     cmd = [PYTHON, "-m", "jobs.daily_discovery", "--date", payload.date]
-    mode = (payload.mode or "").strip().lower() or None
+    mode = _validated_pipeline_mode(payload.mode)
     if mode and payload.quick:
         raise HTTPException(
             status_code=422,

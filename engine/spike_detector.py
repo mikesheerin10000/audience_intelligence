@@ -1,5 +1,5 @@
 import logging
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Optional
 
 from config.scoring_weights import ABSOLUTE_THRESHOLDS
@@ -47,6 +47,7 @@ def get_metric_history(
 ) -> list[float]:
     if as_of_date is None:
         as_of_date = date.today()
+    cutoff_date = as_of_date - timedelta(days=days)
     query = """
         SELECT metric_value
         FROM signal_snapshot
@@ -54,11 +55,11 @@ def get_metric_history(
           AND source = %s
           AND metric_name = %s
           AND snapshot_date <= %s
-          AND snapshot_date >= %s - %s
+          AND snapshot_date >= %s
         ORDER BY snapshot_date ASC
     """
     rows = execute_query(
-        query, (topic_id, source, metric_name, as_of_date, as_of_date, days)
+        query, (topic_id, source, metric_name, as_of_date, cutoff_date)
     )
     return [float(r["metric_value"]) for r in rows if r["metric_value"] is not None]
 
@@ -80,6 +81,7 @@ def _load_metric_history_index(
 ) -> dict[int, dict[str, dict[str, list[dict[str, Any]]]]]:
     if not topic_ids:
         return {}
+    cutoff_date = as_of_date - timedelta(days=days)
 
     rows = execute_query(
         """
@@ -89,7 +91,7 @@ def _load_metric_history_index(
           AND source = ANY(%s)
           AND metric_name = ANY(%s)
           AND snapshot_date <= %s
-          AND snapshot_date >= %s - %s
+          AND snapshot_date >= %s
         ORDER BY topic_id, source, metric_name, snapshot_date ASC
         """,
         (
@@ -97,8 +99,7 @@ def _load_metric_history_index(
             list(METRIC_SOURCE_MAP.keys()),
             _all_scoring_metric_names(),
             as_of_date,
-            as_of_date,
-            days,
+            cutoff_date,
         ),
     )
 
@@ -134,7 +135,13 @@ def _check_breakout_from_index(
 ) -> bool:
     rows = history_index.get(topic_id, {}).get(source, {}).get("breakout_flag", [])
     for row in rows:
-        if row.get("snapshot_date") != as_of_date:
+        snapshot_date = row.get("snapshot_date")
+        if isinstance(snapshot_date, str):
+            try:
+                snapshot_date = date.fromisoformat(snapshot_date)
+            except ValueError:
+                continue
+        if snapshot_date != as_of_date:
             continue
         metric_value = row.get("metric_value")
         if metric_value is not None and float(metric_value) >= 1:

@@ -93,17 +93,6 @@ def compute_composite_score(
     }
     return result
 
-
-def _get_historical_score(topic_id, score_date):
-    rows = execute_query(
-        "SELECT composite_score FROM topic_score WHERE topic_id = %s AND score_date = %s",
-        (topic_id, score_date),
-    )
-    if rows:
-        return float(rows[0]["composite_score"])
-    return None
-
-
 def _load_adaptation_topic_ids(topic_ids):
     if not topic_ids:
         return set()

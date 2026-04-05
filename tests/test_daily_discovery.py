@@ -135,7 +135,7 @@ def test_run_measurement_phase_gates_sources_by_backing_config_and_tracking(
             source_factory(source_name),
         )
 
-    payload = daily_discovery.run_measurement_phase(quick=False)
+    payload = daily_discovery.run_measurement_phase(existing_signals_only=False)
 
     assert payload["topics_considered"] == 2
     assert payload["topics_measured"] == 2
@@ -235,7 +235,7 @@ def test_run_measurement_phase_skips_source_config_with_only_empty_values(monkey
         source_factory("google_books"),
     )
 
-    payload = daily_discovery.run_measurement_phase(quick=False)
+    payload = daily_discovery.run_measurement_phase(existing_signals_only=False)
 
     assert payload["topics_considered"] == 1
     assert payload["topics_measured"] == 1
@@ -276,7 +276,10 @@ def test_run_daily_pipeline_discovery_mode_runs_only_scout_phases(monkeypatch):
     monkeypatch.setattr(
         daily_discovery,
         "run_measurement_phase",
-        lambda quick: calls.append(f"measurement:{quick}") or {"topics_measured": 0},
+        lambda existing_signals_only: calls.append(
+            f"measurement:{existing_signals_only}"
+        )
+        or {"topics_measured": 0},
     )
     monkeypatch.setattr(
         daily_discovery,
@@ -315,7 +318,10 @@ def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
     monkeypatch.setattr(
         daily_discovery,
         "run_measurement_phase",
-        lambda quick: calls.append(f"measurement:{quick}") or {"topics_measured": 11},
+        lambda existing_signals_only: calls.append(
+            f"measurement:{existing_signals_only}"
+        )
+        or {"topics_measured": 11},
     )
     monkeypatch.setattr(
         daily_discovery,
