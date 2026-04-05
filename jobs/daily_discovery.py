@@ -160,18 +160,14 @@ def _tracked_topic_ids_for_measurement(
     if not sql or not topic_ids:
         return set()
     rows = execute_query(sql, [topic_ids])
-    return {
-        int(row["topic_id"])
-        for row in rows
-        if row.get("topic_id") is not None
-    }
+    return {int(row["topic_id"]) for row in rows if row.get("topic_id") is not None}
 
 
-def _build_measurement_eligibility(active_topics: list[dict[str, Any]]) -> dict[str, set[int]]:
+def _build_measurement_eligibility(
+    active_topics: list[dict[str, Any]],
+) -> dict[str, set[int]]:
     topic_ids = [
-        int(topic["id"])
-        for topic in active_topics
-        if topic.get("id") is not None
+        int(topic["id"]) for topic in active_topics if topic.get("id") is not None
     ]
     return {
         source_key: _tracked_topic_ids_for_measurement(topic_ids, source_key)
