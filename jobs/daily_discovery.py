@@ -43,6 +43,7 @@ from sources.wikipedia import WikipediaSource
 logger = logging.getLogger(__name__)
 
 PIPELINE_CHECKPOINT_PREFIX = "daily_pipeline_checkpoint"
+PIPELINE_MODES = {"full", "quick", "discovery", "refresh"}
 PIPELINE_PHASE_ORDER = [
     "kindle",
     "google_trends",
@@ -120,8 +121,16 @@ def _utc_now_iso() -> str:
     )
 
 
-def _checkpoint_key(target_date: date, quick: bool) -> str:
-    mode = "quick" if quick else "full"
+def _resolve_pipeline_mode(mode: str | None = None, *, quick: bool = False) -> str:
+    if quick:
+        return "quick"
+    normalized = (mode or "full").strip().lower()
+    if normalized not in PIPELINE_MODES:
+        raise ValueError(f"Unsupported pipeline mode: {mode!r}")
+    return normalized
+
+
+def _checkpoint_key(target_date: date, mode: str) -> str:
     return f"{PIPELINE_CHECKPOINT_PREFIX}:{target_date.isoformat()}:{mode}"
 
 
@@ -202,10 +211,23 @@ def _eligible_measurement_sources_for_topic(
     ]
 
 
-def _fresh_results(target_date: date, quick: bool) -> dict[str, Any]:
+def _selected_phases_for_mode(mode: str) -> set[str]:
+    if mode == "full":
+        return set(PIPELINE_PHASE_ORDER)
+    if mode == "quick":
+        return {"measurement", "scoring", "triage"}
+    if mode == "discovery":
+        return {"google_trends", "reddit", "topic_resolution"}
+    if mode == "refresh":
+        return {"measurement", "scoring", "triage"}
+    raise ValueError(f"Unsupported pipeline mode: {mode!r}")
+
+
+def _fresh_results(target_date: date, mode: str) -> dict[str, Any]:
+    selected_phases = _selected_phases_for_mode(mode)
     results: dict[str, Any] = {
         "target_date": str(target_date),
-        "mode": "quick" if quick else "full",
+        "mode": mode,
         "kindle": {"status": "pending"},
         "google_trends": {"status": "pending"},
         "reddit": {"status": "pending"},
@@ -214,17 +236,15 @@ def _fresh_results(target_date: date, quick: bool) -> dict[str, Any]:
         "topic_resolution": {"status": "pending"},
         "measurement": {"status": "pending"},
         "scoring": {"status": "pending"},
+        "triage": {"status": "pending"},
     }
-    if quick:
-        for key in (
-            "kindle",
-            "google_trends",
-            "reddit",
-            "tiktok",
-            "instagram",
-            "topic_resolution",
-        ):
-            results[key] = {"status": "skipped_quick_mode"}
+    for key in PIPELINE_PHASE_ORDER:
+        if key in selected_phases:
+            continue
+        if mode == "quick":
+            results[key] = {"status": "skipped_quick_mode", "reason": "quick_mode"}
+        else:
+            results[key] = {"status": "skipped", "reason": f"mode={mode}"}
     return results
 
 
@@ -298,7 +318,9 @@ def _final_pipeline_status(results: dict[str, Any]) -> str:
     ]
     if any(status == "error" for status in statuses):
         return "complete_with_errors"
-    if all(status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses):
+    if all(
+        status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses
+    ):
         return "complete"
     return "partial"
 
@@ -510,9 +532,23 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
     }
 
 
-def run_scoring_phase(target_date: date) -> dict[str, Any]:
-    cross_platform.run_daily_scoring(target_date)
-    return {}
+def run_scoring_phase(
+    target_date: date,
+    checkpoint_key: str | None = None,
+    checkpoint: dict[str, Any] | None = None,
+    results: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    progress_callback = None
+    if checkpoint_key is not None and checkpoint is not None and results is not None:
+        def progress_callback(progress: dict[str, Any]) -> None:
+            results["scoring"] = {"status": "running", **progress}
+            _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
+
+    scores = cross_platform.run_daily_scoring(
+        target_date,
+        progress_callback=progress_callback,
+    )
+    return {"topics_scored": len(scores)}
 
 
 def run_triage_phase() -> dict[str, Any]:
@@ -567,11 +603,11 @@ def _run_phase(
     _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
 
 
-def run_daily_pipeline(target_date=None, quick=False, force=False):
+def run_daily_pipeline(target_date=None, quick=False, force=False, mode=None):
     target_date = target_date or date.today()
     pipeline_start = time.time()
-    mode = "quick" if quick else "full"
-    checkpoint_key = _checkpoint_key(target_date, quick)
+    mode = _resolve_pipeline_mode(mode, quick=quick)
+    checkpoint_key = _checkpoint_key(target_date, mode)
 
     logger.info("Starting %s pipeline for %s", mode, target_date)
 
@@ -592,71 +628,71 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
     checkpoint["mode"] = mode
     checkpoint.setdefault("started_at", _utc_now_iso())
 
-    defaults = _fresh_results(target_date, quick)
+    defaults = _fresh_results(target_date, mode)
     results = _merge_results(defaults, checkpoint.get("results"))
     _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
 
-    if not quick:
-        _run_phase(
-            "kindle",
-            "Step 1: Kindle discovery",
-            results,
-            checkpoint_key,
-            checkpoint,
-            run_kindle_discovery_phase,
-            on_success=lambda _: _mark_kindle_keepa_success_if_present(
-                "jobs.daily_discovery"
-            ),
-        )
-        _run_phase(
-            "google_trends",
-            "Step 2: Google Trends discovery",
-            results,
-            checkpoint_key,
-            checkpoint,
-            run_google_trends_discovery_phase,
-        )
-        _run_phase(
-            "reddit",
-            "Step 3: Reddit discovery",
-            results,
-            checkpoint_key,
-            checkpoint,
-            run_reddit_discovery_phase,
-        )
-        _run_phase(
-            "tiktok",
-            "Step 3b: TikTok discovery",
-            results,
-            checkpoint_key,
-            checkpoint,
-            lambda: run_tiktok_discovery_phase(target_date=target_date),
-        )
+    _run_phase(
+        "kindle",
+        "Step 1: Kindle discovery",
+        results,
+        checkpoint_key,
+        checkpoint,
+        run_kindle_discovery_phase,
+        on_success=lambda _: _mark_kindle_keepa_success_if_present(
+            "jobs.daily_discovery"
+        ),
+    )
+    _run_phase(
+        "google_trends",
+        "Step 2: Google Trends discovery",
+        results,
+        checkpoint_key,
+        checkpoint,
+        run_google_trends_discovery_phase,
+    )
+    _run_phase(
+        "reddit",
+        "Step 3: Reddit discovery",
+        results,
+        checkpoint_key,
+        checkpoint,
+        run_reddit_discovery_phase,
+    )
+    _run_phase(
+        "tiktok",
+        "Step 3b: TikTok discovery",
+        results,
+        checkpoint_key,
+        checkpoint,
+        lambda: run_tiktok_discovery_phase(target_date=target_date),
+    )
 
-        ig_mode = settings.INSTAGRAM_MODE
-        if ig_mode != "disabled":
-            _run_phase(
-                "instagram",
-                f"Step 3c: Instagram discovery (mode={ig_mode})",
-                results,
-                checkpoint_key,
-                checkpoint,
-                lambda: run_instagram_discovery_phase(ig_mode),
-            )
-        else:
-            logger.info("Step 3c: Instagram discovery disabled")
-            if (results.get("instagram") or {}).get("status") != "ok":
-                results["instagram"] = {"status": "skipped", "reason": "disabled"}
-                _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
-
+    ig_mode = settings.INSTAGRAM_MODE
+    if ig_mode != "disabled":
         _run_phase(
-            "topic_resolution",
-            "Step 4: Topic resolution",
+            "instagram",
+            f"Step 3c: Instagram discovery (mode={ig_mode})",
             results,
             checkpoint_key,
             checkpoint,
-            run_topic_resolution_phase,
+            lambda: run_instagram_discovery_phase(ig_mode),
         )
+    else:
+        logger.info("Step 3c: Instagram discovery disabled")
+        current_status = (results.get("instagram") or {}).get("status")
+        if current_status not in {"ok", "skipped", "skipped_quick_mode"}:
+            results["instagram"] = {"status": "skipped", "reason": "disabled"}
+            _save_checkpoint(checkpoint_key, checkpoint, results, status="running")
+
+    _run_phase(
+        "topic_resolution",
+        "Step 4: Topic resolution",
+        results,
+        checkpoint_key,
+        checkpoint,
+        run_topic_resolution_phase,
+    )
 
     _run_phase(
         "measurement",
@@ -664,7 +700,7 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
         results,
         checkpoint_key,
         checkpoint,
-        lambda: run_measurement_phase(quick=quick),
+        lambda: run_measurement_phase(quick=mode == "quick"),
     )
     _run_phase(
         "scoring",
@@ -672,7 +708,12 @@ def run_daily_pipeline(target_date=None, quick=False, force=False):
         results,
         checkpoint_key,
         checkpoint,
-        lambda: run_scoring_phase(target_date=target_date),
+        lambda: run_scoring_phase(
+            target_date=target_date,
+            checkpoint_key=checkpoint_key,
+            checkpoint=checkpoint,
+            results=results,
+        ),
     )
     _run_phase(
         "triage",
@@ -797,10 +838,17 @@ def main():
         default=None,
         help="Target date in YYYY-MM-DD format (defaults to today)",
     )
-    parser.add_argument(
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument(
         "--quick",
         action="store_true",
         help="Skip discovery, only measure topics with existing signals + score",
+    )
+    mode_group.add_argument(
+        "--mode",
+        choices=["full", "discovery", "refresh"],
+        default=None,
+        help="Run a targeted subset of the pipeline phases",
     )
     parser.add_argument(
         "--force",
@@ -813,7 +861,12 @@ def main():
     if args.date:
         target = datetime.strptime(args.date, "%Y-%m-%d").date()
 
-    run_daily_pipeline(target_date=target, quick=args.quick, force=args.force)
+    run_daily_pipeline(
+        target_date=target,
+        quick=args.quick,
+        force=args.force,
+        mode=args.mode,
+    )
 
 
 if __name__ == "__main__":

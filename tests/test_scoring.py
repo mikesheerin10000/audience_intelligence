@@ -111,5 +111,77 @@ class TestCompositeScoring(unittest.TestCase):
         assert result_with_adapt["composite_score"] < result_no_adapt["composite_score"]
 
 
+class TestScoringPersistence(unittest.TestCase):
+    def test_save_scores_batches_and_reports_progress(self):
+        from engine import cross_platform
+
+        writes = []
+        progress = []
+
+        def fake_execute_write(_sql, params=None):
+            writes.append(params)
+            return []
+
+        with patch.object(cross_platform, "execute_write", side_effect=fake_execute_write):
+            cross_platform.save_scores(
+                [
+                    {
+                        "topic_id": 1,
+                        "score_date": date(2026, 1, 15),
+                        "google_trends_velocity": 1.0,
+                        "youtube_velocity": 0.0,
+                        "reddit_velocity": 0.0,
+                        "kindle_velocity": 0.0,
+                        "tiktok_velocity": 0.0,
+                        "platform_count": 1,
+                        "platform_breadth_score": 1.0,
+                        "composite_score": 1.0,
+                        "composite_rank": 1,
+                        "score_7d_change": None,
+                        "score_30d_change": None,
+                    },
+                    {
+                        "topic_id": 2,
+                        "score_date": date(2026, 1, 15),
+                        "google_trends_velocity": 2.0,
+                        "youtube_velocity": 0.0,
+                        "reddit_velocity": 0.0,
+                        "kindle_velocity": 0.0,
+                        "tiktok_velocity": 0.0,
+                        "platform_count": 1,
+                        "platform_breadth_score": 2.0,
+                        "composite_score": 2.0,
+                        "composite_rank": 2,
+                        "score_7d_change": None,
+                        "score_30d_change": None,
+                    },
+                    {
+                        "topic_id": 3,
+                        "score_date": date(2026, 1, 15),
+                        "google_trends_velocity": 3.0,
+                        "youtube_velocity": 0.0,
+                        "reddit_velocity": 0.0,
+                        "kindle_velocity": 0.0,
+                        "tiktok_velocity": 0.0,
+                        "platform_count": 1,
+                        "platform_breadth_score": 3.0,
+                        "composite_score": 3.0,
+                        "composite_rank": 3,
+                        "score_7d_change": None,
+                        "score_30d_change": None,
+                    },
+                ],
+                date(2026, 1, 15),
+                batch_size=2,
+                progress_callback=progress.append,
+            )
+
+        assert len(writes) == 3
+        assert progress == [
+            {"stage": "saving", "topics_saved": 2, "topics_total": 3},
+            {"stage": "saving", "topics_saved": 3, "topics_total": 3},
+        ]
+
+
 if __name__ == "__main__":
     unittest.main()

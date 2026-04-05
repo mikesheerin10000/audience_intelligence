@@ -1,6 +1,6 @@
 import logging
 from datetime import date
-from typing import Optional
+from typing import Any, Optional
 
 from config.scoring_weights import ABSOLUTE_THRESHOLDS
 from db.connection import execute_query
@@ -34,6 +34,9 @@ METRIC_SOURCE_MAP = {
     ],
 }
 
+SCORING_HISTORY_DAYS = 90
+SCORING_PROGRESS_INTERVAL = 100
+
 
 def get_metric_history(
     topic_id: int,
@@ -58,6 +61,88 @@ def get_metric_history(
         query, (topic_id, source, metric_name, as_of_date, as_of_date, days)
     )
     return [float(r["metric_value"]) for r in rows if r["metric_value"] is not None]
+
+
+def _all_scoring_metric_names() -> list[str]:
+    return sorted(
+        {metric_name for metrics in METRIC_SOURCE_MAP.values() for metric_name in metrics}
+    )
+
+
+def _load_metric_history_index(
+    topic_ids: list[int],
+    as_of_date: date,
+    days: int = SCORING_HISTORY_DAYS,
+) -> dict[int, dict[str, dict[str, list[dict[str, Any]]]]]:
+    if not topic_ids:
+        return {}
+
+    rows = execute_query(
+        """
+        SELECT topic_id, source, metric_name, metric_value, metadata, snapshot_date
+        FROM signal_snapshot
+        WHERE topic_id = ANY(%s)
+          AND source = ANY(%s)
+          AND metric_name = ANY(%s)
+          AND snapshot_date <= %s
+          AND snapshot_date >= %s - %s
+        ORDER BY topic_id, source, metric_name, snapshot_date ASC
+        """,
+        (
+            topic_ids,
+            list(METRIC_SOURCE_MAP.keys()),
+            _all_scoring_metric_names(),
+            as_of_date,
+            as_of_date,
+            days,
+        ),
+    )
+
+    index: dict[int, dict[str, dict[str, list[dict[str, Any]]]]] = {}
+    for row in rows:
+        topic_id = int(row["topic_id"])
+        source = str(row["source"])
+        metric_name = str(row["metric_name"])
+        source_metrics = index.setdefault(topic_id, {}).setdefault(source, {})
+        source_metrics.setdefault(metric_name, []).append(dict(row))
+    return index
+
+
+def _get_metric_history_from_index(
+    history_index: dict[int, dict[str, dict[str, list[dict[str, Any]]]]],
+    topic_id: int,
+    source: str,
+    metric_name: str,
+) -> list[float]:
+    rows = (
+        history_index.get(topic_id, {})
+        .get(source, {})
+        .get(metric_name, [])
+    )
+    return [float(row["metric_value"]) for row in rows if row.get("metric_value") is not None]
+
+
+def _check_breakout_from_index(
+    history_index: dict[int, dict[str, dict[str, list[dict[str, Any]]]]],
+    topic_id: int,
+    source: str,
+    as_of_date: date,
+) -> bool:
+    rows = (
+        history_index.get(topic_id, {})
+        .get(source, {})
+        .get("breakout_flag", [])
+    )
+    for row in rows:
+        if row.get("snapshot_date") != as_of_date:
+            continue
+        metric_value = row.get("metric_value")
+        if metric_value is not None and float(metric_value) >= 1:
+            return True
+        metadata = row.get("metadata") or {}
+        if isinstance(metadata, dict) and metadata.get("growth_label") == "Breakout":
+            return True
+    return False
 
 
 def _check_breakout(topic_id: int, source: str, as_of_date: date) -> bool:
@@ -88,22 +173,45 @@ def _mean(values: list[float]) -> float:
 
 
 def compute_velocity(
-    topic_id: int, source: str, metric_name: str, as_of_date: date
+    topic_id: int,
+    source: str,
+    metric_name: str,
+    as_of_date: date,
+    history_index: dict[int, dict[str, dict[str, list[dict[str, Any]]]]] | None = None,
+    breakout_override: bool | None = None,
 ) -> Optional[float]:
-    if source == "google_trends" and _check_breakout(topic_id, source, as_of_date):
+    breakout = (
+        breakout_override
+        if breakout_override is not None
+        else (
+            _check_breakout_from_index(history_index, topic_id, source, as_of_date)
+            if history_index is not None
+            else _check_breakout(topic_id, source, as_of_date)
+        )
+    )
+
+    if source == "google_trends" and breakout:
         logger.info(
             "Google Trends Breakout detected for topic_id=%s, metric=%s, auto-scoring 95+",
             topic_id,
             metric_name,
         )
-        history = get_metric_history(
-            topic_id, source, metric_name, days=90, as_of_date=as_of_date
+        history = (
+            _get_metric_history_from_index(history_index, topic_id, source, metric_name)
+            if history_index is not None
+            else get_metric_history(
+                topic_id, source, metric_name, days=SCORING_HISTORY_DAYS, as_of_date=as_of_date
+            )
         )
         bonus = min(5.0, len(history) * 0.5)
         return min(100.0, 95.0 + bonus)
 
-    history = get_metric_history(
-        topic_id, source, metric_name, days=90, as_of_date=as_of_date
+    history = (
+        _get_metric_history_from_index(history_index, topic_id, source, metric_name)
+        if history_index is not None
+        else get_metric_history(
+            topic_id, source, metric_name, days=SCORING_HISTORY_DAYS, as_of_date=as_of_date
+        )
     )
 
     if len(history) < 7:
@@ -225,13 +333,29 @@ def compute_velocity(
     return total
 
 
-def compute_all_velocities(topic_id: int, as_of_date: date) -> dict:
+def compute_all_velocities(
+    topic_id: int,
+    as_of_date: date,
+    history_index: dict[int, dict[str, dict[str, list[dict[str, Any]]]]] | None = None,
+) -> dict:
     results = {}
 
     for source, metrics in METRIC_SOURCE_MAP.items():
+        breakout = (
+            _check_breakout_from_index(history_index, topic_id, source, as_of_date)
+            if history_index is not None and source == "google_trends"
+            else None
+        )
         source_velocities = {}
         for metric_name in metrics:
-            velocity = compute_velocity(topic_id, source, metric_name, as_of_date)
+            velocity = compute_velocity(
+                topic_id,
+                source,
+                metric_name,
+                as_of_date,
+                history_index=history_index,
+                breakout_override=breakout,
+            )
             if velocity is not None:
                 source_velocities[metric_name] = velocity
 
@@ -250,3 +374,11 @@ def compute_all_velocities(topic_id: int, as_of_date: date) -> dict:
     )
 
     return results
+
+
+def compute_all_velocities_for_topics(topic_ids: list[int], as_of_date: date) -> dict[int, dict]:
+    history_index = _load_metric_history_index(topic_ids, as_of_date)
+    return {
+        topic_id: compute_all_velocities(topic_id, as_of_date, history_index=history_index)
+        for topic_id in topic_ids
+    }

@@ -17,6 +17,7 @@ router = APIRouter()
 class PipelineRequest(BaseModel):
     date: str
     quick: bool = False
+    mode: Optional[str] = None
 
 
 class AlertRescueRequest(BaseModel):
@@ -87,7 +88,16 @@ def operations_pipeline(payload: PipelineRequest, request: Request):
             status_code=422, detail=f"Invalid date format: {payload.date!r}"
         )
     cmd = [PYTHON, "-m", "jobs.daily_discovery", "--date", payload.date]
-    if payload.quick:
+    mode = (payload.mode or "").strip().lower() or None
+    if mode and payload.quick:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose either quick mode or an explicit pipeline mode, not both.",
+        )
+    if mode:
+        cmd.insert(3, "--mode")
+        cmd.insert(4, mode)
+    elif payload.quick:
         cmd.insert(3, "--quick")
     job = start_job([cmd], label="Daily Pipeline")
     return {"job_id": job.id}

@@ -371,20 +371,29 @@ thresholds.
 
 From `jobs/daily_discovery.py:run_daily_pipeline()`:
 
-| Phase | Name | Quick mode? |
-|-------|------|-------------|
-| 1 | Kindle discovery | Skipped |
-| 2 | Google Trends discovery | Skipped |
-| 3 | Reddit discovery | Skipped |
-| 3b | TikTok discovery | Skipped |
-| 3c | Instagram discovery (if enabled) | Skipped |
-| 4 | Topic resolution | Skipped |
-| 5 | Measurement (signal_snapshot) | Runs (only topics with existing signals) |
-| 6 | Daily scoring (cross_platform) | Runs |
-| 7 | Alert triage (re-score pending) | Runs |
+| Phase | Name | Full | Quick | Discovery | Refresh |
+|-------|------|------|-------|-----------|---------|
+| 1 | Kindle discovery | Runs | Skipped | Skipped | Skipped |
+| 2 | Google Trends discovery | Runs | Skipped | Runs | Skipped |
+| 3 | Reddit discovery | Runs | Skipped | Runs | Skipped |
+| 3b | TikTok discovery | Runs | Skipped | Skipped | Skipped |
+| 3c | Instagram discovery (if enabled) | Runs | Skipped | Skipped | Skipped |
+| 4 | Topic resolution | Runs | Skipped | Runs | Skipped |
+| 5 | Measurement (signal_snapshot) | Runs | Runs (existing-signal topics only) | Skipped | Runs |
+| 6 | Daily scoring (cross_platform) | Runs | Runs | Skipped | Runs |
+| 7 | Alert triage (re-score pending) | Runs | Runs | Skipped | Runs |
 
-Quick mode (`--quick`) skips all discovery/ingestion and only measures + scores
-existing tracked topics. Full mode runs everything.
+Operationally, production should favor a small split schedule rather than one
+monolithic nightly full run:
+
+- Kindle freshness via the dedicated Kindle scan/detect job
+- TikTok freshness via the dedicated TikTok scan/detect job
+- discovery scouting via `--mode discovery`
+- tracked-topic refresh via `--mode refresh`
+
+`--quick` remains a manual operator shortcut for measurement + scoring on topics
+that already have signal history. The full mode remains available for recovery
+and one-off backfills, but it is no longer the recommended single nightly cron.
 
 ---
 
