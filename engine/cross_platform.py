@@ -93,6 +93,7 @@ def compute_composite_score(
     }
     return result
 
+
 def _load_adaptation_topic_ids(topic_ids):
     if not topic_ids:
         return set()
