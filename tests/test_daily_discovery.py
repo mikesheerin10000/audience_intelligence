@@ -135,7 +135,7 @@ def test_run_measurement_phase_gates_sources_by_backing_config_and_tracking(
             source_factory(source_name),
         )
 
-    payload = daily_discovery.run_measurement_phase(quick=False)
+    payload = daily_discovery.run_measurement_phase(existing_signals_only=False)
 
     assert payload["topics_considered"] == 2
     assert payload["topics_measured"] == 2
@@ -235,7 +235,7 @@ def test_run_measurement_phase_skips_source_config_with_only_empty_values(monkey
         source_factory("google_books"),
     )
 
-    payload = daily_discovery.run_measurement_phase(quick=False)
+    payload = daily_discovery.run_measurement_phase(existing_signals_only=False)
 
     assert payload["topics_considered"] == 1
     assert payload["topics_measured"] == 1
@@ -243,3 +243,191 @@ def test_run_measurement_phase_skips_source_config_with_only_empty_values(monkey
     assert ("google_trends", 1, "placeholder-topic", ()) in calls
     assert ("goodreads", 1, "placeholder-topic", ()) not in calls
     assert ("arctic_shift", 1, "placeholder-topic", ()) not in calls
+
+
+def test_run_daily_pipeline_discovery_mode_runs_only_scout_phases(monkeypatch):
+    calls: list[str] = []
+    checkpoints: list[dict] = []
+
+    monkeypatch.setattr(daily_discovery, "get_json_config", lambda _key: None)
+    monkeypatch.setattr(
+        daily_discovery,
+        "set_json_config",
+        lambda key, payload: checkpoints.append(
+            {"key": key, "payload": payload.copy()}
+        ),
+    )
+    monkeypatch.setattr(daily_discovery, "_cleanup_old_checkpoints", lambda: 0)
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_google_trends_discovery_phase",
+        lambda: calls.append("google_trends") or {"count": 1},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_reddit_discovery_phase",
+        lambda: calls.append("reddit") or {"count": 2},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_topic_resolution_phase",
+        lambda: calls.append("topic_resolution") or {"resolved": 3},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_measurement_phase",
+        lambda existing_signals_only: (
+            calls.append(f"measurement:{existing_signals_only}")
+            or {"topics_measured": 0}
+        ),
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_scoring_phase",
+        lambda *args, **kwargs: calls.append("scoring") or {},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_triage_phase",
+        lambda: calls.append("triage") or {"triaged": {}},
+    )
+
+    result = daily_discovery.run_daily_pipeline(
+        target_date=date(2026, 4, 5),
+        mode="discovery",
+        force=True,
+    )
+
+    assert calls == ["google_trends", "reddit", "topic_resolution"]
+    assert result["mode"] == "discovery"
+    assert result["google_trends"]["status"] == "ok"
+    assert result["reddit"]["status"] == "ok"
+    assert result["topic_resolution"]["status"] == "ok"
+    assert result["measurement"]["status"] == "skipped"
+    assert result["scoring"]["status"] == "skipped"
+    assert result["triage"]["status"] == "skipped"
+    assert checkpoints[-1]["key"].endswith(":discovery")
+
+
+def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
+    calls: list[str] = []
+
+    monkeypatch.setattr(daily_discovery, "get_json_config", lambda _key: None)
+    monkeypatch.setattr(daily_discovery, "set_json_config", lambda key, payload: None)
+    monkeypatch.setattr(daily_discovery, "_cleanup_old_checkpoints", lambda: 0)
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_measurement_phase",
+        lambda existing_signals_only: (
+            calls.append(f"measurement:{existing_signals_only}")
+            or {"topics_measured": 11}
+        ),
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_scoring_phase",
+        lambda *args, **kwargs: calls.append("scoring") or {"topics_scored": 11},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_triage_phase",
+        lambda: calls.append("triage") or {"triaged": {"high": 1}},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_google_trends_discovery_phase",
+        lambda: calls.append("google_trends") or {"count": 1},
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "run_reddit_discovery_phase",
+        lambda: calls.append("reddit") or {"count": 1},
+    )
+
+    result = daily_discovery.run_daily_pipeline(
+        target_date=date(2026, 4, 5),
+        mode="refresh",
+        force=True,
+    )
+
+    assert calls == ["measurement:False", "scoring", "triage"]
+    assert result["mode"] == "refresh"
+    assert result["measurement"]["status"] == "ok"
+    assert result["scoring"]["status"] == "ok"
+    assert result["triage"]["status"] == "ok"
+    assert result["google_trends"]["status"] == "skipped"
+    assert result["reddit"]["status"] == "skipped"
+
+
+def test_run_scoring_phase_persists_progress_checkpoints(monkeypatch):
+    saved: list[dict[str, object]] = []
+
+    def fake_run_daily_scoring(score_date, progress_callback=None, **_kwargs):
+        assert score_date == date(2026, 4, 5)
+        assert progress_callback is not None
+        progress_callback(
+            {
+                "stage": "computing",
+                "topics_processed": 25,
+                "topics_total": 100,
+            }
+        )
+        progress_callback(
+            {
+                "stage": "saving",
+                "topics_processed": 100,
+                "topics_total": 100,
+                "topics_saved": 50,
+            }
+        )
+        return [
+            {"topic_id": 1},
+            {"topic_id": 2},
+        ]
+
+    def fake_save_checkpoint(checkpoint_key, checkpoint, results, status):
+        saved.append(
+            {
+                "checkpoint_key": checkpoint_key,
+                "status": status,
+                "scoring": dict(results["scoring"]),
+            }
+        )
+
+    monkeypatch.setattr(
+        daily_discovery.cross_platform, "run_daily_scoring", fake_run_daily_scoring
+    )
+    monkeypatch.setattr(daily_discovery, "_save_checkpoint", fake_save_checkpoint)
+
+    results = {"scoring": {"status": "pending"}}
+    payload = daily_discovery.run_scoring_phase(
+        date(2026, 4, 5),
+        checkpoint_key="checkpoint-key",
+        checkpoint={},
+        results=results,
+    )
+
+    assert payload == {"topics_scored": 2}
+    assert saved == [
+        {
+            "checkpoint_key": "checkpoint-key",
+            "status": "running",
+            "scoring": {
+                "status": "running",
+                "stage": "computing",
+                "topics_processed": 25,
+                "topics_total": 100,
+            },
+        },
+        {
+            "checkpoint_key": "checkpoint-key",
+            "status": "running",
+            "scoring": {
+                "status": "running",
+                "stage": "saving",
+                "topics_processed": 100,
+                "topics_total": 100,
+                "topics_saved": 50,
+            },
+        },
+    ]

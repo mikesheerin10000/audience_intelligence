@@ -2,7 +2,13 @@ import unittest
 from datetime import date
 from unittest.mock import patch
 
-from engine.spike_detector import METRIC_SOURCE_MAP, _mean, compute_velocity
+from engine.spike_detector import (
+    METRIC_SOURCE_MAP,
+    _check_breakout_from_index,
+    _mean,
+    compute_all_velocities_for_topics,
+    compute_velocity,
+)
 
 
 class TestMean(unittest.TestCase):
@@ -83,6 +89,103 @@ class TestComputeVelocity(unittest.TestCase):
 
     def test_metric_source_map_excludes_youtube(self):
         assert "youtube" not in METRIC_SOURCE_MAP
+
+
+class TestBatchVelocityLoading(unittest.TestCase):
+    def test_check_breakout_from_index_accepts_iso_date_strings(self):
+        history_index = {
+            1: {
+                "google_trends": {
+                    "breakout_flag": [
+                        {
+                            "snapshot_date": "2026-01-15",
+                            "metric_value": 1,
+                            "metadata": {},
+                        }
+                    ]
+                }
+            }
+        }
+
+        assert (
+            _check_breakout_from_index(
+                history_index,
+                1,
+                "google_trends",
+                date(2026, 1, 15),
+            )
+            is True
+        )
+
+    def test_compute_all_velocities_for_topics_uses_one_history_query(self):
+        from engine import spike_detector
+
+        calls = []
+
+        def fake_execute_query(_query, params=None):
+            calls.append(params)
+            return [
+                {
+                    "topic_id": 1,
+                    "source": "reddit",
+                    "metric_name": "subscriber_count",
+                    "metric_value": 10,
+                    "metadata": {},
+                    "snapshot_date": date(2026, 1, 13),
+                },
+                {
+                    "topic_id": 1,
+                    "source": "reddit",
+                    "metric_name": "subscriber_count",
+                    "metric_value": 20,
+                    "metadata": {},
+                    "snapshot_date": date(2026, 1, 14),
+                },
+                {
+                    "topic_id": 1,
+                    "source": "reddit",
+                    "metric_name": "subscriber_count",
+                    "metric_value": 30,
+                    "metadata": {},
+                    "snapshot_date": date(2026, 1, 15),
+                },
+                {
+                    "topic_id": 2,
+                    "source": "reddit",
+                    "metric_name": "subscriber_count",
+                    "metric_value": 8,
+                    "metadata": {},
+                    "snapshot_date": date(2026, 1, 13),
+                },
+                {
+                    "topic_id": 2,
+                    "source": "reddit",
+                    "metric_name": "subscriber_count",
+                    "metric_value": 9,
+                    "metadata": {},
+                    "snapshot_date": date(2026, 1, 14),
+                },
+                {
+                    "topic_id": 2,
+                    "source": "reddit",
+                    "metric_name": "subscriber_count",
+                    "metric_value": 10,
+                    "metadata": {},
+                    "snapshot_date": date(2026, 1, 15),
+                },
+            ]
+
+        with patch.object(
+            spike_detector, "execute_query", side_effect=fake_execute_query
+        ):
+            result = compute_all_velocities_for_topics([1, 2], date(2026, 1, 15))
+
+        assert len(calls) == 1
+        assert calls[0][3] == date(2026, 1, 15)
+        assert calls[0][4] == date(2025, 10, 17)
+        assert set(result.keys()) == {1, 2}
+        assert "reddit" in result[1]
+        assert "reddit" in result[2]
 
 
 if __name__ == "__main__":
