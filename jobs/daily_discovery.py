@@ -55,6 +55,47 @@ PIPELINE_PHASE_ORDER = [
     "triage",
 ]
 
+CONFIG_GATED_MEASUREMENT_SOURCES: dict[str, tuple[str, ...]] = {
+    "ao3": ("ao3",),
+    "goodreads": ("goodreads",),
+    "keepa": ("keepa",),
+    "threads": ("threads",),
+    "wikipedia": ("wikipedia",),
+    "bluesky": ("bluesky",),
+    "tumblr": ("tumblr",),
+    "openlibrary": ("openlibrary",),
+    "arctic_shift": ("arctic_shift", "reddit"),
+    "tmdb": ("tmdb",),
+    "google_books": ("google_books",),
+}
+
+TRACKED_MEASUREMENT_SOURCE_SQL: dict[str, str] = {
+    "kindle": """
+        SELECT DISTINCT topic_id
+        FROM kindle_category
+        WHERE tracked = TRUE
+          AND topic_id = ANY(%s)
+    """,
+    "reddit": """
+        SELECT DISTINCT topic_id
+        FROM reddit_community
+        WHERE tracked = TRUE
+          AND topic_id = ANY(%s)
+    """,
+    "tiktok": """
+        SELECT DISTINCT topic_id
+        FROM tiktok_hashtag_group
+        WHERE tracked = TRUE
+          AND topic_id = ANY(%s)
+    """,
+    "instagram": """
+        SELECT DISTINCT topic_id
+        FROM instagram_hashtag_group
+        WHERE tracked = TRUE
+          AND topic_id = ANY(%s)
+    """,
+}
+
 
 def get_topics_with_signals():
     rows = execute_query(
@@ -82,6 +123,83 @@ def _utc_now_iso() -> str:
 def _checkpoint_key(target_date: date, quick: bool) -> str:
     mode = "quick" if quick else "full"
     return f"{PIPELINE_CHECKPOINT_PREFIX}:{target_date.isoformat()}:{mode}"
+
+
+def _has_meaningful_topic_source_value(value: object) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return True
+    if isinstance(value, list):
+        return any(_has_meaningful_topic_source_value(item) for item in value)
+    if isinstance(value, dict):
+        return any(_has_meaningful_topic_source_value(item) for item in value.values())
+    return False
+
+
+def _topic_has_source_config(topic: dict[str, Any], *source_keys: str) -> bool:
+    source_config = topic.get("source_config")
+    if not isinstance(source_config, dict):
+        return False
+    return any(
+        _has_meaningful_topic_source_value(source_config.get(source_key))
+        for source_key in source_keys
+    )
+
+
+def _tracked_topic_ids_for_measurement(
+    topic_ids: list[int], source_key: str
+) -> set[int]:
+    sql = TRACKED_MEASUREMENT_SOURCE_SQL.get(source_key)
+    if not sql or not topic_ids:
+        return set()
+    rows = execute_query(sql, [topic_ids])
+    return {int(row["topic_id"]) for row in rows if row.get("topic_id") is not None}
+
+
+def _build_measurement_eligibility(
+    active_topics: list[dict[str, Any]],
+) -> dict[str, set[int]]:
+    topic_ids = [
+        int(topic["id"]) for topic in active_topics if topic.get("id") is not None
+    ]
+    return {
+        source_key: _tracked_topic_ids_for_measurement(topic_ids, source_key)
+        for source_key in TRACKED_MEASUREMENT_SOURCE_SQL
+    }
+
+
+def _source_enabled_for_topic(
+    topic: dict[str, Any],
+    source_key: str,
+    tracked_topics_by_source: dict[str, set[int]],
+) -> bool:
+    topic_id = topic.get("id")
+    tracked_topic_ids = tracked_topics_by_source.get(source_key)
+    if tracked_topic_ids is not None:
+        return topic_id in tracked_topic_ids
+
+    required_config_keys = CONFIG_GATED_MEASUREMENT_SOURCES.get(source_key)
+    if required_config_keys:
+        return _topic_has_source_config(topic, *required_config_keys)
+
+    return True
+
+
+def _eligible_measurement_sources_for_topic(
+    topic: dict[str, Any],
+    source_entries: list[tuple[str, Any]],
+    tracked_topics_by_source: dict[str, set[int]],
+) -> list[tuple[str, Any]]:
+    return [
+        (source_key, source)
+        for source_key, source in source_entries
+        if _source_enabled_for_topic(topic, source_key, tracked_topics_by_source)
+    ]
 
 
 def _fresh_results(target_date: date, quick: bool) -> dict[str, Any]:
@@ -294,37 +412,40 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
     else:
         active_topics = get_active_topics()
 
+    tracked_topics_by_source = _build_measurement_eligibility(active_topics)
+
     # Sources grouped by concurrency safety:
     # - rate_limited: share API quotas, run one-topic-at-a-time
     # - fast: DB-only or generous APIs, safe to parallelize across topics
     rate_limited_sources = [
-        GoogleTrendsSource(),
-        RedditSource(),
-        AO3Source(),
-        GoodreadsSource(),
-        KeepaBsrSource(),
-        ThreadsSource(),
+        ("google_trends", GoogleTrendsSource()),
+        ("reddit", RedditSource()),
+        ("ao3", AO3Source()),
+        ("goodreads", GoodreadsSource()),
+        ("keepa", KeepaBsrSource()),
+        ("threads", ThreadsSource()),
     ]
     fast_sources = [
-        KindleSource(),
-        WikipediaSource(),
-        BlueskySource(),
-        TumblrSource(),
-        OpenLibrarySource(),
-        TikTokSource(),
-        InstagramSource(),
-        ArcticShiftSource(),
-        TMDBSource(),
-        GoogleBooksSource(),
+        ("kindle", KindleSource()),
+        ("wikipedia", WikipediaSource()),
+        ("bluesky", BlueskySource()),
+        ("tumblr", TumblrSource()),
+        ("openlibrary", OpenLibrarySource()),
+        ("tiktok", TikTokSource()),
+        ("instagram", InstagramSource()),
+        ("arctic_shift", ArcticShiftSource()),
+        ("tmdb", TMDBSource()),
+        ("google_books", GoogleBooksSource()),
     ]
     total_metrics = 0
+    measured_topic_ids: set[int] = set()
 
-    def measure_topic(topic, sources_list):
+    def measure_topic(topic, source_entries):
         topic_id = topic["id"]
         topic_slug = topic["slug"]
         aliases = topic.get("aliases") or []
         count = 0
-        for source in sources_list:
+        for _, source in source_entries:
             source_name = source.__class__.__name__
             try:
                 metrics = source.measure(topic_id, topic_slug, aliases)
@@ -341,14 +462,37 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
 
     # Run rate-limited sources sequentially per topic
     for topic in active_topics:
-        total_metrics += measure_topic(topic, rate_limited_sources)
+        eligible_sources = _eligible_measurement_sources_for_topic(
+            topic,
+            rate_limited_sources,
+            tracked_topics_by_source,
+        )
+        if eligible_sources:
+            measured_topic_ids.add(int(topic["id"]))
+            total_metrics += measure_topic(topic, eligible_sources)
 
     # Run fast sources in parallel across topics (max 4 threads)
     with ThreadPoolExecutor(max_workers=4) as executor:
         futures = {
-            executor.submit(measure_topic, topic, fast_sources): topic
+            executor.submit(
+                measure_topic,
+                topic,
+                eligible_sources,
+            ): topic
             for topic in active_topics
+            if (
+                eligible_sources := _eligible_measurement_sources_for_topic(
+                    topic,
+                    fast_sources,
+                    tracked_topics_by_source,
+                )
+            )
         }
+        measured_topic_ids.update(
+            int(topic["id"])
+            for topic in futures.values()
+            if topic.get("id") is not None
+        )
         for future in as_completed(futures):
             topic = futures[future]
             try:
@@ -360,7 +504,8 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
                 )
 
     return {
-        "topics_measured": len(active_topics),
+        "topics_considered": len(active_topics),
+        "topics_measured": len(measured_topic_ids),
         "metrics_stored": total_metrics,
     }
 

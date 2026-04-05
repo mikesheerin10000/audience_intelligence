@@ -3,6 +3,10 @@ from datetime import date
 from jobs import daily_discovery
 
 
+def _normalize_sql(sql: str) -> str:
+    return " ".join(sql.split())
+
+
 def test_run_triage_phase_uses_30_day_window(monkeypatch):
     captured = {}
 
@@ -57,3 +61,185 @@ def test_run_tiktok_discovery_phase_persists_tiktok_book_alerts(monkeypatch):
         "store_alerts": True,
     }
     assert payload == {"count": 2, "book_alerts": 1}
+
+
+def test_run_measurement_phase_gates_sources_by_backing_config_and_tracking(
+    monkeypatch,
+):
+    topics = [
+        {
+            "id": 1,
+            "slug": "plain-topic",
+            "aliases": [],
+            "source_config": {},
+        },
+        {
+            "id": 2,
+            "slug": "configured-topic",
+            "aliases": ["configured alias"],
+            "source_config": {
+                "goodreads": {"book_id": "123"},
+                "arctic_shift": {"subreddits": ["Fantasy"]},
+            },
+        },
+    ]
+    monkeypatch.setattr(daily_discovery, "get_active_topics", lambda: topics)
+    monkeypatch.setattr(daily_discovery, "store_metrics", lambda metrics: None)
+
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "FROM kindle_category" in normalized:
+            return [{"topic_id": 2}]
+        if "FROM reddit_community" in normalized:
+            return []
+        if "FROM tiktok_hashtag_group" in normalized:
+            return []
+        if "FROM instagram_hashtag_group" in normalized:
+            return []
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(daily_discovery, "execute_query", fake_query)
+
+    calls = []
+
+    def source_factory(source_name):
+        class FakeSource:
+            def measure(self, topic_id, topic_slug, aliases):
+                calls.append((source_name, topic_id, topic_slug, tuple(aliases)))
+                return []
+
+        return FakeSource
+
+    source_names = {
+        "GoogleTrendsSource": "google_trends",
+        "RedditSource": "reddit",
+        "AO3Source": "ao3",
+        "GoodreadsSource": "goodreads",
+        "KeepaBsrSource": "keepa",
+        "ThreadsSource": "threads",
+        "KindleSource": "kindle",
+        "WikipediaSource": "wikipedia",
+        "BlueskySource": "bluesky",
+        "TumblrSource": "tumblr",
+        "OpenLibrarySource": "openlibrary",
+        "TikTokSource": "tiktok",
+        "InstagramSource": "instagram",
+        "ArcticShiftSource": "arctic_shift",
+        "TMDBSource": "tmdb",
+        "GoogleBooksSource": "google_books",
+    }
+    for attr_name, source_name in source_names.items():
+        monkeypatch.setattr(
+            daily_discovery,
+            attr_name,
+            source_factory(source_name),
+        )
+
+    payload = daily_discovery.run_measurement_phase(quick=False)
+
+    assert payload["topics_considered"] == 2
+    assert payload["topics_measured"] == 2
+
+    assert ("google_trends", 1, "plain-topic", ()) in calls
+    assert ("google_trends", 2, "configured-topic", ("configured alias",)) in calls
+
+    assert ("kindle", 1, "plain-topic", ()) not in calls
+    assert ("kindle", 2, "configured-topic", ("configured alias",)) in calls
+
+    assert ("arctic_shift", 1, "plain-topic", ()) not in calls
+    assert ("arctic_shift", 2, "configured-topic", ("configured alias",)) in calls
+
+    assert ("goodreads", 1, "plain-topic", ()) not in calls
+    assert ("goodreads", 2, "configured-topic", ("configured alias",)) in calls
+
+    assert ("reddit", 1, "plain-topic", ()) not in calls
+    assert ("reddit", 2, "configured-topic", ("configured alias",)) not in calls
+
+
+def test_run_measurement_phase_skips_source_config_with_only_empty_values(monkeypatch):
+    topics = [
+        {
+            "id": 1,
+            "slug": "placeholder-topic",
+            "aliases": [],
+            "source_config": {
+                "goodreads": {"book_id": None},
+                "arctic_shift": {"subreddits": []},
+            },
+        }
+    ]
+    monkeypatch.setattr(daily_discovery, "get_active_topics", lambda: topics)
+    monkeypatch.setattr(daily_discovery, "store_metrics", lambda metrics: None)
+    monkeypatch.setattr(
+        daily_discovery,
+        "execute_query",
+        lambda sql, params=None: [],
+    )
+
+    calls = []
+
+    def source_factory(source_name):
+        class FakeSource:
+            def measure(self, topic_id, topic_slug, aliases):
+                calls.append((source_name, topic_id, topic_slug, tuple(aliases)))
+                return []
+
+        return FakeSource
+
+    monkeypatch.setattr(
+        daily_discovery,
+        "GoogleTrendsSource",
+        source_factory("google_trends"),
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "GoodreadsSource",
+        source_factory("goodreads"),
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "ArcticShiftSource",
+        source_factory("arctic_shift"),
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "RedditSource",
+        source_factory("reddit"),
+    )
+    monkeypatch.setattr(daily_discovery, "AO3Source", source_factory("ao3"))
+    monkeypatch.setattr(daily_discovery, "KeepaBsrSource", source_factory("keepa"))
+    monkeypatch.setattr(daily_discovery, "ThreadsSource", source_factory("threads"))
+    monkeypatch.setattr(daily_discovery, "KindleSource", source_factory("kindle"))
+    monkeypatch.setattr(
+        daily_discovery,
+        "WikipediaSource",
+        source_factory("wikipedia"),
+    )
+    monkeypatch.setattr(daily_discovery, "BlueskySource", source_factory("bluesky"))
+    monkeypatch.setattr(daily_discovery, "TumblrSource", source_factory("tumblr"))
+    monkeypatch.setattr(
+        daily_discovery,
+        "OpenLibrarySource",
+        source_factory("openlibrary"),
+    )
+    monkeypatch.setattr(daily_discovery, "TikTokSource", source_factory("tiktok"))
+    monkeypatch.setattr(
+        daily_discovery,
+        "InstagramSource",
+        source_factory("instagram"),
+    )
+    monkeypatch.setattr(daily_discovery, "TMDBSource", source_factory("tmdb"))
+    monkeypatch.setattr(
+        daily_discovery,
+        "GoogleBooksSource",
+        source_factory("google_books"),
+    )
+
+    payload = daily_discovery.run_measurement_phase(quick=False)
+
+    assert payload["topics_considered"] == 1
+    assert payload["topics_measured"] == 1
+
+    assert ("google_trends", 1, "placeholder-topic", ()) in calls
+    assert ("goodreads", 1, "placeholder-topic", ()) not in calls
+    assert ("arctic_shift", 1, "placeholder-topic", ()) not in calls
