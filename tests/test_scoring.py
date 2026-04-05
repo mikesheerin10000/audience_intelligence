@@ -122,7 +122,9 @@ class TestScoringPersistence(unittest.TestCase):
             writes.append(params)
             return []
 
-        with patch.object(cross_platform, "execute_write", side_effect=fake_execute_write):
+        with patch.object(
+            cross_platform, "execute_write", side_effect=fake_execute_write
+        ):
             cross_platform.save_scores(
                 [
                     {

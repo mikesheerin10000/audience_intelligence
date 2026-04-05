@@ -133,7 +133,9 @@ def _load_historical_scores(topic_ids, score_dates):
     }
 
 
-def score_all_topics(score_date, progress_callback: Callable[[dict], None] | None = None):
+def score_all_topics(
+    score_date, progress_callback: Callable[[dict], None] | None = None
+):
     topics = execute_query(
         "SELECT id FROM topic WHERE status IN ('active', 'watching') ORDER BY id"
     )

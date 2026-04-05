@@ -149,7 +149,9 @@ class TestBatchVelocityLoading(unittest.TestCase):
                 },
             ]
 
-        with patch.object(spike_detector, "execute_query", side_effect=fake_execute_query):
+        with patch.object(
+            spike_detector, "execute_query", side_effect=fake_execute_query
+        ):
             result = compute_all_velocities_for_topics([1, 2], date(2026, 1, 15))
 
         assert len(calls) == 1

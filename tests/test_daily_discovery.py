@@ -253,7 +253,9 @@ def test_run_daily_pipeline_discovery_mode_runs_only_scout_phases(monkeypatch):
     monkeypatch.setattr(
         daily_discovery,
         "set_json_config",
-        lambda key, payload: checkpoints.append({"key": key, "payload": payload.copy()}),
+        lambda key, payload: checkpoints.append(
+            {"key": key, "payload": payload.copy()}
+        ),
     )
     monkeypatch.setattr(daily_discovery, "_cleanup_old_checkpoints", lambda: 0)
     monkeypatch.setattr(
@@ -386,7 +388,9 @@ def test_run_scoring_phase_persists_progress_checkpoints(monkeypatch):
             }
         )
 
-    monkeypatch.setattr(daily_discovery.cross_platform, "run_daily_scoring", fake_run_daily_scoring)
+    monkeypatch.setattr(
+        daily_discovery.cross_platform, "run_daily_scoring", fake_run_daily_scoring
+    )
     monkeypatch.setattr(daily_discovery, "_save_checkpoint", fake_save_checkpoint)
 
     results = {"scoring": {"status": "pending"}}

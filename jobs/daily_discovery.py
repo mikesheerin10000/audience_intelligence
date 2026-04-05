@@ -318,9 +318,7 @@ def _final_pipeline_status(results: dict[str, Any]) -> str:
     ]
     if any(status == "error" for status in statuses):
         return "complete_with_errors"
-    if all(
-        status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses
-    ):
+    if all(status in {"ok", "skipped", "skipped_quick_mode"} for status in statuses):
         return "complete"
     return "partial"
 
@@ -540,6 +538,7 @@ def run_scoring_phase(
 ) -> dict[str, Any]:
     progress_callback = None
     if checkpoint_key is not None and checkpoint is not None and results is not None:
+
         def progress_callback(progress: dict[str, Any]) -> None:
             results["scoring"] = {"status": "running", **progress}
             _save_checkpoint(checkpoint_key, checkpoint, results, status="running")

@@ -65,7 +65,11 @@ def get_metric_history(
 
 def _all_scoring_metric_names() -> list[str]:
     return sorted(
-        {metric_name for metrics in METRIC_SOURCE_MAP.values() for metric_name in metrics}
+        {
+            metric_name
+            for metrics in METRIC_SOURCE_MAP.values()
+            for metric_name in metrics
+        }
     )
 
 
@@ -114,12 +118,12 @@ def _get_metric_history_from_index(
     source: str,
     metric_name: str,
 ) -> list[float]:
-    rows = (
-        history_index.get(topic_id, {})
-        .get(source, {})
-        .get(metric_name, [])
-    )
-    return [float(row["metric_value"]) for row in rows if row.get("metric_value") is not None]
+    rows = history_index.get(topic_id, {}).get(source, {}).get(metric_name, [])
+    return [
+        float(row["metric_value"])
+        for row in rows
+        if row.get("metric_value") is not None
+    ]
 
 
 def _check_breakout_from_index(
@@ -128,11 +132,7 @@ def _check_breakout_from_index(
     source: str,
     as_of_date: date,
 ) -> bool:
-    rows = (
-        history_index.get(topic_id, {})
-        .get(source, {})
-        .get("breakout_flag", [])
-    )
+    rows = history_index.get(topic_id, {}).get(source, {}).get("breakout_flag", [])
     for row in rows:
         if row.get("snapshot_date") != as_of_date:
             continue
@@ -200,7 +200,11 @@ def compute_velocity(
             _get_metric_history_from_index(history_index, topic_id, source, metric_name)
             if history_index is not None
             else get_metric_history(
-                topic_id, source, metric_name, days=SCORING_HISTORY_DAYS, as_of_date=as_of_date
+                topic_id,
+                source,
+                metric_name,
+                days=SCORING_HISTORY_DAYS,
+                as_of_date=as_of_date,
             )
         )
         bonus = min(5.0, len(history) * 0.5)
@@ -210,7 +214,11 @@ def compute_velocity(
         _get_metric_history_from_index(history_index, topic_id, source, metric_name)
         if history_index is not None
         else get_metric_history(
-            topic_id, source, metric_name, days=SCORING_HISTORY_DAYS, as_of_date=as_of_date
+            topic_id,
+            source,
+            metric_name,
+            days=SCORING_HISTORY_DAYS,
+            as_of_date=as_of_date,
         )
     )
 
@@ -376,9 +384,13 @@ def compute_all_velocities(
     return results
 
 
-def compute_all_velocities_for_topics(topic_ids: list[int], as_of_date: date) -> dict[int, dict]:
+def compute_all_velocities_for_topics(
+    topic_ids: list[int], as_of_date: date
+) -> dict[int, dict]:
     history_index = _load_metric_history_index(topic_ids, as_of_date)
     return {
-        topic_id: compute_all_velocities(topic_id, as_of_date, history_index=history_index)
+        topic_id: compute_all_velocities(
+            topic_id, as_of_date, history_index=history_index
+        )
         for topic_id in topic_ids
     }
