@@ -137,9 +137,7 @@ def _has_meaningful_topic_source_value(value: object) -> bool:
     if isinstance(value, list):
         return any(_has_meaningful_topic_source_value(item) for item in value)
     if isinstance(value, dict):
-        return any(
-            _has_meaningful_topic_source_value(item) for item in value.values()
-        ) or any(isinstance(key, str) and key.strip() for key in value.keys())
+        return any(_has_meaningful_topic_source_value(item) for item in value.values())
     return False
 
 
@@ -440,6 +438,7 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
         ("google_books", GoogleBooksSource()),
     ]
     total_metrics = 0
+    measured_topic_ids: set[int] = set()
 
     def measure_topic(topic, source_entries):
         topic_id = topic["id"]
@@ -469,6 +468,7 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
             tracked_topics_by_source,
         )
         if eligible_sources:
+            measured_topic_ids.add(int(topic["id"]))
             total_metrics += measure_topic(topic, eligible_sources)
 
     # Run fast sources in parallel across topics (max 4 threads)
@@ -488,6 +488,9 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
                 )
             )
         }
+        measured_topic_ids.update(
+            int(topic["id"]) for topic in futures.values() if topic.get("id") is not None
+        )
         for future in as_completed(futures):
             topic = futures[future]
             try:
@@ -499,7 +502,8 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
                 )
 
     return {
-        "topics_measured": len(active_topics),
+        "topics_considered": len(active_topics),
+        "topics_measured": len(measured_topic_ids),
         "metrics_stored": total_metrics,
     }
 
