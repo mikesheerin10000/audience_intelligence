@@ -489,7 +489,9 @@ def run_measurement_phase(quick: bool) -> dict[str, Any]:
             )
         }
         measured_topic_ids.update(
-            int(topic["id"]) for topic in futures.values() if topic.get("id") is not None
+            int(topic["id"])
+            for topic in futures.values()
+            if topic.get("id") is not None
         )
         for future in as_completed(futures):
             topic = futures[future]
