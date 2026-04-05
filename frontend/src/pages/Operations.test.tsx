@@ -65,6 +65,11 @@ const emptyJson = (body: unknown = {}) =>
     }),
   );
 
+function todayInputValue() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 describe("Operations alert rescue", () => {
   let fetchSpy: ReturnType<typeof vi.spyOn>;
 
@@ -91,6 +96,9 @@ describe("Operations alert rescue", () => {
       if (url.includes("/api/system/api-keys")) return emptyJson({ missing: [] });
       if (url.includes("/api/operations/alerts/rescue") && method === "POST") {
         return emptyJson({ job_id: "job-rescue-123" });
+      }
+      if (url.includes("/api/operations/pipeline") && method === "POST") {
+        return emptyJson({ job_id: "job-pipeline-123" });
       }
       if (url.includes("/api/operations/tiktok/keyword-repair") && method === "POST") {
         return emptyJson({ job_id: "job-tiktok-repair-123" });
@@ -267,6 +275,62 @@ describe("Operations alert rescue", () => {
     });
 
     expect(screen.queryByTestId("job-console")).toBeNull();
+  });
+
+  it("posts discovery scout options and opens the job console", async () => {
+    renderPage(adminUser);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Run Discovery Scout" })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Run Discovery Scout" }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "http://localhost:8000/api/operations/pipeline",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "include",
+          body: JSON.stringify({
+            date: todayInputValue(),
+            mode: "discovery",
+          }),
+        }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(latestJobId).toBe("job-pipeline-123");
+      expect(screen.getByTestId("job-console")).toBeTruthy();
+    });
+  });
+
+  it("posts refresh scoring options and keeps fallback pipeline controls visible", async () => {
+    renderPage(adminUser);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Run Refresh / Scoring" })).toBeTruthy();
+    });
+
+    expect(screen.getByRole("button", { name: "Run Full Pipeline" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Quick (measure + score only)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Run Refresh / Scoring" }));
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "http://localhost:8000/api/operations/pipeline",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "include",
+          body: JSON.stringify({
+            date: todayInputValue(),
+            mode: "refresh",
+          }),
+        }),
+      );
+    });
   });
 
   it("posts TikTok keyword repair options and opens the job console", async () => {
