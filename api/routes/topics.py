@@ -18,6 +18,10 @@ from api.helpers import (
 from api.jobs import start_job
 from api.routes.tiktok.keywords import topic_keyword_top_posts_by_date
 from engine.corroboration import build_display_ai_digest
+from engine.topic_corroboration import (
+    TRACKED_CORROBORATION_SOURCES,
+    build_current_topic_corroboration,
+)
 from scripts.prune_topic_sources import live_source_config, normalized_snapshot_sources
 
 logger = logging.getLogger(__name__)
@@ -127,6 +131,26 @@ def _topic_web_intel(topic_id: int) -> dict[str, object | None]:
         "ai_corroboration": corroboration if isinstance(corroboration, dict) else None,
         "web_intel_summary": row.get("web_intel_summary"),
     }
+
+
+def _topic_current_corroboration(topic_id: int) -> dict[str, object | None]:
+    rows = _safe_query(
+        """
+        SELECT DISTINCT ON (source, metric_name)
+               source,
+               metric_name,
+               metric_value,
+               metadata,
+               snapshot_date,
+               captured_at
+        FROM signal_snapshot
+        WHERE topic_id = %s
+          AND source = ANY(%s)
+        ORDER BY source, metric_name, snapshot_date DESC, captured_at DESC
+        """,
+        [topic_id, list(TRACKED_CORROBORATION_SOURCES)],
+    )
+    return build_current_topic_corroboration(rows)
 
 
 def _tiktok_keyword_metric_rows(
@@ -323,6 +347,17 @@ def get_topic(topic_id: int):
         )
     topic.update(_topic_book_note(_topic_primary_asin(topic.get("source_config"))))
     topic.update(_topic_web_intel(topic_id))
+    current_corroboration = _topic_current_corroboration(topic_id)
+    topic.update(current_corroboration)
+    if current_corroboration.get("current_corroboration"):
+        topic["current_ai_corroboration"] = current_corroboration[
+            "current_corroboration"
+        ]
+        topic["current_ai_digest"] = build_display_ai_digest(
+            "",
+            "",
+            current_corroboration["current_corroboration"],
+        )
     return topic
 
 

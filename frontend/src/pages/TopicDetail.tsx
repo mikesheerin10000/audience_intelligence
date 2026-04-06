@@ -918,12 +918,21 @@ export default function TopicDetailPage() {
       configuredSourceIds.has(source.id) || sourceHasData(source.id)
     ))
   ), [configuredSourceIds, sourceHasData]);
-  const aiBriefCorroboration = topic?.ai_corroboration ?? linkedAlert?.corroboration ?? null;
+  const aiBriefCorroboration =
+    topic?.current_ai_corroboration
+    ?? topic?.ai_corroboration
+    ?? linkedAlert?.corroboration
+    ?? null;
   const aiBrief = renderableAiBrief({
-    aiDigest: topic?.ai_digest ?? linkedAlert?.corroboration?.ai_digest,
+    aiDigest:
+      topic?.current_ai_digest
+      ?? topic?.ai_digest
+      ?? linkedAlert?.corroboration?.ai_digest,
     corroboration: aiBriefCorroboration,
     hiddenSources: ["reddit"],
   });
+  const hasCurrentCorroboration =
+    hasVisibleCorroborationSources(topic?.current_corroboration, []);
   const hasLinkedAlertCorroboration =
     hasVisibleCorroborationSources(linkedAlert?.corroboration, ["reddit"]);
   const errorDisplay = topicErrorDisplay(error);
@@ -1073,6 +1082,20 @@ export default function TopicDetailPage() {
 
       <AiBriefCard summary={aiBrief.text} sourceCount={aiBrief.sourceCount} />
 
+      {hasCurrentCorroboration && (
+        <div className="card" style={{ marginBottom: "1rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", alignItems: "baseline", marginBottom: "0.5rem" }}>
+            <strong>Current corroboration</strong>
+            {topic?.current_corroboration_updated_at && (
+              <span className="muted" style={{ fontSize: "0.8rem" }}>
+                Refreshed {relativeDate(topic.current_corroboration_updated_at)}
+              </span>
+            )}
+          </div>
+          <AlertCorroborationSection corroboration={topic?.current_corroboration} />
+        </div>
+      )}
+
       {(topic?.web_intel_summary || webIntelLoading) && (
         <div className="card" style={{ marginBottom: "1rem" }}>
           <strong>Web Intelligence</strong>
@@ -1100,6 +1123,10 @@ export default function TopicDetailPage() {
 
       {linkedAlert && hasLinkedAlertCorroboration && (
         <div className="card" style={{ marginBottom: "1rem" }}>
+          <strong>Promotion snapshot</strong>
+          <p className="muted" style={{ margin: "0.4rem 0 0.75rem" }}>
+            Original corroboration captured when this finding was reviewed.
+          </p>
           <AlertCorroborationSection
             corroboration={linkedAlert.corroboration}
             hiddenSources={["reddit"]}

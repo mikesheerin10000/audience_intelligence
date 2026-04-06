@@ -12,6 +12,7 @@ export const CORR_SOURCE_LABELS: Record<string, string> = {
   serpapi_organic: "Google Search",
   wikipedia: "Wikipedia",
   reddit: "Reddit",
+  goodreads: "Goodreads",
   tiktok: "TikTok",
   instagram: "Instagram",
   kindle: "Kindle BSR",
@@ -116,6 +117,10 @@ function summarizeVisibleSource(key: string, value: unknown): string | null {
     case "reddit":
       return data.recent_posts != null
         ? `Reddit shows ${String(data.recent_posts)} posts across ${String(data.unique_subreddits ?? 0)} subreddits.`
+        : null;
+    case "goodreads":
+      return data.total_reviews != null || data.total_ratings != null
+        ? `Goodreads shows ${Number(data.total_reviews ?? 0).toLocaleString()} reviews and ${Number(data.total_ratings ?? 0).toLocaleString()} ratings.`
         : null;
     case "tiktok":
       return data.recent_posts != null
