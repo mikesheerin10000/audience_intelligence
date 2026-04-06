@@ -198,6 +198,54 @@ def test_run_shared_kindle_scan_reports_book_progress_within_category(monkeypatc
     )
 
 
+def test_run_shared_kindle_scan_refreshes_display_categories_for_touched_books(
+    monkeypatch,
+):
+    import scripts.scan_kindle_categories as scan_script
+
+    refreshed: list[set[int]] = []
+
+    monkeypatch.setattr(
+        scan_script,
+        "execute_query",
+        lambda *args, **kwargs: [{"cnt": 0}],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_best_sellers",
+        lambda node_id: ["ASIN-1", "ASIN-2"],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "fetch_products_batch",
+        lambda asins: [
+            {"asin": asin, "title": asin, "author": "A", "csv": []} for asin in asins
+        ],
+    )
+    monkeypatch.setattr(
+        scan_script,
+        "upsert_book",
+        lambda product, price: 101 if product["asin"] == "ASIN-1" else 202,
+    )
+    monkeypatch.setattr(scan_script, "insert_ranking", lambda *args, **kwargs: None)
+    monkeypatch.setattr(scan_script, "store_bsr_history", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(scan_script.time, "sleep", lambda *_args: None)
+    monkeypatch.setattr(
+        scan_script,
+        "_refresh_precomputed_display_categories",
+        lambda book_ids: refreshed.append(set(book_ids)),
+    )
+
+    summary = scan_script.run_shared_kindle_scan(
+        [{"id": 1, "amazon_node_id": "node-1", "category_name": "Cat One"}],
+        top_n=2,
+        progress_sender=None,
+    )
+
+    assert summary["status"] == "ok"
+    assert refreshed == [{101, 202}]
+
+
 def test_run_shared_kindle_scan_keeps_progress_continuous_between_categories(
     monkeypatch,
 ):

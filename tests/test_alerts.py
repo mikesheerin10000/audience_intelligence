@@ -1,5 +1,5 @@
 from api.routes import alerts
-from api.services import kindle_categories
+from api.services import kindle_books, kindle_categories
 
 
 def _normalize_sql(sql: str) -> str:
@@ -160,6 +160,11 @@ def test_list_alerts_sorts_kindle_results_by_normalized_category(monkeypatch):
 
     monkeypatch.setattr(alerts, "_safe_query", fake_query)
     monkeypatch.setattr(
+        kindle_books,
+        "_stored_display_categories_for_book_ids",
+        lambda book_ids: {},
+    )
+    monkeypatch.setattr(
         kindle_categories,
         "_tracked_category_names_for_book_ids",
         lambda book_ids: {277: "Thrillers", 100: "Fantasy"},
@@ -199,6 +204,11 @@ def test_list_alerts_filters_kindle_results_by_normalized_category(monkeypatch):
         ]
 
     monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        kindle_books,
+        "_stored_display_categories_for_book_ids",
+        lambda book_ids: {},
+    )
     monkeypatch.setattr(
         kindle_categories,
         "_tracked_category_names_for_book_ids",
