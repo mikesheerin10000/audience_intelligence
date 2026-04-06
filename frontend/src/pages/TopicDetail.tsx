@@ -918,9 +918,16 @@ export default function TopicDetailPage() {
       configuredSourceIds.has(source.id) || sourceHasData(source.id)
     ))
   ), [configuredSourceIds, sourceHasData]);
-  const aiBriefCorroboration = topic?.ai_corroboration ?? linkedAlert?.corroboration ?? null;
+  const aiBriefCorroboration =
+    topic?.current_ai_corroboration
+    ?? topic?.ai_corroboration
+    ?? linkedAlert?.corroboration
+    ?? null;
   const aiBrief = renderableAiBrief({
-    aiDigest: topic?.ai_digest ?? linkedAlert?.corroboration?.ai_digest,
+    aiDigest:
+      topic?.current_ai_digest
+      ?? topic?.ai_digest
+      ?? linkedAlert?.corroboration?.ai_digest,
     corroboration: aiBriefCorroboration,
     hiddenSources: ["reddit"],
   });

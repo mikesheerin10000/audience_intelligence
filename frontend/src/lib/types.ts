@@ -26,6 +26,8 @@ export type TopicDetail = {
   book_note_updated_at: string | null;
   ai_digest: string | null;
   ai_corroboration?: Record<string, unknown> | null;
+  current_ai_digest?: string | null;
+  current_ai_corroboration?: Record<string, unknown> | null;
   current_corroboration?: Record<string, unknown> | null;
   current_corroboration_updated_at?: string | null;
   web_intel_alert_id: number | null;

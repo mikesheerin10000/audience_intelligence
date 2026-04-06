@@ -39,6 +39,8 @@ function buildTopicResponse(overrides: Record<string, unknown> = {}) {
     book_note_updated_at: "2026-03-14T12:05:00+00:00",
     ai_digest: null,
     ai_corroboration: null,
+    current_ai_digest: null,
+    current_ai_corroboration: null,
     current_corroboration: null,
     current_corroboration_updated_at: null,
     web_intel_alert_id: null,
@@ -211,11 +213,17 @@ describe("TopicDetail book notes", () => {
       if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
         return jsonResponse(buildTopicResponse({
           ai_digest: "Goodreads shows 9,412 reviews and 512,881 ratings with an average rating of 4.58.",
-          ai_corroboration: {
+          current_ai_digest: "Goodreads shows 9,412 reviews and 512,881 ratings with an average rating of 4.58.",
+          current_ai_corroboration: {
             goodreads: {
               total_reviews: 9412,
               total_ratings: 512881,
               avg_rating: 4.58,
+            },
+          },
+          ai_corroboration: {
+            web_intel: {
+              buzz_summary: "Historical promotion snapshot.",
             },
           },
           current_corroboration: {
@@ -241,6 +249,55 @@ describe("TopicDetail book notes", () => {
     expect(screen.getByText("Goodreads")).toBeTruthy();
     expect(screen.getByText("Reviews:")).toBeTruthy();
     expect(screen.getByText("512,881")).toBeTruthy();
+  });
+
+  it("keeps the historical alert AI brief fields separate from the current AI brief", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          ai_digest: "Historical promotion snapshot.",
+          ai_corroboration: {
+            web_intel: {
+              buzz_summary: "Historical promotion snapshot.",
+            },
+          },
+          current_ai_digest: "Current tracked corroboration summary.",
+          current_ai_corroboration: {
+            google_trends: {
+              recent_avg: 58,
+            },
+          },
+          current_corroboration: {
+            google_trends: {
+              recent_avg: 58,
+            },
+          },
+          current_corroboration_updated_at: "2026-04-05T02:20:00+00:00",
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Current tracked corroboration summary.")).toBeTruthy();
+    expect(screen.queryByText("Historical promotion snapshot.")).toBeNull();
   });
 
   it("shows a friendlier archived-topic message when detail history was pruned", async () => {

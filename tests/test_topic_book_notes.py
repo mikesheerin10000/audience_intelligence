@@ -12,6 +12,7 @@ def test_topic_detail_includes_book_note_for_primary_asin_from_dict(monkeypatch)
     note_updated_at = datetime(2026, 3, 14, 18, 0, tzinfo=timezone.utc)
 
     def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
         if "FROM topic" in sql:
             return [
                 {
@@ -35,9 +36,19 @@ def test_topic_detail_includes_book_note_for_primary_asin_from_dict(monkeypatch)
                     "updated_at": datetime(2026, 3, 14, 12, 0, tzinfo=timezone.utc),
                 }
             ]
-        if "FROM signal_snapshot" in sql:
+        if (
+            "FROM signal_snapshot" in normalized
+            and "GROUP BY source" in normalized
+            and "COUNT(*) AS source_count" in normalized
+        ):
             assert params == [3380]
             return [{"source": "kindle", "source_count": 3}]
+        if (
+            "FROM signal_snapshot" in normalized
+            and "DISTINCT ON (source, metric_name)" in normalized
+        ):
+            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
+            return []
         if "FROM kindle_book" in sql:
             assert params == ["A000FIRST"]
             return [
@@ -64,6 +75,7 @@ def test_topic_detail_includes_book_note_for_primary_asin_from_dict(monkeypatch)
 
 def test_topic_detail_returns_null_book_note_fields_without_kindle_asin(monkeypatch):
     def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
         if "FROM topic" in sql:
             return [
                 {
@@ -80,9 +92,19 @@ def test_topic_detail_returns_null_book_note_fields_without_kindle_asin(monkeypa
                     "updated_at": datetime(2026, 3, 14, 12, 0, tzinfo=timezone.utc),
                 }
             ]
-        if "FROM signal_snapshot" in sql:
+        if (
+            "FROM signal_snapshot" in normalized
+            and "GROUP BY source" in normalized
+            and "COUNT(*) AS source_count" in normalized
+        ):
             assert params == [3380]
             return [{"source": "kindle", "source_count": 3}]
+        if (
+            "FROM signal_snapshot" in normalized
+            and "DISTINCT ON (source, metric_name)" in normalized
+        ):
+            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
+            return []
         if "FROM kindle_book" in sql:
             raise AssertionError(
                 "topic without a keepa asin should not query kindle_book"
@@ -578,6 +600,7 @@ def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
     note_updated_at = datetime(2026, 3, 14, 18, 0, tzinfo=timezone.utc)
 
     def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
         if "FROM topic" in sql:
             return [
                 {
@@ -600,9 +623,19 @@ def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
                     "updated_at": datetime(2026, 3, 14, 12, 0, tzinfo=timezone.utc),
                 }
             ]
-        if "FROM signal_snapshot" in sql:
+        if (
+            "FROM signal_snapshot" in normalized
+            and "GROUP BY source" in normalized
+            and "COUNT(*) AS source_count" in normalized
+        ):
             assert params == [3380]
             return [{"source": "kindle", "source_count": 3}]
+        if (
+            "FROM signal_snapshot" in normalized
+            and "DISTINCT ON (source, metric_name)" in normalized
+        ):
+            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
+            return []
         if "FROM kindle_book" in sql:
             return [
                 {

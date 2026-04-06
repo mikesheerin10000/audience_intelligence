@@ -8,7 +8,7 @@ from api.routes import topics as topics_route
 client = TestClient(app)
 
 
-def test_topic_detail_prefers_current_corroboration_over_linked_alert_snapshot(
+def test_topic_detail_keeps_linked_alert_ai_fields_and_adds_current_ai_fields(
     monkeypatch,
 ):
     def fake_query(sql, params=None):
@@ -42,7 +42,7 @@ def test_topic_detail_prefers_current_corroboration_over_linked_alert_snapshot(
             "FROM signal_snapshot" in normalized
             and "DISTINCT ON (source, metric_name)" in normalized
         ):
-            assert params == [3380]
+            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
             return [
                 {
                     "source": "goodreads",
@@ -89,11 +89,15 @@ def test_topic_detail_prefers_current_corroboration_over_linked_alert_snapshot(
 
     assert response.status_code == 200
     body = response.json()
+    assert body["ai_digest"] == "Older linked alert summary."
+    assert body["ai_corroboration"] == {
+        "web_intel": {"buzz_summary": "Older linked alert summary."}
+    }
     assert (
-        body["ai_digest"]
+        body["current_ai_digest"]
         == "Goodreads shows 9,412 reviews and 512,881 ratings with an average rating of 4.58."
     )
-    assert body["ai_corroboration"] == {
+    assert body["current_ai_corroboration"] == {
         "goodreads": {
             "total_reviews": 9412,
             "total_ratings": 512881,
@@ -103,7 +107,7 @@ def test_topic_detail_prefers_current_corroboration_over_linked_alert_snapshot(
             "source_api": "tracked_signal_snapshot",
         }
     }
-    assert body["current_corroboration"] == body["ai_corroboration"]
+    assert body["current_corroboration"] == body["current_ai_corroboration"]
     assert body["current_corroboration_updated_at"] == "2026-04-05T02:20:00+00:00"
     assert body["web_intel_summary"] == "Older linked alert summary."
     assert body["web_intel_alert_id"] == 24819

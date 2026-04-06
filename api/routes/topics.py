@@ -18,7 +18,10 @@ from api.helpers import (
 from api.jobs import start_job
 from api.routes.tiktok.keywords import topic_keyword_top_posts_by_date
 from engine.corroboration import build_display_ai_digest
-from engine.topic_corroboration import build_current_topic_corroboration
+from engine.topic_corroboration import (
+    TRACKED_CORROBORATION_SOURCES,
+    build_current_topic_corroboration,
+)
 from scripts.prune_topic_sources import live_source_config, normalized_snapshot_sources
 
 logger = logging.getLogger(__name__)
@@ -142,10 +145,10 @@ def _topic_current_corroboration(topic_id: int) -> dict[str, object | None]:
                captured_at
         FROM signal_snapshot
         WHERE topic_id = %s
-          AND source IN ('google_trends', 'reddit', 'wikipedia', 'goodreads')
+          AND source = ANY(%s)
         ORDER BY source, metric_name, snapshot_date DESC, captured_at DESC
         """,
-        [topic_id],
+        [topic_id, list(TRACKED_CORROBORATION_SOURCES)],
     )
     return build_current_topic_corroboration(rows)
 
@@ -347,8 +350,10 @@ def get_topic(topic_id: int):
     current_corroboration = _topic_current_corroboration(topic_id)
     topic.update(current_corroboration)
     if current_corroboration.get("current_corroboration"):
-        topic["ai_corroboration"] = current_corroboration["current_corroboration"]
-        topic["ai_digest"] = build_display_ai_digest(
+        topic["current_ai_corroboration"] = current_corroboration[
+            "current_corroboration"
+        ]
+        topic["current_ai_digest"] = build_display_ai_digest(
             "",
             "",
             current_corroboration["current_corroboration"],
