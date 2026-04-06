@@ -21,6 +21,9 @@ tracked.
   - Source-specific alert views / alert APIs: raw alert inventory, including `high` alerts that do not make the curated homepage shortlist
 - Triggered by: Spike detectors (Kindle BSR, TikTok book mentions)
 - Corroboration: Runs immediately at detection time for spiking books
+- Timing: new `high` / `medium` alerts can reach Agent Findings or Review Queue
+  as soon as the Kindle/TikTok scan+detection jobs finish; they do not wait for
+  the later refresh/scoring pipeline run
 - Auto-promote: When an alert triages as `high` or hits the Kindle-only auto-surface gate, it is automatically promoted to a tracked topic (gated by `AUTO_PROMOTE_HIGH`). The agent then spawns `resolve_sources` and `investigate` jobs to set up the topic.
 
 Important distinction:
@@ -41,6 +44,8 @@ Important distinction:
 - Triggered by: Measurement phase in daily pipeline (Step 5)
 - Only runs for topics with `status IN ('active', 'watching')` in the `topic` table
 - No corroboration -- these are raw metric snapshots per source
+- Operationally this is what `nightly-refresh` updates; it is separate from the
+  immediate discovery-alert corroboration/triage path above
 
 **Key distinction**: Discovery alerts can surface books that don't exist in the
 `topic` table at all. Portfolio signals only exist for tracked topics.
@@ -315,6 +320,8 @@ Recent book alerts can also be rescued outside the daily pipeline via
   (`refresh_corroboration`) before re-triage
 - `--dry-run` guardrail: no writes and no notifications (separate from live
   corroboration refresh mode)
+- UI path: Operations -> Alert Rescue -> `Refresh corroboration from live
+  providers`
 
 This is the intended recovery path for recent alerts that the initial detection
 or daily re-triage flow did not surface correctly. It is separate from
@@ -396,6 +403,17 @@ than one monolithic nightly full run:
 `uv run python -m jobs.daily_discovery --mode discovery` remains available as a
 manual discovery-scout run, but there is no separate `nightly-discovery-scout`
 Railway service configured at the moment.
+
+Operational note:
+- `nightly-kindle` and `nightly-tiktok` can already create corroborated,
+  triaged discovery alerts, so Agent Findings / Review Queue may change before
+  `nightly-refresh`
+- `nightly-refresh` should follow them if you want the freshest tracked-topic
+  metrics and scores, but it is not required for newly detected Kindle/TikTok
+  alerts to appear
+- There is no separate nightly corroboration-refresh service; live
+  re-corroboration is reserved for manual rescue because it can spend provider
+  quota quickly
 
 `--quick` remains a manual operator shortcut for measurement + scoring on topics
 that already have signal history. The full mode remains available for recovery
