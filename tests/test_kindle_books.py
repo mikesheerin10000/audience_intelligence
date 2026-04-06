@@ -18,7 +18,6 @@ def test_apply_kindle_alert_categories_uses_db_only_fallback_for_generic_rows(
         kindle_books.kindle_categories_service,
         "_tracked_category_names_for_book_ids",
         lambda book_ids: {277: "Thrillers"},
-        raising=False,
     )
 
     rows = [

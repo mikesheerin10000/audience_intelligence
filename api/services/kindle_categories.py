@@ -609,6 +609,12 @@ def _tracking_categories_for_book_ids(book_ids: list[int]) -> dict[int, str | No
 
 
 def _tracked_category_names_for_book_ids(book_ids: list[int]) -> dict[int, str | None]:
+    """Return the best stored tracked category label for each book.
+
+    This is the cheap fallback used by alert/dashboard list rendering. It
+    intentionally stays inside Postgres and does not attempt the richer Keepa
+    normalization path used by search/detail flows.
+    """
     if not book_ids:
         return {}
 
