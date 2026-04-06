@@ -383,13 +383,19 @@ From `jobs/daily_discovery.py:run_daily_pipeline()`:
 | 6 | Daily scoring (cross_platform) | Runs | Runs | Skipped | Runs |
 | 7 | Alert triage (re-score pending) | Runs | Runs | Skipped | Runs |
 
-Operationally, production should favor a small split schedule rather than one
-monolithic nightly full run:
+Operationally, Railway production currently uses a small split schedule rather
+than one monolithic nightly full run:
 
-- Kindle freshness via the dedicated Kindle scan/detect job
-- TikTok freshness via the dedicated TikTok scan/detect job
-- discovery scouting via `--mode discovery`
-- tracked-topic refresh via `--mode refresh`
+- `nightly-kindle` (`5 6 * * *`):
+  `uv run python -m scripts.scan_kindle_categories --all --top-n 100 --today-only --strict-today-only && uv run python -m scripts.detect_kindle_spikes --all`
+- `nightly-tiktok` (`45 6 * * *`):
+  `uv run python -m scripts.scan_tiktok_hashtags --all && uv run python -m scripts.detect_tiktok_spikes --all`
+- `nightly-refresh` (`50 7 * * *`):
+  `uv run python -m jobs.daily_discovery --mode refresh`
+
+`uv run python -m jobs.daily_discovery --mode discovery` remains available as a
+manual discovery-scout run, but there is no separate `nightly-discovery-scout`
+Railway service configured at the moment.
 
 `--quick` remains a manual operator shortcut for measurement + scoring on topics
 that already have signal history. The full mode remains available for recovery
