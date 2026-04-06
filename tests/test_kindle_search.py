@@ -214,7 +214,9 @@ def test_kindle_search_prefers_stored_display_category(monkeypatch):
         kindle_search_route,
         "_tracking_categories_for_book_ids",
         lambda _book_ids: (_ for _ in ()).throw(
-            AssertionError("fallback lookup should not run when display category exists")
+            AssertionError(
+                "fallback lookup should not run when display category exists"
+            )
         ),
     )
 

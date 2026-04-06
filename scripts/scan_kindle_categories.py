@@ -291,8 +291,7 @@ def run_shared_kindle_scan(
                 progress_current=0,
                 progress_total=len(touched_book_ids),
                 message=(
-                    f"Refreshing display categories for "
-                    f"{len(touched_book_ids)} books"
+                    f"Refreshing display categories for {len(touched_book_ids)} books"
                 ),
             )
         _refresh_precomputed_display_categories(touched_book_ids)

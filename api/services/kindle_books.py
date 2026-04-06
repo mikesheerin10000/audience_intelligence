@@ -85,8 +85,12 @@ def _alert_book_id_and_asin(
     return book_id, asin
 
 
-def _stored_display_categories_for_book_ids(book_ids: list[int]) -> dict[int, str | None]:
-    deduped_book_ids = list(dict.fromkeys(int(book_id) for book_id in book_ids if book_id))
+def _stored_display_categories_for_book_ids(
+    book_ids: list[int],
+) -> dict[int, str | None]:
+    deduped_book_ids = list(
+        dict.fromkeys(int(book_id) for book_id in book_ids if book_id)
+    )
     if not deduped_book_ids:
         return {}
 
@@ -133,7 +137,9 @@ def apply_kindle_alert_categories(
             book_ids.add(book_id)
 
     resolved_book_ids = sorted(book_ids)
-    stored_display_categories = _stored_display_categories_for_book_ids(resolved_book_ids)
+    stored_display_categories = _stored_display_categories_for_book_ids(
+        resolved_book_ids
+    )
     tracking_fallback_book_ids = [
         book_id
         for book_id in resolved_book_ids
@@ -165,10 +171,16 @@ def apply_kindle_alert_categories(
         if asin and not row.get("asin"):
             row["asin"] = asin
 
-        normalized_category = normalized_category or (
-            stored_display_categories.get(resolved_book_id) if resolved_book_id else None
-        ) or _normalize_alert_category_name(
-            tracking_categories.get(resolved_book_id) if resolved_book_id else None
+        normalized_category = (
+            normalized_category
+            or (
+                stored_display_categories.get(resolved_book_id)
+                if resolved_book_id
+                else None
+            )
+            or _normalize_alert_category_name(
+                tracking_categories.get(resolved_book_id) if resolved_book_id else None
+            )
         )
 
         if normalized_category:
