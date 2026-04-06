@@ -42,7 +42,10 @@ def test_topic_detail_keeps_linked_alert_ai_fields_and_adds_current_ai_fields(
             "FROM signal_snapshot" in normalized
             and "DISTINCT ON (source, metric_name)" in normalized
         ):
-            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
+            assert params == [
+                3380,
+                ["google_trends", "reddit", "wikipedia", "goodreads"],
+            ]
             return [
                 {
                     "source": "goodreads",

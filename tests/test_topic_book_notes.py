@@ -47,7 +47,10 @@ def test_topic_detail_includes_book_note_for_primary_asin_from_dict(monkeypatch)
             "FROM signal_snapshot" in normalized
             and "DISTINCT ON (source, metric_name)" in normalized
         ):
-            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
+            assert params == [
+                3380,
+                ["google_trends", "reddit", "wikipedia", "goodreads"],
+            ]
             return []
         if "FROM kindle_book" in sql:
             assert params == ["A000FIRST"]
@@ -103,7 +106,10 @@ def test_topic_detail_returns_null_book_note_fields_without_kindle_asin(monkeypa
             "FROM signal_snapshot" in normalized
             and "DISTINCT ON (source, metric_name)" in normalized
         ):
-            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
+            assert params == [
+                3380,
+                ["google_trends", "reddit", "wikipedia", "goodreads"],
+            ]
             return []
         if "FROM kindle_book" in sql:
             raise AssertionError(
@@ -634,7 +640,10 @@ def test_topic_detail_includes_linked_web_intel_summary(monkeypatch):
             "FROM signal_snapshot" in normalized
             and "DISTINCT ON (source, metric_name)" in normalized
         ):
-            assert params == [3380, ["google_trends", "reddit", "wikipedia", "goodreads"]]
+            assert params == [
+                3380,
+                ["google_trends", "reddit", "wikipedia", "goodreads"],
+            ]
             return []
         if "FROM kindle_book" in sql:
             return [
