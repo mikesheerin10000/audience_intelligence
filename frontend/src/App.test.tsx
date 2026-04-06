@@ -43,10 +43,10 @@ function writeCachedAuth(user = {
   is_admin: true,
   is_active: true,
   must_change_password: false,
-}) {
+}, options?: { cachedAt?: number }) {
   sessionStorage.setItem(
     AUTH_CACHE_KEY,
-    JSON.stringify({ user, cachedAt: Date.now() }),
+    JSON.stringify({ user, cachedAt: options?.cachedAt ?? Date.now() }),
   );
 }
 
@@ -564,6 +564,52 @@ describe("auth routing", () => {
     }
   });
 
+  it("renders the app shell skeleton while uncached auth is loading", async () => {
+    const authMe = deferredJson();
+    const original = fetchSpy.getMockImplementation()!;
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return authMe.promise;
+      return original(input);
+    });
+
+    try {
+      await renderAt("/");
+      expect(screen.getByRole("link", { name: "Skip to content" })).toBeTruthy();
+      expect(screen.getByRole("status", { name: "Loading workspace" })).toBeTruthy();
+      expect(screen.queryByText("Loading your account")).toBeNull();
+    } finally {
+      authMe.resolve({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
+  it("keeps rendering from a moderately stale cached auth session while revalidating", async () => {
+    const authMe = deferredJson();
+    const original = fetchSpy.getMockImplementation()!;
+    writeCachedAuth(undefined, { cachedAt: Date.now() - 5 * 60 * 1000 });
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) return authMe.promise;
+      if (url.includes("/api/dashboard")) {
+        return emptyJson({ topics: [], portfolio_signals: [], new_discoveries: [], new_alert_count: 0, summary_line: "" });
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/");
+      await waitFor(() => {
+        expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
+      });
+      expect(screen.queryByText("Loading your account")).toBeNull();
+    } finally {
+      authMe.resolve({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
   it("warns and keeps cached auth visible when revalidation throws", async () => {
     const original = fetchSpy.getMockImplementation()!;
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -697,6 +743,39 @@ describe("auth routing", () => {
       });
 
       expect(healthFetches).toBe(1);
+    } finally {
+      fetchSpy.mockImplementation(original);
+    }
+  });
+
+  it("defers Kindle badge fetch until after the initial authenticated render", async () => {
+    vi.useFakeTimers();
+    writeCachedAuth();
+    const original = fetchSpy.getMockImplementation()!;
+    let badgeFetches = 0;
+
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/auth/me")) {
+        return emptyJson({ user: { id: 1, username: "owner", is_admin: true, is_active: true, must_change_password: false } });
+      }
+      if (url.includes("/api/alerts/triage-summary")) {
+        badgeFetches += 1;
+        return emptyJson({ high: { count: 2, avg_score: null } });
+      }
+      return original(input);
+    });
+
+    try {
+      await renderAt("/");
+      expect(badgeFetches).toBe(0);
+
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+        await Promise.resolve();
+      });
+
+      expect(badgeFetches).toBe(1);
     } finally {
       fetchSpy.mockImplementation(original);
     }

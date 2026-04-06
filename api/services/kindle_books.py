@@ -92,21 +92,31 @@ def apply_kindle_alert_categories(
         return rows
 
     book_ids: set[int] = set()
-    alert_refs: list[tuple[dict[str, object], int | None, str | None]] = []
+    alert_refs: list[
+        tuple[dict[str, object], int | None, str | None, dict[str, object], str | None]
+    ] = []
 
     for row in rows:
         book_id, asin = _alert_book_id_and_asin(row)
-        alert_refs.append((row, book_id, asin))
+        details = _normalize_alert_dict(row.get("details"))
+        normalized_category = (
+            _normalize_alert_category_name(row.get("category"))
+            or _normalize_alert_category_name(row.get("tracking_category"))
+            or _normalize_alert_category_name(details.get("tracking_category"))
+            or _normalize_alert_category_name(row.get("category_name"))
+            or _normalize_alert_category_name(details.get("category_name"))
+        )
+        alert_refs.append((row, book_id, asin, details, normalized_category))
         if str(row.get("source") or "") != "kindle":
             continue
-        if book_id is not None:
+        if book_id is not None and normalized_category is None:
             book_ids.add(book_id)
 
     tracking_categories = kindle_categories_service._tracking_categories_for_book_ids(
         sorted(book_ids)
     )
 
-    for row, book_id, asin in alert_refs:
+    for row, book_id, asin, details, normalized_category in alert_refs:
         source = str(row.get("source") or "")
         if source != "kindle":
             category = _normalize_alert_category_name(
@@ -124,13 +134,8 @@ def apply_kindle_alert_categories(
         if asin and not row.get("asin"):
             row["asin"] = asin
 
-        details = _normalize_alert_dict(row.get("details"))
         normalized_category = (
-            _normalize_alert_category_name(row.get("category"))
-            or _normalize_alert_category_name(row.get("tracking_category"))
-            or _normalize_alert_category_name(details.get("tracking_category"))
-            or _normalize_alert_category_name(row.get("category_name"))
-            or _normalize_alert_category_name(details.get("category_name"))
+            normalized_category
             or _normalize_alert_category_name(
                 tracking_categories.get(resolved_book_id) if resolved_book_id else None
             )

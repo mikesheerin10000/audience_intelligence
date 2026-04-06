@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 import ThemeToggle from "./components/ThemeToggle";
 import BackendStatus from "./components/BackendStatus";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { SkeletonCard, SkeletonText } from "./components/Skeleton";
 import ChangePassword from "./pages/ChangePassword";
 import Login from "./pages/Login";
 import { AuthUser, changePassword, getCachedCurrentUser, getCurrentUser, login, logout } from "./lib/auth";
@@ -88,12 +89,45 @@ function RouteLoadingFallback() {
 
 function LoadingScreen() {
   return (
-    <section className="auth-page">
-      <div className="card auth-card">
-        <h1>Loading your account</h1>
-        <p className="muted">Checking your session.</p>
-      </div>
-    </section>
+    <div className="app-shell" aria-busy="true">
+      <a href="#main-content" className="skip-to-content">
+        Skip to content
+      </a>
+
+      <aside className="sidebar" aria-hidden="true">
+        <div className="brand">
+          <div className="brand-icon">AI</div>
+          <div>
+            <div className="brand-title">Audience Intelligence</div>
+            <div className="brand-subtitle">Cross-platform attention radar</div>
+          </div>
+        </div>
+
+        <nav className="nav">
+          <div className="nav-section">
+            <div className="nav-section-title">Main</div>
+            <div style={{ display: "grid", gap: "0.5rem" }}>
+              <div className="skeleton skeleton-text" style={{ height: "2.25rem", width: "100%", borderRadius: "10px" }} />
+              <div className="skeleton skeleton-text" style={{ height: "2.25rem", width: "100%", borderRadius: "10px" }} />
+              <div className="skeleton skeleton-text" style={{ height: "2.25rem", width: "100%", borderRadius: "10px" }} />
+            </div>
+          </div>
+        </nav>
+      </aside>
+
+      <main id="main-content" className="main">
+        <div className="page" role="status" aria-live="polite" aria-label="Loading workspace">
+          <div style={{ display: "grid", gap: "0.6rem", maxWidth: "22rem" }}>
+            <div className="eyebrow">Loading</div>
+            <SkeletonText width="12rem" />
+            <SkeletonText width="20rem" />
+          </div>
+          <div className="grid grid-4">
+            <SkeletonCard count={4} />
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
 
@@ -105,6 +139,7 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authUser, setAuthUser] = useState<AuthUser | null>(cachedAuthUser);
   const [showBackendStatus, setShowBackendStatus] = useState(false);
+  const [showKindleBadge, setShowKindleBadge] = useState(false);
   const [highAlertCount, setHighAlertCount] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
@@ -148,10 +183,12 @@ export default function App() {
   useEffect(() => {
     if (!isAuthenticated) {
       setShowBackendStatus(false);
+      setShowKindleBadge(false);
       return;
     }
     const timerId = window.setTimeout(() => {
       setShowBackendStatus(true);
+      setShowKindleBadge(true);
     }, 250);
     return () => window.clearTimeout(timerId);
   }, [isAuthenticated]);
@@ -159,7 +196,7 @@ export default function App() {
   const [badgeRefreshKey, setBadgeRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !showKindleBadge) return;
     let cancelled = false;
     getJson<{ high?: { count: number } }>("/api/alerts/triage-summary?max_age_days=7&source=kindle&status=new")
       .then((data) => {
@@ -167,7 +204,7 @@ export default function App() {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [isAuthenticated, location.pathname, badgeRefreshKey]);
+  }, [isAuthenticated, showKindleBadge, location.pathname, badgeRefreshKey]);
 
   useEffect(() => {
     const handler = () => setBadgeRefreshKey((k) => k + 1);

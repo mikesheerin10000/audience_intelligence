@@ -9,7 +9,7 @@ export type AuthUser = {
 };
 
 const AUTH_CACHE_KEY = "audience-intelligence.auth-cache";
-const AUTH_CACHE_TTL_MS = 2 * 60 * 1000;
+const AUTH_CACHE_TTL_MS = 15 * 60 * 1000;
 
 type CachedAuthUser = {
   user: AuthUser;
