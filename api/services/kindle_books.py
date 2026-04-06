@@ -134,11 +134,8 @@ def apply_kindle_alert_categories(
         if asin and not row.get("asin"):
             row["asin"] = asin
 
-        normalized_category = (
-            normalized_category
-            or _normalize_alert_category_name(
-                tracking_categories.get(resolved_book_id) if resolved_book_id else None
-            )
+        normalized_category = normalized_category or _normalize_alert_category_name(
+            tracking_categories.get(resolved_book_id) if resolved_book_id else None
         )
 
         if normalized_category:
