@@ -64,6 +64,14 @@ function buildMetricPoint(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function todayLocalIsoDate() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 async function renderTopicDetail(initialEntry = "/topics/3380") {
   let result: ReturnType<typeof render> | undefined;
   await act(async () => {
@@ -236,7 +244,7 @@ describe("TopicDetail book notes", () => {
               recent_avg: 58,
             },
           },
-          current_corroboration_updated_at: "2026-04-05T02:20:00+00:00",
+          current_corroboration_updated_at: `${todayLocalIsoDate()}T12:00:00`,
         }));
       }
       return jsonResponse({});
