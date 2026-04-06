@@ -85,6 +85,30 @@ def _alert_book_id_and_asin(
     return book_id, asin
 
 
+def _stored_display_categories_for_book_ids(
+    book_ids: list[int],
+) -> dict[int, str | None]:
+    deduped_book_ids = list(
+        dict.fromkeys(int(book_id) for book_id in book_ids if book_id)
+    )
+    if not deduped_book_ids:
+        return {}
+
+    rows = _safe_query(
+        """
+        SELECT id, display_category
+        FROM kindle_book
+        WHERE id = ANY(%s)
+        """,
+        [deduped_book_ids],
+    )
+    resolved = {
+        int(row["id"]): _normalize_alert_category_name(row.get("display_category"))
+        for row in rows
+    }
+    return {book_id: resolved.get(book_id) for book_id in deduped_book_ids}
+
+
 def apply_kindle_alert_categories(
     rows: list[dict[str, object]],
 ) -> list[dict[str, object]]:
@@ -92,21 +116,44 @@ def apply_kindle_alert_categories(
         return rows
 
     book_ids: set[int] = set()
-    alert_refs: list[tuple[dict[str, object], int | None, str | None]] = []
+    alert_refs: list[
+        tuple[dict[str, object], int | None, str | None, dict[str, object], str | None]
+    ] = []
 
     for row in rows:
         book_id, asin = _alert_book_id_and_asin(row)
-        alert_refs.append((row, book_id, asin))
+        details = _normalize_alert_dict(row.get("details"))
+        normalized_category = (
+            _normalize_alert_category_name(row.get("category"))
+            or _normalize_alert_category_name(row.get("tracking_category"))
+            or _normalize_alert_category_name(details.get("tracking_category"))
+            or _normalize_alert_category_name(row.get("category_name"))
+            or _normalize_alert_category_name(details.get("category_name"))
+        )
+        alert_refs.append((row, book_id, asin, details, normalized_category))
         if str(row.get("source") or "") != "kindle":
             continue
-        if book_id is not None:
+        if book_id is not None and normalized_category is None:
             book_ids.add(book_id)
 
-    tracking_categories = kindle_categories_service._tracking_categories_for_book_ids(
-        sorted(book_ids)
+    resolved_book_ids = sorted(book_ids)
+    stored_display_categories = _stored_display_categories_for_book_ids(
+        resolved_book_ids
+    )
+    tracking_fallback_book_ids = [
+        book_id
+        for book_id in resolved_book_ids
+        if stored_display_categories.get(book_id) is None
+    ]
+    tracking_categories = (
+        kindle_categories_service._tracked_category_names_for_book_ids(
+            tracking_fallback_book_ids
+        )
+        if tracking_fallback_book_ids
+        else {}
     )
 
-    for row, book_id, asin in alert_refs:
+    for row, book_id, asin, details, normalized_category in alert_refs:
         source = str(row.get("source") or "")
         if source != "kindle":
             category = _normalize_alert_category_name(
@@ -124,13 +171,13 @@ def apply_kindle_alert_categories(
         if asin and not row.get("asin"):
             row["asin"] = asin
 
-        details = _normalize_alert_dict(row.get("details"))
         normalized_category = (
-            _normalize_alert_category_name(row.get("category"))
-            or _normalize_alert_category_name(row.get("tracking_category"))
-            or _normalize_alert_category_name(details.get("tracking_category"))
-            or _normalize_alert_category_name(row.get("category_name"))
-            or _normalize_alert_category_name(details.get("category_name"))
+            normalized_category
+            or (
+                stored_display_categories.get(resolved_book_id)
+                if resolved_book_id
+                else None
+            )
             or _normalize_alert_category_name(
                 tracking_categories.get(resolved_book_id) if resolved_book_id else None
             )
@@ -176,6 +223,7 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
             asin,
             title,
             author,
+            display_category,
             price,
             kindle_unlimited,
             star_rating,
@@ -204,7 +252,9 @@ def _build_book_summary(asin: str) -> dict[str, object] | None:
 
     raw_categories = _book_categories_with_timeline(book_id)
     normalized_categories = _normalize_book_categories(raw_categories)
-    tracking_category = _tracking_category_from_normalized(normalized_categories)
+    tracking_category = _normalize_alert_category_name(
+        book.get("display_category")
+    ) or _tracking_category_from_normalized(normalized_categories)
 
     alert_rows = _safe_query(
         """

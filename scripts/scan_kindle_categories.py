@@ -81,6 +81,73 @@ def _refill_wait_seconds(refill_in_minutes: int | None) -> int | None:
     return max(0, int(refill_in_minutes) * 60 + REFILL_WAIT_BUFFER_SECONDS)
 
 
+def _refresh_precomputed_display_categories(book_ids) -> None:
+    deduped_book_ids: list[int] = []
+    seen: set[int] = set()
+    for book_id in book_ids:
+        try:
+            parsed = int(book_id)
+        except (TypeError, ValueError):
+            continue
+        if parsed in seen:
+            continue
+        seen.add(parsed)
+        deduped_book_ids.append(parsed)
+
+    if not deduped_book_ids:
+        return
+
+    from api.services.kindle_categories import _tracking_categories_for_book_ids
+
+    display_categories = _tracking_categories_for_book_ids(deduped_book_ids)
+    execute_batch(
+        """
+        UPDATE kindle_book
+        SET display_category = %s
+        WHERE id = %s
+        """,
+        [(display_categories.get(book_id), book_id) for book_id in deduped_book_ids],
+    )
+
+
+def _refresh_display_categories_after_scan(
+    book_ids,
+    *,
+    progress_sender: Callable[..., None] | None = None,
+) -> None:
+    deduped_book_ids: list[int] = []
+    seen: set[int] = set()
+    for book_id in book_ids:
+        try:
+            parsed = int(book_id)
+        except (TypeError, ValueError):
+            continue
+        if parsed in seen:
+            continue
+        seen.add(parsed)
+        deduped_book_ids.append(parsed)
+
+    if not deduped_book_ids:
+        return
+
+    total_books = len(deduped_book_ids)
+    if progress_sender:
+        progress_sender(
+            stage="Normalizing Kindle categories",
+            progress_current=0,
+            progress_total=total_books,
+            message=f"Refreshing display categories for {total_books} books",
+        )
+    _refresh_precomputed_display_categories(deduped_book_ids)
+    if progress_sender:
+        progress_sender(
+            stage="Normalizing Kindle categories",
+            progress_current=total_books,
+            progress_total=total_books,
+            message="Stored display categories refreshed",
+        )
+
+
 def run_shared_kindle_scan(
     categories: list[dict[str, Any]],
     *,
@@ -119,6 +186,7 @@ def run_shared_kindle_scan(
     categories_scanned = 0
     categories_requested = len(categories)
     books_processed = 0
+    touched_book_ids: set[int] = set()
 
     for idx, cat in enumerate(categories):
         while True:
@@ -130,7 +198,7 @@ def run_shared_kindle_scan(
                     message=f"Scanning {cat['category_name']}",
                 )
             try:
-                cat_total, category_book_count = scan_category(
+                cat_total, category_book_count, category_book_ids = scan_category(
                     cat["id"],
                     cat["amazon_node_id"],
                     cat["category_name"],
@@ -146,6 +214,7 @@ def run_shared_kindle_scan(
                 grand_total += cat_total
                 categories_scanned += 1
                 books_processed += category_book_count
+                touched_book_ids.update(category_book_ids)
                 if print_summary:
                     print(f"  {cat['category_name']}: {cat_total} rows")
                 if progress_sender:
@@ -214,6 +283,10 @@ def run_shared_kindle_scan(
                             "categories to the next scheduled run"
                         ),
                     )
+                _refresh_display_categories_after_scan(
+                    touched_book_ids,
+                    progress_sender=progress_sender,
+                )
                 return {
                     "status": "partial",
                     "reason": quota["reason"],
@@ -234,6 +307,10 @@ def run_shared_kindle_scan(
             progress_total=completed_progress_total,
             message="Keepa category scan complete",
         )
+    _refresh_display_categories_after_scan(
+        touched_book_ids,
+        progress_sender=progress_sender,
+    )
     if print_summary:
         print(f"\nDone. {grand_total} total rows across {len(categories)} categories.")
 
@@ -546,7 +623,7 @@ def scan_category(
     progress_sender: Callable[..., None] | None = None,
     progress_current_base: int = 0,
     progress_total: int | None = None,
-) -> tuple[int, int]:
+) -> tuple[int, int, set[int]]:
     logger.info(
         "Scanning category: %s (node %s, top %d, today_only=%s, force=%s)",
         category_name,
@@ -570,12 +647,12 @@ def scan_category(
                 existing[0]["cnt"],
                 threshold,
             )
-            return 0, 0
+            return 0, 0, set()
 
     asins = fetch_best_sellers(node_id)
     if not asins:
         logger.warning("  No best sellers returned for %s", category_name)
-        return 0, 0
+        return 0, 0, set()
 
     asins = asins[:top_n]
     logger.info("  Got %d ASINs from best sellers list", len(asins))
@@ -588,6 +665,7 @@ def scan_category(
         )
 
     total_rows = 0
+    touched_book_ids: set[int] = set()
 
     batch_size = 20
     for i in range(0, len(asins), batch_size):
@@ -623,6 +701,8 @@ def scan_category(
             if book_id is None:
                 logger.warning("  Failed to upsert book %s", asin)
                 continue
+            if isinstance(book_id, int):
+                touched_book_ids.add(book_id)
 
             insert_ranking(book_id, category_db_id, rank_pos, bsr, price, today)
 
@@ -660,7 +740,7 @@ def scan_category(
     logger.info(
         "  Category %s complete: %d total rows stored", category_name, total_rows
     )
-    return total_rows, len(asins)
+    return total_rows, len(asins), touched_book_ids
 
 
 if __name__ == "__main__":  # pylint: disable=invalid-name

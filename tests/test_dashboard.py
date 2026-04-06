@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from api.app import app
 from api.routes import dashboard
-from api.services import kindle_categories
+from api.services import kindle_books, kindle_categories
 
 client = TestClient(app)
 
@@ -593,8 +593,13 @@ def test_build_summary_normalizes_generic_kindle_categories_from_book_history(
 
     monkeypatch.setattr(dashboard, "_safe_query", fake_query)
     monkeypatch.setattr(
+        kindle_books,
+        "_stored_display_categories_for_book_ids",
+        lambda book_ids: {},
+    )
+    monkeypatch.setattr(
         kindle_categories,
-        "_tracking_categories_for_book_ids",
+        "_tracked_category_names_for_book_ids",
         lambda book_ids: {277: "Thrillers"},
     )
 

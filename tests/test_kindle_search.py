@@ -180,3 +180,48 @@ def test_kindle_search_uses_tracking_category_and_tiktok_returns_null_category(
             "category": None,
         },
     ]
+
+
+def test_kindle_search_prefers_stored_display_category(monkeypatch):
+    monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
+
+    def fail_tracking_fallback(_book_ids: list[int]) -> dict[int, str | None]:
+        raise AssertionError(
+            "fallback lookup should not run when display category exists"
+        )
+
+    def fake_query(sql, params=None):
+        normalized = " ".join(sql.split())
+        if "FROM kindle_book kb" in normalized:
+            return [
+                {
+                    "book_id": 10,
+                    "asin": "B000TEST",
+                    "title": "Fourth Wing",
+                    "author": "Rebecca Yarros",
+                    "display_category": "Romantic Comedy",
+                    "kindle_unlimited": True,
+                    "alert_id": None,
+                    "alert_status": None,
+                    "detected_date": None,
+                    "bsr_current": None,
+                    "bsr_improvement": None,
+                    "alert_topic_id": None,
+                    "watchlist_active": None,
+                }
+            ]
+        if "FROM tiktok_book_mention" in normalized:
+            return []
+        raise AssertionError(f"Unexpected query: {normalized}")
+
+    monkeypatch.setattr(kindle_search_route, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        kindle_search_route,
+        "_tracking_categories_for_book_ids",
+        fail_tracking_fallback,
+    )
+
+    response = client.get("/api/kindle/search?q=wing&limit=1")
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["category"] == "Romantic Comedy"

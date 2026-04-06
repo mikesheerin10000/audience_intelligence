@@ -22,6 +22,7 @@ def kindle_search(
             kb.asin,
             kb.title,
             kb.author,
+            kb.display_category,
             kb.kindle_unlimited,
             la.id AS alert_id,
             la.status AS alert_status,
@@ -53,14 +54,23 @@ def kindle_search(
         [term, term, term, limit],
     )
 
-    tracking_categories = _tracking_categories_for_book_ids(
-        [int(row["book_id"]) for row in kindle_rows if row.get("book_id") is not None]
+    missing_display_category_book_ids = [
+        int(row["book_id"])
+        for row in kindle_rows
+        if row.get("book_id") is not None
+        and not str(row.get("display_category") or "").strip()
+    ]
+    tracking_categories = (
+        _tracking_categories_for_book_ids(missing_display_category_book_ids)
+        if missing_display_category_book_ids
+        else {}
     )
     results = []
     seen_titles: set[str] = set()
     for row in kindle_rows:
         topic_id = row.get("alert_topic_id")
         book_id = row["book_id"]
+        display_category = str(row.get("display_category") or "").strip() or None
         results.append(
             {
                 "book_id": book_id,
@@ -78,7 +88,7 @@ def kindle_search(
                 "source": "kindle",
                 "total_views": None,
                 "post_count": None,
-                "category": tracking_categories.get(book_id),
+                "category": display_category or tracking_categories.get(book_id),
             }
         )
         seen_titles.add(row["title"].lower())
