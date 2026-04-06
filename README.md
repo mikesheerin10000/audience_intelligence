@@ -79,7 +79,9 @@ TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot tab
   uv run python -m jobs.daily_discovery --mode refresh
   ```
 
-`uv run python -m jobs.daily_discovery --mode discovery` still exists as the discovery-scout command, but there is no separate `nightly-discovery-scout` Railway service configured right now. Keep `uv run python -m jobs.daily_discovery` as a manual full-run fallback rather than the primary production cron.
+`nightly-kindle` and `nightly-tiktok` already run detection, corroboration, and triage for new discovery alerts, so they can populate Agent Findings and Review Queue before `nightly-refresh` runs. `nightly-refresh` is for tracked-topic measurement/scoring plus re-triaging pending alerts; it does not live-refresh corroboration providers.
+
+`uv run python -m jobs.daily_discovery --mode discovery` still exists as the discovery-scout command, but there is no separate `nightly-discovery-scout` Railway service configured right now. There is also no separate nightly corroboration refresh job: live re-corroboration is a quota-sensitive recovery flow exposed manually through Operations -> Alert Rescue -> `Refresh corroboration from live providers`. Keep `uv run python -m jobs.daily_discovery` as a manual full-run fallback rather than the primary production cron.
 
 **Spike detection**: Both Kindle and TikTok detectors compare 7-day vs 30-day rolling averages. A spike fires when improvement >= 50% and velocity ratio >= 1.5x.
 
