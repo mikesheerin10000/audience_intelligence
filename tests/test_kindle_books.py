@@ -4,7 +4,9 @@ from api.services import kindle_books
 def test_apply_kindle_alert_categories_uses_db_only_fallback_for_generic_rows(
     monkeypatch,
 ):
-    def fail_expensive_tracking_categories(_book_ids: list[int]) -> dict[int, str | None]:
+    def fail_expensive_tracking_categories(
+        _book_ids: list[int],
+    ) -> dict[int, str | None]:
         raise AssertionError("expected db-only tracked category fallback")
 
     monkeypatch.setattr(
