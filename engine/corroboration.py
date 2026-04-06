@@ -114,6 +114,7 @@ _DISPLAY_SOURCE_NAMES = {
     "serpapi_organic": "Google Search",
     "wikipedia": "Wikipedia",
     "reddit": "Reddit",
+    "goodreads": "Goodreads",
     "tiktok": "TikTok",
     "instagram": "Instagram",
     "web_intel": "Web Intelligence",
@@ -396,6 +397,21 @@ def _corroboration_data_summary(corroboration):
                 f"Reddit shows {reddit.get('recent_posts', 0)} posts across "
                 f"{reddit.get('unique_subreddits', 0)} subreddits."
             )
+    if "goodreads" in corroboration:
+        goodreads = corroboration["goodreads"]
+        if not _is_nonpositive_corroboration_payload(goodreads):
+            total_reviews = int(goodreads.get("total_reviews", 0) or 0)
+            total_ratings = int(goodreads.get("total_ratings", 0) or 0)
+            avg_rating = goodreads.get("avg_rating")
+            if total_reviews > 0 or total_ratings > 0:
+                summary = (
+                    f"Goodreads shows {total_reviews:,} reviews and {total_ratings:,} ratings."
+                )
+                if avg_rating:
+                    summary = (
+                        f"{summary[:-1]} with an average rating of {float(avg_rating):.2f}."
+                    )
+                data_summary.append(summary)
     if "serpapi_news" in corroboration:
         news = corroboration["serpapi_news"]
         if not _is_nonpositive_corroboration_payload(news):

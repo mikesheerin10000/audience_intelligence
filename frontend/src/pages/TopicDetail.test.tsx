@@ -39,6 +39,8 @@ function buildTopicResponse(overrides: Record<string, unknown> = {}) {
     book_note_updated_at: "2026-03-14T12:05:00+00:00",
     ai_digest: null,
     ai_corroboration: null,
+    current_corroboration: null,
+    current_corroboration_updated_at: null,
     web_intel_alert_id: null,
     web_intel_summary: null,
     ...overrides,
@@ -188,6 +190,59 @@ describe("TopicDetail book notes", () => {
     ).toBeTruthy();
   });
 
+  it("renders current corroboration and Goodreads evidence for tracked topics", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          ai_digest: "Goodreads shows 9,412 reviews and 512,881 ratings with an average rating of 4.58.",
+          ai_corroboration: {
+            goodreads: {
+              total_reviews: 9412,
+              total_ratings: 512881,
+              avg_rating: 4.58,
+            },
+          },
+          current_corroboration: {
+            goodreads: {
+              total_reviews: 9412,
+              total_ratings: 512881,
+              avg_rating: 4.58,
+            },
+            google_trends: {
+              recent_avg: 58,
+            },
+          },
+          current_corroboration_updated_at: "2026-04-05T02:20:00+00:00",
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail();
+
+    expect(await screen.findByText("Current corroboration")).toBeTruthy();
+    expect(screen.getByText("Refreshed today")).toBeTruthy();
+    expect(screen.getByText("Goodreads")).toBeTruthy();
+    expect(screen.getByText("Reviews:")).toBeTruthy();
+    expect(screen.getByText("512,881")).toBeTruthy();
+  });
+
   it("shows a friendlier archived-topic message when detail history was pruned", async () => {
     fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
@@ -281,6 +336,51 @@ describe("TopicDetail book notes", () => {
         screen.getByText("Trade coverage and reader chatter are both picking up."),
       ).toBeTruthy();
     });
+  });
+
+  it("labels linked alert corroboration as a promotion snapshot", async () => {
+    fetchSpy.mockImplementation((input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/topics/3380/metrics")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/latest-signals")) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.includes("/api/topics/3380/watchlist")) {
+        return jsonResponse({ is_active: false });
+      }
+      if (url.includes("/api/topics/3380/interpretations")) {
+        return jsonResponse({ interpretations: {} });
+      }
+      if (url.includes("/api/watchlist/mark-seen") && init?.method === "POST") {
+        return jsonResponse({});
+      }
+      if (url.endsWith("/api/alerts/24819")) {
+        return jsonResponse({
+          id: 24819,
+          topic_id: 3380,
+          corroboration: {
+            google_trends: { recent_avg: 48 },
+            serpapi_news: { matched_results: 2, unique_sources: 2, items: [] },
+          },
+        });
+      }
+      if (url.endsWith("/api/topics/3380") && init?.method !== "POST") {
+        return jsonResponse(buildTopicResponse({
+          web_intel_alert_id: 24819,
+          web_intel_summary: "Still relevant.",
+        }));
+      }
+      return jsonResponse({});
+    });
+
+    await renderTopicDetail("/topics/3380?alert_id=24819");
+
+    expect(await screen.findByText("Promotion snapshot")).toBeTruthy();
+    expect(
+      screen.getByText("Original corroboration captured when this finding was reviewed."),
+    ).toBeTruthy();
   });
 
   it("shows the topic update time instead of a future latest-signal date", async () => {

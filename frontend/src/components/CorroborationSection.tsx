@@ -125,6 +125,28 @@ function renderSourceDetails(key: string, data: Record<string, unknown>) {
     );
   }
 
+  if (key === "goodreads") {
+    return (
+      <>
+        {data.total_reviews != null && (
+          <span>
+            Reviews: <strong>{Number(data.total_reviews).toLocaleString()}</strong>
+          </span>
+        )}
+        {data.total_ratings != null && (
+          <span>
+            Ratings: <strong>{Number(data.total_ratings).toLocaleString()}</strong>
+          </span>
+        )}
+        {data.avg_rating != null && (
+          <span>
+            Avg rating: <strong>{Number(data.avg_rating).toFixed(2)}</strong>
+          </span>
+        )}
+      </>
+    );
+  }
+
   if (key === "tiktok") {
     return <TikTokCorroborationDetails data={data} />;
   }

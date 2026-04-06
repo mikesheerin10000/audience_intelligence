@@ -360,7 +360,8 @@ export default function Operations({ authUser = null }: OperationsProps) {
             <div className="card inner">
               <h4>Refresh / Scoring</h4>
               <p className="muted">
-                Re-measures tracked topics, recomputes scores, and re-triages pending alerts without rerunning source discovery.
+                Re-measures tracked topics, refreshes current corroboration from tracked sources, recomputes scores,
+                and re-triages pending alerts without rerunning source discovery.
               </p>
               <div className="button-row">
                 <button
