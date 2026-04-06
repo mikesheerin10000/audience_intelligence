@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -313,9 +313,11 @@ describe("KindleSignals pagination and filters", () => {
     expect(requestedUrls.some((url) => url.includes("/api/kindle/categories/tracked"))).toBe(false);
     expect(requestedUrls.some((url) => url.includes("/api/kindle/categories"))).toBe(false);
 
-    alerts.resolve({
-      items: [makeAlert(1)],
-      total: 1,
+    await act(async () => {
+      alerts.resolve({
+        items: [makeAlert(1)],
+        total: 1,
+      });
     });
 
     await waitFor(() => {

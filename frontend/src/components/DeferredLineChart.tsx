@@ -4,9 +4,16 @@ import type { LineChartProps } from "./LineChart";
 
 const loadLineChart = () => import("./LineChart");
 const LazyLineChart = lazy(loadLineChart);
+let lineChartPreloadPromise: ReturnType<typeof loadLineChart> | null = null;
 
 export function preloadLineChart() {
-  void loadLineChart();
+  if (!lineChartPreloadPromise) {
+    lineChartPreloadPromise = loadLineChart().catch((error) => {
+      lineChartPreloadPromise = null;
+      throw error;
+    });
+  }
+  return lineChartPreloadPromise;
 }
 
 export default function DeferredLineChart(props: LineChartProps) {
