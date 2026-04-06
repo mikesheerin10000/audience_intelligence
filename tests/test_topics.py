@@ -49,6 +49,15 @@ def test_get_topic_prunes_dead_source_config_entries_from_response(monkeypatch):
             and "COUNT(*) AS source_count" in normalized
         ):
             return [{"source": "kindle", "source_count": 5}]
+        if (
+            "FROM signal_snapshot" in normalized
+            and "DISTINCT ON (source, metric_name)" in normalized
+        ):
+            assert params == [
+                7,
+                ["google_trends", "reddit", "wikipedia", "goodreads"],
+            ]
+            return []
         raise AssertionError(sql)
 
     monkeypatch.setattr(topics, "_safe_query", fake_query)
