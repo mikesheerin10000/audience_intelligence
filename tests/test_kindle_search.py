@@ -185,6 +185,11 @@ def test_kindle_search_uses_tracking_category_and_tiktok_returns_null_category(
 def test_kindle_search_prefers_stored_display_category(monkeypatch):
     monkeypatch.setattr(app_mod, "_AUTH_REQUIRED", False)
 
+    def fail_tracking_fallback(_book_ids: list[int]) -> dict[int, str | None]:
+        raise AssertionError(
+            "fallback lookup should not run when display category exists"
+        )
+
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
         if "FROM kindle_book kb" in normalized:
@@ -213,11 +218,7 @@ def test_kindle_search_prefers_stored_display_category(monkeypatch):
     monkeypatch.setattr(
         kindle_search_route,
         "_tracking_categories_for_book_ids",
-        lambda _book_ids: (_ for _ in ()).throw(
-            AssertionError(
-                "fallback lookup should not run when display category exists"
-            )
-        ),
+        fail_tracking_fallback,
     )
 
     response = client.get("/api/kindle/search?q=wing&limit=1")

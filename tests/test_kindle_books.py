@@ -44,6 +44,11 @@ def test_apply_kindle_alert_categories_uses_db_only_fallback_for_generic_rows(
 def test_apply_kindle_alert_categories_prefers_stored_display_category(
     monkeypatch,
 ):
+    def fail_tracking_fallback(_book_ids: list[int]) -> dict[int, str | None]:
+        raise AssertionError(
+            "tracked fallback should not run when stored display exists"
+        )
+
     monkeypatch.setattr(
         kindle_books,
         "_stored_display_categories_for_book_ids",
@@ -52,9 +57,7 @@ def test_apply_kindle_alert_categories_prefers_stored_display_category(
     monkeypatch.setattr(
         kindle_books.kindle_categories_service,
         "_tracked_category_names_for_book_ids",
-        lambda _book_ids: (_ for _ in ()).throw(
-            AssertionError("tracked fallback should not run when stored display exists")
-        ),
+        fail_tracking_fallback,
     )
 
     rows = [

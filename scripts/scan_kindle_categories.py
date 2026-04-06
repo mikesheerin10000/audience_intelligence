@@ -110,6 +110,44 @@ def _refresh_precomputed_display_categories(book_ids) -> None:
     )
 
 
+def _refresh_display_categories_after_scan(
+    book_ids,
+    *,
+    progress_sender: Callable[..., None] | None = None,
+) -> None:
+    deduped_book_ids: list[int] = []
+    seen: set[int] = set()
+    for book_id in book_ids:
+        try:
+            parsed = int(book_id)
+        except (TypeError, ValueError):
+            continue
+        if parsed in seen:
+            continue
+        seen.add(parsed)
+        deduped_book_ids.append(parsed)
+
+    if not deduped_book_ids:
+        return
+
+    total_books = len(deduped_book_ids)
+    if progress_sender:
+        progress_sender(
+            stage="Normalizing Kindle categories",
+            progress_current=0,
+            progress_total=total_books,
+            message=f"Refreshing display categories for {total_books} books",
+        )
+    _refresh_precomputed_display_categories(deduped_book_ids)
+    if progress_sender:
+        progress_sender(
+            stage="Normalizing Kindle categories",
+            progress_current=total_books,
+            progress_total=total_books,
+            message="Stored display categories refreshed",
+        )
+
+
 def run_shared_kindle_scan(
     categories: list[dict[str, Any]],
     *,
@@ -245,25 +283,10 @@ def run_shared_kindle_scan(
                             "categories to the next scheduled run"
                         ),
                     )
-                if touched_book_ids:
-                    if progress_sender:
-                        progress_sender(
-                            stage="Normalizing Kindle categories",
-                            progress_current=0,
-                            progress_total=len(touched_book_ids),
-                            message=(
-                                f"Refreshing display categories for "
-                                f"{len(touched_book_ids)} books"
-                            ),
-                        )
-                    _refresh_precomputed_display_categories(touched_book_ids)
-                    if progress_sender:
-                        progress_sender(
-                            stage="Normalizing Kindle categories",
-                            progress_current=len(touched_book_ids),
-                            progress_total=len(touched_book_ids),
-                            message="Stored display categories refreshed",
-                        )
+                _refresh_display_categories_after_scan(
+                    touched_book_ids,
+                    progress_sender=progress_sender,
+                )
                 return {
                     "status": "partial",
                     "reason": quota["reason"],
@@ -284,24 +307,10 @@ def run_shared_kindle_scan(
             progress_total=completed_progress_total,
             message="Keepa category scan complete",
         )
-    if touched_book_ids:
-        if progress_sender:
-            progress_sender(
-                stage="Normalizing Kindle categories",
-                progress_current=0,
-                progress_total=len(touched_book_ids),
-                message=(
-                    f"Refreshing display categories for {len(touched_book_ids)} books"
-                ),
-            )
-        _refresh_precomputed_display_categories(touched_book_ids)
-        if progress_sender:
-            progress_sender(
-                stage="Normalizing Kindle categories",
-                progress_current=len(touched_book_ids),
-                progress_total=len(touched_book_ids),
-                message="Stored display categories refreshed",
-            )
+    _refresh_display_categories_after_scan(
+        touched_book_ids,
+        progress_sender=progress_sender,
+    )
     if print_summary:
         print(f"\nDone. {grand_total} total rows across {len(categories)} categories.")
 
