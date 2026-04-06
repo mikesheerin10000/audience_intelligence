@@ -25,7 +25,7 @@ export type LineSeries = {
   borderDash?: number[];
 };
 
-type LineChartProps = {
+export type LineChartProps = {
   labels: string[];
   series: LineSeries[];
   height?: number;

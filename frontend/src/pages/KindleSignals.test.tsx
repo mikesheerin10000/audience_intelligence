@@ -278,6 +278,126 @@ describe("KindleSignals pagination and filters", () => {
     trackedTopics.resolve({ items: [] });
   });
 
+  it("waits for the initial alert payload before firing secondary startup requests", async () => {
+    const alerts = deferredJson();
+    const requestedUrls: string[] = [];
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+      requestedUrls.push(url);
+
+      if (url.includes("/api/alerts?")) return alerts.promise;
+      if (url.includes("/api/alerts/counts")) return emptyJson({ new: 1, dismissed: 0 });
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/kindle/categories/tracked")) return emptyJson({ items: [] });
+      if (url.includes("/api/kindle/categories")) return emptyJson({ items: [] });
+      return emptyJson({});
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(requestedUrls.some((url) => url.includes("/api/alerts?"))).toBe(true);
+    });
+
+    expect(requestedUrls.some((url) => url.includes("/api/alerts/counts"))).toBe(false);
+    expect(requestedUrls.some((url) => url.includes("/api/alerts/triage-summary"))).toBe(false);
+    expect(requestedUrls.some((url) => url.includes("/api/watchlist/topics"))).toBe(false);
+    expect(requestedUrls.some((url) => url.includes("/api/kindle/categories/tracked"))).toBe(false);
+    expect(requestedUrls.some((url) => url.includes("/api/kindle/categories"))).toBe(false);
+
+    alerts.resolve({
+      items: [makeAlert(1)],
+      total: 1,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(requestedUrls.some((url) => url.includes("/api/alerts/counts"))).toBe(true);
+    });
+    await waitFor(() => {
+      expect(requestedUrls.some((url) => url.includes("/api/watchlist/topics"))).toBe(true);
+    });
+  });
+
+  it("loads the full categories payload only when category controls are opened", async () => {
+    let fullCategoryRequests = 0;
+    let trackedCategoryRequests = 0;
+
+    fetchSpy.mockRestore();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : String(input);
+
+      if (url.includes("/api/kindle/categories/tracked")) {
+        trackedCategoryRequests += 1;
+        return emptyJson({ items: [{ id: 7, category_name: "Fantasy", amazon_node_id: "123" }] });
+      }
+      if (url.includes("/api/kindle/categories")) {
+        fullCategoryRequests += 1;
+        return emptyJson({
+          items: [
+            {
+              id: 7,
+              category_name: "Fantasy",
+              category_path: "Kindle Store > Literature & Fiction > Fantasy",
+              parent_path: "Kindle Store > Literature & Fiction",
+              tracked: true,
+              amazon_node_id: "123",
+            },
+            {
+              id: 9,
+              category_name: "Romance",
+              category_path: "Kindle Store > Romance",
+              parent_path: "Kindle Store",
+              tracked: false,
+              amazon_node_id: "456",
+            },
+          ],
+        });
+      }
+      if (url.includes("/api/alerts/counts")) return emptyJson({ new: 1, dismissed: 0 });
+      if (url.includes("/api/alerts/triage-summary")) return emptyJson({});
+      if (url.includes("/api/watchlist/topics")) return emptyJson({ items: [] });
+      if (url.includes("/api/alerts?")) {
+        return emptyJson({
+          items: [makeAlert(1)],
+          total: 1,
+        });
+      }
+      return emptyJson({});
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Alert 1")).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(trackedCategoryRequests).toBe(1);
+    });
+    expect(fullCategoryRequests).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Scan settings" }));
+
+    await waitFor(() => {
+      expect(fullCategoryRequests).toBe(1);
+    });
+  });
+
   it("prefetches the dismissed tab after the initial new-tab load", async () => {
     renderPage();
 
@@ -540,6 +660,9 @@ describe("KindleSignals scan deduplication", () => {
     );
 
     const runButton = await screen.findByRole("button", { name: "Run Kindle scan" });
+    await waitFor(() => {
+      expect((runButton as HTMLButtonElement).disabled).toBe(false);
+    });
     fireEvent.click(runButton);
 
     await waitFor(() => {
