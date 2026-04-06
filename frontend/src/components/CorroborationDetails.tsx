@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { fmtNum } from "../lib/format";
 import ChartBoundary from "./ChartBoundary";
-import LineChart from "./LineChart";
+import DeferredLineChart from "./DeferredLineChart";
 
 type TikTokPost = { id: string; author: string; desc: string; views: number; likes: number };
 type DayBreakdown = { date: string; post_count: number; total_views: number; top_posts?: TikTokPost[] };
@@ -59,7 +59,7 @@ export function TikTokCorroborationDetails({ data }: { data: Record<string, unkn
       {breakdown.length > 0 && (
         <div style={{ width: "100%", marginTop: "0.3rem" }}>
           <ChartBoundary>
-            <LineChart
+            <DeferredLineChart
               labels={breakdown.map((d) => d.date)}
               series={[{ label: "Posts", data: breakdown.map((d) => d.post_count), borderColor: "#e74c3c" }]}
               height={160}

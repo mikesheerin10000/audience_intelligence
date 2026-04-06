@@ -20,7 +20,7 @@ import {
   WebIntelDetails,
 } from "./CorroborationDetails";
 import ChartBoundary from "./ChartBoundary";
-import LineChart from "./LineChart";
+import DeferredLineChart, { preloadLineChart } from "./DeferredLineChart";
 
 const METRIC_LABELS: Record<string, string> = {
   bsr: "BSR",
@@ -244,7 +244,13 @@ function KindleDetails({
           )}
         </details>
       )}
-      <button className="button ghost" onClick={() => setExpanded((v) => !v)} style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+      <button
+        className="button ghost"
+        onClick={() => setExpanded((v) => !v)}
+        onMouseEnter={preloadLineChart}
+        onFocus={preloadLineChart}
+        style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}
+      >
         {expanded ? "Hide chart" : "BSR chart"}
       </button>
       {expanded && timeline.length > 1 && (
@@ -253,7 +259,7 @@ function KindleDetails({
             {chartCatName}
           </div>
           <ChartBoundary>
-            <LineChart
+            <DeferredLineChart
               labels={timeline.map((r) => r.snapshot_date)}
               series={[{
                 label: `BSR - ${chartCatName}`,
@@ -292,7 +298,13 @@ function TikTokGroupDetails({ alert }: { alert: UnifiedAlert }) {
 
   return (
     <>
-      <button className="button ghost" onClick={() => setExpanded((v) => !v)} style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+      <button
+        className="button ghost"
+        onClick={() => setExpanded((v) => !v)}
+        onMouseEnter={preloadLineChart}
+        onFocus={preloadLineChart}
+        style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}
+      >
         {expanded ? "Hide details" : "Details"}
       </button>
       {expanded && (
@@ -302,7 +314,7 @@ function TikTokGroupDetails({ alert }: { alert: UnifiedAlert }) {
               <div className="card inner">
                 <strong>Post Count</strong>
                 <ChartBoundary>
-                  <LineChart
+                  <DeferredLineChart
                     labels={timeline.map((r) => r.snapshot_date)}
                     series={[{ label: "Posts", data: timeline.map((r) => r.post_count), borderColor: "#e74c3c" }]}
                     height={180}
@@ -312,7 +324,7 @@ function TikTokGroupDetails({ alert }: { alert: UnifiedAlert }) {
               <div className="card inner">
                 <strong>Avg Views</strong>
                 <ChartBoundary>
-                  <LineChart
+                  <DeferredLineChart
                     labels={timeline.map((r) => r.snapshot_date)}
                     series={[{ label: "Avg Views", data: timeline.map((r) => r.avg_views), borderColor: "#3498db" }]}
                     height={180}
@@ -376,7 +388,13 @@ function InstagramGroupDetails({ alert }: { alert: UnifiedAlert }) {
 
   return (
     <>
-      <button className="button ghost" onClick={() => setExpanded((v) => !v)} style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}>
+      <button
+        className="button ghost"
+        onClick={() => setExpanded((v) => !v)}
+        onMouseEnter={preloadLineChart}
+        onFocus={preloadLineChart}
+        style={{ fontSize: "0.8rem", marginTop: "0.25rem" }}
+      >
         {expanded ? "Hide details" : "Details"}
       </button>
       {expanded && (
@@ -386,7 +404,7 @@ function InstagramGroupDetails({ alert }: { alert: UnifiedAlert }) {
               <div className="card inner">
                 <strong>Media Count</strong>
                 <ChartBoundary>
-                  <LineChart
+                  <DeferredLineChart
                     labels={timeline.map((r) => r.snapshot_date)}
                     series={[{ label: "Media Count", data: timeline.map((r) => r.media_count), borderColor: "#e1306c" }]}
                     height={180}
@@ -396,7 +414,7 @@ function InstagramGroupDetails({ alert }: { alert: UnifiedAlert }) {
               <div className="card inner">
                 <strong>Avg Likes</strong>
                 <ChartBoundary>
-                  <LineChart
+                  <DeferredLineChart
                     labels={timeline.map((r) => r.snapshot_date)}
                     series={[{ label: "Avg Likes", data: timeline.map((r) => r.avg_likes), borderColor: "#833ab4" }]}
                     height={180}
