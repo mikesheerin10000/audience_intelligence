@@ -276,10 +276,10 @@ def test_run_daily_pipeline_discovery_mode_runs_only_scout_phases(monkeypatch):
     monkeypatch.setattr(
         daily_discovery,
         "run_measurement_phase",
-        lambda existing_signals_only: calls.append(
-            f"measurement:{existing_signals_only}"
-        )
-        or {"topics_measured": 0},
+        lambda existing_signals_only: (
+            calls.append(f"measurement:{existing_signals_only}")
+            or {"topics_measured": 0}
+        ),
     )
     monkeypatch.setattr(
         daily_discovery,
@@ -318,10 +318,10 @@ def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
     monkeypatch.setattr(
         daily_discovery,
         "run_measurement_phase",
-        lambda existing_signals_only: calls.append(
-            f"measurement:{existing_signals_only}"
-        )
-        or {"topics_measured": 11},
+        lambda existing_signals_only: (
+            calls.append(f"measurement:{existing_signals_only}")
+            or {"topics_measured": 11}
+        ),
     )
     monkeypatch.setattr(
         daily_discovery,

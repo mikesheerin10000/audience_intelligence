@@ -34,7 +34,11 @@ def test_build_current_topic_corroboration_summarizes_tracked_sources():
             "metric_name": "posts_per_day_avg",
             "metric_value": 6.0,
             "metadata": {
-                "communities": ["fantasyromance", "romancebooks", "booksthatfeellikethis"],
+                "communities": [
+                    "fantasyromance",
+                    "romancebooks",
+                    "booksthatfeellikethis",
+                ],
             },
             "snapshot_date": "2026-04-05",
             "captured_at": datetime(2026, 4, 5, 2, 10, tzinfo=timezone.utc),
@@ -44,7 +48,11 @@ def test_build_current_topic_corroboration_summarizes_tracked_sources():
             "metric_name": "community_count",
             "metric_value": 3.0,
             "metadata": {
-                "communities": ["fantasyromance", "romancebooks", "booksthatfeellikethis"],
+                "communities": [
+                    "fantasyromance",
+                    "romancebooks",
+                    "booksthatfeellikethis",
+                ],
             },
             "snapshot_date": "2026-04-05",
             "captured_at": datetime(2026, 4, 5, 2, 10, tzinfo=timezone.utc),

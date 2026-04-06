@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-
 TRACKED_CORROBORATION_SOURCES = (
     "google_trends",
     "reddit",
@@ -156,7 +155,11 @@ def _build_goodreads(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     total_reviews = _as_int(_pick_metric(rows_by_metric, "total_reviews"))
     total_ratings = _as_int(_pick_metric(rows_by_metric, "total_ratings"))
     avg_rating = _pick_metric(rows_by_metric, "avg_rating")
-    if (total_reviews or 0) <= 0 and (total_ratings or 0) <= 0 and (avg_rating or 0) <= 0:
+    if (
+        (total_reviews or 0) <= 0
+        and (total_ratings or 0) <= 0
+        and (avg_rating or 0) <= 0
+    ):
         return None
 
     payload: dict[str, Any] = {

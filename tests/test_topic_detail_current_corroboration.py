@@ -8,7 +8,9 @@ from api.routes import topics as topics_route
 client = TestClient(app)
 
 
-def test_topic_detail_prefers_current_corroboration_over_linked_alert_snapshot(monkeypatch):
+def test_topic_detail_prefers_current_corroboration_over_linked_alert_snapshot(
+    monkeypatch,
+):
     def fake_query(sql, params=None):
         normalized = " ".join(sql.split())
         if "FROM topic" in normalized:
