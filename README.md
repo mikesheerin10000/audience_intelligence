@@ -59,14 +59,27 @@ TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot tab
 
 **Data flow**: Source scanners (Kindle, TikTok, and optional Instagram flows) write raw data to source-specific tables, then spike detectors write to a unified `discovery_alert` inbox. The Kindle scanner now uses the shared `KINDLE_BESTSELLER_LIMIT` to pull the configured depth across the daily pipeline and the `just kindle-scan` command, while `bootstrap-demo` still pins `top_n=50` for legacy seed runs. When a user promotes an alert to a topic, AI resolves source identifiers and backfills historical data from the active source set into `signal_snapshot`. A composite velocity score is computed across all sources.
 
-**Production scheduling**: the balanced Railway setup is no longer a single monolithic nightly full pipeline. Source freshness should come from dedicated Kindle and TikTok jobs, while tracked-topic refresh and discovery scouting run separately:
+**Production scheduling**: Railway production is currently split across three nightly services instead of one monolithic full pipeline:
 
-- `nightly-kindle`: Kindle scan + spike detect
-- `nightly-tiktok`: TikTok scan + spike detect
-- `nightly-discovery-scout`: `uv run python -m jobs.daily_discovery --mode discovery`
-- `nightly-refresh`: `uv run python -m jobs.daily_discovery --mode refresh`
+- `nightly-kindle` (`5 6 * * *`):
 
-Keep `uv run python -m jobs.daily_discovery` as a manual full-run fallback rather than the primary production cron.
+  ```bash
+  uv run python -m scripts.scan_kindle_categories --all --top-n 100 --today-only --strict-today-only && uv run python -m scripts.detect_kindle_spikes --all
+  ```
+
+- `nightly-tiktok` (`45 6 * * *`):
+
+  ```bash
+  uv run python -m scripts.scan_tiktok_hashtags --all && uv run python -m scripts.detect_tiktok_spikes --all
+  ```
+
+- `nightly-refresh` (`50 7 * * *`):
+
+  ```bash
+  uv run python -m jobs.daily_discovery --mode refresh
+  ```
+
+`uv run python -m jobs.daily_discovery --mode discovery` still exists as the discovery-scout command, but there is no separate `nightly-discovery-scout` Railway service configured right now. Keep `uv run python -m jobs.daily_discovery` as a manual full-run fallback rather than the primary production cron.
 
 **Spike detection**: Both Kindle and TikTok detectors compare 7-day vs 30-day rolling averages. A spike fires when improvement >= 50% and velocity ratio >= 1.5x.
 
