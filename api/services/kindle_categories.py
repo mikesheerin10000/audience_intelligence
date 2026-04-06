@@ -608,6 +608,52 @@ def _tracking_categories_for_book_ids(book_ids: list[int]) -> dict[int, str | No
     }
 
 
+def _tracked_category_names_for_book_ids(book_ids: list[int]) -> dict[int, str | None]:
+    if not book_ids:
+        return {}
+
+    deduped_book_ids = list(
+        dict.fromkeys(int(book_id) for book_id in book_ids if book_id)
+    )
+    if not deduped_book_ids:
+        return {}
+
+    rows = _safe_query(
+        """
+        WITH ranked AS (
+            SELECT
+                kr.book_id,
+                kc.category_name,
+                COUNT(*) AS row_count,
+                MAX(kr.snapshot_date) AS last_snapshot_date,
+                MIN(kr.bsr) AS best_bsr,
+                ROW_NUMBER() OVER (
+                    PARTITION BY kr.book_id
+                    ORDER BY
+                        COUNT(*) DESC,
+                        MAX(kr.snapshot_date) DESC,
+                        MIN(kr.bsr) ASC,
+                        kc.category_name ASC
+                ) AS rn
+            FROM kindle_ranking kr
+            JOIN kindle_category kc ON kc.id = kr.category_id
+            WHERE kr.book_id = ANY(%s)
+              AND kr.bsr IS NOT NULL
+              AND kc.tracked = TRUE
+            GROUP BY kr.book_id, kc.category_name
+        )
+        SELECT book_id, category_name
+        FROM ranked
+        WHERE rn = 1
+        """,
+        [deduped_book_ids],
+    )
+    resolved = {
+        int(row["book_id"]): str(row["category_name"]).strip() or None for row in rows
+    }
+    return {book_id: resolved.get(book_id) for book_id in deduped_book_ids}
+
+
 def _book_categories_with_timeline(book_id: int) -> list[dict[str, object]]:
     rows = _safe_query(
         """
@@ -677,6 +723,7 @@ __all__ = [
     "_invalidate_kindle_categories_cache",
     "_keepa_json",
     "_normalize_book_categories",
+    "_tracked_category_names_for_book_ids",
     "_tracking_categories_for_book_ids",
     "_tracking_category_from_normalized",
     "_set_cached_keepa_category_context",

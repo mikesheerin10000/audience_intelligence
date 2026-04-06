@@ -112,8 +112,8 @@ def apply_kindle_alert_categories(
         if book_id is not None and normalized_category is None:
             book_ids.add(book_id)
 
-    tracking_categories = kindle_categories_service._tracking_categories_for_book_ids(
-        sorted(book_ids)
+    tracking_categories = (
+        kindle_categories_service._tracked_category_names_for_book_ids(sorted(book_ids))
     )
 
     for row, book_id, asin, details, normalized_category in alert_refs:

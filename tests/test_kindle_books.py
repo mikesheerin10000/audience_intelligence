@@ -1,6 +1,40 @@
 from api.services import kindle_books
 
 
+def test_apply_kindle_alert_categories_uses_db_only_fallback_for_generic_rows(
+    monkeypatch,
+):
+    def fail_expensive_tracking_categories(_book_ids: list[int]) -> dict[int, str | None]:
+        raise AssertionError("expected db-only tracked category fallback")
+
+    monkeypatch.setattr(
+        kindle_books.kindle_categories_service,
+        "_tracking_categories_for_book_ids",
+        fail_expensive_tracking_categories,
+    )
+    monkeypatch.setattr(
+        kindle_books.kindle_categories_service,
+        "_tracked_category_names_for_book_ids",
+        lambda book_ids: {277: "Thrillers"},
+        raising=False,
+    )
+
+    rows = [
+        {
+            "id": 2,
+            "source": "kindle",
+            "subject_title": "Needs Fallback",
+            "book_id": 277,
+            "details": {"category_name": "Kindle Store"},
+            "source_ref": {"asin": "B002"},
+        },
+    ]
+
+    result = kindle_books.apply_kindle_alert_categories(rows)
+
+    assert result[0]["category"] == "Thrillers"
+
+
 def test_apply_kindle_alert_categories_only_loads_tracking_categories_for_missing_rows(
     monkeypatch,
 ):
@@ -12,7 +46,7 @@ def test_apply_kindle_alert_categories_only_loads_tracking_categories_for_missin
 
     monkeypatch.setattr(
         kindle_books.kindle_categories_service,
-        "_tracking_categories_for_book_ids",
+        "_tracked_category_names_for_book_ids",
         fake_tracking_categories,
     )
 
