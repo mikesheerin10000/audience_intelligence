@@ -368,6 +368,10 @@ def fetch_products_batch(asins):
     return KEEPA_CLIENT.fetch_products(asins)
 
 
+def _coerce_text(value: Any, default: str = "") -> str:
+    return str(value or default)
+
+
 def keepa_minutes_to_date(keepa_min):
     unix_ms = (keepa_min + KEEPA_EPOCH_OFFSET) * 60000
     return datetime.fromtimestamp(unix_ms / 1000, tz=timezone.utc).date()
@@ -386,9 +390,9 @@ def extract_current_price(product):
 
 
 def upsert_book(product, price):
-    asin = product.get("asin", "")
-    title = product.get("title", "Unknown")
-    author = product.get("author", "")
+    asin = _coerce_text(product.get("asin"))
+    title = _coerce_text(product.get("title"), "Unknown")
+    author = _coerce_text(product.get("author"))
     is_ku = product.get("isKindleUnlimited", False)
 
     csv_data = product.get("csv", [])
@@ -686,8 +690,9 @@ def scan_category(
             continue
 
         for rank_pos, product in enumerate(products, start=i + 1):
-            asin = product.get("asin", "")
-            title = product.get("title", "Unknown")
+            asin = _coerce_text(product.get("asin"))
+            title = _coerce_text(product.get("title"), "Unknown")
+            author = _coerce_text(product.get("author"), "?")
             price = extract_current_price(product)
 
             csv_data = product.get("csv", [])
@@ -729,7 +734,7 @@ def scan_category(
                 "    #%d %s by %s | BSR=%s price=$%s | %d history rows",
                 rank_pos,
                 title[:50],
-                product.get("author", "?")[:30],
+                author[:30],
                 bsr,
                 price,
                 history_rows,
