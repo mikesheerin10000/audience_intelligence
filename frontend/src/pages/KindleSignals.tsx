@@ -286,15 +286,15 @@ export default function KindleSignals() {
   }, [allCategories]);
   const categorySuggestions = useMemo(() => {
     const query = categorySearch.trim().toLowerCase();
-    if (!query) return [];
     const selected = new Set(pendingFilters.categoryNames);
-    return categoryFilterOptions
-      .filter((categoryName) => !selected.has(categoryName))
-      .filter((categoryName) => categoryName.toLowerCase().includes(query))
-      .slice(0, 8);
+    const available = categoryFilterOptions.filter((categoryName) => !selected.has(categoryName));
+    if (!query) return available;
+    return available.filter((categoryName) => categoryName.toLowerCase().includes(query));
   }, [categoryFilterOptions, categorySearch, pendingFilters.categoryNames]);
 
-  const showCategorySuggestions = categorySearch.trim().length > 0;
+  const [categoryFocused, setCategoryFocused] = useState(false);
+  const isCategorySearchActive = categorySearch.trim().length > 0;
+  const showCategorySuggestions = categoryFocused || isCategorySearchActive;
   const hasCategoryMatches = categorySuggestions.length > 0;
 
   useEffect(() => {
@@ -1363,7 +1363,9 @@ export default function KindleSignals() {
                     value={categorySearch}
                     onChange={(e) => setCategorySearch(e.target.value)}
                     onKeyDown={handleCategoryKeyDown}
-                    placeholder={allCategoriesLoading ? "Loading categories..." : "Type a category"}
+                    onFocus={() => setCategoryFocused(true)}
+                    onBlur={() => setCategoryFocused(false)}
+                    placeholder={allCategoriesLoading ? "Loading categories..." : "Browse or type a category"}
                     disabled={allCategoriesLoading || allCategoriesError}
                     autoComplete="off"
                   />
@@ -1380,6 +1382,7 @@ export default function KindleSignals() {
                             type="button"
                             className="button ghost"
                             aria-label={`Remove ${categoryName}`}
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => removePendingCategoryFilter(categoryName)}
                             style={{ padding: "0.05rem 0.35rem", fontSize: "0.75rem", minHeight: "auto" }}
                           >
@@ -1436,7 +1439,7 @@ export default function KindleSignals() {
                             className="muted"
                             style={{ padding: "0.25rem 0.5rem", fontSize: "0.82rem" }}
                           >
-                            No matches
+                            {isCategorySearchActive ? "No matches" : "All categories added"}
                           </li>
                         )}
                     </ul>

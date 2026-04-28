@@ -891,6 +891,32 @@ describe("KindleSignals category filtering", () => {
     });
   });
 
+  it("opens the full category list on focus so users can browse without typing", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
+
+    fireEvent.focus(categoryInput);
+
+    expect(await screen.findByRole("option", { name: "Thriller" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Thrillers" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Psychological Thriller" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("option", { name: "Thrillers" }));
+    expect(screen.queryByRole("option", { name: "Thrillers" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Thriller" })).toBeTruthy();
+
+    fireEvent.blur(categoryInput);
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox", { name: "Category suggestions" })).toBeNull();
+    });
+  });
+
   it("supports keyboard navigation, no-match copy, and Escape clearing for the category typeahead", async () => {
     render(
       <MemoryRouter initialEntries={["/kindle"]}>
