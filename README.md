@@ -61,25 +61,32 @@ TopicDetail               --> /api/topics/{id}/metrics   <-- signal_snapshot tab
 
 **Production scheduling**: Railway production is currently split across three nightly services instead of one monolithic full pipeline:
 
-- `nightly-kindle` (`5 6 * * *`):
+- `nightly-kindle` (`20 6 * * *`):
 
   ```bash
-  uv run python -m scripts.scan_kindle_categories --all --top-n 100 --today-only --strict-today-only && uv run python -m scripts.detect_kindle_spikes --all
+  uv run python -m jobs.nightly_kindle --top-n 100
   ```
 
-- `nightly-tiktok` (`45 6 * * *`):
+- `nightly-tiktok` (`20 6 * * *`):
 
   ```bash
-  uv run python -m scripts.scan_tiktok_hashtags --all && uv run python -m scripts.detect_tiktok_spikes --all
+  uv run python -m jobs.nightly_tiktok
   ```
 
-- `nightly-refresh` (`50 7 * * *`):
+- `nightly-refresh` (`50 10 * * *`):
 
   ```bash
-  uv run python -m jobs.daily_discovery --mode refresh
+  uv run python -m jobs.daily_discovery --mode refresh --force
   ```
 
-`nightly-kindle` and `nightly-tiktok` already run detection, corroboration, and triage for new discovery alerts, so they can populate Agent Findings and Review Queue before `nightly-refresh` runs. `nightly-refresh` is for tracked-topic measurement/scoring plus re-triaging pending alerts; it does not live-refresh corroboration providers.
+`nightly-kindle` and `nightly-tiktok` run scan and detection inside a single Python process so detection still runs after a partial-but-useful scan. Kindle detection intentionally skips live corroboration in the nightly path to avoid spending provider quota on every raw BSR candidate; alert rescue/manual review can refresh corroboration when needed. `nightly-refresh` measures only active watchlist topics with existing signals, then scores and re-triages pending alerts; it does not live-refresh corroboration providers.
+
+Railway setup:
+
+1. Set `nightly-kindle` start command to `uv run python -m jobs.nightly_kindle --top-n 100`.
+2. Set `nightly-tiktok` start command to `uv run python -m jobs.nightly_tiktok`.
+3. Set `nightly-refresh` start command to `uv run python -m jobs.daily_discovery --mode refresh --force`.
+4. Keep cron schedules staggered if possible so Kindle/TikTok finish before refresh.
 
 `uv run python -m jobs.daily_discovery --mode discovery` still exists as the discovery-scout command, but there is no separate `nightly-discovery-scout` Railway service configured right now. There is also no separate nightly corroboration refresh job: live re-corroboration is a quota-sensitive recovery flow exposed manually through Operations -> Alert Rescue -> `Refresh corroboration from live providers`. Keep `uv run python -m jobs.daily_discovery` as a manual full-run fallback rather than the primary production cron.
 

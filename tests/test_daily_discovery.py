@@ -317,11 +317,8 @@ def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
     monkeypatch.setattr(daily_discovery, "_cleanup_old_checkpoints", lambda: 0)
     monkeypatch.setattr(
         daily_discovery,
-        "run_measurement_phase",
-        lambda existing_signals_only: (
-            calls.append(f"measurement:{existing_signals_only}")
-            or {"topics_measured": 11}
-        ),
+        "run_refresh_measurement_phase",
+        lambda: calls.append("refresh_measurement") or {"topics_measured": 11},
     )
     monkeypatch.setattr(
         daily_discovery,
@@ -350,13 +347,36 @@ def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
         force=True,
     )
 
-    assert calls == ["measurement:False", "scoring", "triage"]
+    assert calls == ["refresh_measurement", "scoring", "triage"]
     assert result["mode"] == "refresh"
     assert result["measurement"]["status"] == "ok"
     assert result["scoring"]["status"] == "ok"
     assert result["triage"]["status"] == "ok"
     assert result["google_trends"]["status"] == "skipped"
     assert result["reddit"]["status"] == "skipped"
+
+
+def test_run_refresh_measurement_phase_uses_watchlist_topics(monkeypatch):
+    captured: dict[str, object] = {}
+    watchlist_topics = [{"id": 1, "slug": "watched", "aliases": []}]
+
+    monkeypatch.setattr(
+        daily_discovery,
+        "get_watchlist_topics_with_signals",
+        lambda: watchlist_topics,
+    )
+    monkeypatch.setattr(
+        daily_discovery,
+        "_measure_topics",
+        lambda topics: (
+            captured.update({"topics": topics}) or {"topics_measured": len(topics)}
+        ),
+    )
+
+    payload = daily_discovery.run_refresh_measurement_phase()
+
+    assert captured["topics"] == watchlist_topics
+    assert payload == {"topics_measured": 1}
 
 
 def test_run_scoring_phase_persists_progress_checkpoints(monkeypatch):
