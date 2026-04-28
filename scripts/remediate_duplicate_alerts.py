@@ -5,9 +5,18 @@ import json
 from typing import Any
 
 from db.connection import execute_query, execute_write
+from engine.base_detector import (
+    KINDLE_ALERT_COOLDOWN_DAYS,
+    TIKTOK_BOOK_ALERT_COOLDOWN_DAYS,
+)
 
+if KINDLE_ALERT_COOLDOWN_DAYS != TIKTOK_BOOK_ALERT_COOLDOWN_DAYS:
+    raise ValueError("Duplicate alert remediation expects one shared cooldown window")
 
-DUPLICATE_ALERT_CANDIDATES_SQL = """
+ALERT_COOLDOWN_DAYS = KINDLE_ALERT_COOLDOWN_DAYS
+ALERT_COOLDOWN_INTERVAL_SQL = f"INTERVAL '{ALERT_COOLDOWN_DAYS} days'"
+
+DUPLICATE_ALERT_CANDIDATES_SQL = f"""
 WITH duplicate_candidates AS (
     SELECT
         older.id,
@@ -29,7 +38,7 @@ WITH duplicate_candidates AS (
      AND COALESCE(newer.spike_metric, '') = COALESCE(older.spike_metric, '')
      AND newer.status IN ('new', 'promoted')
      AND newer.detected_date >= older.detected_date
-     AND newer.detected_date <= older.detected_date + INTERVAL '7 days'
+     AND newer.detected_date <= older.detected_date + {ALERT_COOLDOWN_INTERVAL_SQL}
      AND (
         newer.detected_date > older.detected_date
         OR (
@@ -120,9 +129,12 @@ def archive_duplicate_alerts() -> list[dict[str, Any]]:
 
 
 def remediate_duplicate_alerts(
-    *, apply: bool = False, limit: int | None = None
+    *, apply: bool = False, dry_run_limit: int | None = None
 ) -> dict[str, int | str]:
-    candidates = find_duplicate_alerts(limit=limit)
+    if apply and dry_run_limit is not None:
+        raise ValueError("--dry-run-limit is only valid without --apply")
+
+    candidates = find_duplicate_alerts(limit=None if apply else dry_run_limit)
     if not apply:
         return {
             "mode": "dry-run",
@@ -148,14 +160,16 @@ def main() -> None:
         help="Archive duplicate candidates. Without this flag, only prints a dry-run summary.",
     )
     parser.add_argument(
-        "--limit",
+        "--dry-run-limit",
         type=int,
         default=None,
-        help="Limit dry-run candidate output. Apply mode always archives all candidates.",
+        help="Limit dry-run candidate output. Not valid with --apply.",
     )
     args = parser.parse_args()
+    if args.apply and args.dry_run_limit is not None:
+        parser.error("--dry-run-limit is only valid without --apply")
 
-    candidates = find_duplicate_alerts(limit=args.limit)
+    candidates = find_duplicate_alerts(limit=None if args.apply else args.dry_run_limit)
     payload: dict[str, Any] = {
         "mode": "apply" if args.apply else "dry-run",
         "candidate_count": len(candidates),

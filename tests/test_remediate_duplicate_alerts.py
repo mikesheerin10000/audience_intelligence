@@ -1,3 +1,6 @@
+import pytest
+
+from engine import base_detector
 from scripts import remediate_duplicate_alerts
 
 
@@ -31,10 +34,18 @@ def test_find_duplicate_alerts_targets_tiktok_books_and_kindle_asins(monkeypatch
     assert "older.source = 'tiktok_book'" in captured["sql"]
     assert "older.source = 'kindle'" in captured["sql"]
     assert (
-        "newer.detected_date <= older.detected_date + INTERVAL '7 days'"
-        in captured["sql"]
+        "newer.detected_date <= older.detected_date + "
+        f"INTERVAL '{base_detector.KINDLE_ALERT_COOLDOWN_DAYS} days'" in captured["sql"]
     )
     assert captured["params"] == [25]
+
+
+def test_remediation_uses_same_cooldown_window_as_live_dedupe():
+    assert (
+        remediate_duplicate_alerts.ALERT_COOLDOWN_DAYS
+        == base_detector.KINDLE_ALERT_COOLDOWN_DAYS
+        == base_detector.TIKTOK_BOOK_ALERT_COOLDOWN_DAYS
+    )
 
 
 def test_dry_run_duplicate_alert_remediation_is_read_only(monkeypatch):
@@ -53,14 +64,14 @@ def test_dry_run_duplicate_alert_remediation_is_read_only(monkeypatch):
 
     result = remediate_duplicate_alerts.remediate_duplicate_alerts(
         apply=False,
-        limit=10,
+        dry_run_limit=10,
     )
 
     assert result == {"mode": "dry-run", "candidate_count": 1, "archived_count": 0}
     assert calls == [("find", 10)]
 
 
-def test_apply_duplicate_alert_remediation_archives_candidates(monkeypatch):
+def test_apply_duplicate_alert_remediation_archives_all_candidates(monkeypatch):
     calls = []
 
     monkeypatch.setattr(
@@ -76,11 +87,18 @@ def test_apply_duplicate_alert_remediation_archives_candidates(monkeypatch):
 
     result = remediate_duplicate_alerts.remediate_duplicate_alerts(
         apply=True,
-        limit=10,
     )
 
     assert result == {"mode": "apply", "candidate_count": 2, "archived_count": 2}
-    assert calls == [("find", 10), ("archive", None)]
+    assert calls == [("find", None), ("archive", None)]
+
+
+def test_apply_duplicate_alert_remediation_rejects_dry_run_limit():
+    with pytest.raises(ValueError, match="dry-run-limit"):
+        remediate_duplicate_alerts.remediate_duplicate_alerts(
+            apply=True,
+            dry_run_limit=10,
+        )
 
 
 def test_archive_duplicate_alerts_marks_rows_archived(monkeypatch):

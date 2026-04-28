@@ -11,6 +11,14 @@ logger = logging.getLogger(__name__)
 KINDLE_ALERT_COOLDOWN_DAYS = 7
 TIKTOK_BOOK_ALERT_COOLDOWN_DAYS = 7
 _SUPPRESSED_ALERT_STATUSES = {"dismissed", "archived"}
+_ALERT_COOLDOWN_DAYS_BY_SOURCE = {
+    "kindle": KINDLE_ALERT_COOLDOWN_DAYS,
+    "tiktok_book": TIKTOK_BOOK_ALERT_COOLDOWN_DAYS,
+}
+_ALERT_SOURCE_LABELS = {
+    "kindle": "Kindle",
+    "tiktok_book": "TikTok book",
+}
 
 
 def _mean(values):
@@ -61,10 +69,15 @@ def _alert_dedupe_label(alert: DetectedAlert) -> str:
     return f"source={alert.source} title={alert.subject_title!r}"
 
 
+def _alert_source_label(alert: DetectedAlert) -> str:
+    return _ALERT_SOURCE_LABELS.get(alert.source, alert.source)
+
+
 def _alert_cooldown_days(alert: DetectedAlert) -> int:
-    if alert.source == "tiktok_book":
-        return TIKTOK_BOOK_ALERT_COOLDOWN_DAYS
-    return KINDLE_ALERT_COOLDOWN_DAYS
+    try:
+        return _ALERT_COOLDOWN_DAYS_BY_SOURCE[alert.source]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported alert cooldown source: {alert.source}") from exc
 
 
 def _find_existing_kindle_alert(alert: DetectedAlert) -> dict[str, object] | None:
@@ -188,7 +201,7 @@ def store_unified_alert(alert: DetectedAlert):
         if existing_status in _SUPPRESSED_ALERT_STATUSES:
             logger.info(
                 "Suppressing duplicate %s alert for %s within %s-day cooldown; prior alert %s is %s",
-                alert.source,
+                _alert_source_label(alert),
                 _alert_dedupe_label(alert),
                 _alert_cooldown_days(alert),
                 existing_alert_id,
@@ -198,7 +211,7 @@ def store_unified_alert(alert: DetectedAlert):
 
         logger.info(
             "Refreshing duplicate %s alert for %s within %s-day cooldown; reusing alert %s with status=%s",
-            alert.source,
+            _alert_source_label(alert),
             _alert_dedupe_label(alert),
             _alert_cooldown_days(alert),
             existing_alert_id,
