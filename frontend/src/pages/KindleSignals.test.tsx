@@ -788,7 +788,19 @@ describe("KindleSignals category filtering", () => {
             {
               id: 840,
               amazon_node_id: "840",
+              category_name: "Thriller",
+              tracked: false,
+            },
+            {
+              id: 841,
+              amazon_node_id: "841",
               category_name: "Thrillers",
+              tracked: false,
+            },
+            {
+              id: 842,
+              amazon_node_id: "842",
+              category_name: "Psychological Thriller",
               tracked: false,
             },
           ],
@@ -818,7 +830,7 @@ describe("KindleSignals category filtering", () => {
     fetchSpy.mockRestore();
   });
 
-  it("dedupes category options by display name across all categories and applies category filtering only after confirmation", async () => {
+  it("suggests category matches, applies multiple selected categories, and removes chips", async () => {
     render(
       <MemoryRouter initialEntries={["/kindle"]}>
         <KindleSignals />
@@ -827,38 +839,139 @@ describe("KindleSignals category filtering", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
 
-    const categorySelect = await screen.findByRole("combobox", { name: "Category" });
-    const lgbtqOptions = Array.from(categorySelect.querySelectorAll("option")).filter(
-      (option) => option.textContent === "LGBTQ+",
-    );
-    expect(lgbtqOptions).toHaveLength(1);
-    expect(
-      Array.from(categorySelect.querySelectorAll("option")).some(
-        (option) => option.textContent === "Thrillers",
-      ),
-    ).toBe(true);
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
+    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
 
-    fireEvent.change(categorySelect, { target: { value: "LGBTQ+" } });
+    expect(await screen.findByRole("option", { name: "Thriller" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Thrillers" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Psychological Thriller" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("option", { name: "Thriller" }));
+    expect((categoryInput as HTMLInputElement).value).toBe("Thrill");
+    expect(screen.queryByRole("option", { name: "Thriller" })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "Psychological Thriller" }));
+
+    expect(screen.getByText("Thriller")).toBeTruthy();
+    expect(screen.getByText("Psychological Thriller")).toBeTruthy();
 
     expect(
       requestedUrls.some(
         (requestUrl) =>
           requestUrl.includes("/api/alerts?") &&
-          requestUrl.includes("category_name=LGBTQ%2B"),
+          requestUrl.includes("category_name=Thriller"),
       ),
     ).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
 
+    let alertUrl: string | undefined;
     await waitFor(() => {
-      const alertUrl = requestedUrls.find(
+      alertUrl = requestedUrls.find(
         (requestUrl) =>
           requestUrl.includes("/api/alerts?") &&
-          requestUrl.includes("category_name=LGBTQ%2B"),
+          requestUrl.includes("category_name=Thriller") &&
+          requestUrl.includes("category_name=Psychological%20Thriller"),
       );
       expect(alertUrl).toBeTruthy();
-      expect(alertUrl).not.toContain("category_id=");
     });
+    const appliedParams = new URL(alertUrl!, "https://example.test").searchParams;
+    expect(appliedParams.getAll("category_name")).toEqual([
+      "Thriller",
+      "Psychological Thriller",
+    ]);
+    expect(alertUrl).not.toContain("category_id=");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Thriller" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+
+    await waitFor(() => {
+      const alertRequests = requestedUrls.filter((requestUrl) => requestUrl.includes("/api/alerts?"));
+      const latestAlertUrl = alertRequests[alertRequests.length - 1];
+      const nextParams = new URL(latestAlertUrl!, "https://example.test").searchParams;
+      expect(nextParams.getAll("category_name")).toEqual(["Psychological Thriller"]);
+    });
+  });
+
+  it("opens the full category list on focus so users can browse without typing", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
+
+    fireEvent.focus(categoryInput);
+
+    expect(await screen.findByRole("option", { name: "Thriller" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Thrillers" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Psychological Thriller" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("option", { name: "Thrillers" }));
+    expect(screen.queryByRole("option", { name: "Thrillers" })).toBeNull();
+    expect(screen.getByRole("option", { name: "Thriller" })).toBeTruthy();
+
+    fireEvent.blur(categoryInput);
+    await waitFor(() => {
+      expect(screen.queryByRole("listbox", { name: "Category suggestions" })).toBeNull();
+    });
+  });
+
+  it("offers a bulk-add button that adds every matching category at once", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
+
+    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
+    const bulkButton = await screen.findByRole("button", { name: "Add all 3 matches" });
+    fireEvent.click(bulkButton);
+
+    expect((categoryInput as HTMLInputElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+
+    await waitFor(() => {
+      const alertRequests = requestedUrls.filter((requestUrl) => requestUrl.includes("/api/alerts?"));
+      const latestAlertUrl = alertRequests[alertRequests.length - 1];
+      const params = new URL(latestAlertUrl!, "https://example.test").searchParams;
+      expect(params.getAll("category_name").sort()).toEqual(
+        ["Psychological Thriller", "Thriller", "Thrillers"].sort(),
+      );
+    });
+  });
+
+  it("supports keyboard navigation, no-match copy, and Escape clearing for the category typeahead", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
+
+    fireEvent.change(categoryInput, { target: { value: "zzz-no-match" } });
+    expect(await screen.findByText("No matches")).toBeTruthy();
+
+    fireEvent.keyDown(categoryInput, { key: "Escape" });
+    expect((categoryInput as HTMLInputElement).value).toBe("");
+
+    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
+    const firstOption = await screen.findByRole("option", { name: "Psychological Thriller" });
+    expect(firstOption.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(categoryInput, { key: "ArrowDown" });
+    const secondOption = screen.getByRole("option", { name: "Thriller" });
+    expect(secondOption.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(categoryInput, { key: "Enter" });
+    expect(screen.getByText("Thriller")).toBeTruthy();
+    expect((categoryInput as HTMLInputElement).value).toBe("Thrill");
   });
 
   it("shows normalized category labels, supports category sort, and removes the tracked-only filter", async () => {

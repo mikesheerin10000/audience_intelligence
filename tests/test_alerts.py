@@ -222,6 +222,75 @@ def test_list_alerts_filters_kindle_results_by_normalized_category(monkeypatch):
     assert response["items"][0]["category"] == "Thrillers"
 
 
+def test_list_alerts_filters_kindle_results_by_multiple_normalized_categories(
+    monkeypatch,
+):
+    def fake_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if "COUNT(*)" in normalized:
+            return [{"total": 3}]
+        return [
+            {
+                "id": 10,
+                "source": "kindle",
+                "subject_title": "The Tenant",
+                "subject_author": "Freida McFadden",
+                "details": {"category_name": "Kindle Store"},
+                "source_ref": {"book_id": 277, "asin": "B0DQFK5WVD"},
+                "detected_date": "2026-03-30",
+            },
+            {
+                "id": 11,
+                "source": "kindle",
+                "subject_title": "Mind Games",
+                "subject_author": "Jane Doe",
+                "details": {"category_name": "Kindle Store"},
+                "source_ref": {"book_id": 278, "asin": "B000MIND"},
+                "detected_date": "2026-03-30",
+            },
+            {
+                "id": 12,
+                "source": "kindle",
+                "subject_title": "Cozy Pick",
+                "subject_author": "Anne Author",
+                "details": {"category_name": "Cozy Mystery"},
+                "source_ref": {"book_id": 279, "asin": "B000COZY"},
+                "detected_date": "2026-03-30",
+            },
+        ]
+
+    monkeypatch.setattr(alerts, "_safe_query", fake_query)
+    monkeypatch.setattr(
+        kindle_books,
+        "_stored_display_categories_for_book_ids",
+        lambda book_ids: {},
+    )
+    monkeypatch.setattr(
+        kindle_categories,
+        "_tracked_category_names_for_book_ids",
+        lambda book_ids: {
+            277: "Thrillers",
+            278: "Psychological Thriller",
+            279: "Cozy Mystery",
+        },
+    )
+
+    response = alerts.list_alerts(
+        source="kindle",
+        category_name=["Thrillers", "Psychological Thriller"],
+    )
+
+    assert response["total"] == 2
+    assert [item["subject_title"] for item in response["items"]] == [
+        "The Tenant",
+        "Mind Games",
+    ]
+    assert [item["category"] for item in response["items"]] == [
+        "Thrillers",
+        "Psychological Thriller",
+    ]
+
+
 def test_list_alerts_attaches_display_ai_digest(monkeypatch):
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
