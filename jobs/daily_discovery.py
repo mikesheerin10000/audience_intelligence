@@ -14,6 +14,7 @@ from db.app_config import (
     get_json_config,
     get_kindle_keepa_resume_state,
     record_kindle_keepa_success,
+    record_nightly_job_success,
     set_json_config,
 )
 from db.connection import execute_query, execute_write
@@ -762,6 +763,17 @@ def run_daily_pipeline(target_date=None, quick=False, force=False, mode=None):
     final_status = _final_pipeline_status(results)
     checkpoint["finished_at"] = _utc_now_iso()
     _save_checkpoint(checkpoint_key, checkpoint, results, status=final_status)
+    if mode == "refresh" and final_status == "complete":
+        record_nightly_job_success(
+            "refresh",
+            target_date=target_date,
+            result={
+                "final_status": final_status,
+                "measurement": results["measurement"],
+                "scoring": results["scoring"],
+                "triage": results["triage"],
+            },
+        )
 
     logger.info(
         "Daily pipeline for %s finished in %.1fs | status=%s | results=%s",

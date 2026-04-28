@@ -5,7 +5,11 @@ import logging
 from datetime import date, datetime
 from typing import Any
 
-from db.app_config import count_tracked_kindle_rows, record_kindle_keepa_success
+from db.app_config import (
+    count_tracked_kindle_rows,
+    record_kindle_keepa_success,
+    record_nightly_job_success,
+)
 from engine.bsr_detector import run_detection as run_kindle_detection
 from scripts.progress import emit_job_progress
 from scripts.scan_kindle_categories import (
@@ -89,6 +93,8 @@ def run(*, top_n: int, scan_date: date | None = None) -> dict[str, Any]:
         "categories_remaining": int(scan_summary.get("categories_remaining") or 0),
         "alerts_detected": alerts_detected,
     }
+    if rows_written > 0:
+        record_nightly_job_success("kindle", target_date=scan_date, result=result)
     logger.info("Nightly Kindle result: %s", result)
     return result
 

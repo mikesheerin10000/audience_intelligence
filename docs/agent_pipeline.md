@@ -390,8 +390,8 @@ From `jobs/daily_discovery.py:run_daily_pipeline()`:
 | 6 | Daily scoring (cross_platform) | Runs | Runs | Skipped | Runs |
 | 7 | Alert triage (re-score pending) | Runs | Runs | Skipped | Runs |
 
-Operationally, Railway production currently uses a small split schedule rather
-than one monolithic nightly full run:
+Operationally, Railway production currently uses a small split schedule and a
+freshness monitor rather than one monolithic nightly full run:
 
 - `nightly-kindle` (`20 6 * * *`):
   `uv run python -m jobs.nightly_kindle --top-n 100`
@@ -399,6 +399,8 @@ than one monolithic nightly full run:
   `uv run python -m jobs.nightly_tiktok`
 - `nightly-refresh` (`50 10 * * *`):
   `uv run python -m jobs.daily_discovery --mode refresh --force`
+- `nightly-monitor` (`30 12 * * *`):
+  `uv run python -m jobs.nightly_monitor --max-age-hours 30`
 
 `uv run python -m jobs.daily_discovery --mode discovery` remains available as a
 manual discovery-scout run, but there is no separate `nightly-discovery-scout`
@@ -417,6 +419,11 @@ Operational note:
 - There is no separate nightly corroboration-refresh service; live
   re-corroboration is reserved for manual rescue because it can spend provider
   quota quickly
+- Each successful nightly job writes an `app_config` marker under
+  `nightly_job_success:<job>`. `nightly-monitor` checks those markers and exits
+  non-zero when Kindle, TikTok, or refresh has not completed within the age
+  window. Set `NIGHTLY_MONITOR_SLACK_WEBHOOK_URL` on the monitor service to post
+  direct Slack alerts.
 
 `--quick` remains a manual operator shortcut for measurement + scoring on topics
 that already have signal history. The full mode remains available for recovery

@@ -311,6 +311,7 @@ def test_run_daily_pipeline_discovery_mode_runs_only_scout_phases(monkeypatch):
 
 def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
     calls: list[str] = []
+    recorded: list[tuple[str, dict]] = []
 
     monkeypatch.setattr(daily_discovery, "get_json_config", lambda _key: None)
     monkeypatch.setattr(daily_discovery, "set_json_config", lambda key, payload: None)
@@ -340,6 +341,11 @@ def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
         "run_reddit_discovery_phase",
         lambda: calls.append("reddit") or {"count": 1},
     )
+    monkeypatch.setattr(
+        daily_discovery,
+        "record_nightly_job_success",
+        lambda job, **kwargs: recorded.append((job, kwargs)),
+    )
 
     result = daily_discovery.run_daily_pipeline(
         target_date=date(2026, 4, 5),
@@ -354,6 +360,20 @@ def test_run_daily_pipeline_refresh_mode_runs_only_refresh_phases(monkeypatch):
     assert result["triage"]["status"] == "ok"
     assert result["google_trends"]["status"] == "skipped"
     assert result["reddit"]["status"] == "skipped"
+    assert recorded == [
+        (
+            "refresh",
+            {
+                "target_date": date(2026, 4, 5),
+                "result": {
+                    "final_status": "complete",
+                    "measurement": result["measurement"],
+                    "scoring": result["scoring"],
+                    "triage": result["triage"],
+                },
+            },
+        )
+    ]
 
 
 def test_run_refresh_measurement_phase_uses_watchlist_topics(monkeypatch):

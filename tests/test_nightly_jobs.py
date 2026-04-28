@@ -26,15 +26,23 @@ def test_nightly_kindle_runs_detection_after_partial_scan_with_rows(monkeypatch)
     monkeypatch.setattr(
         nightly_kindle, "mark_keepa_success_if_present", lambda *a, **k: None
     )
+    monkeypatch.setattr(
+        nightly_kindle,
+        "record_nightly_job_success",
+        lambda *args, **kwargs: calls.append(("record_success", args, kwargs)),
+    )
 
     result = nightly_kindle.run(top_n=100, scan_date=date(2026, 4, 27))
 
-    assert [call[0] for call in calls] == ["scan", "detect"]
+    assert [call[0] for call in calls] == ["scan", "detect", "record_success"]
     assert calls[0][1][0] == categories
     assert calls[0][2]["today_only"] is True
     assert calls[0][2]["strict_today_only"] is True
     assert calls[1][2]["as_of_date"] == date(2026, 4, 27)
     assert calls[1][2]["corroborate"] is False
+    assert calls[2][1] == ("kindle",)
+    assert calls[2][2]["target_date"] == date(2026, 4, 27)
+    assert calls[2][2]["result"]["alerts_detected"] == 5
     assert result == {
         "scan_status": "partial",
         "rows_written": 12,
@@ -56,6 +64,11 @@ def test_nightly_kindle_skips_detection_when_scan_writes_no_rows(monkeypatch):
         nightly_kindle,
         "run_kindle_detection",
         lambda *args, **kwargs: calls.append("detect"),
+    )
+    monkeypatch.setattr(
+        nightly_kindle,
+        "record_nightly_job_success",
+        lambda *args, **kwargs: calls.append("record_success"),
     )
 
     result = nightly_kindle.run(top_n=100, scan_date=date(2026, 4, 27))
@@ -94,6 +107,11 @@ def test_nightly_tiktok_runs_scan_then_detection(monkeypatch):
         ),
     )
     monkeypatch.setattr(nightly_tiktok.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(
+        nightly_tiktok,
+        "record_nightly_job_success",
+        lambda *args, **kwargs: calls.append(("record_success", args, kwargs)),
+    )
 
     result = nightly_tiktok.run(scan_date=date(2026, 4, 27))
 
@@ -102,6 +120,19 @@ def test_nightly_tiktok_runs_scan_then_detection(monkeypatch):
         ("scan_keywords", 7),
         ("group_detection", date(2026, 4, 27)),
         ("book_detection", date(2026, 4, 27), True),
+        (
+            "record_success",
+            ("tiktok",),
+            {
+                "target_date": date(2026, 4, 27),
+                "result": {
+                    "groups_scanned": 1,
+                    "rows_written": 8,
+                    "group_alerts_detected": 2,
+                    "book_alerts_detected": 1,
+                },
+            },
+        ),
     ]
     assert result == {
         "groups_scanned": 1,

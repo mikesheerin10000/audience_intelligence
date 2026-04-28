@@ -6,6 +6,7 @@ import time
 from datetime import date, datetime
 from typing import Any
 
+from db.app_config import record_nightly_job_success
 from engine.tiktok_book_detector import detect_spiking_books
 from engine.tiktok_detector import run_detection as run_group_detection
 from scripts.scan_tiktok_hashtags import (
@@ -42,6 +43,7 @@ def run(*, scan_date: date | None = None) -> dict[str, Any]:
         "group_alerts_detected": len(group_alerts),
         "book_alerts_detected": len(book_alerts),
     }
+    record_nightly_job_success("tiktok", target_date=scan_date, result=result)
     logger.info("Nightly TikTok result: %s", result)
     return result
 
