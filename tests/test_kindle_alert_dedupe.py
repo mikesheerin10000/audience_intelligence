@@ -131,6 +131,42 @@ def test_find_existing_tiktok_book_alert_only_looks_backward_within_cooldown(
     )
 
 
+def test_alert_cooldown_days_rejects_unknown_sources():
+    import engine.base_detector as base_detector
+
+    alert = base_detector.DetectedAlert(
+        source="instagram_group",
+        alert_type="mention_spike",
+        subject_type="keyword",
+        subject_title="Unknown Source",
+        detected_date=date(2026, 4, 28),
+    )
+
+    with pytest.raises(ValueError, match="Unsupported alert cooldown source"):
+        base_detector._alert_cooldown_days(alert)
+
+
+@pytest.mark.parametrize(
+    ("source", "label"),
+    [
+        ("kindle", "Kindle"),
+        ("tiktok_book", "TikTok book"),
+    ],
+)
+def test_alert_source_label_preserves_human_log_names(source, label):
+    import engine.base_detector as base_detector
+
+    alert = base_detector.DetectedAlert(
+        source=source,
+        alert_type="mention_spike",
+        subject_type="book",
+        subject_title="Log Source",
+        detected_date=date(2026, 4, 28),
+    )
+
+    assert base_detector._alert_source_label(alert) == label
+
+
 @pytest.mark.parametrize("status", ["new", "promoted"])
 def test_store_unified_alert_refreshes_active_kindle_duplicates_within_cooldown(
     monkeypatch, status
