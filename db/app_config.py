@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 KINDLE_KEEPA_LAST_SUCCESS_KEY = "kindle_keepa_last_success"
 KINDLE_KEEPA_RESUME_KEY = "kindle_keepa_resume"
+NIGHTLY_JOB_SUCCESS_PREFIX = "nightly_job_success:"
 _table_ensured = False
 _table_ensure_lock = threading.Lock()
 
@@ -117,6 +118,29 @@ def get_kindle_keepa_last_success_date() -> str | None:
         return by_ts[:10]
 
     return None
+
+
+def nightly_job_success_key(job: str) -> str:
+    return f"{NIGHTLY_JOB_SUCCESS_PREFIX}{job}"
+
+
+def record_nightly_job_success(
+    job: str,
+    *,
+    target_date: date,
+    result: dict[str, Any] | None = None,
+) -> None:
+    payload: dict[str, Any] = {
+        "job": job,
+        "target_date": target_date.isoformat(),
+        "last_success_at": datetime.now(timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z"),
+    }
+    if result is not None:
+        payload["result"] = result
+    set_json_config(nightly_job_success_key(job), payload)
 
 
 def count_tracked_kindle_rows(scan_date: date) -> int:
