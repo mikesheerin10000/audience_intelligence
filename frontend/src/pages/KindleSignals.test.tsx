@@ -847,7 +847,8 @@ describe("KindleSignals category filtering", () => {
     expect(screen.getByRole("option", { name: "Psychological Thriller" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("option", { name: "Thriller" }));
-    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
+    expect((categoryInput as HTMLInputElement).value).toBe("Thrill");
+    expect(screen.queryByRole("option", { name: "Thriller" })).toBeNull();
     fireEvent.click(screen.getByRole("option", { name: "Psychological Thriller" }));
 
     expect(screen.getByText("Thriller")).toBeTruthy();
@@ -943,7 +944,7 @@ describe("KindleSignals category filtering", () => {
 
     fireEvent.keyDown(categoryInput, { key: "Enter" });
     expect(screen.getByText("Thriller")).toBeTruthy();
-    expect((categoryInput as HTMLInputElement).value).toBe("");
+    expect((categoryInput as HTMLInputElement).value).toBe("Thrill");
   });
 
   it("shows normalized category labels, supports category sort, and removes the tracked-only filter", async () => {

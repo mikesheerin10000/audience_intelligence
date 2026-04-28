@@ -306,7 +306,6 @@ export default function KindleSignals() {
       if (prev.categoryNames.includes(categoryName)) return prev;
       return { ...prev, categoryNames: [...prev.categoryNames, categoryName] };
     });
-    setCategorySearch("");
   }, []);
 
   const removePendingCategoryFilter = useCallback((categoryName: string) => {
