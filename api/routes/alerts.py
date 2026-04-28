@@ -37,6 +37,21 @@ def _to_iso_date_str(value) -> str | None:
     return text[:10] if text else None
 
 
+def _normalize_category_names(value) -> list[str]:
+    raw_values = value if isinstance(value, list) else [value]
+    names: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_values:
+        if not isinstance(raw, str):
+            continue
+        name = raw.strip()
+        if not name or name in seen:
+            continue
+        names.append(name)
+        seen.add(name)
+    return names
+
+
 def _refresh_kindle_alert_corroboration(
     asin: str,
     title: str,
@@ -214,7 +229,7 @@ def list_alerts(
     offset: int = Query(0, ge=0),
     spike_type: str = Query(None),
     category_id: int = Query(None),
-    category_name: str = Query(None),
+    category_name: list[str] | None = Query(None),
     min_improvement: float = Query(None),
     max_bsr: int = Query(None),
     tracked_only: bool = Query(False),
@@ -235,11 +250,6 @@ def list_alerts(
         if isinstance(triage_status, str) and triage_status.strip()
         else None
     )
-    category_name = (
-        category_name
-        if isinstance(category_name, str) and category_name.strip()
-        else None
-    )
     category_id = category_id if isinstance(category_id, int) else None
     max_age_days = max_age_days if isinstance(max_age_days, int) else None
     min_improvement = (
@@ -253,13 +263,9 @@ def list_alerts(
     kindle_unlimited = kindle_unlimited if isinstance(kindle_unlimited, bool) else None
     limit = limit if isinstance(limit, int) else 500
     offset = offset if isinstance(offset, int) else 0
-    normalized_category_name = (
-        category_name.strip()
-        if isinstance(category_name, str) and category_name.strip()
-        else None
-    )
+    normalized_category_names = _normalize_category_names(category_name)
     use_python_kindle_category_ops = source == "kindle" and (
-        sort == "category" or normalized_category_name is not None
+        sort == "category" or bool(normalized_category_names)
     )
     clauses = ["status = %s"]
     params: list = [status]
@@ -287,25 +293,25 @@ def list_alerts(
     if category_id is not None:
         clauses.append("source_ref->>'category_id' = %s")
         params.append(str(category_id))
-    if normalized_category_name and not use_python_kindle_category_ops:
+    if normalized_category_names and not use_python_kindle_category_ops:
         clauses.append(
             """
             (
                 COALESCE(
                     NULLIF(details->>'category_name', ''),
                     details->>'tracking_category'
-                ) = %s
+                ) = ANY(%s)
                 OR EXISTS (
                     SELECT 1
                     FROM kindle_category kc
                     WHERE kc.id::text = discovery_alert.source_ref->>'category_id'
-                      AND kc.category_name = %s
+                      AND kc.category_name = ANY(%s)
                       AND kc.tracked = TRUE
                 )
             )
             """
         )
-        params.extend([normalized_category_name, normalized_category_name])
+        params.extend([normalized_category_names, normalized_category_names])
     if min_improvement is not None:
         clauses.append("improvement >= %s")
         params.append(min_improvement)
@@ -358,11 +364,12 @@ def list_alerts(
             _attach_display_ai_digest(item)
             for item in apply_kindle_alert_categories([dict(row) for row in rows])
         ]
-        if normalized_category_name:
+        if normalized_category_names:
+            selected_category_names = set(normalized_category_names)
             items = [
                 item
                 for item in items
-                if str(item.get("category") or "").strip() == normalized_category_name
+                if str(item.get("category") or "").strip() in selected_category_names
             ]
         if sort == "category":
             items = sorted(items, key=_category_sort_key)
