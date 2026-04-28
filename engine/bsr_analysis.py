@@ -187,48 +187,137 @@ def detect_bsr_spikes_all_subcategories(scan_category_id, as_of_date=None):
         as_of_date = date.today()
 
     start_date = as_of_date - timedelta(days=90)
-
-    books = execute_query(
+    rows = execute_query(
         """
-        SELECT DISTINCT kr.book_id, kb.asin, kb.title, kb.author
-        FROM kindle_ranking kr
-        JOIN kindle_book kb ON kb.id = kr.book_id
-        WHERE kr.category_id = %s
-          AND kr.snapshot_date >= %s
-          AND kr.snapshot_date <= %s
+        WITH scan_books AS (
+            SELECT DISTINCT kr.book_id, kb.asin, kb.title, kb.author
+            FROM kindle_ranking kr
+            JOIN kindle_book kb ON kb.id = kr.book_id
+            WHERE kr.category_id = %s
+              AND kr.snapshot_date >= %s
+              AND kr.snapshot_date <= %s
+        ),
+        category_history AS (
+            SELECT sb.book_id, sb.asin, sb.title, sb.author,
+                   kr.category_id, kc.category_name,
+                   kr.snapshot_date, kr.bsr, kr.price
+            FROM scan_books sb
+            JOIN kindle_ranking kr ON kr.book_id = sb.book_id
+            JOIN kindle_category kc ON kc.id = kr.category_id
+            WHERE kr.snapshot_date >= %s
+              AND kr.snapshot_date <= %s
+              AND kr.bsr IS NOT NULL
+        ),
+        aggregates AS (
+            SELECT book_id, asin, title, author, category_id, category_name,
+                   COUNT(*) AS points_90d,
+                   AVG(bsr) FILTER (WHERE snapshot_date >= %s) AS avg_7d,
+                   AVG(bsr) FILTER (WHERE snapshot_date >= %s) AS avg_30d,
+                   (ARRAY_AGG(bsr ORDER BY snapshot_date DESC))[1] AS current_bsr,
+                   (ARRAY_AGG(price ORDER BY snapshot_date DESC)
+                       FILTER (WHERE price IS NOT NULL))[1] AS price_current,
+                   AVG(price) FILTER (
+                       WHERE price IS NOT NULL AND snapshot_date >= %s
+                   ) AS price_30d_avg,
+                   AVG(price) FILTER (
+                       WHERE price IS NOT NULL AND snapshot_date < %s
+                   ) AS price_old_avg
+            FROM category_history
+            GROUP BY book_id, asin, title, author, category_id, category_name
+        )
+        SELECT *
+        FROM aggregates
+        WHERE points_90d >= 7
+          AND avg_7d IS NOT NULL
+          AND avg_30d IS NOT NULL
+          AND avg_30d > 0
+          AND ((avg_30d - avg_7d) / avg_30d) >= %s
+          AND (avg_30d / NULLIF(avg_7d, 0)) >= %s
         """,
-        (scan_category_id, start_date, as_of_date),
+        (
+            scan_category_id,
+            start_date,
+            as_of_date,
+            start_date,
+            as_of_date,
+            as_of_date - timedelta(days=7),
+            as_of_date - timedelta(days=30),
+            as_of_date - timedelta(days=30),
+            as_of_date - timedelta(days=30),
+            MIN_BSR_IMPROVEMENT,
+            MIN_VELOCITY_RATIO,
+        ),
     )
 
-    if not books:
+    if not rows:
         return []
 
     alerts = []
-    for book in books:
-        book_cats = execute_query(
-            """
-            SELECT DISTINCT kr.category_id, kc.category_name
-            FROM kindle_ranking kr
-            JOIN kindle_category kc ON kc.id = kr.category_id
-            WHERE kr.book_id = %s
-              AND kr.snapshot_date >= %s
-              AND kr.snapshot_date <= %s
-            """,
-            (book["book_id"], start_date, as_of_date),
+    for row in rows:
+        avg_7d = float(row["avg_7d"])
+        avg_30d = float(row["avg_30d"])
+        bsr_improvement = (avg_30d - avg_7d) / avg_30d
+        velocity_ratio = avg_30d / avg_7d if avg_7d > 0 else 1.0
+        if bsr_improvement < MIN_BSR_IMPROVEMENT or velocity_ratio < MIN_VELOCITY_RATIO:
+            continue
+
+        price_current = (
+            float(row["price_current"])
+            if row.get("price_current") is not None
+            else None
+        )
+        price_30d_avg = (
+            float(row["price_30d_avg"])
+            if row.get("price_30d_avg") is not None
+            else None
+        )
+        price_old_avg = (
+            float(row["price_old_avg"])
+            if row.get("price_old_avg") is not None
+            else None
         )
 
-        for cat in book_cats:
-            alert = _analyze_book_in_category(
-                book["book_id"],
-                book["asin"],
-                book["title"],
-                book["author"],
-                cat["category_id"],
-                cat["category_name"],
-                as_of_date,
-            )
-            if alert:
-                alerts.append(alert)
+        is_likely_promo = False
+        if price_current is not None and price_old_avg and price_old_avg > 0:
+            price_drop = (price_old_avg - price_current) / price_old_avg
+            if price_drop > PROMO_PRICE_DROP_THRESHOLD:
+                is_likely_promo = True
+        if price_current is not None and price_current < PROMO_PRICE_FLOOR:
+            is_likely_promo = True
+
+        spike_type = "promo" if is_likely_promo else "organic"
+        current_bsr = int(row["current_bsr"])
+        logger.info(
+            "BSR spike detected: %s by %s in %s | BSR %d -> %d "
+            "(%.0f%% improvement) | %s",
+            row["title"],
+            row["author"],
+            row["category_name"],
+            int(avg_30d),
+            current_bsr,
+            bsr_improvement * 100,
+            spike_type,
+        )
+        alerts.append(
+            {
+                "book_id": row["book_id"],
+                "category_id": row["category_id"],
+                "category_name": row["category_name"],
+                "asin": row["asin"],
+                "title": row["title"],
+                "author": row["author"],
+                "alert_type": "bsr_spike",
+                "spike_type": spike_type,
+                "bsr_current": current_bsr,
+                "bsr_7d_avg": round(avg_7d, 1),
+                "bsr_30d_avg": round(avg_30d, 1),
+                "bsr_improvement": round(bsr_improvement, 4),
+                "price_current": price_current,
+                "price_30d_avg": round(price_30d_avg, 2) if price_30d_avg else None,
+                "is_likely_promo": is_likely_promo,
+                "detected_date": as_of_date,
+            }
+        )
 
     best_by_book = {}
     all_by_book = {}

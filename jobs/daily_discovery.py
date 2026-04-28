@@ -112,6 +112,22 @@ def get_topics_with_signals():
     return [dict(row) for row in rows]
 
 
+def get_watchlist_topics_with_signals():
+    rows = execute_query(
+        """
+        SELECT DISTINCT t.id, t.slug, t.display_name, t.aliases, t.category,
+               t.subcategory, t.tags, t.status, t.source_config
+        FROM topic t
+        JOIN topic_watchlist tw ON tw.topic_id = t.id
+        JOIN signal_snapshot ss ON ss.topic_id = t.id
+        WHERE tw.is_active = TRUE
+          AND t.status IN ('active', 'watching')
+        ORDER BY t.id
+        """
+    )
+    return [dict(row) for row in rows]
+
+
 def _utc_now_iso() -> str:
     return (
         datetime.now(timezone.utc)
@@ -422,16 +438,7 @@ def run_topic_resolution_phase() -> dict[str, Any]:
     return {"resolved": resolved_count}
 
 
-def run_measurement_phase(existing_signals_only: bool) -> dict[str, Any]:
-    if existing_signals_only:
-        active_topics = get_topics_with_signals()
-        logger.info(
-            "Signal-only measurement mode: measuring %d topics with existing signals",
-            len(active_topics),
-        )
-    else:
-        active_topics = get_active_topics()
-
+def _measure_topics(active_topics: list[dict[str, Any]]) -> dict[str, Any]:
     tracked_topics_by_source = _build_measurement_eligibility(active_topics)
 
     # Sources grouped by concurrency safety:
@@ -528,6 +535,29 @@ def run_measurement_phase(existing_signals_only: bool) -> dict[str, Any]:
         "topics_measured": len(measured_topic_ids),
         "metrics_stored": total_metrics,
     }
+
+
+def run_measurement_phase(existing_signals_only: bool) -> dict[str, Any]:
+    if existing_signals_only:
+        active_topics = get_topics_with_signals()
+        logger.info(
+            "Signal-only measurement mode: measuring %d topics with existing signals",
+            len(active_topics),
+        )
+    else:
+        active_topics = get_active_topics()
+
+    return _measure_topics(active_topics)
+
+
+def run_refresh_measurement_phase() -> dict[str, Any]:
+    active_topics = get_watchlist_topics_with_signals()
+    logger.info(
+        "Refresh measurement mode: measuring %d active watchlist topics "
+        "with existing signals",
+        len(active_topics),
+    )
+    return _measure_topics(active_topics)
 
 
 def run_scoring_phase(
@@ -699,7 +729,11 @@ def run_daily_pipeline(target_date=None, quick=False, force=False, mode=None):
         results,
         checkpoint_key,
         checkpoint,
-        lambda: run_measurement_phase(existing_signals_only=mode == "quick"),
+        (
+            run_refresh_measurement_phase
+            if mode == "refresh"
+            else lambda: run_measurement_phase(existing_signals_only=mode == "quick")
+        ),
     )
     _run_phase(
         "scoring",

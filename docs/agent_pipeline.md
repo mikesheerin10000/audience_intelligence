@@ -386,31 +386,34 @@ From `jobs/daily_discovery.py:run_daily_pipeline()`:
 | 3b | TikTok discovery | Runs | Skipped | Skipped | Skipped |
 | 3c | Instagram discovery (if enabled) | Runs | Skipped | Skipped | Skipped |
 | 4 | Topic resolution | Runs | Skipped | Runs | Skipped |
-| 5 | Measurement (signal_snapshot) | Runs | Runs (existing-signal topics only) | Skipped | Runs |
+| 5 | Measurement (signal_snapshot) | Runs | Runs (existing-signal topics only) | Skipped | Runs for active watchlist topics with existing signals |
 | 6 | Daily scoring (cross_platform) | Runs | Runs | Skipped | Runs |
 | 7 | Alert triage (re-score pending) | Runs | Runs | Skipped | Runs |
 
 Operationally, Railway production currently uses a small split schedule rather
 than one monolithic nightly full run:
 
-- `nightly-kindle` (`5 6 * * *`):
-  `uv run python -m scripts.scan_kindle_categories --all --top-n 100 --today-only --strict-today-only && uv run python -m scripts.detect_kindle_spikes --all`
-- `nightly-tiktok` (`45 6 * * *`):
-  `uv run python -m scripts.scan_tiktok_hashtags --all && uv run python -m scripts.detect_tiktok_spikes --all`
-- `nightly-refresh` (`50 7 * * *`):
-  `uv run python -m jobs.daily_discovery --mode refresh`
+- `nightly-kindle` (`20 6 * * *`):
+  `uv run python -m jobs.nightly_kindle --top-n 100`
+- `nightly-tiktok` (`20 6 * * *`):
+  `uv run python -m jobs.nightly_tiktok`
+- `nightly-refresh` (`50 10 * * *`):
+  `uv run python -m jobs.daily_discovery --mode refresh --force`
 
 `uv run python -m jobs.daily_discovery --mode discovery` remains available as a
 manual discovery-scout run, but there is no separate `nightly-discovery-scout`
 Railway service configured at the moment.
 
 Operational note:
-- `nightly-kindle` and `nightly-tiktok` can already create corroborated,
-  triaged discovery alerts, so Agent Findings / Review Queue may change before
+- `nightly-kindle` and `nightly-tiktok` create discovery alerts in the same
+  process as their scans, so Agent Findings / Review Queue may change before
   `nightly-refresh`
+- `nightly-kindle` does not live-corroborate every nightly BSR candidate; this
+  keeps provider quota under control and leaves live corroboration to manual
+  rescue/review paths
 - `nightly-refresh` should follow them if you want the freshest tracked-topic
-  metrics and scores, but it is not required for newly detected Kindle/TikTok
-  alerts to appear
+  metrics and scores, but it only measures active watchlist topics with existing
+  signals and is not required for newly detected Kindle/TikTok alerts to appear
 - There is no separate nightly corroboration-refresh service; live
   re-corroboration is reserved for manual rescue because it can spend provider
   quota quickly
