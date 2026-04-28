@@ -222,7 +222,9 @@ def test_list_alerts_filters_kindle_results_by_normalized_category(monkeypatch):
     assert response["items"][0]["category"] == "Thrillers"
 
 
-def test_list_alerts_filters_kindle_results_by_multiple_normalized_categories(monkeypatch):
+def test_list_alerts_filters_kindle_results_by_multiple_normalized_categories(
+    monkeypatch,
+):
     def fake_query(sql, params=None):
         normalized = _normalize_sql(sql)
         if "COUNT(*)" in normalized:
