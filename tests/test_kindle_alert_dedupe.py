@@ -88,6 +88,49 @@ def test_find_existing_kindle_alert_only_looks_backward_within_cooldown(
     )
 
 
+def test_find_existing_tiktok_book_alert_only_looks_backward_within_cooldown(
+    monkeypatch,
+):
+    import engine.base_detector as base_detector
+
+    captured = {"sql": None, "params": None}
+
+    def fake_execute_query(sql, params=None):
+        captured["sql"] = _normalize_sql(sql)
+        captured["params"] = params
+        return []
+
+    monkeypatch.setattr(
+        base_detector, "execute_query", fake_execute_query, raising=False
+    )
+
+    result = base_detector._find_existing_tiktok_book_alert(
+        base_detector.DetectedAlert(
+            source="tiktok_book",
+            alert_type="book_mention_spike",
+            subject_type="book",
+            subject_title="Duplicate TikTok Book",
+            subject_author="A. Author",
+            source_ref={"book_title": "Duplicate TikTok Book", "group_ids": [4, 14]},
+            spike_metric="total_views",
+            detected_date=date(2026, 4, 28),
+        )
+    )
+
+    assert result is None
+    assert "source = 'tiktok_book'" in captured["sql"]
+    assert "detected_date BETWEEN %s AND %s" not in captured["sql"]
+    assert "detected_date >= %s" in captured["sql"]
+    assert "detected_date <= %s" in captured["sql"]
+    assert captured["params"] == (
+        "duplicate tiktok book",
+        "a. author",
+        "total_views",
+        date(2026, 4, 21),
+        date(2026, 4, 28),
+    )
+
+
 @pytest.mark.parametrize("status", ["new", "promoted"])
 def test_store_unified_alert_refreshes_active_kindle_duplicates_within_cooldown(
     monkeypatch, status
@@ -217,5 +260,133 @@ def test_store_unified_alert_respects_suppressed_kindle_duplicates_within_cooldo
     result = base_detector.store_unified_alert(alert)
 
     assert result == 41
+    assert writes == []
+    assert triage_calls == []
+
+
+@pytest.mark.parametrize("status", ["new", "promoted"])
+def test_store_unified_alert_refreshes_active_tiktok_book_duplicates_within_cooldown(
+    monkeypatch, status
+):
+    import engine.base_detector as base_detector
+    import engine.triage as triage_module
+
+    writes = []
+    triage_calls = []
+
+    def fake_execute_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if (
+            "FROM discovery_alert" in normalized
+            and "source = 'tiktok_book'" in normalized
+        ):
+            return [{"id": 55, "status": status}]
+        return []
+
+    def fake_execute_write(sql, params=None):
+        writes.append((_normalize_sql(sql), params))
+        return [{"id": 99}]
+
+    def fake_triage_alert(*args, **kwargs):
+        triage_calls.append((args, kwargs))
+        return None
+
+    monkeypatch.setattr(
+        base_detector, "execute_query", fake_execute_query, raising=False
+    )
+    monkeypatch.setattr(base_detector, "execute_write", fake_execute_write)
+    monkeypatch.setattr(triage_module, "triage_alert", fake_triage_alert)
+
+    alert = base_detector.DetectedAlert(
+        source="tiktok_book",
+        alert_type="book_mention_spike",
+        subject_type="book",
+        subject_title="Duplicate TikTok Book",
+        subject_author="A. Author",
+        source_ref={"book_title": "Duplicate TikTok Book", "group_ids": [4, 14]},
+        spike_metric="total_views",
+        current_value=37939,
+        avg_7d=37939,
+        avg_30d=19190,
+        improvement=0.977,
+        details={"velocity_ratio": 1.98},
+        corroboration={"reddit": {"score": 10}},
+        detected_date=date(2026, 4, 28),
+    )
+
+    result = base_detector.store_unified_alert(alert)
+
+    assert result == 55
+    assert len(writes) == 1
+    assert writes[0][0].startswith("UPDATE discovery_alert SET")
+    assert triage_calls == [
+        (
+            (
+                55,
+                {"reddit": {"score": 10}},
+                "tiktok_book",
+            ),
+            {
+                "origin": {
+                    "spike_metric": "total_views",
+                    "current_value": 37939,
+                    "avg_7d": 37939,
+                    "avg_30d": 19190,
+                    "improvement": 0.977,
+                    "details": {"velocity_ratio": 1.98},
+                },
+                "persist_corroboration": {"reddit": {"score": 10}},
+            },
+        )
+    ]
+
+
+@pytest.mark.parametrize("status", ["dismissed", "archived"])
+def test_store_unified_alert_respects_suppressed_tiktok_book_duplicates_within_cooldown(
+    monkeypatch, status
+):
+    import engine.base_detector as base_detector
+    import engine.triage as triage_module
+
+    writes = []
+    triage_calls = []
+
+    def fake_execute_query(sql, params=None):
+        normalized = _normalize_sql(sql)
+        if (
+            "FROM discovery_alert" in normalized
+            and "source = 'tiktok_book'" in normalized
+        ):
+            return [{"id": 55, "status": status}]
+        return []
+
+    def fake_execute_write(sql, params=None):
+        writes.append((_normalize_sql(sql), params))
+        return [{"id": 99}]
+
+    def fake_triage_alert(*args, **kwargs):
+        triage_calls.append((args, kwargs))
+        return None
+
+    monkeypatch.setattr(
+        base_detector, "execute_query", fake_execute_query, raising=False
+    )
+    monkeypatch.setattr(base_detector, "execute_write", fake_execute_write)
+    monkeypatch.setattr(triage_module, "triage_alert", fake_triage_alert)
+
+    alert = base_detector.DetectedAlert(
+        source="tiktok_book",
+        alert_type="book_mention_spike",
+        subject_type="book",
+        subject_title="Duplicate TikTok Book",
+        subject_author="A. Author",
+        source_ref={"book_title": "Duplicate TikTok Book", "group_ids": [4, 14]},
+        spike_metric="total_views",
+        detected_date=date(2026, 4, 28),
+    )
+
+    result = base_detector.store_unified_alert(alert)
+
+    assert result == 55
     assert writes == []
     assert triage_calls == []

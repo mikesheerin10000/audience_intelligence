@@ -9,6 +9,7 @@ from db.connection import execute_query, execute_write
 logger = logging.getLogger(__name__)
 
 KINDLE_ALERT_COOLDOWN_DAYS = 7
+TIKTOK_BOOK_ALERT_COOLDOWN_DAYS = 7
 _SUPPRESSED_ALERT_STATUSES = {"dismissed", "archived"}
 
 
@@ -48,6 +49,24 @@ def _alert_origin_payload(alert: DetectedAlert) -> dict[str, object]:
     }
 
 
+def _normalized_alert_text(value: object) -> str:
+    return " ".join(str(value or "").strip().lower().split())
+
+
+def _alert_dedupe_label(alert: DetectedAlert) -> str:
+    if alert.source == "kindle":
+        return f"asin={alert.source_ref.get('asin')}"
+    if alert.source == "tiktok_book":
+        return f"title={alert.subject_title!r}"
+    return f"source={alert.source} title={alert.subject_title!r}"
+
+
+def _alert_cooldown_days(alert: DetectedAlert) -> int:
+    if alert.source == "tiktok_book":
+        return TIKTOK_BOOK_ALERT_COOLDOWN_DAYS
+    return KINDLE_ALERT_COOLDOWN_DAYS
+
+
 def _find_existing_kindle_alert(alert: DetectedAlert) -> dict[str, object] | None:
     if alert.source != "kindle":
         return None
@@ -81,7 +100,48 @@ def _find_existing_kindle_alert(alert: DetectedAlert) -> dict[str, object] | Non
     return dict(rows[0])
 
 
-def _update_existing_kindle_alert(alert_id: int, alert: DetectedAlert) -> None:
+def _find_existing_tiktok_book_alert(alert: DetectedAlert) -> dict[str, object] | None:
+    if alert.source != "tiktok_book" or alert.subject_type != "book":
+        return None
+
+    title_key = _normalized_alert_text(alert.subject_title)
+    if not title_key:
+        return None
+
+    author_key = _normalized_alert_text(alert.subject_author)
+    window_start = alert.detected_date - timedelta(days=TIKTOK_BOOK_ALERT_COOLDOWN_DAYS)
+    rows = execute_query(
+        """
+        SELECT id, status
+        FROM discovery_alert
+        WHERE source = 'tiktok_book'
+          AND subject_type = 'book'
+          AND TRIM(LOWER(REGEXP_REPLACE(subject_title, '\\s+', ' ', 'g'))) = %s
+          AND TRIM(LOWER(REGEXP_REPLACE(COALESCE(subject_author, ''), '\\s+', ' ', 'g'))) = %s
+          AND COALESCE(spike_metric, '') = COALESCE(%s, '')
+          AND detected_date >= %s
+          AND detected_date <= %s
+        ORDER BY detected_date DESC, id DESC
+        LIMIT 1
+        """,
+        (
+            title_key,
+            author_key,
+            alert.spike_metric,
+            window_start,
+            alert.detected_date,
+        ),
+    )
+    if not rows:
+        return None
+    return dict(rows[0])
+
+
+def _find_existing_alert(alert: DetectedAlert) -> dict[str, object] | None:
+    return _find_existing_kindle_alert(alert) or _find_existing_tiktok_book_alert(alert)
+
+
+def _update_existing_alert(alert_id: int, alert: DetectedAlert) -> None:
     execute_write(
         """
         UPDATE discovery_alert
@@ -121,28 +181,30 @@ def _update_existing_kindle_alert(alert_id: int, alert: DetectedAlert) -> None:
 
 
 def store_unified_alert(alert: DetectedAlert):
-    existing_alert = _find_existing_kindle_alert(alert)
+    existing_alert = _find_existing_alert(alert)
     if existing_alert is not None:
         existing_alert_id = int(existing_alert["id"])
         existing_status = str(existing_alert.get("status") or "new").strip().lower()
         if existing_status in _SUPPRESSED_ALERT_STATUSES:
             logger.info(
-                "Suppressing duplicate Kindle alert for asin=%s within %s-day cooldown; prior alert %s is %s",
-                alert.source_ref.get("asin"),
-                KINDLE_ALERT_COOLDOWN_DAYS,
+                "Suppressing duplicate %s alert for %s within %s-day cooldown; prior alert %s is %s",
+                alert.source,
+                _alert_dedupe_label(alert),
+                _alert_cooldown_days(alert),
                 existing_alert_id,
                 existing_status,
             )
             return existing_alert_id
 
         logger.info(
-            "Refreshing duplicate Kindle alert for asin=%s within %s-day cooldown; reusing alert %s with status=%s",
-            alert.source_ref.get("asin"),
-            KINDLE_ALERT_COOLDOWN_DAYS,
+            "Refreshing duplicate %s alert for %s within %s-day cooldown; reusing alert %s with status=%s",
+            alert.source,
+            _alert_dedupe_label(alert),
+            _alert_cooldown_days(alert),
             existing_alert_id,
             existing_status,
         )
-        _update_existing_kindle_alert(existing_alert_id, alert)
+        _update_existing_alert(existing_alert_id, alert)
 
         if alert.corroboration:
             try:
