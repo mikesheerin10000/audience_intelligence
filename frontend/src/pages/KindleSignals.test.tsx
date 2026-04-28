@@ -788,7 +788,19 @@ describe("KindleSignals category filtering", () => {
             {
               id: 840,
               amazon_node_id: "840",
+              category_name: "Thriller",
+              tracked: false,
+            },
+            {
+              id: 841,
+              amazon_node_id: "841",
               category_name: "Thrillers",
+              tracked: false,
+            },
+            {
+              id: 842,
+              amazon_node_id: "842",
+              category_name: "Psychological Thriller",
               tracked: false,
             },
           ],
@@ -818,7 +830,7 @@ describe("KindleSignals category filtering", () => {
     fetchSpy.mockRestore();
   });
 
-  it("dedupes category options by display name across all categories and applies category filtering only after confirmation", async () => {
+  it("suggests category matches, applies multiple selected categories, and removes chips", async () => {
     render(
       <MemoryRouter initialEntries={["/kindle"]}>
         <KindleSignals />
@@ -827,37 +839,55 @@ describe("KindleSignals category filtering", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
 
-    const categorySelect = await screen.findByRole("combobox", { name: "Category" });
-    const lgbtqOptions = Array.from(categorySelect.querySelectorAll("option")).filter(
-      (option) => option.textContent === "LGBTQ+",
-    );
-    expect(lgbtqOptions).toHaveLength(1);
-    expect(
-      Array.from(categorySelect.querySelectorAll("option")).some(
-        (option) => option.textContent === "Thrillers",
-      ),
-    ).toBe(true);
+    const categoryInput = await screen.findByRole("textbox", { name: "Category" });
+    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
 
-    fireEvent.change(categorySelect, { target: { value: "LGBTQ+" } });
+    expect(await screen.findByRole("button", { name: "Thriller" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Thrillers" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Psychological Thriller" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Thriller" }));
+    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
+    fireEvent.click(screen.getByRole("button", { name: "Psychological Thriller" }));
+
+    expect(screen.getByText("Thriller")).toBeTruthy();
+    expect(screen.getByText("Psychological Thriller")).toBeTruthy();
 
     expect(
       requestedUrls.some(
         (requestUrl) =>
           requestUrl.includes("/api/alerts?") &&
-          requestUrl.includes("category_name=LGBTQ%2B"),
+          requestUrl.includes("category_name=Thriller"),
       ),
     ).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
 
+    let alertUrl: string | undefined;
     await waitFor(() => {
-      const alertUrl = requestedUrls.find(
+      alertUrl = requestedUrls.find(
         (requestUrl) =>
           requestUrl.includes("/api/alerts?") &&
-          requestUrl.includes("category_name=LGBTQ%2B"),
+          requestUrl.includes("category_name=Thriller") &&
+          requestUrl.includes("category_name=Psychological%20Thriller"),
       );
       expect(alertUrl).toBeTruthy();
-      expect(alertUrl).not.toContain("category_id=");
+    });
+    const appliedParams = new URL(alertUrl!, "https://example.test").searchParams;
+    expect(appliedParams.getAll("category_name")).toEqual([
+      "Thriller",
+      "Psychological Thriller",
+    ]);
+    expect(alertUrl).not.toContain("category_id=");
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Thriller" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+
+    await waitFor(() => {
+      const alertRequests = requestedUrls.filter((requestUrl) => requestUrl.includes("/api/alerts?"));
+      const latestAlertUrl = alertRequests[alertRequests.length - 1];
+      const nextParams = new URL(latestAlertUrl!, "https://example.test").searchParams;
+      expect(nextParams.getAll("category_name")).toEqual(["Psychological Thriller"]);
     });
   });
 

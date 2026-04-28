@@ -65,7 +65,7 @@ const PAGE_SIZE = 20;
 
 type AdvancedFilterState = {
   spikeType: string;
-  categoryName: string;
+  categoryNames: string[];
   minImprovement: string;
   maxBsr: string;
   ku: boolean | null;
@@ -149,7 +149,9 @@ function scheduleNonCriticalWork(callback: () => void) {
 function buildAdvancedFilterQuery(filters: AdvancedFilterState): string {
   const parts: string[] = [];
   if (filters.spikeType) parts.push(`&spike_type=${encodeURIComponent(filters.spikeType)}`);
-  if (filters.categoryName) parts.push(`&category_name=${encodeURIComponent(filters.categoryName)}`);
+  for (const categoryName of filters.categoryNames) {
+    parts.push(`&category_name=${encodeURIComponent(categoryName)}`);
+  }
   if (filters.minImprovement) parts.push(`&min_improvement=${filters.minImprovement}`);
   if (filters.maxBsr) parts.push(`&max_bsr=${filters.maxBsr}`);
   if (filters.ku != null) parts.push(`&kindle_unlimited=${filters.ku}`);
@@ -160,7 +162,7 @@ function buildAdvancedFilterQuery(filters: AdvancedFilterState): string {
 function defaultAdvancedFilters(triage = ""): AdvancedFilterState {
   return {
     spikeType: "",
-    categoryName: "",
+    categoryNames: [],
     minImprovement: "",
     maxBsr: "",
     ku: null,
@@ -170,7 +172,8 @@ function defaultAdvancedFilters(triage = ""): AdvancedFilterState {
 
 function sameAdvancedFilters(left: AdvancedFilterState, right: AdvancedFilterState): boolean {
   return left.spikeType === right.spikeType
-    && left.categoryName === right.categoryName
+    && left.categoryNames.length === right.categoryNames.length
+    && left.categoryNames.every((categoryName, index) => categoryName === right.categoryNames[index])
     && left.minImprovement === right.minImprovement
     && left.maxBsr === right.maxBsr
     && left.ku === right.ku
@@ -230,6 +233,7 @@ export default function KindleSignals() {
 
   // Advanced filters
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [categorySearch, setCategorySearch] = useState("");
   const [pendingFilters, setPendingFilters] = useState<AdvancedFilterState>(() => defaultAdvancedFilters(triageParam || ""));
   const [appliedFilters, setAppliedFilters] = useState<AdvancedFilterState>(() => defaultAdvancedFilters(triageParam || ""));
   const BULK_TRACK_CONCURRENCY = 4;
@@ -272,6 +276,30 @@ export default function KindleSignals() {
     }
     return options.sort((left, right) => left.localeCompare(right));
   }, [allCategories]);
+  const categorySuggestions = useMemo(() => {
+    const query = categorySearch.trim().toLowerCase();
+    if (!query) return [];
+    const selected = new Set(pendingFilters.categoryNames);
+    return categoryFilterOptions
+      .filter((categoryName) => !selected.has(categoryName))
+      .filter((categoryName) => categoryName.toLowerCase().includes(query))
+      .slice(0, 8);
+  }, [categoryFilterOptions, categorySearch, pendingFilters.categoryNames]);
+
+  const addPendingCategoryFilter = useCallback((categoryName: string) => {
+    setPendingFilters((prev) => {
+      if (prev.categoryNames.includes(categoryName)) return prev;
+      return { ...prev, categoryNames: [...prev.categoryNames, categoryName] };
+    });
+    setCategorySearch("");
+  }, []);
+
+  const removePendingCategoryFilter = useCallback((categoryName: string) => {
+    setPendingFilters((prev) => ({
+      ...prev,
+      categoryNames: prev.categoryNames.filter((name) => name !== categoryName),
+    }));
+  }, []);
 
   const refreshAlerts = useCallback(() => {
     setRefreshKey((k) => k + 1);
@@ -1270,15 +1298,62 @@ export default function KindleSignals() {
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Category</span>
-                <select
-                  value={pendingFilters.categoryName}
-                  onChange={(e) => setPendingFilters((prev) => ({ ...prev, categoryName: e.target.value }))}
-                >
-                  <option value="">All</option>
-                  {categoryFilterOptions.map((categoryName) => (
-                    <option key={categoryName} value={categoryName}>{categoryName}</option>
-                  ))}
-                </select>
+                <div style={{ minWidth: "15rem", display: "grid", gap: "0.35rem", position: "relative" }}>
+                  <input
+                    type="text"
+                    value={categorySearch}
+                    onChange={(e) => setCategorySearch(e.target.value)}
+                    placeholder={allCategoriesLoading ? "Loading categories..." : "Type a category"}
+                    disabled={allCategoriesLoading || allCategoriesError}
+                    autoComplete="off"
+                  />
+                  {pendingFilters.categoryNames.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                      {pendingFilters.categoryNames.map((categoryName) => (
+                        <span
+                          key={categoryName}
+                          className="chip"
+                          style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem" }}
+                        >
+                          {categoryName}
+                          <button
+                            type="button"
+                            className="button ghost"
+                            aria-label={`Remove ${categoryName}`}
+                            onClick={() => removePendingCategoryFilter(categoryName)}
+                            style={{ padding: "0.05rem 0.35rem", fontSize: "0.75rem", minHeight: "auto" }}
+                          >
+                            x
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {categorySuggestions.length > 0 && (
+                    <div
+                      role="listbox"
+                      aria-label="Category suggestions"
+                      style={{
+                        display: "grid",
+                        gap: "0.25rem",
+                        maxHeight: "12rem",
+                        overflowY: "auto",
+                      }}
+                    >
+                      {categorySuggestions.map((categoryName) => (
+                        <button
+                          type="button"
+                          key={categoryName}
+                          className="button ghost"
+                          onClick={() => addPendingCategoryFilter(categoryName)}
+                          style={{ justifyContent: "flex-start", fontSize: "0.82rem" }}
+                        >
+                          {categoryName}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </label>
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Min improvement</span>
@@ -1340,6 +1415,7 @@ export default function KindleSignals() {
                   const cleared = defaultAdvancedFilters();
                   setPendingFilters(cleared);
                   setAppliedFilters(cleared);
+                  setCategorySearch("");
                 }}
               >
                 Clear filters
