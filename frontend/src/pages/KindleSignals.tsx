@@ -315,6 +315,17 @@ export default function KindleSignals() {
     }));
   }, []);
 
+  const addAllPendingCategoryFilters = useCallback((categoryNames: string[]) => {
+    if (categoryNames.length === 0) return;
+    setPendingFilters((prev) => {
+      const existing = new Set(prev.categoryNames);
+      const additions = categoryNames.filter((name) => !existing.has(name));
+      if (additions.length === 0) return prev;
+      return { ...prev, categoryNames: [...prev.categoryNames, ...additions] };
+    });
+    setCategorySearch("");
+  }, []);
+
   const handleCategoryKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLInputElement>) => {
       if (event.key === "Escape") {
@@ -1390,6 +1401,17 @@ export default function KindleSignals() {
                         </span>
                       ))}
                     </div>
+                  )}
+                  {showCategorySuggestions && isCategorySearchActive && categorySuggestions.length >= 2 && (
+                    <button
+                      type="button"
+                      className="button ghost"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => addAllPendingCategoryFilters(categorySuggestions)}
+                      style={{ justifyContent: "flex-start", fontSize: "0.78rem", padding: "0.2rem 0.4rem" }}
+                    >
+                      Add all {categorySuggestions.length} matches
+                    </button>
                   )}
                   {showCategorySuggestions && (
                     <ul

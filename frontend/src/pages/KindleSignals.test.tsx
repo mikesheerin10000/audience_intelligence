@@ -918,6 +918,33 @@ describe("KindleSignals category filtering", () => {
     });
   });
 
+  it("offers a bulk-add button that adds every matching category at once", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
+
+    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
+    const bulkButton = await screen.findByRole("button", { name: "Add all 3 matches" });
+    fireEvent.click(bulkButton);
+
+    expect((categoryInput as HTMLInputElement).value).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
+
+    await waitFor(() => {
+      const alertRequests = requestedUrls.filter((requestUrl) => requestUrl.includes("/api/alerts?"));
+      const latestAlertUrl = alertRequests[alertRequests.length - 1];
+      const params = new URL(latestAlertUrl!, "https://example.test").searchParams;
+      expect(params.getAll("category_name").sort()).toEqual(
+        ["Psychological Thriller", "Thriller", "Thrillers"].sort(),
+      );
+    });
+  });
+
   it("supports keyboard navigation, no-match copy, and Escape clearing for the category typeahead", async () => {
     render(
       <MemoryRouter initialEntries={["/kindle"]}>
