@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { getJson, postJson } from "../lib/api";
@@ -234,6 +235,13 @@ export default function KindleSignals() {
   // Advanced filters
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [categorySearch, setCategorySearch] = useState("");
+  const [categoryHighlight, setCategoryHighlight] = useState(0);
+  const categoryInputId = useId();
+  const categoryListboxId = useId();
+  const categoryOptionId = useCallback(
+    (index: number) => `${categoryListboxId}-option-${index}`,
+    [categoryListboxId],
+  );
   const [pendingFilters, setPendingFilters] = useState<AdvancedFilterState>(() => defaultAdvancedFilters(triageParam || ""));
   const [appliedFilters, setAppliedFilters] = useState<AdvancedFilterState>(() => defaultAdvancedFilters(triageParam || ""));
   const BULK_TRACK_CONCURRENCY = 4;
@@ -286,6 +294,13 @@ export default function KindleSignals() {
       .slice(0, 8);
   }, [categoryFilterOptions, categorySearch, pendingFilters.categoryNames]);
 
+  const showCategorySuggestions = categorySearch.trim().length > 0;
+  const hasCategoryMatches = categorySuggestions.length > 0;
+
+  useEffect(() => {
+    setCategoryHighlight(0);
+  }, [categorySearch, pendingFilters.categoryNames]);
+
   const addPendingCategoryFilter = useCallback((categoryName: string) => {
     setPendingFilters((prev) => {
       if (prev.categoryNames.includes(categoryName)) return prev;
@@ -300,6 +315,40 @@ export default function KindleSignals() {
       categoryNames: prev.categoryNames.filter((name) => name !== categoryName),
     }));
   }, []);
+
+  const handleCategoryKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Escape") {
+        if (categorySearch) {
+          event.preventDefault();
+          setCategorySearch("");
+        }
+        return;
+      }
+      if (!hasCategoryMatches) return;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setCategoryHighlight((idx) => Math.min(idx + 1, categorySuggestions.length - 1));
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setCategoryHighlight((idx) => Math.max(idx - 1, 0));
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        const safeIndex = Math.max(
+          0,
+          Math.min(categoryHighlight, categorySuggestions.length - 1),
+        );
+        addPendingCategoryFilter(categorySuggestions[safeIndex]);
+      }
+    },
+    [
+      addPendingCategoryFilter,
+      categoryHighlight,
+      categorySearch,
+      categorySuggestions,
+      hasCategoryMatches,
+    ],
+  );
 
   const refreshAlerts = useCallback(() => {
     setRefreshKey((k) => k + 1);
@@ -1296,13 +1345,24 @@ export default function KindleSignals() {
                   ))}
                 </select>
               </label>
-              <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
-                <span className="muted">Category</span>
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
+                <label htmlFor={categoryInputId} className="muted">Category</label>
                 <div style={{ minWidth: "15rem", display: "grid", gap: "0.35rem", position: "relative" }}>
                   <input
+                    id={categoryInputId}
                     type="text"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={showCategorySuggestions}
+                    aria-controls={showCategorySuggestions ? categoryListboxId : undefined}
+                    aria-activedescendant={
+                      showCategorySuggestions && hasCategoryMatches
+                        ? categoryOptionId(categoryHighlight)
+                        : undefined
+                    }
                     value={categorySearch}
                     onChange={(e) => setCategorySearch(e.target.value)}
+                    onKeyDown={handleCategoryKeyDown}
                     placeholder={allCategoriesLoading ? "Loading categories..." : "Type a category"}
                     disabled={allCategoriesLoading || allCategoriesError}
                     autoComplete="off"
@@ -1329,32 +1389,60 @@ export default function KindleSignals() {
                       ))}
                     </div>
                   )}
-                  {categorySuggestions.length > 0 && (
-                    <div
+                  {showCategorySuggestions && (
+                    <ul
+                      id={categoryListboxId}
                       role="listbox"
                       aria-label="Category suggestions"
                       style={{
+                        listStyle: "none",
+                        margin: 0,
+                        padding: 0,
                         display: "grid",
-                        gap: "0.25rem",
+                        gap: "0.15rem",
                         maxHeight: "12rem",
                         overflowY: "auto",
                       }}
                     >
-                      {categorySuggestions.map((categoryName) => (
-                        <button
-                          type="button"
-                          key={categoryName}
-                          className="button ghost"
-                          onClick={() => addPendingCategoryFilter(categoryName)}
-                          style={{ justifyContent: "flex-start", fontSize: "0.82rem" }}
-                        >
-                          {categoryName}
-                        </button>
-                      ))}
-                    </div>
+                      {hasCategoryMatches
+                        ? categorySuggestions.map((categoryName, index) => {
+                            const isHighlighted = index === categoryHighlight;
+                            return (
+                              <li
+                                key={categoryName}
+                                id={categoryOptionId(index)}
+                                role="option"
+                                aria-selected={isHighlighted}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => setCategoryHighlight(index)}
+                                onClick={() => addPendingCategoryFilter(categoryName)}
+                                style={{
+                                  padding: "0.25rem 0.5rem",
+                                  fontSize: "0.82rem",
+                                  cursor: "pointer",
+                                  borderRadius: "4px",
+                                  background: isHighlighted ? "rgba(255,255,255,0.08)" : "transparent",
+                                }}
+                              >
+                                {categoryName}
+                              </li>
+                            );
+                          })
+                        : (
+                          <li
+                            role="option"
+                            aria-selected={false}
+                            aria-disabled
+                            className="muted"
+                            style={{ padding: "0.25rem 0.5rem", fontSize: "0.82rem" }}
+                          >
+                            No matches
+                          </li>
+                        )}
+                    </ul>
                   )}
                 </div>
-              </label>
+              </div>
               <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem", fontSize: "0.85rem" }}>
                 <span className="muted">Min improvement</span>
                 <input
@@ -1403,7 +1491,10 @@ export default function KindleSignals() {
               <button
                 className="button"
                 style={{ alignSelf: "flex-end", fontSize: "0.8rem" }}
-                onClick={() => setAppliedFilters({ ...pendingFilters })}
+                onClick={() => {
+                  setAppliedFilters({ ...pendingFilters });
+                  setCategorySearch("");
+                }}
                 disabled={!hasPendingFilterChanges || isRefreshingAlerts}
               >
                 Apply filters

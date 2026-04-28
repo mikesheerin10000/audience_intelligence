@@ -839,16 +839,16 @@ describe("KindleSignals category filtering", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
 
-    const categoryInput = await screen.findByRole("textbox", { name: "Category" });
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
     fireEvent.change(categoryInput, { target: { value: "Thrill" } });
 
-    expect(await screen.findByRole("button", { name: "Thriller" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Thrillers" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Psychological Thriller" })).toBeTruthy();
+    expect(await screen.findByRole("option", { name: "Thriller" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Thrillers" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Psychological Thriller" })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Thriller" }));
+    fireEvent.click(screen.getByRole("option", { name: "Thriller" }));
     fireEvent.change(categoryInput, { target: { value: "Thrill" } });
-    fireEvent.click(screen.getByRole("button", { name: "Psychological Thriller" }));
+    fireEvent.click(screen.getByRole("option", { name: "Psychological Thriller" }));
 
     expect(screen.getByText("Thriller")).toBeTruthy();
     expect(screen.getByText("Psychological Thriller")).toBeTruthy();
@@ -889,6 +889,35 @@ describe("KindleSignals category filtering", () => {
       const nextParams = new URL(latestAlertUrl!, "https://example.test").searchParams;
       expect(nextParams.getAll("category_name")).toEqual(["Psychological Thriller"]);
     });
+  });
+
+  it("supports keyboard navigation, no-match copy, and Escape clearing for the category typeahead", async () => {
+    render(
+      <MemoryRouter initialEntries={["/kindle"]}>
+        <KindleSignals />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Filters" }));
+    const categoryInput = await screen.findByRole("combobox", { name: "Category" });
+
+    fireEvent.change(categoryInput, { target: { value: "zzz-no-match" } });
+    expect(await screen.findByText("No matches")).toBeTruthy();
+
+    fireEvent.keyDown(categoryInput, { key: "Escape" });
+    expect((categoryInput as HTMLInputElement).value).toBe("");
+
+    fireEvent.change(categoryInput, { target: { value: "Thrill" } });
+    const firstOption = await screen.findByRole("option", { name: "Psychological Thriller" });
+    expect(firstOption.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(categoryInput, { key: "ArrowDown" });
+    const secondOption = screen.getByRole("option", { name: "Thriller" });
+    expect(secondOption.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(categoryInput, { key: "Enter" });
+    expect(screen.getByText("Thriller")).toBeTruthy();
+    expect((categoryInput as HTMLInputElement).value).toBe("");
   });
 
   it("shows normalized category labels, supports category sort, and removes the tracked-only filter", async () => {
