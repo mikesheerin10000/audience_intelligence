@@ -8,8 +8,8 @@
 #   2. kindle-detect  -> analyzes kindle_ranking, writes discovery_alert rows
 #   3. pipeline       -> discovers topics from all sources, measures metrics, scores
 #
-# For a fresh deploy, run `just bootstrap-demo` to get enough data for the
-# Scan page and Time Machine to work. See README.md for details.
+# For a fresh local environment, run `just bootstrap-kindle` to seed enough
+# Kindle data for the Inbox and Kindle pages.
 # ===========================================================================
 
 set dotenv-load := true
@@ -53,8 +53,8 @@ frontend:
 frontend-install:
     cd frontend && npm install
 
-# Bootstrap Scan + Time Machine data (requires KEEPA_API_KEY). See README.
-bootstrap-demo top_n="50":
+# Bootstrap Kindle ranking data (requires KEEPA_API_KEY).
+bootstrap-kindle top_n="50":
     #!/usr/bin/env bash
     set -euo pipefail
     echo "=== Step 1/2: Scanning tracked Kindle categories (top {{ top_n }} books each) ==="
@@ -64,7 +64,7 @@ bootstrap-demo top_n="50":
     echo "=== Step 2/2: Detecting BSR spikes from ranking history ==="
     uv run python -m scripts.detect_kindle_spikes --all --no-corroborate
     echo ""
-    echo "Done. The Scan page and Time Machine are now populated."
+    echo "Done. Kindle ranking data and spike alerts are now populated."
     echo "Run 'just api' and 'just frontend' to view the UI."
 
 # ---------------------------------------------------------------------------
@@ -83,7 +83,7 @@ quick date="":
 # Kindle pipeline -- category-level scanning and spike detection
 # ---------------------------------------------------------------------------
 # These write to kindle_book, kindle_ranking, and discovery_alert.
-# This is the data that powers the Scan page and Time Machine.
+# This is the data that powers Kindle alerts and ranking views.
 
 # Scan Kindle categories via Keepa into kindle_ranking (years of BSR history per book)
 kindle-scan category_id="" top_n="{{ KINDLE_DEFAULT }}":
@@ -182,12 +182,6 @@ lint:
     uv run ruff check $(git ls-files '*.py')
     uv run ruff format --check $(git ls-files '*.py')
 
-# ---------------------------------------------------------------------------
-# Backtest-only commands (one-time use, kept for reference)
-# ---------------------------------------------------------------------------
-# These were used to backfill the 12 backtested topics. Not needed for
-# production operation. Run from CLI if you need to reproduce backtests.
-
 # Backfill Google Trends history for a topic
 gt-backfill topic_id keywords:
     uv run python -m scripts.backfill_google_trends --topic-id {{ topic_id }} --keywords {{ keywords }} --rescore
@@ -223,20 +217,3 @@ bluesky-backfill topic_id="":
 # Backfill Open Library reading stats
 openlibrary-backfill topic_id="":
     uv run python -m scripts.backfill_openlibrary {{ if topic_id != "" { "--topic-id " + topic_id } else { "--all" } }}
-
-# Ingest Arctic Shift JSONL dumps (all backtest topics)
-arctic-shift:
-    uv run python -m scripts.ingest_arctic_shift --all
-
-arctic-dedicated:
-    uv run python -m scripts.ingest_arctic_shift --all --dedicated-only
-
-arctic-broader:
-    uv run python -m scripts.ingest_arctic_shift --all --broader-only
-
-arctic-download curl_file out="":
-    uv run python -m scripts.arctic_shift_download --curl-file {{ curl_file }} {{ if out != "" { "--out " + out } else { "" } }}
-
-# Backtest BSR spike detection on a category
-bsr-backtest category_id top_n="50":
-    uv run python -m scripts.backtest_bsr_detection --category-id {{ category_id }} --top-n {{ top_n }}

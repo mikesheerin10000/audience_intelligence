@@ -20,7 +20,6 @@ from api.auth.dependencies import resolve_current_user
 from api.routes import (
     alerts,
     auth,
-    backtests,
     config,
     daily_brief,
     dashboard,
@@ -274,7 +273,6 @@ app.include_router(operations.router)
 app.include_router(config.router)
 app.include_router(tiktok.router)
 app.include_router(instagram.router)
-app.include_router(backtests.router)
 app.include_router(alerts.router)
 app.include_router(dashboard.router)
 app.include_router(interpret.router)

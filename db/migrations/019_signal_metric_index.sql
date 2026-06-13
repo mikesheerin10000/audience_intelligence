@@ -1,5 +1,5 @@
 -- Add composite index covering (topic_id, source, metric_name, snapshot_date)
--- This is the hot path for nearly every dashboard/daily-brief/backtest query
+-- This is the hot path for dashboard, daily brief, and topic chart queries.
 -- that filters on metric_name but only has an index on (topic_id, source, snapshot_date).
 -- Uses CONCURRENTLY to avoid blocking writes on live DB.
 
