@@ -25,7 +25,7 @@ UPSERT_SQL_NO_UPDATE = """
 def build_backfill_argparser(description):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--topic-id", type=int, help="Single topic ID")
-    parser.add_argument("--all", action="store_true", help="All backtest topics")
+    parser.add_argument("--all", action="store_true", help="All configured topics")
     parser.add_argument(
         "--config-json", type=str, help="JSON config override (e.g. from source_config)"
     )

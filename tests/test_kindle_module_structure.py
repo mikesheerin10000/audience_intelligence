@@ -37,9 +37,9 @@ def test_kindle_justfile_default_uses_supported_env_syntax():
     assert 'KINDLE_DEFAULT := env("KINDLE_BESTSELLER_LIMIT", "100")' in text
 
 
-def test_bootstrap_demo_keeps_legacy_default():
+def test_bootstrap_kindle_keeps_seed_default():
     text = Path("justfile").read_text()
-    match = re.search(r'bootstrap-demo top_n="([^"]+)"', text)
+    match = re.search(r'bootstrap-kindle top_n="([^"]+)"', text)
 
     assert match
     assert match.group(1) == "50"

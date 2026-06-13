@@ -19,12 +19,10 @@ import {
 
 const TopicDetail = lazy(() => import("./pages/TopicDetail"));
 const WatchlistPortfolio = lazy(() => import("./pages/WatchlistPortfolio"));
-const Backtests = lazy(() => import("./pages/Backtests"));
 const SourceHealth = lazy(() => import("./pages/SourceHealth"));
 const SourceConfig = lazy(() => import("./pages/SourceConfig"));
 const Operations = lazy(() => import("./pages/Operations"));
 const Settings = lazy(() => import("./pages/Settings"));
-const TimeMachine = lazy(() => import("./pages/TimeMachine"));
 const KindleSignals = lazy(loadKindleSignals);
 const TikTokDiscovery = lazy(loadTikTokDiscovery);
 const InstagramDiscovery = lazy(() => import("./pages/InstagramDiscovery"));
@@ -445,8 +443,6 @@ export default function App() {
               <Route path="/topics/:topicId" element={<TopicDetail />} />
               <Route path="/tiktok" element={<TikTokDiscovery />} />
               <Route path="/instagram" element={<InstagramDiscovery />} />
-              <Route path="/time-machine" element={<TimeMachine />} />
-              <Route path="/backtests" element={<Backtests />} />
               <Route
                 path="/operations"
                 element={authUser.is_admin ? <Operations authUser={authUser} /> : <Navigate to="/" replace />}
