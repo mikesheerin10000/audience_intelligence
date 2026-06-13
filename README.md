@@ -46,8 +46,6 @@ Common environment variables:
 | `OPENROUTER_API_KEY` | LLM-backed source resolution and book extraction |
 | `SERPAPI_KEY` | Google Trends and search fallback data |
 | `TUMBLR_API_KEY` | Tumblr tag activity |
-| `SMTP_*` | Email digest delivery |
-| `SLACK_WEBHOOK_URL` | Slack digest delivery |
 
 ## Local Commands
 
@@ -85,7 +83,7 @@ uv run python -m jobs.daily_discovery --mode refresh --force
 uv run python -m jobs.nightly_monitor --max-age-hours 30
 ```
 
-The monitor job checks freshness markers written by the nightly Kindle, TikTok, and refresh jobs. Set `NIGHTLY_MONITOR_SLACK_WEBHOOK_URL` if monitor failures should also post to Slack.
+The monitor job checks freshness markers written by the nightly Kindle, TikTok, and refresh jobs. It exits non-zero when data is stale so Railway records the failure in service logs.
 
 ## Tests
 

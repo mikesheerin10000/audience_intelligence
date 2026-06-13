@@ -146,20 +146,15 @@ investigate topic_id:
     uv run python -m scripts.investigate {{ topic_id }}
 
 # ---------------------------------------------------------------------------
-# Digest (email/Slack notifications)
+# Alert triage utilities
 # ---------------------------------------------------------------------------
-
-# Send the daily digest now (email + Slack if configured)
-[private]
-digest:
-    uv run python -m scripts.send_digest
 
 # Score pending alerts and assign triage status (high/medium/noise)
 [private]
 triage:
     uv run python -m engine.triage --score-pending
 
-# Send Slack/email notifications for high-confidence alerts
+# Send configured notifications for high-confidence alerts
 [private]
 notify:
     uv run python -m engine.triage --notify
