@@ -11,7 +11,7 @@ Audience Intelligence is a FastAPI and React application for finding audience si
 - `just`
 - PostgreSQL 16 for local development
 
-## Local Setup
+## Local Development
 
 ```bash
 cp .env.example .env
@@ -20,13 +20,15 @@ just api
 just frontend
 ```
 
-Open the frontend at `http://localhost:5173`. The API runs at `http://localhost:8000`.
+Local development runs the backend and frontend as separate dev servers. The API runs at `http://localhost:8000`; the Vite frontend runs at `http://localhost:5173` and proxies API calls to the backend.
 
 For a new local database, seed Kindle categories and initial ranking history with:
 
 ```bash
 just bootstrap-kindle
 ```
+
+These local commands are for development only. They are not how the production app is hosted.
 
 ## Configuration
 
@@ -47,30 +49,34 @@ Common environment variables:
 | `SMTP_*` | Email digest delivery |
 | `SLACK_WEBHOOK_URL` | Slack digest delivery |
 
-## Common Commands
+## Local Commands
 
 ```bash
 just setup              # install dependencies, start local Postgres, load schema, run migrations
+just db                 # start local Postgres
 just api                # run the FastAPI backend
 just frontend           # run the Vite frontend
 just migrate            # apply database migrations
+just bootstrap-kindle   # seed local Kindle ranking data
 just test               # run backend tests
 just lint               # run Python lint and format checks
-just kindle-scan        # scan tracked Kindle categories
-just kindle-detect      # detect Kindle ranking spikes
-just tiktok-scan        # scan tracked TikTok groups and detect spikes
-just pipeline           # run the full daily discovery pipeline
-just quick              # refresh existing tracked-topic metrics only
-just sync-prod-db       # replace local Postgres with a Railway production snapshot
 ```
 
-Run `just --list` for the full command list.
+Run `just --list` for the local developer command list. Advanced maintenance recipes remain in the `justfile`, but are hidden from the default list to keep the handoff surface focused.
 
-## Production
+## Railway Hosting
 
-The Docker image builds the frontend, serves it from FastAPI, applies pending migrations on startup, and exposes `/healthz`.
+On Railway, the "app" is the Docker image built from `Dockerfile`. That image builds the React frontend, copies the static assets into `frontend/dist`, serves both the API and the frontend from FastAPI, applies pending migrations on startup, and exposes `/healthz`.
 
-Production background jobs are separate commands:
+The Railway web service uses the Dockerfile `CMD`:
+
+```bash
+uv run python -m db.migrate && uv run uvicorn api.app:app --host 0.0.0.0 --port ${PORT:-8000}
+```
+
+Do not run `just api` or `just frontend` on Railway; those commands are only for local development.
+
+Railway background services use separate start commands:
 
 ```bash
 uv run python -m jobs.nightly_kindle --top-n 100
