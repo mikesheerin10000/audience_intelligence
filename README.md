@@ -32,7 +32,7 @@ These local commands are for development only. They are not how the production a
 
 ## Configuration
 
-`DATABASE_URL` is required. The application skips source integrations whose API keys are not configured.
+Configure these variables for the production app and scheduled jobs.
 
 Common environment variables:
 
@@ -45,7 +45,6 @@ Common environment variables:
 | `ENSEMBLEDATA_API_TOKEN` | TikTok, Instagram, and Threads data |
 | `OPENROUTER_API_KEY` | LLM-backed source resolution and book extraction |
 | `SERPAPI_KEY` | Google Trends and search fallback data |
-| `TUMBLR_API_KEY` | Tumblr tag activity |
 
 ## Local Commands
 

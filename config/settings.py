@@ -27,13 +27,6 @@ DATABASE_URL = os.getenv(
     "DATABASE_URL", "postgresql://user:pass@localhost:5432/fandom_radar"
 )
 
-YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY", "")
-
-REDDIT_CLIENT_ID = os.getenv("REDDIT_CLIENT_ID", "")
-REDDIT_CLIENT_SECRET = os.getenv("REDDIT_CLIENT_SECRET", "")
-REDDIT_USER_AGENT = os.getenv("REDDIT_USER_AGENT", "audience-intelligence:v1.0")
-
-
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 LLM_MODEL = "anthropic/claude-sonnet-4.6"
 
@@ -70,4 +63,3 @@ INSTAGRAM_MODE = _default_instagram_mode()
 
 PYTRENDS_COOLDOWN_SECONDS = 60
 PYTRENDS_BATCH_SIZE = 5
-YOUTUBE_DAILY_QUOTA = 10000
